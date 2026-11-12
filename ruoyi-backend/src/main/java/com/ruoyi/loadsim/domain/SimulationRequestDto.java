@@ -1,0 +1,49 @@
+package com.ruoyi.loadsim.domain;
+
+import java.io.Serializable;
+
+/**
+ * 8760小时负荷模拟请求参数 DTO (支持按项目维度 projectId 隔离)
+ */
+public class SimulationRequestDto implements Serializable {
+    private static final long serialVersionUID = 1L;
+
+    /** 所属项目ID (必填，默认为1) */
+    private Long projectId = 1L;
+    /** 模拟任务名称 */
+    private String taskName;
+    /** 模拟年份，默认 2026 */
+    private Integer simYear = 2026;
+    /**
+     * 模拟算法模型：
+     * - STL_FOURIER_AR : STL时序分解 + 4阶傅里叶日内谐波 + 高斯距离衰减核 + AR(1)跨日平滑（推荐默认）
+     * - IDW_WEIGHTED   : 相近K天距离反比加权模型
+     * - NEAREST_COPY   : 同月同类型最近单日直接替代
+     */
+    private String algorithmCode = "STL_FOURIER_AR";
+    /** 相近参考天数 K (默认 3) */
+    private Integer neighborK = 3;
+    /** 跨日零点 AR(1) 边界平滑系数 (0.0 ~ 0.85, 默认 0.55) */
+    private Double arRho = 0.55;
+    /** 随机微扰标准差比例 (0.0 表示确定性输出) */
+    private Double noiseSigma = 0.0;
+    /** 闰年是否严格截断为 8760 小时 (默认 true 保证固定 8760 小时) */
+    private Boolean strict8760 = true;
+
+    public Long getProjectId() { return projectId; }
+    public void setProjectId(Long projectId) { this.projectId = projectId; }
+    public String getTaskName() { return taskName; }
+    public void setTaskName(String taskName) { this.taskName = taskName; }
+    public Integer getSimYear() { return simYear; }
+    public void setSimYear(Integer simYear) { this.simYear = simYear; }
+    public String getAlgorithmCode() { return algorithmCode; }
+    public void setAlgorithmCode(String algorithmCode) { this.algorithmCode = algorithmCode; }
+    public Integer getNeighborK() { return neighborK; }
+    public void setNeighborK(Integer neighborK) { this.neighborK = neighborK; }
+    public Double getArRho() { return arRho; }
+    public void setArRho(Double arRho) { this.arRho = arRho; }
+    public Double getNoiseSigma() { return noiseSigma; }
+    public void setNoiseSigma(Double noiseSigma) { this.noiseSigma = noiseSigma; }
+    public Boolean getStrict8760() { return strict8760; }
+    public void setStrict8760(Boolean strict8760) { this.strict8760 = strict8760; }
+}

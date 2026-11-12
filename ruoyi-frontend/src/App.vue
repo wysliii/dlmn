@@ -1,0 +1,354 @@
+<template>
+  <!-- 登录页全屏渲染 -->
+  <router-view v-if="route.path === '/login'" />
+
+  <!-- 主管理后台布局 -->
+  <el-container v-else class="ruoyi-layout">
+    <!-- 深色左侧动态菜单栏（根据当前用户角色菜单权限动态渲染） -->
+    <el-aside :width="isCollapse ? '64px' : '235px'" class="ruoyi-sidebar">
+      <div class="sidebar-logo">
+        <el-icon :size="24" color="#409EFF"><Lightning /></el-icon>
+        <span v-show="!isCollapse" class="logo-title">蒙科能碳项目管理</span>
+      </div>
+      <el-menu
+        :default-active="activeMenu"
+        class="sidebar-menu"
+        background-color="#304156"
+        text-color="#bfcbd9"
+        active-text-color="#409EFF"
+        :collapse="isCollapse"
+        router
+      >
+        <template v-for="menu in authStore.menus" :key="menu.menuId">
+          <!-- 目录 M（含子菜单） -->
+          <el-sub-menu v-if="menu.children && menu.children.length > 0" :index="menu.path || String(menu.menuId)">
+            <template #title>
+              <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
+              <span>{{ menu.menuName }}</span>
+            </template>
+            <el-menu-item
+              v-for="sub in menu.children"
+              :key="sub.menuId"
+              :index="sub.path"
+            >
+              <el-icon><component :is="sub.icon || 'Document'" /></el-icon>
+              <template #title>{{ sub.menuName }}</template>
+            </el-menu-item>
+          </el-sub-menu>
+
+          <!-- 一级菜单 C -->
+          <el-menu-item v-else :index="menu.path">
+            <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
+            <template #title>{{ menu.menuName }}</template>
+          </el-menu-item>
+        </template>
+      </el-menu>
+    </el-aside>
+
+    <!-- 右侧主内容区 -->
+    <el-container>
+      <el-header class="ruoyi-header" height="56px">
+        <div class="header-left">
+          <el-button link @click="isCollapse = !isCollapse">
+            <el-icon :size="20">
+              <Expand v-if="isCollapse" />
+              <Fold v-else />
+            </el-icon>
+          </el-button>
+          <el-breadcrumb separator="/">
+            <el-breadcrumb-item>蒙科能碳项目管理</el-breadcrumb-item>
+            <el-breadcrumb-item>{{ currentTitle }}</el-breadcrumb-item>
+          </el-breadcrumb>
+        </div>
+
+        <!-- 顶部全局当前项目切换器 + 用户菜单 -->
+        <div class="header-right">
+          <div class="project-switcher">
+            <el-icon color="#409EFF"><FolderOpened /></el-icon>
+            <span class="switcher-label">当前项目：</span>
+            <el-select
+              v-model="projectStore.currentProjectId"
+              placeholder="选择当前项目"
+              size="default"
+              style="width: 240px"
+              @change="handleProjectChange"
+            >
+              <el-option
+                v-for="p in projectStore.projects"
+                :key="p.projectId"
+                :label="`${p.projectName} (${p.voltageLevel || '10kV'})`"
+                :value="p.projectId"
+              />
+            </el-select>
+            <el-button
+              v-if="authStore.hasPermi('loadsim:project:add')"
+              type="primary"
+              plain
+              size="small"
+              @click="quickCreateDialogVisible = true"
+            >
+              <el-icon><Plus /></el-icon> 新建项目
+            </el-button>
+          </div>
+
+          <el-dropdown @command="handleUserCommand">
+            <span class="user-dropdown">
+              <el-icon><UserFilled /></el-icon>
+              <span>{{ authStore.user?.nickName || authStore.user?.username || '用户' }}</span>
+              <el-tag size="small" :type="authStore.roleKey === 'admin' ? 'danger' : 'info'">
+                {{ authStore.user?.roleName || authStore.roleKey }}
+              </el-tag>
+              <el-icon><ArrowDown /></el-icon>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="pwd">修改登录密码</el-dropdown-item>
+                <el-dropdown-item divided command="logout">安全退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </el-header>
+
+      <el-main class="ruoyi-main">
+        <router-view />
+      </el-main>
+    </el-container>
+
+    <!-- 顶部快捷新建项目弹窗 -->
+    <el-dialog v-model="quickCreateDialogVisible" title="新建电力负荷模拟项目" width="520px">
+      <el-form :model="newProjForm" label-width="100px">
+        <el-form-item label="项目名称" required>
+          <el-input v-model="newProjForm.projectName" placeholder="如：某某园区10kV配电负荷项目" />
+        </el-form-item>
+        <el-form-item label="项目编码">
+          <el-input v-model="newProjForm.projectCode" placeholder="选填，不填自动生成" />
+        </el-form-item>
+        <el-form-item label="所属园区/台区">
+          <el-input v-model="newProjForm.regionName" placeholder="如：高新工业园A区" />
+        </el-form-item>
+        <el-form-item label="电压等级">
+          <el-select v-model="newProjForm.voltageLevel" style="width: 100%">
+            <el-option label="0.4kV 低压台区" value="0.4kV" />
+            <el-option label="10kV 配电线路/专变" value="10kV" />
+            <el-option label="35kV 变电站" value="35kV" />
+            <el-option label="110kV 变电站" value="110kV" />
+            <el-option label="220kV 区域电网" value="220kV" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="默认模拟年份">
+          <el-input-number v-model="newProjForm.defaultYear" :min="2020" :max="2035" />
+        </el-form-item>
+        <el-form-item label="项目备注">
+          <el-input v-model="newProjForm.remark" type="textarea" :rows="2" placeholder="备注说明" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="quickCreateDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creating" @click="submitQuickCreate">创建并切换到该项目</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 修改个人密码弹窗 -->
+    <el-dialog v-model="pwdDialogVisible" title="修改当前账号登录密码" width="420px">
+      <el-form :model="pwdForm" label-width="85px">
+        <el-form-item label="原密码" required>
+          <el-input v-model="pwdForm.oldPassword" type="password" show-password placeholder="请输入原密码" />
+        </el-form-item>
+        <el-form-item label="新密码" required>
+          <el-input v-model="pwdForm.newPassword" type="password" show-password placeholder="至少6位新密码" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pwdDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitUpdatePwd">确认修改</el-button>
+      </template>
+    </el-dialog>
+  </el-container>
+</template>
+
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
+import { projectApi, authApi } from '@/api/loadsim'
+
+const route = useRoute()
+const router = useRouter()
+const projectStore = useProjectStore()
+const authStore = useAuthStore()
+
+const isCollapse = ref(false)
+const activeMenu = computed(() => route.path)
+const currentTitle = computed(() => route.meta?.title || '负荷项目管理')
+
+const quickCreateDialogVisible = ref(false)
+const creating = ref(false)
+const newProjForm = ref({
+  projectName: '',
+  projectCode: '',
+  regionName: '',
+  voltageLevel: '10kV',
+  defaultYear: 2026,
+  remark: ''
+})
+
+const pwdDialogVisible = ref(false)
+const pwdForm = ref({ oldPassword: '', newPassword: '' })
+
+const handleProjectChange = (pid) => {
+  projectStore.setCurrentProjectId(pid)
+  const proj = projectStore.currentProject
+  if (proj) {
+    ElMessage.success(`已切换到项目：${proj.projectName}`)
+  }
+}
+
+const submitQuickCreate = async () => {
+  if (!newProjForm.value.projectName.trim()) {
+    ElMessage.warning('请输入项目名称！')
+    return
+  }
+  creating.value = true
+  try {
+    const res = await projectApi.create(newProjForm.value)
+    ElMessage.success(res.msg)
+    quickCreateDialogVisible.value = false
+    newProjForm.value = {
+      projectName: '',
+      projectCode: '',
+      regionName: '',
+      voltageLevel: '10kV',
+      defaultYear: 2026,
+      remark: ''
+    }
+    await projectStore.fetchProjects()
+    if (res.data?.projectId) {
+      projectStore.setCurrentProjectId(res.data.projectId)
+    }
+  } finally {
+    creating.value = false
+  }
+}
+
+const handleUserCommand = (cmd) => {
+  if (cmd === 'pwd') {
+    pwdForm.value = { oldPassword: '', newPassword: '' }
+    pwdDialogVisible.value = true
+  } else if (cmd === 'logout') {
+    ElMessageBox.confirm('确认退出当前登录账号吗？', '安全提示', { type: 'warning' }).then(async () => {
+      try {
+        await authApi.logout()
+      } catch (e) {
+        // ignore
+      }
+      authStore.clearAuth()
+      ElMessage.success('已安全退出登录')
+      router.push('/login')
+    })
+  }
+}
+
+const submitUpdatePwd = async () => {
+  await authApi.updatePwd(pwdForm.value)
+  ElMessage.success('密码修改成功！')
+  pwdDialogVisible.value = false
+}
+
+onMounted(async () => {
+  if (authStore.isLoggedIn && route.path !== '/login') {
+    try {
+      const infoRes = await authApi.getInfo()
+      authStore.setAuth(infoRes.data)
+    } catch (e) {
+      // 401 handled by interceptor
+    }
+    projectStore.fetchProjects()
+  }
+})
+</script>
+
+<style>
+html, body, #app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+  background-color: #f0f2f5;
+}
+.ruoyi-layout {
+  height: 100vh;
+}
+.ruoyi-sidebar {
+  background-color: #304156;
+  transition: width 0.25s;
+  overflow-x: hidden;
+  box-shadow: 2px 0 6px rgba(0, 21, 41, 0.35);
+}
+.sidebar-logo {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background-color: #2b2f3a;
+  color: #fff;
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.sidebar-menu {
+  border-right: none !important;
+}
+.ruoyi-header {
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+}
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 13px;
+  color: #606266;
+}
+.project-switcher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f5f7fa;
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid #e4e7ed;
+}
+.switcher-label {
+  font-weight: 600;
+  color: #303133;
+}
+.user-dropdown {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: 500;
+  color: #303133;
+}
+.ruoyi-main {
+  padding: 16px;
+  overflow-y: auto;
+}
+.box-card {
+  margin-bottom: 16px;
+  border-radius: 6px;
+}
+</style>

@@ -1,0 +1,154 @@
+CREATE TABLE IF NOT EXISTS load_project (
+  project_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_code VARCHAR(64) NOT NULL,
+  project_name VARCHAR(128) NOT NULL,
+  region_name VARCHAR(128) DEFAULT '默认区域',
+  voltage_level VARCHAR(32) DEFAULT '10kV',
+  default_year INT NOT NULL DEFAULT 2026,
+  remark VARCHAR(500) DEFAULT NULL,
+  create_by VARCHAR(64) DEFAULT 'admin',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_proj_code ON load_project (project_code);
+
+CREATE TABLE IF NOT EXISTS load_import_batch (
+  batch_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL DEFAULT 1,
+  batch_no VARCHAR(64) NOT NULL,
+  file_name VARCHAR(255) NOT NULL,
+  meter_name VARCHAR(128) DEFAULT '默认表计',
+  record_count INT NOT NULL DEFAULT 0,
+  date_range VARCHAR(128) DEFAULT NULL,
+  remark VARCHAR(500) DEFAULT NULL,
+  create_by VARCHAR(64) DEFAULT 'admin',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_batch_proj ON load_import_batch (project_id);
+
+CREATE TABLE IF NOT EXISTS load_raw_data (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL DEFAULT 1,
+  batch_id BIGINT NOT NULL,
+  source_file VARCHAR(255) DEFAULT NULL,
+  data_date DATE NOT NULL,
+  sample_mode VARCHAR(64) NOT NULL DEFAULT '表计采样',
+  time_point CHAR(5) NOT NULL,
+  hour_index INT NOT NULL,
+  active_power DECIMAL(16, 6) NOT NULL,
+  reactive_power DECIMAL(16, 6) NOT NULL,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_raw_proj_date_hour ON load_raw_data (project_id, data_date, hour_index);
+CREATE INDEX IF NOT EXISTS idx_raw_batch_id ON load_raw_data (batch_id);
+
+CREATE TABLE IF NOT EXISTS load_aggregated_data (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL DEFAULT 1,
+  data_date DATE NOT NULL,
+  sample_mode VARCHAR(64) NOT NULL DEFAULT '表计采样',
+  time_point CHAR(5) NOT NULL,
+  hour_index INT NOT NULL,
+  total_active_power DECIMAL(16, 6) NOT NULL,
+  total_reactive_power DECIMAL(16, 6) NOT NULL,
+  source_table_count INT NOT NULL DEFAULT 1,
+  is_complete_day INT NOT NULL DEFAULT 1,
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_agg_proj_date_hour ON load_aggregated_data (project_id, data_date, hour_index);
+
+CREATE TABLE IF NOT EXISTS load_sim_task (
+  task_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL DEFAULT 1,
+  task_name VARCHAR(128) NOT NULL,
+  sim_year INT NOT NULL,
+  algorithm_code VARCHAR(64) NOT NULL DEFAULT 'STL_FOURIER_AR',
+  neighbor_k INT NOT NULL DEFAULT 3,
+  ar_rho DECIMAL(6, 3) NOT NULL DEFAULT 0.550,
+  noise_sigma DECIMAL(6, 4) NOT NULL DEFAULT 0.0000,
+  known_days_count INT NOT NULL DEFAULT 0,
+  simulated_days_count INT NOT NULL DEFAULT 0,
+  total_hours INT NOT NULL DEFAULT 8760,
+  total_active_energy DECIMAL(20, 6) DEFAULT 0,
+  peak_active_power DECIMAL(16, 6) DEFAULT 0,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS load_simulated_8760 (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL DEFAULT 1,
+  sim_task_id BIGINT NOT NULL,
+  sim_year INT NOT NULL,
+  hour_of_year INT NOT NULL,
+  data_date DATE NOT NULL,
+  month_num INT NOT NULL,
+  day_type VARCHAR(20) NOT NULL,
+  sample_mode VARCHAR(64) NOT NULL,
+  time_point CHAR(5) NOT NULL,
+  hour_index INT NOT NULL,
+  active_power DECIMAL(16, 6) NOT NULL,
+  reactive_power DECIMAL(16, 6) NOT NULL,
+  data_source_type VARCHAR(32) NOT NULL,
+  ref_dates VARCHAR(500) DEFAULT NULL,
+  algorithm_used VARCHAR(64) DEFAULT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sim8760_task_date_hour ON load_simulated_8760 (sim_task_id, data_date, hour_index);
+CREATE INDEX IF NOT EXISTS idx_sim8760_proj_task_hoy ON load_simulated_8760 (project_id, sim_task_id, hour_of_year);
+
+CREATE TABLE IF NOT EXISTS sys_load_calendar (
+  cal_date DATE PRIMARY KEY,
+  cal_year INT NOT NULL,
+  cal_month INT NOT NULL,
+  day_of_week INT NOT NULL,
+  day_type VARCHAR(20) NOT NULL,
+  holiday_name VARCHAR(64) DEFAULT NULL,
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_cal_year_month_type ON sys_load_calendar (cal_year, cal_month, day_type);
+
+CREATE TABLE IF NOT EXISTS sys_user (
+  user_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(64) NOT NULL,
+  nick_name VARCHAR(64) NOT NULL,
+  password VARCHAR(200) NOT NULL,
+  status CHAR(1) NOT NULL DEFAULT '0',
+  remark VARCHAR(500) DEFAULT NULL,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_username ON sys_user (username);
+
+CREATE TABLE IF NOT EXISTS sys_role (
+  role_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  role_key VARCHAR(64) NOT NULL,
+  role_name VARCHAR(64) NOT NULL,
+  permissions VARCHAR(1000) NOT NULL,
+  status CHAR(1) NOT NULL DEFAULT '0',
+  remark VARCHAR(500) DEFAULT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_role_key ON sys_role (role_key);
+
+CREATE TABLE IF NOT EXISTS sys_user_role (
+  user_id BIGINT NOT NULL,
+  role_id BIGINT NOT NULL,
+  PRIMARY KEY (user_id, role_id)
+);
+
+CREATE TABLE IF NOT EXISTS sys_menu (
+  menu_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  menu_name VARCHAR(50) NOT NULL,
+  parent_id BIGINT DEFAULT 0,
+  order_num INT DEFAULT 0,
+  path VARCHAR(200) DEFAULT '',
+  component VARCHAR(255) DEFAULT NULL,
+  menu_type CHAR(1) DEFAULT '',
+  visible CHAR(1) DEFAULT '0',
+  status CHAR(1) DEFAULT '0',
+  perms VARCHAR(100) DEFAULT NULL,
+  icon VARCHAR(100) DEFAULT '#',
+  remark VARCHAR(500) DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS sys_role_menu (
+  role_id BIGINT NOT NULL,
+  menu_id BIGINT NOT NULL,
+  PRIMARY KEY (role_id, menu_id)
+);

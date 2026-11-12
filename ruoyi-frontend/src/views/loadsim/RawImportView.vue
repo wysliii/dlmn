@@ -1,0 +1,459 @@
+<template>
+  <div>
+    <!-- 当前所属项目提示栏 -->
+    <el-alert
+      v-if="projectStore.currentProject"
+      :title="`当前正在操作项目：【${projectStore.currentProject.projectName}】 (项目编码: ${projectStore.currentProject.projectCode} | 电压等级: ${projectStore.currentProject.voltageLevel}) —— 导入的负荷表将归属于该项目并在该项目内同一时刻相加`"
+      type="primary"
+      show-icon
+      :closable="false"
+      style="margin-bottom: 14px"
+    />
+
+    <el-row :gutter="16">
+      <el-col :span="10">
+        <el-card class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span><el-icon><Upload /></el-icon> 上传 24 小时电力负荷表至当前项目</span>
+              <el-button type="primary" link @click="openPasteDialog">
+                <el-icon><DocumentCopy /></el-icon> 直接粘贴CSV数据
+              </el-button>
+            </div>
+          </template>
+
+          <el-form label-width="95px" size="default">
+            <el-form-item label="当前项目">
+              <el-tag type="success" effect="dark">
+                {{ projectStore.currentProject?.projectName || '默认项目' }}
+              </el-tag>
+            </el-form-item>
+            <el-form-item label="表计/台区名">
+              <el-input v-model="uploadForm.meterName" placeholder="选填，如：1号主变表计 / 2号专线表计" clearable />
+            </el-form-item>
+            <el-form-item label="批次备注">
+              <el-input v-model="uploadForm.remark" placeholder="选填，如：7月实测采样表" clearable />
+            </el-form-item>
+            <el-form-item label="选择文件">
+              <el-upload
+                ref="uploadRef"
+                drag
+                multiple
+                :auto-upload="false"
+                :on-change="handleFileChange"
+                :on-remove="handleFileRemove"
+                :file-list="fileList"
+                accept=".csv,.xls,.xlsx,.txt"
+                style="width: 100%"
+              >
+                <el-icon class="el-icon--upload"><upload-filled /></el-icon>
+                <div class="el-upload__text">
+                  将多份 24 小时负荷表拖拽至此，或 <em>点击选择文件</em>
+                </div>
+                <template #tip>
+                  <div class="el-upload__tip">
+                    标准5列表头：<code>数据日期,采样方式,时间,总有功功率(W),总无功功率(W)</code>，上传后自动将当前项目同一时刻负荷相加。
+                  </div>
+                </template>
+              </el-upload>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" :loading="uploading" @click="submitUpload">
+                <el-icon><Check /></el-icon> 导入至当前项目并累加
+              </el-button>
+              <el-button type="success" plain :loading="uploading" @click="loadDemoSecondMeter">
+                <el-icon><MagicStick /></el-icon> 一键向当前项目追加示例数据
+              </el-button>
+            </el-form-item>
+          </el-form>
+        </el-card>
+      </el-col>
+
+      <!-- 右侧：单批次24小时双轴曲线预览 -->
+      <el-col :span="14">
+        <el-card class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>
+                <el-icon><DataAnalysis /></el-icon>
+                原始表 24 小时有功/无功曲线预览
+                <el-tag v-if="selectedBatch" size="small" type="info" style="margin-left: 8px">
+                  {{ selectedBatch.fileName }} ({{ selectedBatch.dateRange }})
+                </el-tag>
+              </span>
+            </div>
+          </template>
+          <div ref="rawChartRef" style="width: 100%; height: 325px"></div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <!-- 已导入批次与原始24小时明细表 -->
+    <el-row :gutter="16">
+      <el-col :span="10">
+        <el-card class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>当前项目已导入的 24 小时负荷表 ({{ batches.length }} 份)</span>
+              <el-button size="small" @click="fetchBatches">刷新</el-button>
+            </div>
+          </template>
+          <el-table
+            :data="batches"
+            border
+            stripe
+            highlight-current-row
+            size="small"
+            max-height="360"
+            @row-click="selectBatch"
+          >
+            <el-table-column prop="batchId" label="ID" width="55" align="center" />
+            <el-table-column prop="fileName" label="文件名" min-width="140" show-overflow-tooltip />
+            <el-table-column prop="meterName" label="表计标识" width="110" show-overflow-tooltip />
+            <el-table-column prop="dateRange" label="数据日期" width="115" align="center" />
+            <el-table-column prop="recordCount" label="条数" width="60" align="center" />
+            <el-table-column label="操作" width="75" align="center">
+              <template #default="{ row }">
+                <el-button type="danger" link size="small" @click.stop="handleDeleteBatch(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-card>
+      </el-col>
+
+      <el-col :span="14">
+        <el-card class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>原始采样明细 (数据日期, 采样方式, 时间, 总有功功率(W), 总无功功率(W))</span>
+              <el-tag type="primary" size="small">共 {{ rawRows.length }} 条</el-tag>
+            </div>
+          </template>
+          <el-table :data="rawRows" border stripe size="small" max-height="360">
+            <el-table-column prop="dataDate" label="数据日期" width="110" align="center" />
+            <el-table-column prop="sampleMode" label="采样方式" width="100" align="center" />
+            <el-table-column prop="timePoint" label="时间" width="80" align="center" />
+            <el-table-column prop="activePower" label="总有功功率(W)" min-width="130" align="right">
+              <template #default="{ row }">
+                <span style="font-weight: 600; color: #409EFF">{{ Number(row.activePower).toFixed(4) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="reactivePower" label="总无功功率(W)" min-width="130" align="right">
+              <template #default="{ row }">
+                <span :style="{ color: Number(row.reactivePower) < 0 ? '#F56C6C' : '#67C23A', fontWeight: 600 }">
+                  {{ Number(row.reactivePower).toFixed(4) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="sourceFile" label="来源文件" min-width="140" show-overflow-tooltip />
+          </el-table>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <!-- 粘贴CSV弹窗 -->
+    <el-dialog v-model="pasteDialogVisible" title="直接粘贴 24 小时负荷曲线 CSV 文本至当前项目" width="650px">
+      <el-form label-width="95px">
+        <el-form-item label="所属项目">
+          <el-tag type="success">{{ projectStore.currentProject?.projectName }}</el-tag>
+        </el-form-item>
+        <el-form-item label="文件名标识">
+          <el-input v-model="pasteForm.fileName" placeholder="如：2026-07-21_2号表计采样.csv" />
+        </el-form-item>
+        <el-form-item label="表计名称">
+          <el-input v-model="pasteForm.meterName" placeholder="如：2号配变表计" />
+        </el-form-item>
+        <el-form-item label="CSV内容">
+          <el-input
+            v-model="pasteForm.csvText"
+            type="textarea"
+            :rows="12"
+            placeholder="数据日期,采样方式,时间,总有功功率(W),总无功功率(W)&#10;2026-07-21,表计采样,00:00,0.3507,0.0504..."
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pasteDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="uploading" @click="submitPasteCsv">确认导入并累加</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, watch, onMounted, nextTick } from 'vue'
+import * as echarts from 'echarts'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { rawApi } from '@/api/loadsim'
+import { useProjectStore } from '@/store/projectStore'
+
+const projectStore = useProjectStore()
+const batches = ref([])
+const selectedBatch = ref(null)
+const rawRows = ref([])
+const fileList = ref([])
+const uploading = ref(false)
+const uploadForm = ref({ meterName: '', remark: '' })
+
+const pasteDialogVisible = ref(false)
+const pasteForm = ref({
+  fileName: '2026-07-21_2号主变表计采样.csv',
+  meterName: '2号主变表计',
+  csvText: ''
+})
+
+const rawChartRef = ref(null)
+let chartInstance = null
+
+const handleFileChange = (file, files) => {
+  fileList.value = files
+}
+const handleFileRemove = (file, files) => {
+  fileList.value = files
+}
+
+const fetchBatches = async () => {
+  const pid = projectStore.currentProjectId || 1
+  const res = await rawApi.listBatches(pid)
+  batches.value = res.data || []
+  if (batches.value.length > 0) {
+    selectBatch(batches.value[0])
+  } else {
+    selectedBatch.value = null
+    rawRows.value = []
+    renderChart([])
+  }
+}
+
+const selectBatch = async (batch) => {
+  selectedBatch.value = batch
+  const res = await rawApi.listRawData({
+    projectId: projectStore.currentProjectId || 1,
+    batchId: batch.batchId
+  })
+  rawRows.value = res.data || []
+  renderChart(rawRows.value)
+}
+
+const renderChart = (rows) => {
+  nextTick(() => {
+    if (!rawChartRef.value) return
+    if (!chartInstance) {
+      chartInstance = echarts.init(rawChartRef.value)
+    }
+    const xData = rows.map((r) => `${r.dataDate} ${r.timePoint}`)
+    const pData = rows.map((r) => Number(r.activePower))
+    const qData = rows.map((r) => Number(r.reactivePower))
+
+    chartInstance.setOption({
+      tooltip: { trigger: 'axis' },
+      legend: { data: ['总有功功率(W)', '总无功功率(W)'] },
+      grid: { left: '55px', right: '55px', top: '40px', bottom: '35px' },
+      xAxis: {
+        type: 'category',
+        data: xData.map((s) => s.split(' ')[1] || s),
+        boundaryGap: false
+      },
+      yAxis: [
+        { type: 'value', name: '有功功率(W)', splitLine: { lineStyle: { type: 'dashed' } } },
+        { type: 'value', name: '无功功率(W)', splitLine: { show: false } }
+      ],
+      series: [
+        {
+          name: '总有功功率(W)',
+          type: 'line',
+          smooth: true,
+          data: pData,
+          itemStyle: { color: '#409EFF' },
+          areaStyle: { color: 'rgba(64,158,255,0.15)' }
+        },
+        {
+          name: '总无功功率(W)',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          data: qData,
+          itemStyle: { color: '#67C23A' }
+        }
+      ]
+    })
+  })
+}
+
+const submitUpload = async () => {
+  if (fileList.value.length === 0) {
+    ElMessage.warning('请先拖拽或选择要上传的 24 小时负荷曲线文件！')
+    return
+  }
+  uploading.value = true
+  try {
+    const formData = new FormData()
+    formData.append('projectId', projectStore.currentProjectId || 1)
+    fileList.value.forEach((f) => formData.append('files', f.raw))
+    if (uploadForm.value.meterName) formData.append('meterName', uploadForm.value.meterName)
+    if (uploadForm.value.remark) formData.append('remark', uploadForm.value.remark)
+
+    const res = await rawApi.importFiles(formData)
+    ElMessage.success(res.msg || '导入并汇总成功！')
+    fileList.value = []
+    selectedBatch.value = null
+    await fetchBatches()
+    await projectStore.fetchProjects()
+  } finally {
+    uploading.value = false
+  }
+}
+
+const openPasteDialog = () => {
+  pasteForm.value.csvText = `数据日期,采样方式,时间,总有功功率(W),总无功功率(W)
+2026-07-21,表计采样,00:00,0.2105,0.0312
+2026-07-21,表计采样,01:00,0.1984,0.0298
+2026-07-21,表计采样,02:00,0.1850,0.0285
+2026-07-21,表计采样,03:00,0.1812,0.0279
+2026-07-21,表计采样,04:00,0.1920,0.0291
+2026-07-21,表计采样,05:00,0.2055,0.0304
+2026-07-21,表计采样,06:00,0.2340,0.0341
+2026-07-21,表计采样,07:00,0.2890,0.0412
+2026-07-21,表计采样,08:00,0.3840,0.0520
+2026-07-21,表计采样,09:00,0.4520,0.0615
+2026-07-21,表计采样,10:00,0.5120,0.0680
+2026-07-21,表计采样,11:00,0.5340,0.0710
+2026-07-21,表计采样,12:00,0.4680,0.0620
+2026-07-21,表计采样,13:00,0.3950,0.0530
+2026-07-21,表计采样,14:00,0.4120,0.0550
+2026-07-21,表计采样,15:00,0.5460,0.0725
+2026-07-21,表计采样,16:00,0.5890,0.0782
+2026-07-21,表计采样,17:00,0.5620,0.0745
+2026-07-21,表计采样,18:00,0.4430,0.0590
+2026-07-21,表计采样,19:00,0.3760,0.0498
+2026-07-21,表计采样,20:00,0.3420,0.0452
+2026-07-21,表计采样,21:00,0.3150,0.0418
+2026-07-21,表计采样,22:00,0.2680,0.0365
+2026-07-21,表计采样,23:00,0.2310,0.0320`
+  pasteDialogVisible.value = true
+}
+
+const submitPasteCsv = async () => {
+  uploading.value = true
+  try {
+    const res = await rawApi.importText({
+      ...pasteForm.value,
+      projectId: projectStore.currentProjectId || 1
+    })
+    ElMessage.success(res.msg)
+    pasteDialogVisible.value = false
+    selectedBatch.value = null
+    await fetchBatches()
+    await projectStore.fetchProjects()
+  } finally {
+    uploading.value = false
+  }
+}
+
+const loadDemoSecondMeter = async () => {
+  uploading.value = true
+  try {
+    const pid = projectStore.currentProjectId || 1
+    await rawApi.importText({
+      projectId: pid,
+      fileName: '2026-07-21_2号配变表计采样.csv',
+      meterName: '2号配变表计',
+      remark: '演示与1号表计在同一时刻(2026-07-21 00:00~23:00)相加',
+      csvText: `数据日期,采样方式,时间,总有功功率(W),总无功功率(W)
+2026-07-21,表计采样,00:00,0.2105,0.0312
+2026-07-21,表计采样,01:00,0.1984,0.0298
+2026-07-21,表计采样,02:00,0.1850,0.0285
+2026-07-21,表计采样,03:00,0.1812,0.0279
+2026-07-21,表计采样,04:00,0.1920,0.0291
+2026-07-21,表计采样,05:00,0.2055,0.0304
+2026-07-21,表计采样,06:00,0.2340,0.0341
+2026-07-21,表计采样,07:00,0.2890,0.0412
+2026-07-21,表计采样,08:00,0.3840,0.0520
+2026-07-21,表计采样,09:00,0.4520,0.0615
+2026-07-21,表计采样,10:00,0.5120,0.0680
+2026-07-21,表计采样,11:00,0.5340,0.0710
+2026-07-21,表计采样,12:00,0.4680,0.0620
+2026-07-21,表计采样,13:00,0.3950,0.0530
+2026-07-21,表计采样,14:00,0.4120,0.0550
+2026-07-21,表计采样,15:00,0.5460,0.0725
+2026-07-21,表计采样,16:00,0.5890,0.0782
+2026-07-21,表计采样,17:00,0.5620,0.0745
+2026-07-21,表计采样,18:00,0.4430,0.0590
+2026-07-21,表计采样,19:00,0.3760,0.0498
+2026-07-21,表计采样,20:00,0.3420,0.0452
+2026-07-21,表计采样,21:00,0.3150,0.0418
+2026-07-21,表计采样,22:00,0.2680,0.0365
+2026-07-21,表计采样,23:00,0.2310,0.0320`
+    })
+    await rawApi.importText({
+      projectId: pid,
+      fileName: '2026-07-25_周末非工作日采样.csv',
+      meterName: '台区总表',
+      remark: '7月非工作日典型负荷样本',
+      csvText: `数据日期,采样方式,时间,总有功功率(W),总无功功率(W)
+2026-07-25,表计采样,00:00,0.4620,0.0680
+2026-07-25,表计采样,01:00,0.4350,0.0640
+2026-07-25,表计采样,02:00,0.3980,0.0610
+2026-07-25,表计采样,03:00,0.3820,0.0590
+2026-07-25,表计采样,04:00,0.3790,0.0585
+2026-07-25,表计采样,05:00,0.3850,0.0600
+2026-07-25,表计采样,06:00,0.4020,0.0620
+2026-07-25,表计采样,07:00,0.4380,0.0660
+2026-07-25,表计采样,08:00,0.4950,0.0720
+2026-07-25,表计采样,09:00,0.5820,0.0790
+2026-07-25,表计采样,10:00,0.6480,0.0850
+2026-07-25,表计采样,11:00,0.6720,0.0880
+2026-07-25,表计采样,12:00,0.6540,0.0860
+2026-07-25,表计采样,13:00,0.5980,0.0810
+2026-07-25,表计采样,14:00,0.5890,0.0795
+2026-07-25,表计采样,15:00,0.6320,0.0840
+2026-07-25,表计采样,16:00,0.6850,0.0910
+2026-07-25,表计采样,17:00,0.7120,0.0940
+2026-07-25,表计采样,18:00,0.7450,0.0980
+2026-07-25,表计采样,19:00,0.7820,0.1030
+2026-07-25,表计采样,20:00,0.7640,0.1010
+2026-07-25,表计采样,21:00,0.6920,0.0920
+2026-07-25,表计采样,22:00,0.5840,0.0810
+2026-07-25,表计采样,23:00,0.4980,0.0720`
+    })
+    ElMessage.success('已向当前项目成功追加 2026-07-21 第2块电表及 2026-07-25 周末样本，并自动完成同一时刻负荷相加！')
+    selectedBatch.value = null
+    await fetchBatches()
+    await projectStore.fetchProjects()
+  } finally {
+    uploading.value = false
+  }
+}
+
+const handleDeleteBatch = (row) => {
+  ElMessageBox.confirm(`确认删除批次 [${row.fileName}] 并重新计算当前项目总负荷吗？`, '提示', {
+    type: 'warning'
+  }).then(async () => {
+    await rawApi.deleteBatch(row.batchId)
+    ElMessage.success('已删除并重新汇总')
+    selectedBatch.value = null
+    await fetchBatches()
+    await projectStore.fetchProjects()
+  })
+}
+
+watch(
+  () => projectStore.currentProjectId,
+  () => {
+    fetchBatches()
+  }
+)
+
+onMounted(() => {
+  fetchBatches()
+})
+</script>
+
+<style scoped>
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+}
+</style>

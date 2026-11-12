@@ -1,0 +1,256 @@
+<template>
+  <div>
+    <!-- 顶部汇总操作与说明 -->
+    <el-card class="box-card" shadow="never">
+      <div class="agg-toolbar">
+        <div>
+          <h3 style="margin: 0 0 6px 0">
+            【{{ projectStore.currentProject?.projectName || '当前项目' }}】同一时刻多表电力负荷累加总览
+          </h3>
+          <span style="color: #606266; font-size: 13px">
+            仅针对当前项目内上传的所有 24 小时表，按 <code>数据日期 + 时间点 (00:00 ~ 23:00)</code> 将 <strong>总有功功率(W)</strong> 与 <strong>总无功功率(W)</strong> 精确相加。
+          </span>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: center">
+          <el-button type="primary" :loading="loading" @click="handleExecuteAgg">
+            <el-icon><Refresh /></el-icon> 重新计算当前项目同一时刻累加
+          </el-button>
+          <el-button type="success" @click="$router.push('/loadsim/simulation-8760')">
+            下一步：生成该项目 8760 小时模拟数据 <el-icon><ArrowRight /></el-icon>
+          </el-button>
+        </div>
+      </div>
+    </el-card>
+
+    <!-- 多表叠加 vs 累加总负荷对比曲线 -->
+    <el-row :gutter="16">
+      <el-col :span="9">
+        <el-card class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>当前项目已汇总实测日期 ({{ dailySummaries.length }} 天)</span>
+              <el-tag size="small" type="success">点击行切换右侧曲线</el-tag>
+            </div>
+          </template>
+          <el-table
+            :data="dailySummaries"
+            border
+            stripe
+            highlight-current-row
+            size="small"
+            max-height="360"
+            @row-click="handleSelectDate"
+          >
+            <el-table-column prop="dataDate" label="数据日期" width="105" align="center" />
+            <el-table-column prop="dayType" label="日类型" width="85" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.dayType === 'WORKDAY' ? 'primary' : 'warning'" size="small">
+                  {{ row.dayType === 'WORKDAY' ? '工作日' : '非工作日' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="sourceTableCount" label="叠加表数" width="75" align="center">
+              <template #default="{ row }">
+                <el-tag type="info" size="small">{{ row.sourceTableCount }} 表</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="dailyActiveEnergy" label="日累计有功(Wh)" min-width="115" align="right" />
+            <el-table-column prop="peakActivePower" label="最大有功(W)" width="95" align="right" />
+          </el-table>
+        </el-card>
+      </el-col>
+
+      <el-col :span="15">
+        <el-card class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>
+                <el-icon><Histogram /></el-icon>
+                同一时刻各分表负荷 vs 累加总用电负荷对比图
+                <el-tag v-if="selectedDate" type="primary" size="small" style="margin-left: 8px">
+                  {{ selectedDate }} (共 {{ subTables.length }} 份分表相加)
+                </el-tag>
+              </span>
+            </div>
+          </template>
+          <div ref="aggChartRef" style="width: 100%; height: 340px"></div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <!-- 选中日期的 24 小时同一时刻累加明细表 -->
+    <el-card class="box-card" shadow="never">
+      <template #header>
+        <div class="card-header">
+          <span>{{ selectedDate || '' }} 同一时刻累加结果明细表 (标准 5 列数据预览)</span>
+          <el-tag type="primary" size="small">共 {{ aggregatedRows.length }} 小时</el-tag>
+        </div>
+      </template>
+      <el-table :data="aggregatedRows" border stripe size="small" max-height="420">
+        <el-table-column prop="dataDate" label="数据日期" width="130" align="center" />
+        <el-table-column prop="sampleMode" label="采样方式" width="130" align="center" />
+        <el-table-column prop="timePoint" label="时间" width="110" align="center" />
+        <el-table-column prop="totalActivePower" label="总有功功率(W)" min-width="180" align="right">
+          <template #default="{ row }">
+            <span style="font-weight: 700; color: #409EFF">{{ Number(row.totalActivePower).toFixed(4) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="totalReactivePower" label="总无功功率(W)" min-width="180" align="right">
+          <template #default="{ row }">
+            <span :style="{ fontWeight: 700, color: Number(row.totalReactivePower) < 0 ? '#F56C6C' : '#67C23A' }">
+              {{ Number(row.totalReactivePower).toFixed(4) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="sourceTableCount" label="参与相加表数" width="130" align="center">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.sourceTableCount > 1 ? 'success' : 'info'">
+              {{ row.sourceTableCount }} 张表相加
+            </el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+  </div>
+</template>
+
+<script setup>
+import { ref, watch, onMounted, nextTick } from 'vue'
+import * as echarts from 'echarts'
+import { ElMessage } from 'element-plus'
+import { aggApi } from '@/api/loadsim'
+import { useProjectStore } from '@/store/projectStore'
+
+const projectStore = useProjectStore()
+const loading = ref(false)
+const dailySummaries = ref([])
+const selectedDate = ref(null)
+const aggregatedRows = ref([])
+const subTables = ref([])
+
+const aggChartRef = ref(null)
+let aggChart = null
+
+const fetchOverview = async (dateStr) => {
+  loading.value = true
+  try {
+    const pid = projectStore.currentProjectId || 1
+    const res = await aggApi.getOverview(pid, dateStr)
+    const data = res.data || {}
+    dailySummaries.value = data.dailySummaries || []
+    selectedDate.value = data.selectedDate
+    aggregatedRows.value = data.selectedDateAggregated || []
+    subTables.value = data.selectedDateSubTables || []
+    renderComparisonChart()
+  } finally {
+    loading.value = false
+  }
+}
+
+const handleSelectDate = (row) => {
+  fetchOverview(row.dataDate)
+}
+
+const handleExecuteAgg = async () => {
+  loading.value = true
+  try {
+    const pid = projectStore.currentProjectId || 1
+    const res = await aggApi.execute(pid)
+    ElMessage.success(res.msg)
+    await fetchOverview(selectedDate.value)
+  } finally {
+    loading.value = false
+  }
+}
+
+const renderComparisonChart = () => {
+  nextTick(() => {
+    if (!aggChartRef.value) return
+    if (!aggChart) {
+      aggChart = echarts.init(aggChartRef.value)
+    }
+    const hours = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`)
+    const totalActive = new Array(24).fill(0)
+    const totalReactive = new Array(24).fill(0)
+
+    aggregatedRows.value.forEach((r) => {
+      totalActive[r.hourIndex] = Number(r.totalActivePower)
+      totalReactive[r.hourIndex] = Number(r.totalReactivePower)
+    })
+
+    const series = [
+      {
+        name: '累加总有功功率(W)',
+        type: 'line',
+        smooth: true,
+        lineStyle: { width: 3, color: '#409EFF' },
+        itemStyle: { color: '#409EFF' },
+        areaStyle: { color: 'rgba(64,158,255,0.16)' },
+        data: totalActive
+      },
+      {
+        name: '累加总无功功率(W)',
+        type: 'line',
+        smooth: true,
+        lineStyle: { width: 2, type: 'dashed', color: '#67C23A' },
+        itemStyle: { color: '#67C23A' },
+        data: totalReactive
+      }
+    ]
+
+    subTables.value.forEach((sub) => {
+      const subP = new Array(24).fill(0)
+      ;(sub.records || []).forEach((r) => {
+        subP[r.hourIndex] = Number(r.activePower)
+      })
+      series.push({
+        name: `分表: ${sub.name}`,
+        type: 'bar',
+        stack: 'subMeters',
+        barMaxWidth: 18,
+        itemStyle: { opacity: 0.65 },
+        data: subP
+      })
+    })
+
+    aggChart.setOption(
+      {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0 },
+        grid: { left: '55px', right: '35px', top: '42px', bottom: '30px' },
+        xAxis: { type: 'category', data: hours },
+        yAxis: { type: 'value', name: '功率 (W)' },
+        series
+      },
+      true
+    )
+  })
+}
+
+watch(
+  () => projectStore.currentProjectId,
+  () => {
+    fetchOverview(null)
+  }
+)
+
+onMounted(() => {
+  fetchOverview()
+})
+</script>
+
+<style scoped>
+.agg-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+}
+</style>

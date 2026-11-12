@@ -1,0 +1,69 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: ruoyi-loadsim-backend
+  profiles:
+    # 默认启用 mysql 配置；若本地无 MySQL 可切换为 h2 内存兼容模式 (--spring.profiles.active=h2)
+    active: ${SPRING_PROFILES_ACTIVE:mysql}
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 200MB
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+---
+# ====================================================================
+# 若依安全与 JWT Token 配置
+# ====================================================================
+token:
+  header: Authorization
+  # 生产环境建议通过环境变量 JWT_SECRET 覆盖为 64 位以上随机密钥
+  secret: ${JWT_SECRET:RuoYiLoadSim2026SecureSecretKeyForJWTHmacSha256Authentication!@#}
+  expireMinutes: 480
+  maxRetryCount: 5
+  lockMinutes: 10
+
+# ====================================================================
+# MySQL 生产/Linux 部署环境配置 (默认激活)
+# ====================================================================
+spring:
+  config:
+    activate:
+      on-profile: mysql
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DB:ry_loadsim}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=GMT%2B8&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASS:root}
+
+---
+# ====================================================================
+# H2 (MySQL兼容模式) 零外部依赖演示与自动化测试配置
+# ====================================================================
+spring:
+  config:
+    activate:
+      on-profile: h2
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:mem:ry_loadsim;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false
+    username: sa
+    password:
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema-h2.sql
+      continue-on-error: false

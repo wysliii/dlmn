@@ -1,0 +1,58 @@
+package com.ruoyi.security;
+
+import com.ruoyi.system.domain.SysUser;
+import com.ruoyi.system.service.SysUserService;
+import io.jsonwebtoken.Claims;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import javax.servlet.FilterChain;
+import javax.servlet.ServletException;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import java.io.IOException;
+
+/**
+ * JWT 请求认证过滤器：校验所有受保护 API 请求的 Token 合法性与用户状态
+ */
+@Component
+public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private final JwtTokenService tokenService;
+    private final SysUserService userService;
+
+    public JwtAuthenticationFilter(JwtTokenService tokenService, SysUserService userService) {
+        this.tokenService = tokenService;
+        this.userService = userService;
+    }
+
+    @Override
+    protected void doFilterInternal(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain) throws ServletException, IOException {
+
+        String token = tokenService.extractToken(request);
+        if (token != null && !token.isEmpty() && SecurityContextHolder.getContext().getAuthentication() == null) {
+            try {
+                Claims claims = tokenService.parseToken(token);
+                String username = claims.getSubject();
+                if (username != null) {
+                    LoginUser loginUser = userService.loadLoginUserByUsername(username);
+                    if (loginUser != null && loginUser.isEnabled()) {
+                        UsernamePasswordAuthenticationToken authToken =
+                                new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
+                        authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                        SecurityContextHolder.getContext().setAuthentication(authToken);
+                    }
+                }
+            } catch (Exception ignored) {
+                // Token 过期、签名篡改或格式非法时保持未认证状态，由 SecurityEntryPoint 返回 401
+            }
+        }
+        filterChain.doFilter(request, response);
+    }
+}

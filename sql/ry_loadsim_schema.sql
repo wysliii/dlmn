@@ -1,0 +1,246 @@
+-- ============================================================================
+-- 基于 RuoYi-Vue3 的多项目电力负荷汇聚与 8760 小时高级时序模拟系统数据库脚本
+-- Database: ry_loadsim (MySQL 8.0+)
+-- ============================================================================
+
+CREATE DATABASE IF NOT EXISTS `ry_loadsim` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+USE `ry_loadsim`;
+
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- ----------------------------
+-- 0. 电力负荷模拟项目主表 (load_project)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_project`;
+CREATE TABLE `load_project` (
+  `project_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '项目ID',
+  `project_code` VARCHAR(64) NOT NULL COMMENT '项目编码',
+  `project_name` VARCHAR(128) NOT NULL COMMENT '项目名称',
+  `region_name` VARCHAR(128) DEFAULT '默认区域' COMMENT '所属园区/台区/地区',
+  `voltage_level` VARCHAR(32) DEFAULT '10kV' COMMENT '电压等级 (如 0.4kV / 10kV / 35kV / 110kV)',
+  `default_year` INT NOT NULL DEFAULT 2026 COMMENT '默认模拟年份',
+  `remark` VARCHAR(500) DEFAULT NULL COMMENT '项目说明',
+  `create_by` VARCHAR(64) DEFAULT 'admin' COMMENT '创建人',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`project_id`),
+  UNIQUE KEY `uk_project_code` (`project_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='电力负荷模拟项目表';
+
+-- ----------------------------
+-- 1. 原始负荷导入批次表 (load_import_batch)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_import_batch`;
+CREATE TABLE `load_import_batch` (
+  `batch_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '导入批次ID',
+  `project_id` BIGINT NOT NULL DEFAULT 1 COMMENT '所属项目ID',
+  `batch_no` VARCHAR(64) NOT NULL COMMENT '批次流水号',
+  `file_name` VARCHAR(255) NOT NULL COMMENT '原始文件名',
+  `meter_name` VARCHAR(128) DEFAULT '默认表计' COMMENT '表计/台区标识',
+  `record_count` INT NOT NULL DEFAULT 0 COMMENT '导入记录条数',
+  `date_range` VARCHAR(128) DEFAULT NULL COMMENT '涵盖日期范围',
+  `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
+  `create_by` VARCHAR(64) DEFAULT 'admin' COMMENT '创建者',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '导入时间',
+  PRIMARY KEY (`batch_id`),
+  KEY `idx_project_id` (`project_id`),
+  KEY `idx_batch_no` (`batch_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='原始负荷曲线导入批次表';
+
+-- ----------------------------
+-- 2. 原始24小时电力负荷采样明细表 (load_raw_data)
+-- 对应表头: 数据日期,采样方式,时间,总有功功率(W),总无功功率(W)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_raw_data`;
+CREATE TABLE `load_raw_data` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `project_id` BIGINT NOT NULL DEFAULT 1 COMMENT '所属项目ID',
+  `batch_id` BIGINT NOT NULL COMMENT '所属导入批次ID',
+  `source_file` VARCHAR(255) DEFAULT NULL COMMENT '来源文件名/表计名称',
+  `data_date` DATE NOT NULL COMMENT '数据日期 (如 2026-07-21)',
+  `sample_mode` VARCHAR(64) NOT NULL DEFAULT '表计采样' COMMENT '采样方式',
+  `time_point` CHAR(5) NOT NULL COMMENT '时间点 (00:00 ~ 23:00)',
+  `hour_index` TINYINT NOT NULL COMMENT '小时序号 (0 ~ 23)',
+  `active_power` DECIMAL(16, 6) NOT NULL COMMENT '总有功功率(W)',
+  `reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '总无功功率(W)',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_proj_date_hour` (`project_id`, `data_date`, `hour_index`),
+  KEY `idx_batch_id` (`batch_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='原始24小时电力负荷采样明细表';
+
+-- ----------------------------
+-- 3. 同一时刻累加总负荷表 (load_aggregated_data)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_aggregated_data`;
+CREATE TABLE `load_aggregated_data` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `project_id` BIGINT NOT NULL DEFAULT 1 COMMENT '所属项目ID',
+  `data_date` DATE NOT NULL COMMENT '数据日期',
+  `sample_mode` VARCHAR(64) NOT NULL DEFAULT '表计采样' COMMENT '采样方式',
+  `time_point` CHAR(5) NOT NULL COMMENT '时间点 (00:00 ~ 23:00)',
+  `hour_index` TINYINT NOT NULL COMMENT '小时序号 (0 ~ 23)',
+  `total_active_power` DECIMAL(16, 6) NOT NULL COMMENT '同一时刻累加总有功功率(W)',
+  `total_reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '同一时刻累加总无功功率(W)',
+  `source_table_count` INT NOT NULL DEFAULT 1 COMMENT '参与相加的表/批次数量',
+  `is_complete_day` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '当日是否包含完整24小时(1是 0否)',
+  `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_proj_date_hour` (`project_id`, `data_date`, `hour_index`),
+  KEY `idx_proj_date` (`project_id`, `data_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='同一时刻累加总用电负荷表';
+
+-- ----------------------------
+-- 4. 8760小时模拟任务记录表 (load_sim_task)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_sim_task`;
+CREATE TABLE `load_sim_task` (
+  `task_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '模拟任务ID',
+  `project_id` BIGINT NOT NULL DEFAULT 1 COMMENT '所属项目ID',
+  `task_name` VARCHAR(128) NOT NULL COMMENT '任务名称',
+  `sim_year` INT NOT NULL COMMENT '模拟目标年份 (如 2026)',
+  `algorithm_code` VARCHAR(64) NOT NULL DEFAULT 'STL_FOURIER_AR' COMMENT '算法模型: STL_FOURIER_AR / IDW_WEIGHTED / NEAREST_COPY',
+  `neighbor_k` INT NOT NULL DEFAULT 3 COMMENT '同月同类型相近参考天数K',
+  `ar_rho` DECIMAL(6, 3) NOT NULL DEFAULT 0.550 COMMENT '跨日边界AR(1)平滑衰减系数',
+  `noise_sigma` DECIMAL(6, 4) NOT NULL DEFAULT 0.0000 COMMENT '随机扰动强度(0表示确定性输出)',
+  `known_days_count` INT NOT NULL DEFAULT 0 COMMENT '实测已有负荷天数',
+  `simulated_days_count` INT NOT NULL DEFAULT 0 COMMENT '模拟填充天数',
+  `total_hours` INT NOT NULL DEFAULT 8760 COMMENT '生成总小时数(8760)',
+  `total_active_energy` DECIMAL(20, 6) DEFAULT 0 COMMENT '全年累计总有功电量(Wh)',
+  `peak_active_power` DECIMAL(16, 6) DEFAULT 0 COMMENT '全年最高有功负荷(W)',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '生成时间',
+  PRIMARY KEY (`task_id`),
+  KEY `idx_proj_year` (`project_id`, `sim_year`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='8760小时负荷模拟任务主表';
+
+-- ----------------------------
+-- 5. 8760小时全年模拟负荷结果表 (load_simulated_8760)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_simulated_8760`;
+CREATE TABLE `load_simulated_8760` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `project_id` BIGINT NOT NULL DEFAULT 1 COMMENT '所属项目ID',
+  `sim_task_id` BIGINT NOT NULL COMMENT '所属模拟任务ID',
+  `sim_year` INT NOT NULL COMMENT '模拟年份 (如 2026)',
+  `hour_of_year` INT NOT NULL COMMENT '全年小时序号 (1 ~ 8760)',
+  `data_date` DATE NOT NULL COMMENT '数据日期',
+  `month_num` TINYINT NOT NULL COMMENT '月份 (1 ~ 12)',
+  `day_type` VARCHAR(20) NOT NULL COMMENT '日期类型: WORKDAY-工作日, NON_WORKDAY-非工作日',
+  `sample_mode` VARCHAR(64) NOT NULL COMMENT '采样方式 (表计采样)',
+  `time_point` CHAR(5) NOT NULL COMMENT '时间点 (00:00 ~ 23:00)',
+  `hour_index` TINYINT NOT NULL COMMENT '小时序号 (0 ~ 23)',
+  `active_power` DECIMAL(16, 6) NOT NULL COMMENT '总有功功率(W)',
+  `reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '总无功功率(W)',
+  `data_source_type` VARCHAR(32) NOT NULL COMMENT '来源分类: ORIGINAL / SAME_MONTH_SIM / ADJACENT_MONTH_FALLBACK',
+  `ref_dates` VARCHAR(500) DEFAULT NULL COMMENT '参考相近有负荷日期及权重明细',
+  `algorithm_used` VARCHAR(64) DEFAULT NULL COMMENT '使用的具体填充算法标识',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_task_date_hour` (`sim_task_id`, `data_date`, `hour_index`),
+  KEY `idx_proj_task_hoy` (`project_id`, `sim_task_id`, `hour_of_year`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='8760小时全年电力负荷总表';
+
+-- ----------------------------
+-- 6. 工作日/非工作日节假日日历表 (sys_load_calendar)
+-- ----------------------------
+DROP TABLE IF EXISTS `sys_load_calendar`;
+CREATE TABLE `sys_load_calendar` (
+  `cal_date` DATE NOT NULL COMMENT '日期',
+  `cal_year` INT NOT NULL COMMENT '年份',
+  `cal_month` TINYINT NOT NULL COMMENT '月份 (1~12)',
+  `day_of_week` TINYINT NOT NULL COMMENT '星期几 (1=周一 ... 7=周日)',
+  `day_type` VARCHAR(20) NOT NULL COMMENT 'WORKDAY-工作日, NON_WORKDAY-非工作日(含周末与法定节假日)',
+  `holiday_name` VARCHAR(64) DEFAULT NULL COMMENT '节假日或调休说明',
+  `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`cal_date`),
+  KEY `idx_year_month_type` (`cal_year`, `cal_month`, `day_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='电力负荷工作日/非工作日历配置表';
+
+-- ----------------------------
+-- 7. 若依系统菜单注册 SQL
+-- ----------------------------
+DROP TABLE IF EXISTS `sys_menu`;
+CREATE TABLE IF NOT EXISTS `sys_menu` (
+  `menu_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '菜单ID',
+  `menu_name` VARCHAR(50) NOT NULL COMMENT '菜单名称',
+  `parent_id` BIGINT DEFAULT 0 COMMENT '父菜单ID',
+  `order_num` INT DEFAULT 0 COMMENT '显示顺序',
+  `path` VARCHAR(200) DEFAULT '' COMMENT '路由地址',
+  `component` VARCHAR(255) DEFAULT NULL COMMENT '组件路径',
+  `menu_type` CHAR(1) DEFAULT '' COMMENT '菜单类型（M目录 C菜单 F按钮）',
+  `visible` CHAR(1) DEFAULT '0' COMMENT '菜单状态（0显示 1隐藏）',
+  `status` CHAR(1) DEFAULT '0' COMMENT '菜单状态（0正常 1停用）',
+  `perms` VARCHAR(100) DEFAULT NULL COMMENT '权限标识',
+  `icon` VARCHAR(100) DEFAULT '#' COMMENT '菜单图标',
+  `remark` VARCHAR(500) DEFAULT '' COMMENT '备注',
+  PRIMARY KEY (`menu_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='若依菜单权限表';
+
+INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`, `component`, `menu_type`, `visible`, `status`, `perms`, `icon`, `remark`) VALUES
+(100, '系统管理', 0, 2, '/system', NULL, 'M', '0', '0', '', 'Setting', '系统用户、角色与菜单权限管理'),
+(101, '用户管理', 100, 1, '/system/user', 'system/UserManageView', 'C', '0', '0', 'system:user:list', 'User', '用户账号与角色分配'),
+(102, '角色管理', 100, 2, '/system/role', 'system/RoleManageView', 'C', '0', '0', 'system:role:list', 'UserFilled', '角色创建与菜单权限树分配'),
+(103, '菜单管理', 100, 3, '/system/menu', 'system/MenuManageView', 'C', '0', '0', 'system:menu:list', 'Menu', '系统菜单与按钮权限标识配置'),
+(1011, '用户新增', 101, 1, '', '', 'F', '0', '0', 'system:user:add', '#', ''),
+(1012, '用户修改', 101, 2, '', '', 'F', '0', '0', 'system:user:edit', '#', ''),
+(1013, '用户删除', 101, 3, '', '', 'F', '0', '0', 'system:user:remove', '#', ''),
+(1021, '角色新增/修改', 102, 1, '', '', 'F', '0', '0', 'system:role:edit', '#', ''),
+(1031, '菜单新增/修改', 103, 1, '', '', 'F', '0', '0', 'system:menu:edit', '#', ''),
+(2000, '电力负荷模拟中心', 0, 1, '/loadsim', NULL, 'M', '0', '0', '', 'DataLine', '电力负荷聚合与8760小时模拟目录'),
+(2001, '负荷项目管理', 2000, 1, '/loadsim/project-manage', 'loadsim/ProjectManageView', 'C', '0', '0', 'loadsim:project:list', 'FolderOpened', '多项目创建与切换管理'),
+(20011, '项目新增', 2001, 1, '', '', 'F', '0', '0', 'loadsim:project:add', '#', ''),
+(20012, '项目修改', 2001, 2, '', '', 'F', '0', '0', 'loadsim:project:edit', '#', ''),
+(20013, '项目删除', 2001, 3, '', '', 'F', '0', '0', 'loadsim:project:remove', '#', ''),
+(2002, '原始负荷导入管理', 2000, 2, '/loadsim/raw-import', 'loadsim/RawImportView', 'C', '0', '0', 'loadsim:raw:list', 'Upload', '按项目导入多表24小时负荷'),
+(20021, '原始负荷导入', 2002, 1, '', '', 'F', '0', '0', 'loadsim:raw:import', '#', ''),
+(20022, '原始批次删除', 2002, 2, '', '', 'F', '0', '0', 'loadsim:raw:remove', '#', ''),
+(2003, '同一时刻负荷累加', 2000, 3, '/loadsim/aggregation', 'loadsim/AggregationView', 'C', '0', '0', 'loadsim:agg:list', 'Histogram', '按项目同一时刻有功/无功累加汇总'),
+(20031, '执行同一时刻累加', 2003, 1, '', '', 'F', '0', '0', 'loadsim:agg:exec', '#', ''),
+(2004, '8760小时时序模拟', 2000, 4, '/loadsim/simulation-8760', 'loadsim/Simulation8760View', 'C', '0', '0', 'loadsim:sim:list', 'TrendCharts', '按项目全年8760小时模拟与标准5列导出'),
+(20041, '执行8760模拟', 2004, 1, '', '', 'F', '0', '0', 'loadsim:sim:exec', '#', ''),
+(20042, '导出8760负荷表', 2004, 2, '', '', 'F', '0', '0', 'loadsim:sim:export', '#', ''),
+(2005, '工作日历与节假日', 2000, 5, '/loadsim/calendar-config', 'loadsim/CalendarConfigView', 'C', '0', '0', 'loadsim:calendar:list', 'Calendar', '工作日/非工作日历维护'),
+(20051, '修改工作日历', 2005, 1, '', '', 'F', '0', '0', 'loadsim:calendar:edit', '#', '');
+
+-- ----------------------------
+-- 8. 蒙科能碳系统用户表 (sys_user)、角色表 (sys_role) 与菜单关联表
+-- ----------------------------
+DROP TABLE IF EXISTS `sys_user`;
+CREATE TABLE `sys_user` (
+  `user_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '用户ID',
+  `username` VARCHAR(64) NOT NULL COMMENT '登录账号',
+  `nick_name` VARCHAR(64) NOT NULL COMMENT '用户昵称',
+  `password` VARCHAR(200) NOT NULL COMMENT 'BCrypt加密密码',
+  `status` CHAR(1) NOT NULL DEFAULT '0' COMMENT '账号状态 (0正常 1停用)',
+  `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`user_id`),
+  UNIQUE KEY `uk_username` (`username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统用户信息表';
+
+DROP TABLE IF EXISTS `sys_role`;
+CREATE TABLE `sys_role` (
+  `role_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '角色ID',
+  `role_key` VARCHAR(64) NOT NULL COMMENT '角色权限字符串 (admin / operator / viewer)',
+  `role_name` VARCHAR(64) NOT NULL COMMENT '角色名称',
+  `permissions` VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '权限标识缓存',
+  `status` CHAR(1) NOT NULL DEFAULT '0' COMMENT '状态 (0正常 1停用)',
+  `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`role_id`),
+  UNIQUE KEY `uk_role_key` (`role_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统角色权限表';
+
+DROP TABLE IF EXISTS `sys_user_role`;
+CREATE TABLE `sys_user_role` (
+  `user_id` BIGINT NOT NULL COMMENT '用户ID',
+  `role_id` BIGINT NOT NULL COMMENT '角色ID',
+  PRIMARY KEY (`user_id`, `role_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户与角色关联表';
+
+DROP TABLE IF EXISTS `sys_role_menu`;
+CREATE TABLE `sys_role_menu` (
+  `role_id` BIGINT NOT NULL COMMENT '角色ID',
+  `menu_id` BIGINT NOT NULL COMMENT '菜单ID',
+  PRIMARY KEY (`role_id`, `menu_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色与菜单权限关联表';
+
+SET FOREIGN_KEY_CHECKS = 1;

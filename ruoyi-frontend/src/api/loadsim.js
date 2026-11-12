@@ -1,0 +1,151 @@
+import axios from 'axios'
+import { ElMessage } from 'element-plus'
+import router from '@/router'
+
+const TOKEN_KEY = 'ry_loadsim_token'
+
+const http = axios.create({
+  baseURL: '/api',
+  timeout: 60000
+})
+
+// 请求拦截器：自动注入 JWT Token
+http.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem(TOKEN_KEY)
+    if (token) {
+      config.headers['Authorization'] = `Bearer ${token}`
+    }
+    return config
+  },
+  (error) => Promise.reject(error)
+)
+
+// 响应拦截器：统一处理 401 未登录 / 403 无权限 / 业务异常
+http.interceptors.response.use(
+  (response) => {
+    if (response.config.responseType === 'blob') {
+      return response
+    }
+    const res = response.data
+    if (res && typeof res.code !== 'undefined' && res.code !== 200) {
+      if (res.code === 401) {
+        localStorage.removeItem(TOKEN_KEY)
+        localStorage.removeItem('ry_loadsim_user')
+        ElMessage.error(res.msg || '登录已过期，请重新登录！')
+        router.push('/login')
+      } else {
+        ElMessage.error(res.msg || '请求处理失败')
+      }
+      return Promise.reject(new Error(res.msg || 'Error'))
+    }
+    return res
+  },
+  (error) => {
+    const status = error.response?.status
+    if (status === 401) {
+      localStorage.removeItem(TOKEN_KEY)
+      localStorage.removeItem('ry_loadsim_user')
+      ElMessage.error(error.response?.data?.msg || '未登录或登录已过期，请重新登录！')
+      if (router.currentRoute.value.path !== '/login') {
+        router.push('/login')
+      }
+    } else if (status === 403) {
+      ElMessage.error(error.response?.data?.msg || '权限不足，无法执行该操作！')
+    } else {
+      ElMessage.error(error.response?.data?.msg || error.message || '网络请求异常')
+    }
+    return Promise.reject(error)
+  }
+)
+
+export const authApi = {
+  login: (data) => http.post('/auth/login', data),
+  getInfo: () => http.get('/auth/getInfo'),
+  updatePwd: (data) => http.put('/auth/updatePwd', data),
+  logout: () => http.post('/auth/logout')
+}
+
+export const userApi = {
+  listRoles: () => http.get('/system/role/list'),
+  saveRole: (data) => http.post('/system/role/save', data),
+  deleteRole: (roleId) => http.delete(`/system/role/${roleId}`),
+  getMenuTree: () => http.get('/system/menu/tree'),
+  listMenus: () => http.get('/system/menu/list'),
+  saveMenu: (data) => http.post('/system/menu/save', data),
+  deleteMenu: (menuId) => http.delete(`/system/menu/${menuId}`),
+  listUsers: () => http.get('/system/user/list'),
+  createUser: (data) => http.post('/system/user/create', data),
+  updateUser: (data) => http.put('/system/user/update', data),
+  resetPwd: (data) => http.put('/system/user/resetPwd', data),
+  deleteUser: (userId) => http.delete(`/system/user/${userId}`)
+}
+
+export const projectApi = {
+  list: () => http.get('/loadsim/project/list'),
+  get: (projectId) => http.get(`/loadsim/project/${projectId}`),
+  create: (data) => http.post('/loadsim/project/create', data),
+  update: (data) => http.put('/loadsim/project/update', data),
+  delete: (projectId) => http.delete(`/loadsim/project/${projectId}`)
+}
+
+export const rawApi = {
+  listBatches: (projectId) => http.get('/loadsim/raw/batches', { params: { projectId } }),
+  listRawData: (params) => http.get('/loadsim/raw/list', { params }),
+  importFiles: (formData) =>
+    http.post('/loadsim/raw/import', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }),
+  importText: (data) => http.post('/loadsim/raw/import-text', data),
+  deleteBatch: (batchId) => http.delete(`/loadsim/raw/batch/${batchId}`)
+}
+
+export const aggApi = {
+  execute: (projectId) => http.post(`/loadsim/aggregation/execute?projectId=${projectId}`),
+  getOverview: (projectId, dataDate) =>
+    http.get('/loadsim/aggregation/overview', { params: { projectId, dataDate } })
+}
+
+const triggerBlobDownload = (response, fallbackName) => {
+  const disposition = response.headers['content-disposition'] || ''
+  let filename = fallbackName
+  const match = disposition.match(/filename\*=UTF-8''(.+)/i)
+  if (match && match[1]) {
+    filename = decodeURIComponent(match[1])
+  }
+  const url = window.URL.createObjectURL(new Blob([response.data]))
+  const link = document.createElement('a')
+  link.href = url
+  link.setAttribute('download', filename)
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  window.URL.revokeObjectURL(url)
+}
+
+export const simApi = {
+  generate8760: (data) => http.post('/loadsim/simulate/generate8760', data),
+  listTasks: (projectId) => http.get('/loadsim/simulate/tasks', { params: { projectId } }),
+  queryPage: (params) => http.get('/loadsim/simulate/page', { params }),
+  getAnalytics: (params) => http.get('/loadsim/simulate/analytics', { params }),
+  downloadExportCsv: async (projectId, taskId, includeMeta = false) => {
+    const res = await http.get('/loadsim/simulate/export/csv', {
+      params: { projectId, taskId, includeMeta },
+      responseType: 'blob'
+    })
+    triggerBlobDownload(res, '8760小时负荷表.csv')
+  },
+  downloadExportExcel: async (projectId, taskId, includeMeta = false) => {
+    const res = await http.get('/loadsim/simulate/export/excel', {
+      params: { projectId, taskId, includeMeta },
+      responseType: 'blob'
+    })
+    triggerBlobDownload(res, '8760小时负荷表.xlsx')
+  }
+}
+
+export const calendarApi = {
+  list: (year, month) => http.get('/loadsim/calendar/list', { params: { year, month } }),
+  update: (data) => http.post('/loadsim/calendar/update', data),
+  reset: (year) => http.post(`/loadsim/calendar/reset?year=${year}`)
+}
