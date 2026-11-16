@@ -12,6 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.*;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -44,6 +45,19 @@ public class LoadRawImportService {
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> importFiles(Long projectId, MultipartFile[] files, String meterNamePrefix, String remark) throws IOException {
+        return importFiles(projectId, files, meterNamePrefix, null, remark);
+    }
+
+    /**
+     * 批量上传多个 24 小时负荷曲线文件到指定项目（支持指定表计编码，自动将15分钟/30分钟等子小时采样平均归并到小时）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> importFiles(Long projectId, MultipartFile[] files, String meterNamePrefix, String meterCodeParam, String remark) throws IOException {
+        return importFiles(projectId, files, meterNamePrefix, meterCodeParam, remark, false);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> importFiles(Long projectId, MultipartFile[] files, String meterNamePrefix, String meterCodeParam, String remark, boolean treatFilesAsDistinctMeters) throws IOException {
         Long pid = projectId != null ? projectId : 1L;
         if (files == null || files.length == 0) {
             throw new IllegalArgumentException("请选择至少一个 CSV 或 Excel 负荷曲线文件！");
@@ -59,8 +73,20 @@ public class LoadRawImportService {
             }
             String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : ("load_curve_" + (i + 1) + ".csv");
             String meterName = (meterNamePrefix != null && !meterNamePrefix.trim().isEmpty())
-                    ? (files.length > 1 ? meterNamePrefix.trim() + "-" + (i + 1) : meterNamePrefix.trim())
+                    ? (files.length > 1 && (meterCodeParam == null || meterCodeParam.trim().isEmpty())
+                        ? meterNamePrefix.trim() + "-" + (i + 1) : meterNamePrefix.trim())
                     : extractMeterName(originalName);
+            String resolvedMeterCode;
+            if (treatFilesAsDistinctMeters && (meterCodeParam == null || meterCodeParam.trim().isEmpty())) {
+                if (meterNamePrefix != null && !meterNamePrefix.trim().isEmpty()) {
+                    resolvedMeterCode = meterName;
+                } else {
+                    String stem = extractMeterName(originalName).trim();
+                    resolvedMeterCode = stem.isEmpty() ? ("METER_" + (i + 1)) : (stem + "_#" + (i + 1));
+                }
+            } else {
+                resolvedMeterCode = resolveMeterCode(meterCodeParam, meterNamePrefix, originalName);
+            }
 
             List<LoadRawData> parsedRows;
             String lower = originalName.toLowerCase();
@@ -74,9 +100,9 @@ public class LoadRawImportService {
                 throw new IllegalArgumentException("文件 [" + originalName + "] 未解析到有效负荷记录，请检查表头格式是否为：数据日期,采样方式,时间,总有功功率(W),总无功功率(W)");
             }
 
-            LoadImportBatch batch = saveBatchAndRows(pid, originalName, meterName, remark, parsedRows);
+            LoadImportBatch batch = saveBatchAndRows(pid, originalName, resolvedMeterCode, meterName, remark, parsedRows);
             importedBatches.add(batch);
-            totalRecords += parsedRows.size();
+            totalRecords += batch.getRecordCount();
         }
 
         // 导入完成后自动执行【当前项目同一时刻数据相加】
@@ -96,43 +122,64 @@ public class LoadRawImportService {
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> importCsvText(Long projectId, String csvText, String fileName, String meterName, String remark) {
+        return importCsvText(projectId, csvText, fileName, meterName, null, remark);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> importCsvText(Long projectId, String csvText, String fileName, String meterName, String meterCodeParam, String remark) {
         Long pid = projectId != null ? projectId : 1L;
         if (csvText == null || csvText.trim().isEmpty()) {
             throw new IllegalArgumentException("粘贴的 CSV 文本内容不能为空！");
         }
         String name = (fileName != null && !fileName.trim().isEmpty()) ? fileName.trim() : "手动粘贴负荷表.csv";
         String meter = (meterName != null && !meterName.trim().isEmpty()) ? meterName.trim() : extractMeterName(name);
+        String resolvedMeterCode = resolveMeterCode(meterCodeParam, meterName, name);
 
         List<LoadRawData> parsedRows = parseCsvLines(Arrays.asList(csvText.split("\\r?\\n")), name);
         if (parsedRows.isEmpty()) {
             throw new IllegalArgumentException("未从文本中解析到有效负荷数据，请确认格式为：数据日期,采样方式,时间,总有功功率(W),总无功功率(W)");
         }
 
-        LoadImportBatch batch = saveBatchAndRows(pid, name, meter, remark, parsedRows);
+        LoadImportBatch batch = saveBatchAndRows(pid, name, resolvedMeterCode, meter, remark, parsedRows);
         Map<String, Object> aggResult = aggregationService.aggregateProjectSameTimePoints(pid);
 
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("projectId", pid);
         res.put("batch", batch);
-        res.put("importedRecordCount", parsedRows.size());
+        res.put("importedRecordCount", batch.getRecordCount());
         res.put("aggregationSummary", aggResult);
         return res;
     }
 
     @Transactional(rollbackFor = Exception.class)
     public LoadImportBatch saveBatchAndRows(Long projectId, String fileName, String meterName, String remark, List<LoadRawData> rows) {
+        return saveBatchAndRows(projectId, fileName, resolveMeterCode(null, meterName, fileName), meterName, remark, rows);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public LoadImportBatch saveBatchAndRows(Long projectId, String fileName, String meterCode, String meterName, String remark, List<LoadRawData> rawRows) {
         Long pid = projectId != null ? projectId : 1L;
+        List<LoadRawData> rows = normalizeHourlySamples(rawRows);
+        int maxSampleCount = rows.stream()
+                .mapToInt(r -> r.getSampleCount() != null ? r.getSampleCount() : 1)
+                .max().orElse(1);
+        int granularityMin = maxSampleCount >= 4 ? 15 : (maxSampleCount == 2 ? 30 : 60);
+
         LocalDate minDate = rows.stream().map(LoadRawData::getDataDate).min(LocalDate::compareTo).orElse(LocalDate.now());
         LocalDate maxDate = rows.stream().map(LoadRawData::getDataDate).max(LocalDate::compareTo).orElse(LocalDate.now());
+
+        String finalMeterCode = (meterCode != null && !meterCode.trim().isEmpty()) ? meterCode.trim() : "DEFAULT_METER";
 
         LoadImportBatch batch = new LoadImportBatch();
         batch.setProjectId(pid);
         batch.setBatchNo("BATCH-" + System.currentTimeMillis() + "-" + (int) (Math.random() * 900 + 100));
         batch.setFileName(fileName);
+        batch.setMeterCode(finalMeterCode);
         batch.setMeterName(meterName);
+        batch.setGranularityMin(granularityMin);
         batch.setRecordCount(rows.size());
         batch.setDateRange(minDate + " ~ " + maxDate);
-        batch.setRemark(remark != null ? remark : "表计24小时负荷采样导入");
+        batch.setRemark(remark != null ? remark : (granularityMin < 60 ? granularityMin + "分钟采样已按小时均值归并" : "表计24小时负荷采样导入"));
         batch.setCreateBy("admin");
         batch.setCreateTime(new Date());
         batchMapper.insert(batch);
@@ -141,7 +188,11 @@ public class LoadRawImportService {
         for (LoadRawData row : rows) {
             row.setProjectId(pid);
             row.setBatchId(batch.getBatchId());
+            row.setMeterCode(finalMeterCode);
             row.setSourceFile(fileName);
+            if (row.getSampleCount() == null) {
+                row.setSampleCount(1);
+            }
             row.setCreateTime(now);
             rawDataMapper.insert(row);
         }
@@ -308,5 +359,86 @@ public class LoadRawImportService {
     private String extractMeterName(String fileName) {
         int dot = fileName.lastIndexOf('.');
         return dot > 0 ? fileName.substring(0, dot) : fileName;
+    }
+
+    /**
+     * 将同一文件内的子小时多点采样(如15分钟4点、30分钟2点)按小时求平均功率，避免误累加放大
+     */
+    public List<LoadRawData> normalizeHourlySamples(List<LoadRawData> rawRows) {
+        if (rawRows == null || rawRows.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, List<LoadRawData>> grouped = new LinkedHashMap<>();
+        for (LoadRawData r : rawRows) {
+            if (r.getDataDate() == null || r.getHourIndex() == null) {
+                continue;
+            }
+            String key = r.getDataDate() + "#" + r.getHourIndex();
+            grouped.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+        }
+
+        List<LoadRawData> normalized = new ArrayList<>(grouped.size());
+        for (List<LoadRawData> bucket : grouped.values()) {
+            LoadRawData first = bucket.get(0);
+            int count = bucket.size();
+            if (count == 1) {
+                if (first.getSampleCount() == null) {
+                    first.setSampleCount(1);
+                }
+                normalized.add(first);
+                continue;
+            }
+            BigDecimal sumP = BigDecimal.ZERO;
+            BigDecimal sumQ = BigDecimal.ZERO;
+            int validP = 0;
+            int validQ = 0;
+            for (LoadRawData item : bucket) {
+                if (item.getActivePower() != null) {
+                    sumP = sumP.add(item.getActivePower());
+                    validP++;
+                }
+                if (item.getReactivePower() != null) {
+                    sumQ = sumQ.add(item.getReactivePower());
+                    validQ++;
+                }
+            }
+            BigDecimal avgP = validP > 0
+                    ? sumP.divide(BigDecimal.valueOf(validP), 6, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            BigDecimal avgQ = validQ > 0
+                    ? sumQ.divide(BigDecimal.valueOf(validQ), 6, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+
+            LoadRawData avgRow = new LoadRawData();
+            avgRow.setSourceFile(first.getSourceFile());
+            avgRow.setDataDate(first.getDataDate());
+            avgRow.setSampleMode(first.getSampleMode());
+            avgRow.setTimePoint(String.format("%02d:00", first.getHourIndex()));
+            avgRow.setHourIndex(first.getHourIndex());
+            avgRow.setActivePower(avgP);
+            avgRow.setReactivePower(avgQ);
+            avgRow.setSampleCount(count);
+            normalized.add(avgRow);
+        }
+        return normalized;
+    }
+
+    private String resolveMeterCode(String meterCodeParam, String meterNamePrefix, String fileName) {
+        if (meterCodeParam != null && !meterCodeParam.trim().isEmpty()) {
+            return meterCodeParam.trim();
+        }
+        if (meterNamePrefix != null && !meterNamePrefix.trim().isEmpty()) {
+            return meterNamePrefix.trim();
+        }
+        String base = extractMeterName(fileName != null ? fileName : "");
+        // 去掉常见日期与导出时间戳后缀，如 _2026-10-21T104324.127 或 -20251018
+        String stripped = base
+                .replaceAll("[-_]?\\d{4}[-_.]?\\d{2}[-_.]?\\d{2}[T_ -]?\\d{0,6}(\\.\\d+)?", "")
+                .replaceAll("[\\s_-]+$", "")
+                .trim();
+        if (stripped.isEmpty() || stripped.contains("功率查询按日值冻结数据列表")) {
+            return "DEFAULT_METER";
+        }
+        return stripped;
     }
 }

@@ -1,0 +1,51 @@
+package com.ruoyi.loadsim.controller;
+
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.loadsim.domain.ManualDayData;
+import com.ruoyi.loadsim.domain.ManualDayDataDto;
+import com.ruoyi.loadsim.service.ManualDayDataService;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+/**
+ * 手动输入单日 24 点负荷数据控制器
+ * 提供接口:
+ * - POST /api/loadsim/manualDay : 保存手动单日数据并自动并入聚合数据集
+ * - GET /api/loadsim/manualDay/list : 获取当前项目的手动录入单日数据列表
+ * - DELETE /api/loadsim/manualDay/{id} : 删除指定手动录入日数据并重算
+ */
+@RestController
+@RequestMapping("/api/loadsim/manualDay")
+public class ManualDayDataController {
+
+    private final ManualDayDataService manualDayDataService;
+
+    public ManualDayDataController(ManualDayDataService manualDayDataService) {
+        this.manualDayDataService = manualDayDataService;
+    }
+
+    @PostMapping({"", "/"})
+    @PreAuthorize("@ss.hasPermi('loadsim:raw:import') or @ss.hasPermi('loadsim:sim:exec')")
+    public AjaxResult saveManualDay(@RequestBody ManualDayDataDto dto) {
+        ManualDayData data = manualDayDataService.saveManualDay(dto);
+        return AjaxResult.success("单日负荷数据录入成功，已转换为24点记录并成功并入聚合数据集！", data);
+    }
+
+    @GetMapping({"", "/list"})
+    @PreAuthorize("@ss.hasPermi('loadsim:raw:list') or @ss.hasPermi('loadsim:sim:list')")
+    public AjaxResult listManualDays(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
+        List<ManualDayData> list = manualDayDataService.listManualDays(projectId);
+        return AjaxResult.success(list);
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("@ss.hasPermi('loadsim:raw:import') or @ss.hasPermi('loadsim:raw:remove') or @ss.hasPermi('loadsim:sim:exec')")
+    public AjaxResult deleteManualDay(
+            @PathVariable Long id,
+            @RequestParam(value = "projectId", required = false) Long projectId) {
+        boolean ok = manualDayDataService.deleteManualDay(id, projectId);
+        return ok ? AjaxResult.success("已删除该日手动数据并重新计算项目总负荷！") : AjaxResult.error("未找到对应记录");
+    }
+}

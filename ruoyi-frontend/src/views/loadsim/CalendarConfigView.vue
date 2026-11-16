@@ -13,37 +13,79 @@
               <el-option v-for="m in 12" :key="m" :label="`${m}月`" :value="m" />
             </el-select>
             <el-button type="warning" plain size="small" @click="handleResetYear">
-              恢复 {{ year }} 年默认国家法定节假日
+              {{ projectStore.currentProjectId ? `清除当前项目 ${year} 年自定义覆盖` : `恢复 ${year} 年默认国家法定节假日` }}
             </el-button>
           </div>
         </div>
       </template>
 
       <el-alert
-        title="说明：8760 小时模拟时严格区分【工作日 (WORKDAY)】与【非工作日 (NON_WORKDAY)】。点击下方表格中的切换按钮可自定义任意日期的日类型（如厂休、调休补班），修改后重新生成 8760 小时负荷即可生效。"
+        v-if="projectStore.currentProject"
+        :title="`当前日历作用域：【${projectStore.currentProject.projectName}】(项目ID: ${projectStore.currentProjectId}) —— 寒暑假/调休设置仅对该项目生效，不影响医院、办公楼等其他项目！`"
+        type="success"
+        show-icon
+        :closable="false"
+        style="margin-bottom: 10px"
+      />
+      <el-alert
+        title="说明：8760 小时模拟时严格区分【工作日 (WORKDAY)】、【非工作日 (NON_WORKDAY)】与【寒暑假/放假 (VACATION)】。寒暑假期间实测日会作为独立假期参考池保留；若某假期月份无实测假期数据，系统将结合项目场景自动按非工作日与假期基荷折减建模。"
         type="info"
         show-icon
         :closable="false"
         style="margin-bottom: 14px"
       />
 
-      <el-table :data="calendarList" border stripe size="small" max-height="540">
+      <!-- 寒暑假/集中放假区间批量设置 -->
+      <el-form :inline="true" size="small" style="margin-bottom: 12px; background: #f8fafc; padding: 10px 12px; border-radius: 6px;">
+        <el-form-item label="寒暑假/放假区间批量设置">
+          <el-date-picker
+            v-model="vacationRange"
+            type="daterange"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            value-format="YYYY-MM-DD"
+          />
+        </el-form-item>
+        <el-form-item label="说明">
+          <el-input v-model="vacationLabel" placeholder="如：2026年寒假 / 2026年暑假" style="width: 170px" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="danger" plain @click="handleMarkVacationRange('VACATION')">设为寒暑假</el-button>
+          <el-button type="primary" plain @click="handleMarkVacationRange('WORKDAY')">恢复为工作日</el-button>
+        </el-form-item>
+      </el-form>
+
+      <el-table :data="calendarList" border stripe size="small" max-height="500">
         <el-table-column prop="calDate" label="日期" width="130" align="center" />
         <el-table-column prop="dayOfWeek" label="星期" width="100" align="center">
           <template #default="{ row }">{{ formatWeekDay(row.dayOfWeek) }}</template>
         </el-table-column>
-        <el-table-column prop="dayType" label="负荷日类型" width="150" align="center">
+        <el-table-column prop="dayType" label="负荷日类型" width="170" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.dayType === 'WORKDAY' ? 'primary' : 'warning'" effect="dark" size="small">
-              {{ row.dayType === 'WORKDAY' ? '工作日 (WORKDAY)' : '非工作日 (NON_WORKDAY)' }}
+            <el-tag
+              :type="row.dayType === 'WORKDAY' ? 'primary' : (row.dayType === 'VACATION' ? 'danger' : 'warning')"
+              effect="dark"
+              size="small"
+            >
+              {{ row.dayType === 'WORKDAY' ? '工作日 (WORKDAY)' : (row.dayType === 'VACATION' ? '寒暑假 (VACATION)' : '非工作日 (NON_WORKDAY)') }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="holidayName" label="节假日 / 调休说明" min-width="180" />
-        <el-table-column label="快捷切换" width="180" align="center">
+        <el-table-column label="快捷切换" width="260" align="center">
           <template #default="{ row }">
             <el-button
-              v-if="row.dayType === 'WORKDAY'"
+              v-if="row.dayType !== 'WORKDAY'"
+              type="primary"
+              size="small"
+              plain
+              @click="toggleDay(row, 'WORKDAY')"
+            >
+              设为工作日
+            </el-button>
+            <el-button
+              v-if="row.dayType !== 'NON_WORKDAY'"
               type="warning"
               size="small"
               plain
@@ -52,13 +94,13 @@
               设为非工作日
             </el-button>
             <el-button
-              v-else
-              type="primary"
+              v-if="row.dayType !== 'VACATION'"
+              type="danger"
               size="small"
               plain
-              @click="toggleDay(row, 'WORKDAY')"
+              @click="toggleDay(row, 'VACATION')"
             >
-              设为工作日
+              设为寒暑假
             </el-button>
           </template>
         </el-table-column>
@@ -68,37 +110,67 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { calendarApi } from '@/api/loadsim'
+import { useProjectStore } from '@/store/projectStore'
 
+const projectStore = useProjectStore()
 const year = ref(2026)
 const month = ref(7)
 const calendarList = ref([])
+const vacationRange = ref([])
+const vacationLabel = ref('寒暑假放假')
 
 const weekNames = ['', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日']
 const formatWeekDay = (dow) => weekNames[dow] || `周${dow}`
 
 const fetchCalendar = async () => {
-  const res = await calendarApi.list(year.value, month.value)
+  const pid = projectStore.currentProjectId || 0
+  const res = await calendarApi.list(year.value, month.value, pid)
   calendarList.value = res.data || []
 }
 
 const toggleDay = async (row, targetType) => {
+  const pid = projectStore.currentProjectId || 0
+  const label = targetType === 'WORKDAY' ? '手动设为工作日' : (targetType === 'VACATION' ? '寒暑假/放假' : '手动设为非工作日')
   const res = await calendarApi.update({
+    projectId: pid,
     calDate: row.calDate,
     dayType: targetType,
-    holidayName: targetType === 'WORKDAY' ? '手动设为工作日' : '手动设为非工作日'
+    holidayName: label
+  })
+  ElMessage.success(res.msg)
+  await fetchCalendar()
+}
+
+const handleMarkVacationRange = async (dayType) => {
+  if (!vacationRange.value || vacationRange.value.length !== 2) {
+    ElMessage.warning('请先选择起止日期区间！')
+    return
+  }
+  const pid = projectStore.currentProjectId || 0
+  const res = await calendarApi.markVacationRange({
+    projectId: pid,
+    startDate: vacationRange.value[0],
+    endDate: vacationRange.value[1],
+    dayType,
+    holidayName: dayType === 'VACATION' ? (vacationLabel.value || '寒暑假放假') : '恢复为工作日'
   })
   ElMessage.success(res.msg)
   await fetchCalendar()
 }
 
 const handleResetYear = async () => {
-  const res = await calendarApi.reset(year.value)
+  const pid = projectStore.currentProjectId || 0
+  const res = await calendarApi.reset(year.value, pid)
   ElMessage.success(res.msg)
   await fetchCalendar()
 }
+
+watch(() => projectStore.currentProjectId, () => {
+  fetchCalendar()
+})
 
 onMounted(() => {
   fetchCalendar()

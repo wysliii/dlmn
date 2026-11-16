@@ -8,7 +8,6 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -17,16 +16,17 @@ import java.util.stream.Collectors;
  * <p>
  * 支持三种核心算法模式：
  * 1. STL_FOURIER_AR（默认推荐）：
- *    STL季节-趋势分解 + 4阶傅里叶日内谐波重构 + 同月同类型高斯核距离加权 + AR(1)跨日零点平滑
+ *    日均趋势分离 + 4阶傅里叶日内谐波重构 + 同月同类型高斯核距离加权(含离群阻尼) + AR(1)跨日零点平滑
  * 2. IDW_WEIGHTED：
  *    同月同类型相近 K 天反距离加权插值 (Inverse Distance Weighting)
  * 3. NEAREST_COPY：
  *    同月同类型相近最近单日负荷直接替代
  * <p>
- * 缺失日期填充原则：
- * - 有数据的日期：严格按照相应日期的实测聚合数据填入 (ORIGINAL)
- * - 无数据的日期：优先在【同月 + 同类型（工作日/非工作日）】中按日期相近度选取有负荷天数进行时序建模替代；
- *   当某月无同类型实测数据时，自动启用【相邻月份同类型日 + 月度季节性度日系数】进行跨月平滑补全。
+ * 缺失与异常日填充原则：
+ * - 已标为异常剔除 (ABNORMAL_EXCLUDED) 的日期不参与参考池，也不直接照搬，由时序模型自动重构补全
+ * - 正常实测日期：严格按照相应日期的实测聚合数据填入 (ORIGINAL)
+ * - 缺失或被剔除日期：优先在【同月(含跨年同月) + 同类型（工作日/非工作日/寒暑假）】中按日期相近度选取干净实测日建模替代；
+ *   当某月无同类型实测数据时，自动启用【跨月同类型日 + 项目实测自适应月度季节系数】进行平滑补全。
  */
 @Component
 public class TimeSeriesSimulationEngine {
@@ -50,6 +50,26 @@ public class TimeSeriesSimulationEngine {
         1.08  // 12月 迎峰度冬高峰
     };
 
+    /** 北方采暖场景双峰季节系数（冬季电采暖 11-3月高峰 + 夏季制冷 7-8月次峰） */
+    private static final double[] NORTH_HEATING_SEASONAL_FACTORS = {
+        1.32, 1.22, 1.08, 0.92, 0.88, 1.02, 1.18, 1.16, 0.94, 0.95, 1.15, 1.30
+    };
+
+    /** 24小时全天候连续运行场景季节系数（如医院：全年基荷稳定，冬夏空调小幅抬升） */
+    private static final double[] HOSPITAL_24H_SEASONAL_FACTORS = {
+        1.05, 1.00, 0.96, 0.95, 0.98, 1.06, 1.12, 1.11, 1.00, 0.96, 1.01, 1.06
+    };
+
+    private double[] getSeasonalBaseline(String sceneType) {
+        if ("NORTH_HEATING".equals(sceneType)) {
+            return NORTH_HEATING_SEASONAL_FACTORS;
+        }
+        if ("HOSPITAL_24H".equals(sceneType)) {
+            return HOSPITAL_24H_SEASONAL_FACTORS;
+        }
+        return MONTHLY_SEASONAL_FACTORS;
+    }
+
     /**
      * 执行全年 8760 小时电力负荷时序模拟
      *
@@ -68,19 +88,22 @@ public class TimeSeriesSimulationEngine {
         Long projectId = request.getProjectId() != null ? request.getProjectId() : 1L;
         int year = request.getSimYear() != null ? request.getSimYear() : 2026;
         String algorithm = request.getAlgorithmCode() != null ? request.getAlgorithmCode() : "STL_FOURIER_AR";
+        String sceneType = (request.getSceneType() != null && !request.getSceneType().trim().isEmpty())
+                ? request.getSceneType().trim().toUpperCase() : "GENERAL";
         int k = (request.getNeighborK() != null && request.getNeighborK() > 0) ? request.getNeighborK() : 3;
         double arRho = (request.getArRho() != null) ? Math.max(0.0, Math.min(0.85, request.getArRho())) : 0.55;
         double noiseSigma = (request.getNoiseSigma() != null) ? Math.max(0.0, Math.min(0.10, request.getNoiseSigma())) : 0.0;
         boolean strict8760 = request.getStrict8760() == null || request.getStrict8760();
 
-        // 1. 预处理完整实测日集合（若某天只有部分小时有数据，先做日内傅里叶/线性补全）
+        // 1. 预处理完整干净实测日集合（自动过滤 ABNORMAL_EXCLUDED 异常剔除日；若某天只有部分小时有数据，先做日内线性补全）
         Map<LocalDate, DailyCurve> completedKnownDays = buildCompletedKnownDays(knownDayMap, calendarMap);
         if (completedKnownDays.isEmpty()) {
-            throw new IllegalArgumentException("当前没有任何已汇总的实测负荷数据，请先上传24小时负荷表并执行【同一时刻累加】！");
+            throw new IllegalArgumentException("当前没有任何可用的干净实测负荷数据（或所有日期均被标为异常剔除），请先导入数据或保留有效日期！");
         }
 
-        // 2. 统计全局的工作日 vs 非工作日小时形态比值（用于同月仅有单一类型日时的辅助校准）
-        double[] workdayToNonWorkdayActiveRatio = computeDayTypeHourlyRatio(completedKnownDays);
+        // 2. 基于项目自身干净实测数据与场景画像计算：工作日/非工作日24小时比值 与 月度自适应季节系数
+        double[] workdayToNonWorkdayActiveRatio = computeDayTypeHourlyRatio(completedKnownDays, sceneType);
+        double[] projectSeasonalFactors = computeProjectSeasonalFactors(completedKnownDays, sceneType);
 
         // 3. 统计实测数据中 23:00 -> 00:00 的平均自然过渡差值
         double avgMidnightStepActive = computeAverageMidnightStep(completedKnownDays, true);
@@ -107,9 +130,10 @@ public class TimeSeriesSimulationEngine {
             String dayType = calendarMap.getOrDefault(curDate, isWeekend(curDate) ? "NON_WORKDAY" : "WORKDAY");
             int month = curDate.getMonthValue();
 
-            // 情形 A：该日期已有实测汇总数据 -> 直接按对应日期数据填入
+            // 情形 A：该日期已有实测汇总数据或手动录入数据 -> 直接按对应日期数据填入
             if (completedKnownDays.containsKey(curDate)) {
                 DailyCurve exactCurve = completedKnownDays.get(curDate);
+                boolean isManual = "手工录入".equals(exactCurve.sampleMode) || "手动录入".equals(exactCurve.sampleMode);
                 for (int h = 0; h < 24; h++) {
                     LoadSimulated8760 row = new LoadSimulated8760();
                     row.setProjectId(projectId);
@@ -119,14 +143,14 @@ public class TimeSeriesSimulationEngine {
                     row.setDataDate(curDate);
                     row.setMonthNum(month);
                     row.setDayType(dayType);
-                    row.setSampleMode("表计采样");
+                    row.setSampleMode(isManual ? "手工录入" : "表计采样");
                     row.setTimePoint(String.format("%02d:00", h));
                     row.setHourIndex(h);
                     row.setActivePower(round6(exactCurve.active[h]));
                     row.setReactivePower(round6(exactCurve.reactive[h]));
-                    row.setDataSourceType("ORIGINAL");
-                    row.setRefDates(curDate.toString() + " (实测原值 100%)");
-                    row.setAlgorithmUsed("ORIGINAL_EXACT");
+                    row.setDataSourceType(isManual ? "MANUAL" : "ORIGINAL");
+                    row.setRefDates(isManual ? (curDate.toString() + " (手动录入 100%)") : (curDate.toString() + " (实测原值 100%)"));
+                    row.setAlgorithmUsed(isManual ? "MANUAL_DIRECT" : "ORIGINAL_EXACT");
                     result8760.add(row);
                 }
                 prevDayHour23Active = exactCurve.active[23];
@@ -134,12 +158,13 @@ public class TimeSeriesSimulationEngine {
                 continue;
             }
 
-            // 情形 B：该日期无实测数据 -> 查找候选参考日并执行高级时间序列模拟
+            // 情形 B：该日期无实测数据（或已被标为异常剔除） -> 查找候选参考日并执行高级时间序列模拟
             CandidateSelection selection = selectCandidates(
-                    curDate, dayType, k, completedKnownDays, workdayToNonWorkdayActiveRatio);
+                    curDate, dayType, sceneType, k, completedKnownDays, workdayToNonWorkdayActiveRatio, projectSeasonalFactors);
 
             double[] simActive = new double[24];
             double[] simReactive = new double[24];
+            boolean isStl = !"NEAREST_COPY".equalsIgnoreCase(algorithm) && !"IDW_WEIGHTED".equalsIgnoreCase(algorithm);
 
             if ("NEAREST_COPY".equalsIgnoreCase(algorithm)) {
                 // 最近单日直接复制（含季节缩放系数）
@@ -162,9 +187,19 @@ public class TimeSeriesSimulationEngine {
                 }
             } else {
                 // 默认高级算法：STL_FOURIER_AR
-                // 1) STL 趋势项 T(d*) + 日内归一化形态项 S(h) 合成
-                synthesizeStlFourierCurve(selection.candidates, simActive, simReactive);
+                // 1) STL 趋势项 T(d*) + 日内归一化形态项 S(h) 合成（结合场景切换谐波阶数与混成权重）
+                synthesizeStlFourierCurve(selection.candidates, sceneType, simActive, simReactive);
+            }
 
+            // 若触发极端日类型转换兜底，应用 24 小时逐时形态比例向量
+            if (selection.hourlyTransfer != null) {
+                for (int h = 0; h < 24; h++) {
+                    simActive[h] = Math.max(0.0, simActive[h] * selection.hourlyTransfer[h]);
+                    simReactive[h] = simReactive[h] * selection.hourlyTransfer[h];
+                }
+            }
+
+            if (isStl) {
                 // 2) AR(1) 跨日零点边界连续性平滑 (23:00 -> 00:00)
                 if (prevDayHour23Active != null && arRho > 0.001) {
                     double expectedHour0P = prevDayHour23Active + avgMidnightStepActive;
@@ -235,8 +270,33 @@ public class TimeSeriesSimulationEngine {
      */
     private void synthesizeStlFourierCurve(
             List<WeightedCandidate> candidates,
+            String sceneType,
             double[] outActive,
             double[] outReactive) {
+
+        // 0. 当候选日 >= 3 天时，对日均负荷偏离中位数 > 50% 的离群候选日做阻尼降权
+        if (candidates.size() >= 3) {
+            List<Double> means = candidates.stream()
+                    .map(wc -> wc.curve.meanActive * wc.scaleFactor)
+                    .sorted()
+                    .collect(Collectors.toList());
+            double med = means.get(means.size() / 2);
+            if (med > 1e-6) {
+                double wSum = 0.0;
+                for (WeightedCandidate wc : candidates) {
+                    double relDiff = Math.abs(wc.curve.meanActive * wc.scaleFactor - med) / med;
+                    if (relDiff > 0.50) {
+                        wc.weight *= 0.25;
+                    }
+                    wSum += wc.weight;
+                }
+                if (wSum > 0) {
+                    for (WeightedCandidate wc : candidates) {
+                        wc.weight /= wSum;
+                    }
+                }
+            }
+        }
 
         // 1. 计算目标日加权趋势水平 T(d*)
         double targetMeanActive = 0.0;
@@ -264,12 +324,13 @@ public class TimeSeriesSimulationEngine {
             rawProfileQ[h] = qSum;
         }
 
-        // 3. 对合成曲线提取 4 阶离散傅里叶谐波 (DFT Harmonics m=1..4)
-        double[] fourierSmoothP = computeFourierHarmonicCurve(rawProfileP, 4);
+        // 3. 对合成曲线提取离散傅里叶谐波（办公/学校上下班及上下课陡变场景升级为8阶以减轻Gibbs前置振铃）
+        boolean sharpStepScene = "OFFICE".equals(sceneType) || "SCHOOL".equals(sceneType);
+        int fourierOrder = sharpStepScene ? 8 : 4;
+        double[] fourierSmoothP = computeFourierHarmonicCurve(rawProfileP, fourierOrder);
 
-        // 4. STL 重构：85% 实测局部形态与残差 + 15% 傅里叶谐波包络平滑
-        // 既消除多日拼接时的锯齿噪声，又忠实保留实测尖峰与功率因数特征
-        double blendAlpha = candidates.size() > 1 ? 0.85 : 1.0;
+        // 4. STL 重构：陡变场景 92% 实测局部形态 + 8% 谐波平滑，常规场景 85%/15%
+        double blendAlpha = candidates.size() > 1 ? (sharpStepScene ? 0.92 : 0.85) : 1.0;
         for (int h = 0; h < 24; h++) {
             outActive[h] = Math.max(0.0, blendAlpha * rawProfileP[h] + (1.0 - blendAlpha) * fourierSmoothP[h]);
             outReactive[h] = rawProfileQ[h];
@@ -324,56 +385,93 @@ public class TimeSeriesSimulationEngine {
     private CandidateSelection selectCandidates(
             LocalDate targetDate,
             String targetDayType,
+            String sceneType,
             int k,
             Map<LocalDate, DailyCurve> completedKnownDays,
-            double[] workdayToNonWorkdayRatio) {
+            double[] workdayToNonWorkdayRatio,
+            double[] projectSeasonalFactors) {
 
         int targetMonth = targetDate.getMonthValue();
+        String matchType = targetDayType;
 
-        // 1. 检索【同月 + 同类型】候选日
+        // 1. 检索【同月(含跨年同月) + 同类型】候选日（使用年内气候相位循环距离，避免12月误匹配10月）
         List<DailyCurve> sameMonthSameType = completedKnownDays.values().stream()
-                .filter(c -> c.date.getMonthValue() == targetMonth && targetDayType.equals(c.dayType))
-                .sorted(Comparator.comparingLong(c -> Math.abs(ChronoUnit.DAYS.between(c.date, targetDate))))
+                .filter(c -> c.date.getMonthValue() == targetMonth && matchType.equals(c.dayType))
+                .sorted(Comparator.comparingLong(c -> circularSeasonDistance(c.date, targetDate)))
                 .limit(k)
                 .collect(Collectors.toList());
 
         if (!sameMonthSameType.isEmpty()) {
-            List<WeightedCandidate> weighted = buildGaussianWeightedCandidates(targetDate, sameMonthSameType, false, workdayToNonWorkdayRatio);
+            List<WeightedCandidate> weighted = buildGaussianWeightedCandidates(targetDate, sameMonthSameType, false, projectSeasonalFactors);
             String summary = formatCandidateSummary(weighted, "同月同类型");
-            return new CandidateSelection("SAME_MONTH_SIM", weighted, summary);
+            return new CandidateSelection("SAME_MONTH_SIM", weighted, summary, null);
         }
 
-        // 2. 若同月无相同类型日，但同月有另一类型日，且同时也可参考相邻月同类型日：
-        // 优先查找【同日类型】距离最近的有负荷日期（跨月同类型 + 季节性系数修正）
-        List<DailyCurve> crossMonthSameType = completedKnownDays.values().stream()
-                .filter(c -> targetDayType.equals(c.dayType))
-                .sorted(Comparator.comparingLong(c -> Math.abs(ChronoUnit.DAYS.between(c.date, targetDate))))
+        // 2A. 优先跨月查找严格同类型日（例如 2 月寒假优先复用 7 月已测 VACATION 假期曲线）
+        List<DailyCurve> crossMonthExactType = completedKnownDays.values().stream()
+                .filter(c -> matchType.equals(c.dayType))
+                .sorted(Comparator.comparingLong(c -> circularSeasonDistance(c.date, targetDate)))
                 .limit(k)
                 .collect(Collectors.toList());
 
-        if (!crossMonthSameType.isEmpty()) {
-            List<WeightedCandidate> weighted = buildGaussianWeightedCandidates(targetDate, crossMonthSameType, true, workdayToNonWorkdayRatio);
+        if (!crossMonthExactType.isEmpty()) {
+            List<WeightedCandidate> weighted = buildGaussianWeightedCandidates(targetDate, crossMonthExactType, true, projectSeasonalFactors);
             String summary = formatCandidateSummary(weighted, "跨月同类型季节修正");
-            return new CandidateSelection("ADJACENT_MONTH_FALLBACK", weighted, summary);
+            return new CandidateSelection("ADJACENT_MONTH_FALLBACK", weighted, summary, null);
         }
 
-        // 3. 极端兜底：所有实测数据均为另一种日类型（如全库只有工作日数据，需模拟非工作日）
+        // 2B. 若目标为寒暑假/放假且全年无实测 VACATION 日，则退化为非工作日并施加假期基荷折减系数 (学校 0.55)
+        if ("VACATION".equals(targetDayType)) {
+            List<DailyCurve> crossMonthNonWork = completedKnownDays.values().stream()
+                    .filter(c -> "NON_WORKDAY".equals(c.dayType))
+                    .sorted(Comparator.comparingLong(c -> circularSeasonDistance(c.date, targetDate)))
+                    .limit(k)
+                    .collect(Collectors.toList());
+            if (!crossMonthNonWork.isEmpty()) {
+                List<WeightedCandidate> weighted = buildGaussianWeightedCandidates(targetDate, crossMonthNonWork, true, projectSeasonalFactors);
+                double vacScale = "SCHOOL".equals(sceneType) ? 0.55 : 0.65;
+                for (WeightedCandidate wc : weighted) {
+                    wc.scaleFactor *= vacScale;
+                }
+                String summary = formatCandidateSummary(weighted, "寒暑假退化为非工作日基荷修正");
+                return new CandidateSelection("ADJACENT_MONTH_FALLBACK", weighted, summary, null);
+            }
+        }
+
+        // 3. 极端兜底：所有实测数据均为另一种日类型，使用 24 小时逐时日类型比例向量进行形态转换
         List<DailyCurve> fallbackAll = completedKnownDays.values().stream()
                 .sorted(Comparator.comparingLong(c -> {
                     long sameMonthBonus = (c.date.getMonthValue() == targetMonth) ? 0L : 100L;
-                    return sameMonthBonus + Math.abs(ChronoUnit.DAYS.between(c.date, targetDate));
+                    return sameMonthBonus + circularSeasonDistance(c.date, targetDate);
                 }))
                 .limit(k)
                 .collect(Collectors.toList());
 
-        List<WeightedCandidate> weighted = buildGaussianWeightedCandidates(targetDate, fallbackAll, true, workdayToNonWorkdayRatio);
-        // 附加工作日/非工作日典型转换系数
-        double typeTransferFactor = "NON_WORKDAY".equals(targetDayType) ? 0.86 : 1.15;
-        for (WeightedCandidate wc : weighted) {
-            wc.scaleFactor *= typeTransferFactor;
+        List<WeightedCandidate> weighted = buildGaussianWeightedCandidates(targetDate, fallbackAll, true, projectSeasonalFactors);
+        double[] hourlyTransfer = new double[24];
+        double vacScale = "VACATION".equals(targetDayType) ? ("SCHOOL".equals(sceneType) ? 0.55 : 0.65) : 1.0;
+        for (int h = 0; h < 24; h++) {
+            double r = workdayToNonWorkdayRatio[h];
+            if ("WORKDAY".equals(targetDayType)) {
+                hourlyTransfer[h] = r > 1e-6 ? 1.0 / r : 1.14;
+            } else {
+                hourlyTransfer[h] = r * vacScale;
+            }
         }
-        String summary = formatCandidateSummary(weighted, "同月/邻月日类型转换兜底");
-        return new CandidateSelection("ADJACENT_MONTH_FALLBACK", weighted, summary);
+        String summary = formatCandidateSummary(weighted, "同月/邻月24h日类型形态转换兜底");
+        return new CandidateSelection("ADJACENT_MONTH_FALLBACK", weighted, summary, hourlyTransfer);
+    }
+
+    /**
+     * 计算年内气候相位循环距离（保证 12 月末优先匹配 1 月冬寒期，而非 10 月秋凉期）
+     */
+    private long circularSeasonDistance(LocalDate d1, LocalDate d2) {
+        int doy1 = Math.min(365, d1.getDayOfYear());
+        int doy2 = Math.min(365, d2.getDayOfYear());
+        int rawDiff = Math.abs(doy1 - doy2);
+        int cyclicDiff = Math.min(rawDiff, 365 - rawDiff);
+        long yearPenalty = (d1.getYear() == d2.getYear()) ? 0L : 2L;
+        return Math.max(1L, cyclicDiff + yearPenalty);
     }
 
     /**
@@ -383,28 +481,31 @@ public class TimeSeriesSimulationEngine {
             LocalDate targetDate,
             List<DailyCurve> selected,
             boolean applySeasonalFactor,
-            double[] workdayToNonWorkdayRatio) {
+            double[] projectSeasonalFactors) {
 
         List<WeightedCandidate> list = new ArrayList<>(selected.size());
         double weightSum = 0.0;
         int targetMonth = targetDate.getMonthValue();
 
-        // 自适应带宽 sigma：同月一般 7 天，跨月按最短距离自适应
-        long minDist = Math.max(1L, Math.abs(ChronoUnit.DAYS.between(selected.get(0).date, targetDate)));
+        // 自适应带宽 sigma：同月一般 7 天，跨月按最短气候距离自适应
+        long minDist = circularSeasonDistance(selected.get(0).date, targetDate);
         double sigma = Math.max(4.5, minDist * 1.25);
 
         for (DailyCurve curve : selected) {
-            long dist = Math.max(1L, Math.abs(ChronoUnit.DAYS.between(curve.date, targetDate)));
-            // 高斯核与反距离混合权重，确保最近日期权重占主导且平滑衰减
+            long dist = circularSeasonDistance(curve.date, targetDate);
+            // 高斯核与反距离混合权重，确保最近气候相位日期权重占主导且平滑衰减
             double gaussianW = Math.exp(-(dist * dist) / (2.0 * sigma * sigma));
             double idwW = 1.0 / Math.pow(dist, 1.35);
             double w = 0.6 * gaussianW + 0.4 * idwW;
 
             double scale = 1.0;
             if (applySeasonalFactor && curve.date.getMonthValue() != targetMonth) {
-                double targetSeason = MONTHLY_SEASONAL_FACTORS[targetMonth - 1];
-                double sourceSeason = MONTHLY_SEASONAL_FACTORS[curve.date.getMonthValue() - 1];
-                scale = targetSeason / sourceSeason;
+                double targetSeason = projectSeasonalFactors[targetMonth - 1];
+                double sourceSeason = projectSeasonalFactors[curve.date.getMonthValue() - 1];
+                if (sourceSeason > 1e-6) {
+                    // 放宽跨季缩放区间至 [0.45, 2.20]，贴合冬季供暖与夏季制冷的真实冬夏差
+                    scale = Math.max(0.45, Math.min(2.20, targetSeason / sourceSeason));
+                }
             }
 
             WeightedCandidate wc = new WeightedCandidate(curve, dist, w, scale);
@@ -448,6 +549,13 @@ public class TimeSeriesSimulationEngine {
             LocalDate date = entry.getKey();
             Map<Integer, LoadAggregatedData> hourMap = entry.getValue();
             if (hourMap == null || hourMap.isEmpty()) {
+                continue;
+            }
+
+            // 已被标为异常剔除 (ABNORMAL_EXCLUDED) 的日期不进入参考池，不直接填入 8760
+            boolean excluded = hourMap.values().stream()
+                    .anyMatch(cell -> "ABNORMAL_EXCLUDED".equals(cell.getQualityStatus()));
+            if (excluded) {
                 continue;
             }
 
@@ -502,9 +610,63 @@ public class TimeSeriesSimulationEngine {
         }
     }
 
-    private double[] computeDayTypeHourlyRatio(Map<LocalDate, DailyCurve> knownDays) {
+    /**
+     * 基于项目自身干净实测数据计算 1~12 月自适应季节系数（优先仅用工作日计算以消除周末占比不均的偏差；
+     * 无实测月份按基准季节系数与已测月份基准均值对齐，避免跨月缩放跳变）
+     */
+    private double[] computeProjectSeasonalFactors(Map<LocalDate, DailyCurve> knownDays, String sceneType) {
+        double[] baseline = getSeasonalBaseline(sceneType);
+        boolean hasWorkdays = knownDays.values().stream().anyMatch(c -> "WORKDAY".equals(c.dayType) && c.meanActive > 0);
+        double[] monthMeans = new double[12];
+        int[] monthCounts = new int[12];
+        double totalSum = 0.0;
+        int totalCount = 0;
+        for (DailyCurve c : knownDays.values()) {
+            if (c.meanActive > 0 && (!hasWorkdays || "WORKDAY".equals(c.dayType))) {
+                int m = c.date.getMonthValue() - 1;
+                monthMeans[m] += c.meanActive;
+                monthCounts[m]++;
+                totalSum += c.meanActive;
+                totalCount++;
+            }
+        }
+        if (totalCount == 0) {
+            return Arrays.copyOf(baseline, 12);
+        }
+        double globalMean = totalSum / totalCount;
+        // 计算已实测月份在对应场景季节曲线中的平均基准，使未实测月份与已实测月份保持同一归一化尺度
+        double benchSum = 0.0;
+        int benchMonths = 0;
+        for (int m = 0; m < 12; m++) {
+            if (monthCounts[m] > 0) {
+                benchSum += baseline[m];
+                benchMonths++;
+            }
+        }
+        double benchMean = benchMonths > 0 ? benchSum / benchMonths : 1.0;
+
+        double[] factors = new double[12];
+        for (int m = 0; m < 12; m++) {
+            if (monthCounts[m] > 0) {
+                factors[m] = (monthMeans[m] / monthCounts[m]) / globalMean;
+            } else {
+                factors[m] = baseline[m] / benchMean;
+            }
+        }
+        return factors;
+    }
+
+    private double[] computeDayTypeHourlyRatio(Map<LocalDate, DailyCurve> knownDays, String sceneType) {
         double[] ratio = new double[24];
-        Arrays.fill(ratio, 0.88);
+        if ("OFFICE".equals(sceneType) || "SCHOOL".equals(sceneType)) {
+            for (int h = 0; h < 24; h++) {
+                ratio[h] = (h >= 8 && h <= 17) ? 0.55 : 0.88;
+            }
+        } else if ("HOSPITAL_24H".equals(sceneType)) {
+            Arrays.fill(ratio, 0.95);
+        } else {
+            Arrays.fill(ratio, 0.88);
+        }
         List<DailyCurve> workdays = knownDays.values().stream()
                 .filter(c -> "WORKDAY".equals(c.dayType)).collect(Collectors.toList());
         List<DailyCurve> nonWorkdays = knownDays.values().stream()
@@ -513,22 +675,30 @@ public class TimeSeriesSimulationEngine {
             for (int h = 0; h < 24; h++) {
                 final int hour = h;
                 double wAvg = workdays.stream().mapToDouble(c -> c.active[hour]).average().orElse(1.0);
-                double nwAvg = nonWorkdays.stream().mapToDouble(c -> c.active[hour]).average().orElse(0.88);
+                double nwAvg = nonWorkdays.stream().mapToDouble(c -> c.active[hour]).average().orElse(ratio[h]);
                 if (wAvg > 1e-6) {
-                    ratio[h] = Math.max(0.5, Math.min(1.5, nwAvg / wAvg));
+                    ratio[h] = Math.max(0.35, Math.min(1.50, nwAvg / wAvg));
                 }
             }
         }
         return ratio;
     }
 
+    /**
+     * 统计连续相邻实测日 (d-1 的 23:00 -> d 的 00:00) 的跨午夜真实跃变差值
+     */
     private double computeAverageMidnightStep(Map<LocalDate, DailyCurve> knownDays, boolean active) {
         double sumDiff = 0.0;
         int count = 0;
-        for (DailyCurve c : knownDays.values()) {
-            double h23 = active ? c.active[23] : c.reactive[23];
-            double h00 = active ? c.active[0] : c.reactive[0];
-            sumDiff += (h00 - h23);
+        for (Map.Entry<LocalDate, DailyCurve> entry : knownDays.entrySet()) {
+            DailyCurve prev = knownDays.get(entry.getKey().minusDays(1));
+            if (prev == null) {
+                continue;
+            }
+            DailyCurve curr = entry.getValue();
+            double prev23 = active ? prev.active[23] : prev.reactive[23];
+            double curr00 = active ? curr.active[0] : curr.reactive[0];
+            sumDiff += (curr00 - prev23);
             count++;
         }
         return count > 0 ? sumDiff / count : 0.0;
@@ -582,11 +752,13 @@ public class TimeSeriesSimulationEngine {
         final String sourceType;
         final List<WeightedCandidate> candidates;
         final String refSummary;
+        final double[] hourlyTransfer;
 
-        CandidateSelection(String sourceType, List<WeightedCandidate> candidates, String refSummary) {
+        CandidateSelection(String sourceType, List<WeightedCandidate> candidates, String refSummary, double[] hourlyTransfer) {
             this.sourceType = sourceType;
             this.candidates = candidates;
             this.refSummary = refSummary;
+            this.hourlyTransfer = hourlyTransfer;
         }
     }
 }

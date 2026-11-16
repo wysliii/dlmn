@@ -23,6 +23,8 @@ public class LoadProject implements Serializable {
     private String regionName;
     private String voltageLevel;
     private Integer defaultYear;
+    /** 场景类型: GENERAL / OFFICE / SCHOOL / HOSPITAL_24H / NORTH_HEATING */
+    private String sceneType;
     private String remark;
     private String createBy;
 
@@ -51,6 +53,8 @@ public class LoadProject implements Serializable {
     public void setVoltageLevel(String voltageLevel) { this.voltageLevel = voltageLevel; }
     public Integer getDefaultYear() { return defaultYear; }
     public void setDefaultYear(Integer defaultYear) { this.defaultYear = defaultYear; }
+    public String getSceneType() { return sceneType; }
+    public void setSceneType(String sceneType) { this.sceneType = sceneType; }
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
     public String getCreateBy() { return createBy; }

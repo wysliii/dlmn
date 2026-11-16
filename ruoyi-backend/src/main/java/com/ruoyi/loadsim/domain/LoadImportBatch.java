@@ -20,7 +20,9 @@ public class LoadImportBatch implements Serializable {
     private Long projectId;
     private String batchNo;
     private String fileName;
+    private String meterCode;
     private String meterName;
+    private Integer granularityMin;
     private Integer recordCount;
     private String dateRange;
     private String remark;
@@ -37,8 +39,12 @@ public class LoadImportBatch implements Serializable {
     public void setBatchNo(String batchNo) { this.batchNo = batchNo; }
     public String getFileName() { return fileName; }
     public void setFileName(String fileName) { this.fileName = fileName; }
+    public String getMeterCode() { return meterCode; }
+    public void setMeterCode(String meterCode) { this.meterCode = meterCode; }
     public String getMeterName() { return meterName; }
     public void setMeterName(String meterName) { this.meterName = meterName; }
+    public Integer getGranularityMin() { return granularityMin; }
+    public void setGranularityMin(Integer granularityMin) { this.granularityMin = granularityMin; }
     public Integer getRecordCount() { return recordCount; }
     public void setRecordCount(Integer recordCount) { this.recordCount = recordCount; }
     public String getDateRange() { return dateRange; }

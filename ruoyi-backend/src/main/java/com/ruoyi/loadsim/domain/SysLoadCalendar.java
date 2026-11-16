@@ -16,7 +16,10 @@ import java.util.Date;
 public class SysLoadCalendar implements Serializable {
     private static final long serialVersionUID = 1L;
 
-    @TableId(value = "cal_date", type = IdType.INPUT)
+    @TableId(value = "id", type = IdType.AUTO)
+    private Long id;
+    /** 所属项目ID: 0 表示全局法定节假日基线, >0 表示项目级日历覆盖(如学校寒暑假/工业调休) */
+    private Long projectId = 0L;
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate calDate;
     private Integer calYear;
@@ -28,6 +31,10 @@ public class SysLoadCalendar implements Serializable {
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date updateTime;
 
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public Long getProjectId() { return projectId; }
+    public void setProjectId(Long projectId) { this.projectId = projectId; }
     public LocalDate getCalDate() { return calDate; }
     public void setCalDate(LocalDate calDate) { this.calDate = calDate; }
     public Integer getCalYear() { return calYear; }

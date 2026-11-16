@@ -22,6 +22,8 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.YearMonth;
+
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -37,6 +39,7 @@ public class LoadSimulationService {
     private final LoadProjectMapper projectMapper;
     private final LoadSimTaskMapper simTaskMapper;
     private final LoadSimulated8760Mapper simulated8760Mapper;
+    private final ManualDayDataService manualDayDataService;
     private final JdbcTemplate jdbcTemplate;
 
     public LoadSimulationService(
@@ -46,6 +49,7 @@ public class LoadSimulationService {
             LoadProjectMapper projectMapper,
             LoadSimTaskMapper simTaskMapper,
             LoadSimulated8760Mapper simulated8760Mapper,
+            ManualDayDataService manualDayDataService,
             JdbcTemplate jdbcTemplate) {
         this.simulationEngine = simulationEngine;
         this.aggregationService = aggregationService;
@@ -53,7 +57,82 @@ public class LoadSimulationService {
         this.projectMapper = projectMapper;
         this.simTaskMapper = simTaskMapper;
         this.simulated8760Mapper = simulated8760Mapper;
+        this.manualDayDataService = manualDayDataService;
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    /**
+     * 按项目与指定日期执行单日 24 小时负荷模拟，并返回该日期的 24 条模拟负荷记录
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public List<com.ruoyi.loadsim.domain.LoadSimulated8760> simulateDay(SimulationRequestDto request, java.time.LocalDate targetDate) {
+        if (targetDate == null) {
+            throw new IllegalArgumentException("模拟目标日期不能为空！");
+        }
+        if (targetDate.getYear() < 1970 || targetDate.getYear() > 2100) {
+            throw new IllegalArgumentException("模拟年份超出有效范围 (1970~2100)：" + targetDate.getYear());
+        }
+        if (request == null) {
+            request = new SimulationRequestDto();
+        }
+        if (request.getProjectId() != null && request.getProjectId() <= 0) {
+            throw new IllegalArgumentException("项目ID必须大于0！");
+        }
+        Long projectId = request.getProjectId() != null ? request.getProjectId() : 1L;
+        request.setProjectId(projectId);
+        request.setSimYear(targetDate.getYear());
+        if (targetDate.getMonthValue() == 2 && targetDate.getDayOfMonth() == 29) {
+            request.setStrict8760(false);
+        }
+        if (request.getTaskName() == null || request.getTaskName().trim().isEmpty()) {
+            LoadProject proj = projectMapper.selectById(projectId);
+            String projPrefix = proj != null ? (proj.getProjectName() + " - ") : "";
+            request.setTaskName(projPrefix + targetDate + " 按日负荷模拟");
+        }
+        com.ruoyi.loadsim.domain.LoadSimTask task = generate8760Simulation(request);
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.ruoyi.loadsim.domain.LoadSimulated8760> wrapper =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        wrapper.eq(com.ruoyi.loadsim.domain.LoadSimulated8760::getSimTaskId, task.getTaskId())
+               .eq(com.ruoyi.loadsim.domain.LoadSimulated8760::getDataDate, targetDate)
+               .orderByAsc(com.ruoyi.loadsim.domain.LoadSimulated8760::getHourOfYear);
+        return simulated8760Mapper.selectList(wrapper);
+    }
+
+    /**
+     * 按项目与指定月份执行整月负荷模拟，并返回该月份的所有小时模拟负荷记录
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public List<com.ruoyi.loadsim.domain.LoadSimulated8760> simulateMonth(SimulationRequestDto request, java.time.YearMonth month) {
+        if (month == null) {
+            throw new IllegalArgumentException("模拟目标月份不能为空！");
+        }
+        if (month.getYear() < 1970 || month.getYear() > 2100) {
+            throw new IllegalArgumentException("模拟年份超出有效范围 (1970~2100)：" + month.getYear());
+        }
+        if (request == null) {
+            request = new SimulationRequestDto();
+        }
+        if (request.getProjectId() != null && request.getProjectId() <= 0) {
+            throw new IllegalArgumentException("项目ID必须大于0！");
+        }
+        Long projectId = request.getProjectId() != null ? request.getProjectId() : 1L;
+        request.setProjectId(projectId);
+        request.setSimYear(month.getYear());
+        if (month.isLeapYear() && month.getMonthValue() == 2) {
+            request.setStrict8760(false);
+        }
+        if (request.getTaskName() == null || request.getTaskName().trim().isEmpty()) {
+            LoadProject proj = projectMapper.selectById(projectId);
+            String projPrefix = proj != null ? (proj.getProjectName() + " - ") : "";
+            request.setTaskName(projPrefix + month + " 按月负荷模拟");
+        }
+        com.ruoyi.loadsim.domain.LoadSimTask task = generate8760Simulation(request);
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.ruoyi.loadsim.domain.LoadSimulated8760> wrapper =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        wrapper.eq(com.ruoyi.loadsim.domain.LoadSimulated8760::getSimTaskId, task.getTaskId())
+               .eq(com.ruoyi.loadsim.domain.LoadSimulated8760::getMonthNum, month.getMonthValue())
+               .orderByAsc(com.ruoyi.loadsim.domain.LoadSimulated8760::getHourOfYear);
+        return simulated8760Mapper.selectList(wrapper);
     }
 
     /**
@@ -61,6 +140,8 @@ public class LoadSimulationService {
      */
     @Transactional(rollbackFor = Exception.class)
     public LoadSimTask generate8760Simulation(SimulationRequestDto request) {
+        // existing implementation unchanged
+
         Long projectId = request.getProjectId() != null ? request.getProjectId() : 1L;
         request.setProjectId(projectId);
         int year = request.getSimYear() != null ? request.getSimYear() : 2026;
@@ -72,9 +153,18 @@ public class LoadSimulationService {
         // 确保该项目先完成一次最新同一时刻累加
         aggregationService.aggregateProjectSameTimePoints(projectId);
         Map<LocalDate, Map<Integer, LoadAggregatedData>> knownMap = aggregationService.getKnownAggregatedMap(projectId);
-        Map<LocalDate, String> calendarMap = calendarService.ensureAndGetYearCalendarMap(year);
+        Map<LocalDate, String> calendarMap = new HashMap<>(calendarService.ensureAndGetYearCalendarMap(projectId, year));
+        // 合并实测数据所属年份的日历（如2025年实测数据用于2026年跨年同月参考）
+        knownMap.keySet().stream()
+                .map(LocalDate::getYear)
+                .distinct()
+                .filter(y -> y != year)
+                .forEach(y -> calendarMap.putAll(calendarService.ensureAndGetYearCalendarMap(projectId, y)));
 
         LoadProject proj = projectMapper.selectById(projectId);
+        if (request.getSceneType() == null || request.getSceneType().trim().isEmpty()) {
+            request.setSceneType(proj != null && proj.getSceneType() != null ? proj.getSceneType() : "GENERAL");
+        }
         String projPrefix = proj != null ? (proj.getProjectName() + " - ") : "";
 
         // 创建任务记录
@@ -97,8 +187,32 @@ public class LoadSimulationService {
         simTaskMapper.insert(task);
 
         // 调用高级时序模拟引擎生成 8760 条记录
-        List<LoadSimulated8760> rows = simulationEngine.simulateYear8760(
-                task.getTaskId(), request, knownMap, calendarMap);
+        // 默认 BY_DATE_DIRECT：按每日实际在运表计汇聚值模拟（适配一主一备切换或交替运行表计）；
+        // 若选择 PER_METER_INDEPENDENT：每块表计独立补全 365 天后再叠加（适配多块同时并网但缺测的表计）
+        Map<LocalDate, List<Double>> manualDayMap = manualDayDataService.getManualDayMap(projectId);
+        String meterMode = request.getMultiMeterMode() != null ? request.getMultiMeterMode() : "BY_DATE_DIRECT";
+        List<LoadSimulated8760> rows;
+        if ("PER_METER_INDEPENDENT".equalsIgnoreCase(meterMode)) {
+            Map<String, Map<LocalDate, Map<Integer, LoadAggregatedData>>> perMeterMaps =
+                    aggregationService.getPerMeterKnownMaps(projectId);
+            if (perMeterMaps.size() > 1) {
+                rows = simulateMultiMetersAndMerge(task.getTaskId(), request, perMeterMaps, calendarMap);
+            } else {
+                rows = simulationEngine.simulateYear8760(task.getTaskId(), request, knownMap, calendarMap);
+            }
+        } else {
+            rows = simulationEngine.simulateYear8760(
+                    task.getTaskId(), request, knownMap, calendarMap);
+        }
+        // 缺失日补全或同日冲突中，严格优先使用手动提供的完整日数据替代自动估算值或原始表计值
+        if (!manualDayMap.isEmpty()) {
+            applyManualDaysToRows(rows, manualDayMap);
+        }
+
+        // 若用户指定了供电局目标年总用电量校准值 (targetAnnualEnergy > 0)，对模拟数据进行总量约束校准
+        if (request.getTargetAnnualEnergy() != null && request.getTargetAnnualEnergy() > 0) {
+            calibrateToTargetAnnualEnergy(rows, request.getTargetAnnualEnergy());
+        }
 
         // 使用 JDBC 批处理高速写入 8760 条记录
         batchInsert8760Rows(rows);
@@ -110,7 +224,7 @@ public class LoadSimulationService {
         BigDecimal peakPower = BigDecimal.ZERO;
 
         for (LoadSimulated8760 r : rows) {
-            if ("ORIGINAL".equals(r.getDataSourceType())) {
+            if ("ORIGINAL".equals(r.getDataSourceType()) || "MANUAL".equals(r.getDataSourceType())) {
                 originalDates.add(r.getDataDate());
             } else {
                 simDates.add(r.getDataDate());
@@ -129,6 +243,149 @@ public class LoadSimulationService {
         simTaskMapper.updateById(task);
 
         return task;
+    }
+
+    /**
+     * 按供电局目标全年总电量校准：始终保持手动录入日(MANUAL)原值不变，优先缩放模拟补全日，
+     * 若模拟部分无法单独承担校准，则对非手动录入日(模拟日+实测日)等比缩放
+     */
+    private void calibrateToTargetAnnualEnergy(List<LoadSimulated8760> rows, double targetAnnualEnergy) {
+        double manualSum = 0.0;
+        double origSum = 0.0;
+        double simSum = 0.0;
+        for (LoadSimulated8760 r : rows) {
+            double p = r.getActivePower() != null ? r.getActivePower().doubleValue() : 0.0;
+            if ("MANUAL".equals(r.getDataSourceType())) {
+                manualSum += p;
+            } else if ("ORIGINAL".equals(r.getDataSourceType())) {
+                origSum += p;
+            } else {
+                simSum += p;
+            }
+        }
+        double fixedSum = manualSum + origSum;
+        double totalSum = fixedSum + simSum;
+        if (totalSum <= 1e-9) {
+            return;
+        }
+        // 若模拟部分可单独承担校准且缩放比在合理区间 [0.15, 5.0]，则保持 ORIGINAL/MANUAL 原值不变，仅缩放模拟日
+        if (simSum > 1e-6 && targetAnnualEnergy > fixedSum) {
+            double simScale = (targetAnnualEnergy - fixedSum) / simSum;
+            if (simScale >= 0.15 && simScale <= 5.0) {
+                BigDecimal factor = BigDecimal.valueOf(simScale);
+                for (LoadSimulated8760 r : rows) {
+                    if (!"ORIGINAL".equals(r.getDataSourceType()) && !"MANUAL".equals(r.getDataSourceType())) {
+                        r.setActivePower(r.getActivePower().multiply(factor).setScale(6, RoundingMode.HALF_UP));
+                        r.setReactivePower(r.getReactivePower().multiply(factor).setScale(6, RoundingMode.HALF_UP));
+                    }
+                }
+                return;
+            }
+        }
+        // 即使触发极端目标电量缩放，手动录入日(MANUAL)依然保持最高优先级原值豁免缩放，仅缩放非 MANUAL 日
+        double nonManualSum = origSum + simSum;
+        if (nonManualSum > 1e-6 && targetAnnualEnergy > manualSum) {
+            BigDecimal nonManualFactor = BigDecimal.valueOf((targetAnnualEnergy - manualSum) / nonManualSum);
+            for (LoadSimulated8760 r : rows) {
+                if (!"MANUAL".equals(r.getDataSourceType())) {
+                    r.setActivePower(r.getActivePower().multiply(nonManualFactor).setScale(6, RoundingMode.HALF_UP));
+                    r.setReactivePower(r.getReactivePower().multiply(nonManualFactor).setScale(6, RoundingMode.HALF_UP));
+                }
+            }
+        }
+    }
+
+    /**
+     * 多表计项目：每块表计独立完成全年 8760 小时补全后按小时叠加，防止某日仅导出一块小表计导致总量偏低
+     */
+    private List<LoadSimulated8760> simulateMultiMetersAndMerge(
+            Long simTaskId,
+            SimulationRequestDto request,
+            Map<String, Map<LocalDate, Map<Integer, LoadAggregatedData>>> perMeterMaps,
+            Map<LocalDate, String> calendarMap) {
+
+        List<String> meterNames = new ArrayList<>(perMeterMaps.keySet());
+        List<List<LoadSimulated8760>> meterResults = new ArrayList<>(meterNames.size());
+        for (String mCode : meterNames) {
+            List<LoadSimulated8760> mRows = simulationEngine.simulateYear8760(
+                    simTaskId, request, perMeterMaps.get(mCode), calendarMap);
+            meterResults.add(mRows);
+        }
+
+        int totalSize = meterResults.get(0).size();
+        List<LoadSimulated8760> merged = new ArrayList<>(totalSize);
+        for (int i = 0; i < totalSize; i++) {
+            LoadSimulated8760 base = meterResults.get(0).get(i);
+            BigDecimal sumP = BigDecimal.ZERO;
+            BigDecimal sumQ = BigDecimal.ZERO;
+            boolean allKnown = true;
+            boolean hasManual = false;
+            boolean anyFallback = false;
+            StringBuilder refBuilder = new StringBuilder();
+
+            for (int m = 0; m < meterResults.size(); m++) {
+                LoadSimulated8760 mr = meterResults.get(m).get(i);
+                sumP = sumP.add(mr.getActivePower());
+                sumQ = sumQ.add(mr.getReactivePower());
+                if (!"ORIGINAL".equals(mr.getDataSourceType()) && !"MANUAL".equals(mr.getDataSourceType())) {
+                    allKnown = false;
+                }
+                if ("MANUAL".equals(mr.getDataSourceType())) {
+                    hasManual = true;
+                }
+                if ("ADJACENT_MONTH_FALLBACK".equals(mr.getDataSourceType())) {
+                    anyFallback = true;
+                }
+                if (m > 0) {
+                    refBuilder.append(" + ");
+                }
+                refBuilder.append(meterNames.get(m)).append("[")
+                          .append("ORIGINAL".equals(mr.getDataSourceType()) ? "实测" : ("MANUAL".equals(mr.getDataSourceType()) ? "手动" : "模拟"))
+                          .append("]");
+            }
+
+            LoadSimulated8760 out = new LoadSimulated8760();
+            out.setProjectId(base.getProjectId());
+            out.setSimTaskId(simTaskId);
+            out.setSimYear(base.getSimYear());
+            out.setHourOfYear(base.getHourOfYear());
+            out.setDataDate(base.getDataDate());
+            out.setMonthNum(base.getMonthNum());
+            out.setDayType(base.getDayType());
+            out.setSampleMode(allKnown && hasManual ? "手工录入" : base.getSampleMode());
+            out.setTimePoint(base.getTimePoint());
+            out.setHourIndex(base.getHourIndex());
+            out.setActivePower(sumP.setScale(6, RoundingMode.HALF_UP));
+            out.setReactivePower(sumQ.setScale(6, RoundingMode.HALF_UP));
+            out.setDataSourceType(allKnown ? (hasManual ? "MANUAL" : "ORIGINAL") : (anyFallback ? "ADJACENT_MONTH_FALLBACK" : "SAME_MONTH_SIM"));
+            String refStr = refBuilder.toString();
+            out.setRefDates(refStr.length() > 480 ? refStr.substring(0, 480) : refStr);
+            out.setAlgorithmUsed(allKnown ? (hasManual ? "MANUAL_DIRECT" : "ORIGINAL_EXACT") : (request.getAlgorithmCode() != null ? request.getAlgorithmCode() : "STL_FOURIER_AR"));
+            merged.add(out);
+        }
+        return merged;
+    }
+
+    /**
+     * 在多表计独立模拟汇总后，针对用户手动录入了真实单日负荷的日期，严格优先采用手动原值覆盖补全日的自动估算值
+     */
+    private void applyManualDaysToRows(List<LoadSimulated8760> rows, Map<LocalDate, List<Double>> manualDayMap) {
+        if (rows == null || manualDayMap == null || manualDayMap.isEmpty()) {
+            return;
+        }
+        for (LoadSimulated8760 r : rows) {
+            List<Double> values = manualDayMap.get(r.getDataDate());
+            if (values != null && !values.isEmpty()) {
+                int h = r.getHourIndex();
+                double p = (h >= 0 && h < values.size()) ? values.get(h) : 0.0;
+                r.setActivePower(BigDecimal.valueOf(p).setScale(6, RoundingMode.HALF_UP));
+                r.setReactivePower(BigDecimal.valueOf(p * 0.15).setScale(6, RoundingMode.HALF_UP));
+                r.setSampleMode("手工录入");
+                r.setDataSourceType("MANUAL");
+                r.setAlgorithmUsed("MANUAL_DIRECT");
+                r.setRefDates(r.getDataDate() + " (手动录入 100%)");
+            }
+        }
     }
 
     private void batchInsert8760Rows(final List<LoadSimulated8760> rows) {
@@ -292,7 +549,7 @@ public class LoadSimulationService {
             for (LoadSimulated8760 r : mRows) {
                 mActive = mActive.add(r.getActivePower());
                 mReactive = mReactive.add(r.getReactivePower());
-                if ("ORIGINAL".equals(r.getDataSourceType())) {
+                if ("ORIGINAL".equals(r.getDataSourceType()) || "MANUAL".equals(r.getDataSourceType())) {
                     origDays.add(r.getDataDate());
                 } else {
                     simDays.add(r.getDataDate());
@@ -362,20 +619,23 @@ public class LoadSimulationService {
         for (LoadSimulated8760 r : rows) {
             String pStr = r.getActivePower().stripTrailingZeros().toPlainString();
             String qStr = r.getReactivePower().stripTrailingZeros().toPlainString();
+            String mode = r.getSampleMode() != null ? r.getSampleMode() : "表计采样";
+            String fillMethod = "ORIGINAL".equals(r.getDataSourceType()) ? "实测原值"
+                    : ("MANUAL".equals(r.getDataSourceType()) ? "手动录入" : "时序模拟");
             if (includeMeta) {
                 sb.append(r.getDataDate()).append(',')
-                  .append("表计采样").append(',')
+                  .append(mode).append(',')
                   .append(r.getTimePoint()).append(',')
                   .append(pStr).append(',')
                   .append(qStr).append(',')
                   .append(r.getHourOfYear()).append(',')
-                  .append("WORKDAY".equals(r.getDayType()) ? "工作日" : "非工作日").append(',')
-                  .append("ORIGINAL".equals(r.getDataSourceType()) ? "实测原值" : "时序模拟").append(',')
+                  .append(formatDayTypeCn(r.getDayType())).append(',')
+                  .append(fillMethod).append(',')
                   .append('"').append(r.getRefDates() != null ? r.getRefDates() : "").append('"')
                   .append("\r\n");
             } else {
                 sb.append(r.getDataDate()).append(',')
-                  .append("表计采样").append(',')
+                  .append(mode).append(',')
                   .append(r.getTimePoint()).append(',')
                   .append(pStr).append(',')
                   .append(qStr)
@@ -415,15 +675,18 @@ public class LoadSimulationService {
             int rowIdx = 1;
             for (LoadSimulated8760 r : rows) {
                 Row row = sheet.createRow(rowIdx++);
+                String mode = r.getSampleMode() != null ? r.getSampleMode() : "表计采样";
+                String fillMethod = "ORIGINAL".equals(r.getDataSourceType()) ? "实测原值"
+                        : ("MANUAL".equals(r.getDataSourceType()) ? "手动录入" : "时序模拟");
                 row.createCell(0).setCellValue(r.getDataDate().toString());
-                row.createCell(1).setCellValue("表计采样");
+                row.createCell(1).setCellValue(mode);
                 row.createCell(2).setCellValue(r.getTimePoint());
                 row.createCell(3).setCellValue(r.getActivePower().doubleValue());
                 row.createCell(4).setCellValue(r.getReactivePower().doubleValue());
                 if (includeMeta) {
                     row.createCell(5).setCellValue(r.getHourOfYear());
-                    row.createCell(6).setCellValue("WORKDAY".equals(r.getDayType()) ? "工作日" : "非工作日");
-                    row.createCell(7).setCellValue("ORIGINAL".equals(r.getDataSourceType()) ? "实测原值" : "时序模拟");
+                    row.createCell(6).setCellValue(formatDayTypeCn(r.getDayType()));
+                    row.createCell(7).setCellValue(fillMethod);
                     row.createCell(8).setCellValue(r.getRefDates() != null ? r.getRefDates() : "");
                 }
             }
@@ -450,5 +713,15 @@ public class LoadSimulationService {
         }
         wrapper.orderByAsc(LoadSimulated8760::getHourOfYear);
         return wrapper;
+    }
+
+    private String formatDayTypeCn(String dayType) {
+        if ("WORKDAY".equals(dayType)) {
+            return "工作日";
+        }
+        if ("VACATION".equals(dayType)) {
+            return "寒暑假";
+        }
+        return "非工作日";
     }
 }

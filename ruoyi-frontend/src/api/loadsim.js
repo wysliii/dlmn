@@ -100,6 +100,12 @@ export const rawApi = {
   deleteBatch: (batchId) => http.delete(`/loadsim/raw/batch/${batchId}`)
 }
 
+export const manualDayApi = {
+  save: (data) => http.post('/loadsim/manualDay', data),
+  list: (projectId) => http.get('/loadsim/manualDay/list', { params: { projectId } }),
+  delete: (id, projectId) => http.delete(`/loadsim/manualDay/${id}`, { params: { projectId } })
+}
+
 export const aggApi = {
   execute: (projectId) => http.post(`/loadsim/aggregation/execute?projectId=${projectId}`),
   getOverview: (projectId, dataDate) =>
@@ -125,6 +131,24 @@ const triggerBlobDownload = (response, fallbackName) => {
 
 export const simApi = {
   generate8760: (data) => http.post('/loadsim/simulate/generate8760', data),
+  simulateDay: (projectIdOrPayload, date, extra = {}) => {
+    const payload =
+      typeof projectIdOrPayload === 'object' && projectIdOrPayload !== null
+        ? projectIdOrPayload
+        : { projectId: projectIdOrPayload, date, ...extra }
+    return http.post('/loadsim/simulate/day', payload, {
+      params: { projectId: payload.projectId, date: payload.date }
+    })
+  },
+  simulateMonth: (projectIdOrPayload, month, extra = {}) => {
+    const payload =
+      typeof projectIdOrPayload === 'object' && projectIdOrPayload !== null
+        ? projectIdOrPayload
+        : { projectId: projectIdOrPayload, month, ...extra }
+    return http.post('/loadsim/simulate/month', payload, {
+      params: { projectId: payload.projectId, month: payload.month }
+    })
+  },
   listTasks: (projectId) => http.get('/loadsim/simulate/tasks', { params: { projectId } }),
   queryPage: (params) => http.get('/loadsim/simulate/page', { params }),
   getAnalytics: (params) => http.get('/loadsim/simulate/analytics', { params }),
@@ -145,7 +169,24 @@ export const simApi = {
 }
 
 export const calendarApi = {
-  list: (year, month) => http.get('/loadsim/calendar/list', { params: { year, month } }),
+  list: (year, month, projectId = null) =>
+    http.get('/loadsim/calendar/list', {
+      params: { year, month, ...(projectId ? { projectId } : {}) }
+    }),
   update: (data) => http.post('/loadsim/calendar/update', data),
-  reset: (year) => http.post(`/loadsim/calendar/reset?year=${year}`)
+  markVacationRange: (data) => http.post('/loadsim/calendar/vacation-range', data),
+  reset: (year, projectId = null) =>
+    http.post('/loadsim/calendar/reset', null, {
+      params: { year, ...(projectId ? { projectId } : {}) }
+    })
+}
+
+export const qualityApi = {
+  overview: (projectId) => http.get('/loadsim/quality/overview', { params: { projectId } }),
+  scan: (projectId, autoExcludeHighSeverity = true) =>
+    http.post(`/loadsim/quality/scan?projectId=${projectId}&autoExcludeHighSeverity=${autoExcludeHighSeverity}`),
+  handle: (data) => http.post('/loadsim/quality/handle', data),
+  handleDate: (data) => http.post('/loadsim/quality/handle-date', data),
+  dayCurve: (projectId, dataDate) =>
+    http.get('/loadsim/quality/day-curve', { params: { projectId, dataDate } })
 }

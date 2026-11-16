@@ -44,8 +44,11 @@
             <el-table-column prop="dataDate" label="数据日期" width="105" align="center" />
             <el-table-column prop="dayType" label="日类型" width="85" align="center">
               <template #default="{ row }">
-                <el-tag :type="row.dayType === 'WORKDAY' ? 'primary' : 'warning'" size="small">
-                  {{ row.dayType === 'WORKDAY' ? '工作日' : '非工作日' }}
+                <el-tag
+                  :type="row.dayType === 'WORKDAY' ? 'primary' : (row.dayType === 'VACATION' ? 'danger' : 'warning')"
+                  size="small"
+                >
+                  {{ row.dayType === 'WORKDAY' ? '工作日' : (row.dayType === 'VACATION' ? '寒暑假' : '非工作日') }}
                 </el-tag>
               </template>
             </el-table-column>

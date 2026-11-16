@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS load_project (
   region_name VARCHAR(128) DEFAULT '默认区域',
   voltage_level VARCHAR(32) DEFAULT '10kV',
   default_year INT NOT NULL DEFAULT 2026,
+  scene_type VARCHAR(32) NOT NULL DEFAULT 'GENERAL',
   remark VARCHAR(500) DEFAULT NULL,
   create_by VARCHAR(64) DEFAULT 'admin',
   create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -16,7 +17,9 @@ CREATE TABLE IF NOT EXISTS load_import_batch (
   project_id BIGINT NOT NULL DEFAULT 1,
   batch_no VARCHAR(64) NOT NULL,
   file_name VARCHAR(255) NOT NULL,
+  meter_code VARCHAR(128) NOT NULL DEFAULT 'DEFAULT_METER',
   meter_name VARCHAR(128) DEFAULT '默认表计',
+  granularity_min INT NOT NULL DEFAULT 60,
   record_count INT NOT NULL DEFAULT 0,
   date_range VARCHAR(128) DEFAULT NULL,
   remark VARCHAR(500) DEFAULT NULL,
@@ -29,6 +32,7 @@ CREATE TABLE IF NOT EXISTS load_raw_data (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   project_id BIGINT NOT NULL DEFAULT 1,
   batch_id BIGINT NOT NULL,
+  meter_code VARCHAR(128) NOT NULL DEFAULT 'DEFAULT_METER',
   source_file VARCHAR(255) DEFAULT NULL,
   data_date DATE NOT NULL,
   sample_mode VARCHAR(64) NOT NULL DEFAULT '表计采样',
@@ -36,6 +40,7 @@ CREATE TABLE IF NOT EXISTS load_raw_data (
   hour_index INT NOT NULL,
   active_power DECIMAL(16, 6) NOT NULL,
   reactive_power DECIMAL(16, 6) NOT NULL,
+  sample_count INT NOT NULL DEFAULT 1,
   create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_raw_proj_date_hour ON load_raw_data (project_id, data_date, hour_index);
@@ -52,6 +57,7 @@ CREATE TABLE IF NOT EXISTS load_aggregated_data (
   total_reactive_power DECIMAL(16, 6) NOT NULL,
   source_table_count INT NOT NULL DEFAULT 1,
   is_complete_day INT NOT NULL DEFAULT 1,
+  quality_status VARCHAR(32) NOT NULL DEFAULT 'NORMAL',
   update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_agg_proj_date_hour ON load_aggregated_data (project_id, data_date, hour_index);
@@ -95,7 +101,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_sim8760_task_date_hour ON load_simulated_87
 CREATE INDEX IF NOT EXISTS idx_sim8760_proj_task_hoy ON load_simulated_8760 (project_id, sim_task_id, hour_of_year);
 
 CREATE TABLE IF NOT EXISTS sys_load_calendar (
-  cal_date DATE PRIMARY KEY,
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL DEFAULT 0,
+  cal_date DATE NOT NULL,
   cal_year INT NOT NULL,
   cal_month INT NOT NULL,
   day_of_week INT NOT NULL,
@@ -103,7 +111,8 @@ CREATE TABLE IF NOT EXISTS sys_load_calendar (
   holiday_name VARCHAR(64) DEFAULT NULL,
   update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_cal_year_month_type ON sys_load_calendar (cal_year, cal_month, day_type);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_cal_proj_date ON sys_load_calendar (project_id, cal_date);
+CREATE INDEX IF NOT EXISTS idx_cal_proj_ym_type ON sys_load_calendar (project_id, cal_year, cal_month, day_type);
 
 CREATE TABLE IF NOT EXISTS sys_user (
   user_id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -152,3 +161,33 @@ CREATE TABLE IF NOT EXISTS sys_role_menu (
   menu_id BIGINT NOT NULL,
   PRIMARY KEY (role_id, menu_id)
 );
+
+CREATE TABLE IF NOT EXISTS load_quality_issue (
+  issue_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  data_date DATE DEFAULT NULL,
+  rule_code VARCHAR(64) NOT NULL,
+  severity VARCHAR(16) NOT NULL DEFAULT 'MEDIUM',
+  status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+  summary VARCHAR(1000) NOT NULL,
+  day_avg_power DECIMAL(16, 6) DEFAULT NULL,
+  night_avg_power DECIMAL(16, 6) DEFAULT NULL,
+  daily_energy DECIMAL(20, 6) DEFAULT NULL,
+  handle_action VARCHAR(32) DEFAULT NULL,
+  handle_by VARCHAR(64) DEFAULT NULL,
+  handle_time TIMESTAMP DEFAULT NULL,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_qual_proj_date ON load_quality_issue (project_id, data_date);
+CREATE INDEX IF NOT EXISTS idx_qual_proj_status ON load_quality_issue (project_id, status);
+
+CREATE TABLE IF NOT EXISTS manual_day_data (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL DEFAULT 1,
+  data_date DATE NOT NULL,
+  hourly_values TEXT NOT NULL,
+  remark VARCHAR(500) DEFAULT NULL,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_manual_proj_date ON manual_day_data (project_id, data_date);
+

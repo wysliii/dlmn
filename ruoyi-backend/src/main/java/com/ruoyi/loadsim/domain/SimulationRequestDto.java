@@ -29,6 +29,12 @@ public class SimulationRequestDto implements Serializable {
     private Double noiseSigma = 0.0;
     /** 闰年是否严格截断为 8760 小时 (默认 true 保证固定 8760 小时) */
     private Boolean strict8760 = true;
+    /** 多表计合并模式: BY_DATE_DIRECT (按日期已汇聚值直接模拟) / PER_METER_INDEPENDENT (分表独立补全365天后再累加) */
+    private String multiMeterMode = "BY_DATE_DIRECT";
+    /** 可选：目标年总用电量校准值(Wh)，若 > 0 则对【模拟补全天数】自动缩放以使全年总电量贴合目标值（实测日原值保持不变） */
+    private Double targetAnnualEnergy;
+    /** 场景画像: GENERAL / OFFICE / SCHOOL / HOSPITAL_24H / NORTH_HEATING (为空时自动继承所属项目设置) */
+    private String sceneType;
 
     public Long getProjectId() { return projectId; }
     public void setProjectId(Long projectId) { this.projectId = projectId; }
@@ -46,4 +52,10 @@ public class SimulationRequestDto implements Serializable {
     public void setNoiseSigma(Double noiseSigma) { this.noiseSigma = noiseSigma; }
     public Boolean getStrict8760() { return strict8760; }
     public void setStrict8760(Boolean strict8760) { this.strict8760 = strict8760; }
+    public String getMultiMeterMode() { return multiMeterMode; }
+    public void setMultiMeterMode(String multiMeterMode) { this.multiMeterMode = multiMeterMode; }
+    public Double getTargetAnnualEnergy() { return targetAnnualEnergy; }
+    public void setTargetAnnualEnergy(Double targetAnnualEnergy) { this.targetAnnualEnergy = targetAnnualEnergy; }
+    public String getSceneType() { return sceneType; }
+    public void setSceneType(String sceneType) { this.sceneType = sceneType; }
 }

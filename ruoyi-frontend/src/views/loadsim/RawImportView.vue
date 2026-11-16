@@ -16,9 +16,14 @@
           <template #header>
             <div class="card-header">
               <span><el-icon><Upload /></el-icon> 上传 24 小时电力负荷表至当前项目</span>
-              <el-button type="primary" link @click="openPasteDialog">
-                <el-icon><DocumentCopy /></el-icon> 直接粘贴CSV数据
-              </el-button>
+              <div>
+                <el-button type="warning" link @click="openManualDayDialog()">
+                  <el-icon><EditPen /></el-icon> 手工录入单日24点数据
+                </el-button>
+                <el-button type="primary" link @click="openPasteDialog">
+                  <el-icon><DocumentCopy /></el-icon> 直接粘贴CSV数据
+                </el-button>
+              </div>
             </div>
           </template>
 
@@ -28,11 +33,24 @@
                 {{ projectStore.currentProject?.projectName || '默认项目' }}
               </el-tag>
             </el-form-item>
+            <el-form-item label="表计编码">
+              <el-input v-model="uploadForm.meterCode" placeholder="选填，同一块表多次导入填相同编码（如 M01）可自动去重" clearable />
+            </el-form-item>
             <el-form-item label="表计/台区名">
               <el-input v-model="uploadForm.meterName" placeholder="选填，如：1号主变表计 / 2号专线表计" clearable />
             </el-form-item>
             <el-form-item label="批次备注">
               <el-input v-model="uploadForm.remark" placeholder="选填，如：7月实测采样表" clearable />
+            </el-form-item>
+            <el-form-item label="多表模式">
+              <el-switch
+                v-model="uploadForm.treatFilesAsDistinctMeters"
+                active-text="按不同表计同刻相加"
+                inactive-text="视为同一表计续传"
+              />
+              <div style="font-size: 12px; color: #909399; line-height: 1.4; margin-top: 2px">
+                同时传多栋楼/多专线表计选【开启】；国网导出的同表多日分片文件请保持【关闭】
+              </div>
             </el-form-item>
             <el-form-item label="选择文件">
               <el-upload
@@ -107,9 +125,12 @@
             max-height="360"
             @row-click="selectBatch"
           >
-            <el-table-column prop="batchId" label="ID" width="55" align="center" />
-            <el-table-column prop="fileName" label="文件名" min-width="140" show-overflow-tooltip />
-            <el-table-column prop="meterName" label="表计标识" width="110" show-overflow-tooltip />
+            <el-table-column prop="batchId" label="ID" width="50" align="center" />
+            <el-table-column prop="fileName" label="文件名" min-width="130" show-overflow-tooltip />
+            <el-table-column prop="meterCode" label="表计编码" width="100" show-overflow-tooltip />
+            <el-table-column prop="granularityMin" label="粒度" width="60" align="center">
+              <template #default="{ row }">{{ row.granularityMin || 60 }}m</template>
+            </el-table-column>
             <el-table-column prop="dateRange" label="数据日期" width="115" align="center" />
             <el-table-column prop="recordCount" label="条数" width="60" align="center" />
             <el-table-column label="操作" width="75" align="center">
@@ -177,6 +198,9 @@
         <el-button type="primary" :loading="uploading" @click="submitPasteCsv">确认导入并累加</el-button>
       </template>
     </el-dialog>
+
+    <!-- 手工录入单日 24 点负荷数据弹窗 -->
+    <ManualDayDialog ref="manualDayDialogRef" @saved="handleManualDaySaved" />
   </div>
 </template>
 
@@ -186,6 +210,7 @@ import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { rawApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import ManualDayDialog from './components/ManualDayDialog.vue'
 
 const projectStore = useProjectStore()
 const batches = ref([])
@@ -193,7 +218,16 @@ const selectedBatch = ref(null)
 const rawRows = ref([])
 const fileList = ref([])
 const uploading = ref(false)
-const uploadForm = ref({ meterName: '', remark: '' })
+const uploadForm = ref({ meterCode: '', meterName: '', remark: '', treatFilesAsDistinctMeters: false })
+const manualDayDialogRef = ref(null)
+
+const openManualDayDialog = () => {
+  manualDayDialogRef.value?.open()
+}
+
+const handleManualDaySaved = async () => {
+  await Promise.all([fetchBatches(), projectStore.fetchProjects()])
+}
 
 const pasteDialogVisible = ref(false)
 const pasteForm = ref({
@@ -290,8 +324,10 @@ const submitUpload = async () => {
     const formData = new FormData()
     formData.append('projectId', projectStore.currentProjectId || 1)
     fileList.value.forEach((f) => formData.append('files', f.raw))
+    if (uploadForm.value.meterCode) formData.append('meterCode', uploadForm.value.meterCode)
     if (uploadForm.value.meterName) formData.append('meterName', uploadForm.value.meterName)
     if (uploadForm.value.remark) formData.append('remark', uploadForm.value.remark)
+    formData.append('treatFilesAsDistinctMeters', uploadForm.value.treatFilesAsDistinctMeters ? 'true' : 'false')
 
     const res = await rawApi.importFiles(formData)
     ElMessage.success(res.msg || '导入并汇总成功！')

@@ -30,6 +30,12 @@ const routes = [
     meta: { title: '同一时刻负荷累加', icon: 'Histogram' }
   },
   {
+    path: '/loadsim/data-quality',
+    name: 'DataQuality',
+    component: () => import('@/views/loadsim/DataQualityView.vue'),
+    meta: { title: '数据质量检查', icon: 'WarnTriangleFilled' }
+  },
+  {
     path: '/loadsim/simulation-8760',
     name: 'Simulation8760',
     component: () => import('@/views/loadsim/Simulation8760View.vue'),

@@ -21,6 +21,9 @@ public class LoadProjectService {
     private final LoadAggregatedDataMapper aggregatedDataMapper;
     private final LoadSimTaskMapper simTaskMapper;
     private final LoadSimulated8760Mapper simulated8760Mapper;
+    private final LoadQualityIssueMapper qualityIssueMapper;
+    private final ManualDayDataMapper manualDayDataMapper;
+    private final SysLoadCalendarMapper calendarMapper;
 
     public LoadProjectService(
             LoadProjectMapper projectMapper,
@@ -28,13 +31,19 @@ public class LoadProjectService {
             LoadRawDataMapper rawDataMapper,
             LoadAggregatedDataMapper aggregatedDataMapper,
             LoadSimTaskMapper simTaskMapper,
-            LoadSimulated8760Mapper simulated8760Mapper) {
+            LoadSimulated8760Mapper simulated8760Mapper,
+            LoadQualityIssueMapper qualityIssueMapper,
+            ManualDayDataMapper manualDayDataMapper,
+            SysLoadCalendarMapper calendarMapper) {
         this.projectMapper = projectMapper;
         this.batchMapper = batchMapper;
         this.rawDataMapper = rawDataMapper;
         this.aggregatedDataMapper = aggregatedDataMapper;
         this.simTaskMapper = simTaskMapper;
         this.simulated8760Mapper = simulated8760Mapper;
+        this.qualityIssueMapper = qualityIssueMapper;
+        this.manualDayDataMapper = manualDayDataMapper;
+        this.calendarMapper = calendarMapper;
     }
 
     /**
@@ -89,6 +98,11 @@ public class LoadProjectService {
         if (project.getDefaultYear() == null) {
             project.setDefaultYear(2026);
         }
+        if (project.getSceneType() == null || project.getSceneType().trim().isEmpty()) {
+            project.setSceneType("GENERAL");
+        } else {
+            project.setSceneType(project.getSceneType().trim().toUpperCase());
+        }
         project.setCreateBy("admin");
         project.setCreateTime(new Date());
         projectMapper.insert(project);
@@ -99,6 +113,9 @@ public class LoadProjectService {
     public LoadProject updateProject(LoadProject project) {
         if (project.getProjectId() == null) {
             throw new IllegalArgumentException("项目ID不能为空！");
+        }
+        if (project.getSceneType() != null && !project.getSceneType().trim().isEmpty()) {
+            project.setSceneType(project.getSceneType().trim().toUpperCase());
         }
         projectMapper.updateById(project);
         return projectMapper.selectById(project.getProjectId());
@@ -115,6 +132,9 @@ public class LoadProjectService {
         }
         simulated8760Mapper.delete(new LambdaQueryWrapper<LoadSimulated8760>().eq(LoadSimulated8760::getProjectId, projectId));
         simTaskMapper.delete(new LambdaQueryWrapper<LoadSimTask>().eq(LoadSimTask::getProjectId, projectId));
+        qualityIssueMapper.delete(new LambdaQueryWrapper<LoadQualityIssue>().eq(LoadQualityIssue::getProjectId, projectId));
+        manualDayDataMapper.delete(new LambdaQueryWrapper<ManualDayData>().eq(ManualDayData::getProjectId, projectId));
+        calendarMapper.delete(new LambdaQueryWrapper<SysLoadCalendar>().eq(SysLoadCalendar::getProjectId, projectId));
         aggregatedDataMapper.delete(new LambdaQueryWrapper<LoadAggregatedData>().eq(LoadAggregatedData::getProjectId, projectId));
         rawDataMapper.delete(new LambdaQueryWrapper<LoadRawData>().eq(LoadRawData::getProjectId, projectId));
         batchMapper.delete(new LambdaQueryWrapper<LoadImportBatch>().eq(LoadImportBatch::getProjectId, projectId));

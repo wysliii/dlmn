@@ -47,6 +47,13 @@
             <el-tag type="info" size="small">{{ row.voltageLevel }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column prop="sceneType" label="场景画像" width="135" align="center">
+          <template #default="{ row }">
+            <el-tag :type="sceneTagType(row.sceneType)" size="small">
+              {{ sceneLabel(row.sceneType) }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="已导入24h表数" width="125" align="center">
           <template #default="{ row }">
             <el-tag :type="row.batchCount > 0 ? 'primary' : 'info'" size="small">
@@ -109,6 +116,15 @@
             <el-option label="220kV 区域电网" value="220kV" />
           </el-select>
         </el-form-item>
+        <el-form-item label="负荷场景画像">
+          <el-select v-model="form.sceneType" style="width: 100%">
+            <el-option label="通用综合负荷 (GENERAL)" value="GENERAL" />
+            <el-option label="办公楼/政务建筑 (OFFICE - 上下班陡变/节假日低谷)" value="OFFICE" />
+            <el-option label="学校/高校园区 (SCHOOL - 寒暑假基荷/作息陡变)" value="SCHOOL" />
+            <el-option label="医院/24小时连续 (HOSPITAL_24H - 全天候放宽昼夜核查)" value="HOSPITAL_24H" />
+            <el-option label="北方电采暖建筑 (NORTH_HEATING - 冬夏双峰/冬季夜间采暖)" value="NORTH_HEATING" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="默认模拟年份">
           <el-input-number v-model="form.defaultYear" :min="2020" :max="2035" />
         </el-form-item>
@@ -142,9 +158,20 @@ const form = ref({
   projectCode: '',
   regionName: '',
   voltageLevel: '10kV',
+  sceneType: 'GENERAL',
   defaultYear: 2026,
   remark: ''
 })
+
+const sceneMeta = {
+  GENERAL: { label: '通用综合', type: 'info' },
+  OFFICE: { label: '办公楼/政务', type: 'primary' },
+  SCHOOL: { label: '学校/寒暑假', type: 'warning' },
+  HOSPITAL_24H: { label: '医院24小时', type: 'success' },
+  NORTH_HEATING: { label: '北方电采暖', type: 'danger' }
+}
+const sceneLabel = (code) => (sceneMeta[code] || sceneMeta.GENERAL).label
+const sceneTagType = (code) => (sceneMeta[code] || sceneMeta.GENERAL).type
 
 const selectProject = (row) => {
   projectStore.setCurrentProjectId(row.projectId)
@@ -168,6 +195,7 @@ const openCreateDialog = () => {
     projectCode: '',
     regionName: '',
     voltageLevel: '10kV',
+    sceneType: 'GENERAL',
     defaultYear: 2026,
     remark: ''
   }

@@ -22,6 +22,7 @@ public class LoadRawData implements Serializable {
     private Long id;
     private Long projectId;
     private Long batchId;
+    private String meterCode;
     private String sourceFile;
 
     @JsonFormat(pattern = "yyyy-MM-dd")
@@ -31,6 +32,7 @@ public class LoadRawData implements Serializable {
     private Integer hourIndex;
     private BigDecimal activePower;
     private BigDecimal reactivePower;
+    private Integer sampleCount;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date createTime;
@@ -41,6 +43,8 @@ public class LoadRawData implements Serializable {
     public void setProjectId(Long projectId) { this.projectId = projectId; }
     public Long getBatchId() { return batchId; }
     public void setBatchId(Long batchId) { this.batchId = batchId; }
+    public String getMeterCode() { return meterCode; }
+    public void setMeterCode(String meterCode) { this.meterCode = meterCode; }
     public String getSourceFile() { return sourceFile; }
     public void setSourceFile(String sourceFile) { this.sourceFile = sourceFile; }
     public LocalDate getDataDate() { return dataDate; }
@@ -55,6 +59,8 @@ public class LoadRawData implements Serializable {
     public void setActivePower(BigDecimal activePower) { this.activePower = activePower; }
     public BigDecimal getReactivePower() { return reactivePower; }
     public void setReactivePower(BigDecimal reactivePower) { this.reactivePower = reactivePower; }
+    public Integer getSampleCount() { return sampleCount; }
+    public void setSampleCount(Integer sampleCount) { this.sampleCount = sampleCount; }
     public Date getCreateTime() { return createTime; }
     public void setCreateTime(Date createTime) { this.createTime = createTime; }
 }

@@ -16,8 +16,10 @@ import com.ruoyi.system.service.SysUserService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.sql.Connection;
 import java.util.*;
 
 /**
@@ -38,6 +40,7 @@ public class DataSeedInitializer implements CommandLineRunner {
     private final SysRoleMapper roleMapper;
     private final SysMenuService menuService;
     private final SysUserService userService;
+    private final JdbcTemplate jdbcTemplate;
 
     public DataSeedInitializer(
             CalendarService calendarService,
@@ -47,7 +50,8 @@ public class DataSeedInitializer implements CommandLineRunner {
             SysMenuMapper menuMapper,
             SysRoleMapper roleMapper,
             SysMenuService menuService,
-            SysUserService userService) {
+            SysUserService userService,
+            JdbcTemplate jdbcTemplate) {
         this.calendarService = calendarService;
         this.projectService = projectService;
         this.rawImportService = rawImportService;
@@ -56,11 +60,14 @@ public class DataSeedInitializer implements CommandLineRunner {
         this.roleMapper = roleMapper;
         this.menuService = menuService;
         this.userService = userService;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Override
     public void run(String... args) {
         try {
+            ensureManualDayTableExists();
+            ensureSceneAndCalendarSchemaUpgrades();
             initMenusAndRolesAndUsers();
             calendarService.ensureAndGetYearCalendarMap(2026);
 
@@ -144,6 +151,59 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
+    private void ensureManualDayTableExists() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS manual_day_data (" +
+                    "  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL DEFAULT 1," +
+                    "  data_date DATE NOT NULL," +
+                    "  hourly_values TEXT NOT NULL," +
+                    "  remark VARCHAR(500) DEFAULT NULL," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  CONSTRAINT uk_manual_proj_date UNIQUE (project_id, data_date)" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建 manual_day_data 表时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureSceneAndCalendarSchemaUpgrades() {
+        try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            if (product == null || !product.toLowerCase().contains("mysql")) {
+                return;
+            }
+            Integer sceneCol = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS " +
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'load_project' AND COLUMN_NAME = 'scene_type'",
+                    Integer.class);
+            if (sceneCol != null && sceneCol == 0) {
+                jdbcTemplate.execute(
+                        "ALTER TABLE load_project ADD COLUMN scene_type VARCHAR(32) NOT NULL DEFAULT 'GENERAL' " +
+                        "COMMENT '场景画像: GENERAL / OFFICE / SCHOOL / HOSPITAL_24H / NORTH_HEATING' AFTER default_year");
+                log.info("已自动为 load_project 表新增 scene_type 字段");
+            }
+            Integer calProjCol = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS " +
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_load_calendar' AND COLUMN_NAME = 'project_id'",
+                    Integer.class);
+            if (calProjCol != null && calProjCol == 0) {
+                jdbcTemplate.execute(
+                        "ALTER TABLE sys_load_calendar " +
+                        "DROP PRIMARY KEY, " +
+                        "ADD COLUMN id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST, " +
+                        "ADD COLUMN project_id BIGINT NOT NULL DEFAULT 0 COMMENT '0=全局基准, >0=项目覆盖' AFTER id, " +
+                        "ADD UNIQUE KEY uk_cal_proj_date (project_id, cal_date), " +
+                        "ADD INDEX idx_cal_proj_ym_type (project_id, cal_year, cal_month, day_type)");
+                log.info("已自动升级 sys_load_calendar 表为支持项目级日历隔离 (project_id)");
+            }
+        } catch (Exception e) {
+            log.warn("检查场景画像与日历结构升级时提示: {}", e.getMessage());
+        }
+    }
+
     private void initMenusAndRolesAndUsers() {
         // 1. 确保标准菜单树存在 (H2 测试或空库时插入)
         if (menuMapper.selectCount(new LambdaQueryWrapper<>()) == 0) {
@@ -158,11 +218,13 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(20022L, "原始批次删除", 2002L, 2, "", "", "F", "loadsim:raw:remove", "#"));
             seeds.add(buildMenu(2003L, "同一时刻负荷累加", 2000L, 3, "/loadsim/aggregation", "loadsim/AggregationView", "C", "loadsim:agg:list", "Histogram"));
             seeds.add(buildMenu(20031L, "执行同一时刻累加", 2003L, 1, "", "", "F", "loadsim:agg:exec", "#"));
-            seeds.add(buildMenu(2004L, "8760小时时序模拟", 2000L, 4, "/loadsim/simulation-8760", "loadsim/Simulation8760View", "C", "loadsim:sim:list", "TrendCharts"));
+            seeds.add(buildMenu(2004L, "8760小时时序模拟", 2000L, 5, "/loadsim/simulation-8760", "loadsim/Simulation8760View", "C", "loadsim:sim:list", "TrendCharts"));
             seeds.add(buildMenu(20041L, "执行8760模拟", 2004L, 1, "", "", "F", "loadsim:sim:exec", "#"));
             seeds.add(buildMenu(20042L, "导出8760负荷表", 2004L, 2, "", "", "F", "loadsim:sim:export", "#"));
-            seeds.add(buildMenu(2005L, "工作日历与节假日", 2000L, 5, "/loadsim/calendar-config", "loadsim/CalendarConfigView", "C", "loadsim:calendar:list", "Calendar"));
+            seeds.add(buildMenu(2005L, "工作日历与节假日", 2000L, 6, "/loadsim/calendar-config", "loadsim/CalendarConfigView", "C", "loadsim:calendar:list", "Calendar"));
             seeds.add(buildMenu(20051L, "修改工作日历", 2005L, 1, "", "", "F", "loadsim:calendar:edit", "#"));
+            seeds.add(buildMenu(2006L, "数据质量检查", 2000L, 4, "/loadsim/data-quality", "loadsim/DataQualityView", "C", "loadsim:quality:list", "WarnTriangleFilled"));
+            seeds.add(buildMenu(20061L, "异常处理", 2006L, 1, "", "", "F", "loadsim:quality:handle", "#"));
 
             seeds.add(buildMenu(100L, "系统管理", 0L, 2, "/system", null, "M", "", "Setting"));
             seeds.add(buildMenu(101L, "用户管理", 100L, 1, "/system/user", "system/UserManageView", "C", "system:user:list", "User"));
@@ -197,7 +259,8 @@ public class DataSeedInitializer implements CommandLineRunner {
                     2002L, 20021L,
                     2003L, 20031L,
                     2004L, 20041L, 20042L,
-                    2005L, 20051L
+                    2005L, 20051L,
+                    2006L, 20061L
             ));
 
             SysRole viewerRole = new SysRole();
@@ -206,7 +269,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             viewerRole.setStatus("0");
             viewerRole.setRemark("仅可查看各项目负荷曲线与导出8760结果表");
             menuService.saveRoleWithMenus(viewerRole, Arrays.asList(
-                    2000L, 2001L, 2002L, 2003L, 2004L, 20042L, 2005L
+                    2000L, 2001L, 2002L, 2003L, 2004L, 20042L, 2005L, 2006L
             ));
         }
 

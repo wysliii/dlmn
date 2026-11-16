@@ -11,6 +11,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import java.util.List;
+import com.ruoyi.loadsim.domain.LoadSimulated8760;
 
 import java.net.URLEncoder;
 
@@ -34,6 +36,220 @@ public class LoadSimulationController {
     public AjaxResult generate8760(@RequestBody SimulationRequestDto request) {
         LoadSimTask task = simulationService.generate8760Simulation(request);
         return AjaxResult.success("已为当前项目成功生成 " + task.getSimYear() + " 年 " + task.getTotalHours() + " 小时负荷数据！", task);
+    }
+
+    /**
+     * 按日模拟（支持直接 Java 调用）
+     */
+    @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    public AjaxResult simulateDay(Long projectId, String date) {
+        return simulateDay(projectId, date, null, null, null, null, null, null);
+    }
+
+    /**
+     * 按日模拟接口：POST /api/loadsim/simulate/day
+     * 支持通过 Query/Form 参数或 JSON Body 传入 projectId、date (yyyy-MM-dd) 及可选算法参数
+     */
+    @PostMapping("/day")
+    @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    public AjaxResult simulateDay(
+            @RequestParam(value = "projectId", required = false) Long projectId,
+            @RequestParam(value = "date", required = false) String date,
+            @RequestParam(value = "algorithmCode", required = false) String algorithmCode,
+            @RequestParam(value = "neighborK", required = false) Integer neighborK,
+            @RequestParam(value = "arRho", required = false) Double arRho,
+            @RequestParam(value = "multiMeterMode", required = false) String multiMeterMode,
+            @RequestParam(value = "targetAnnualEnergy", required = false) Double targetAnnualEnergy,
+            @RequestBody(required = false) java.util.Map<String, Object> body) {
+
+        Long resolvedProjectId = resolveLongParam(projectId, body, "projectId");
+        String resolvedDate = resolveStringParam(date, body, "date");
+
+        if (resolvedProjectId == null || resolvedProjectId <= 0) {
+            throw new IllegalArgumentException("项目ID(projectId)不能为空且必须大于0！");
+        }
+        if (resolvedDate == null || resolvedDate.trim().isEmpty()) {
+            throw new IllegalArgumentException("模拟日期(date)不能为空，请使用 yyyy-MM-dd 格式（如 2026-07-21）！");
+        }
+
+        final java.time.LocalDate targetDate;
+        try {
+            targetDate = java.time.LocalDate.parse(resolvedDate.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("非法的日期格式: [" + resolvedDate + "]，请使用 yyyy-MM-dd 标准格式（如 2026-07-21）！", e);
+        }
+
+        Double resolvedNoiseSigma = resolveDoubleParam(body, "noiseSigma");
+        Boolean resolvedStrict8760 = resolveBooleanParam(body, "strict8760");
+        SimulationRequestDto req = buildSimulationRequest(
+                resolvedProjectId, targetDate.getYear(), algorithmCode, neighborK, arRho, resolvedNoiseSigma, resolvedStrict8760, multiMeterMode, targetAnnualEnergy, body);
+        List<LoadSimulated8760> rows = simulationService.simulateDay(req, targetDate);
+        AjaxResult res = AjaxResult.success("已成功生成 " + targetDate + " 单日 24 小时模拟负荷数据！", rows);
+        if (rows != null && !rows.isEmpty()) {
+            res.put("taskId", rows.get(0).getSimTaskId());
+        }
+        return res;
+    }
+
+    /**
+     * 按月模拟（支持直接 Java 调用）
+     */
+    @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    public AjaxResult simulateMonth(Long projectId, String month) {
+        return simulateMonth(projectId, month, null, null, null, null, null, null);
+    }
+
+    /**
+     * 按月模拟接口：POST /api/loadsim/simulate/month
+     * 支持通过 Query/Form 参数或 JSON Body 传入 projectId、month (yyyy-MM) 及可选算法参数
+     */
+    @PostMapping("/month")
+    @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    public AjaxResult simulateMonth(
+            @RequestParam(value = "projectId", required = false) Long projectId,
+            @RequestParam(value = "month", required = false) String month,
+            @RequestParam(value = "algorithmCode", required = false) String algorithmCode,
+            @RequestParam(value = "neighborK", required = false) Integer neighborK,
+            @RequestParam(value = "arRho", required = false) Double arRho,
+            @RequestParam(value = "multiMeterMode", required = false) String multiMeterMode,
+            @RequestParam(value = "targetAnnualEnergy", required = false) Double targetAnnualEnergy,
+            @RequestBody(required = false) java.util.Map<String, Object> body) {
+
+        Long resolvedProjectId = resolveLongParam(projectId, body, "projectId");
+        String resolvedMonth = resolveStringParam(month, body, "month");
+
+        if (resolvedProjectId == null || resolvedProjectId <= 0) {
+            throw new IllegalArgumentException("项目ID(projectId)不能为空且必须大于0！");
+        }
+        if (resolvedMonth == null || resolvedMonth.trim().isEmpty()) {
+            throw new IllegalArgumentException("模拟月份(month)不能为空，请使用 yyyy-MM 格式（如 2026-07）！");
+        }
+
+        final java.time.YearMonth ym;
+        try {
+            ym = java.time.YearMonth.parse(resolvedMonth.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("非法的月份格式: [" + resolvedMonth + "]，请使用 yyyy-MM 标准格式（如 2026-07）！", e);
+        }
+
+        Double resolvedNoiseSigma = resolveDoubleParam(body, "noiseSigma");
+        Boolean resolvedStrict8760 = resolveBooleanParam(body, "strict8760");
+        SimulationRequestDto req = buildSimulationRequest(
+                resolvedProjectId, ym.getYear(), algorithmCode, neighborK, arRho, resolvedNoiseSigma, resolvedStrict8760, multiMeterMode, targetAnnualEnergy, body);
+        List<LoadSimulated8760> rows = simulationService.simulateMonth(req, ym);
+        AjaxResult res = AjaxResult.success("已成功生成 " + ym + " 整月 (" + rows.size() + " 小时) 模拟负荷数据！", rows);
+        if (rows != null && !rows.isEmpty()) {
+            res.put("taskId", rows.get(0).getSimTaskId());
+        }
+        return res;
+    }
+
+    private SimulationRequestDto buildSimulationRequest(
+            Long projectId,
+            int simYear,
+            String algorithmCode,
+            Integer neighborK,
+            Double arRho,
+            Double noiseSigma,
+            Boolean strict8760,
+            String multiMeterMode,
+            Double targetAnnualEnergy,
+            java.util.Map<String, Object> body) {
+        SimulationRequestDto req = new SimulationRequestDto();
+        req.setProjectId(projectId);
+        req.setSimYear(simYear);
+
+        String alg = resolveStringParam(algorithmCode, body, "algorithmCode");
+        if (alg != null && !alg.trim().isEmpty()) {
+            req.setAlgorithmCode(alg.trim());
+        }
+        Integer k = neighborK != null ? neighborK : resolveIntParam(body, "neighborK");
+        if (k != null && k > 0) {
+            req.setNeighborK(k);
+        }
+        Double rho = arRho != null ? arRho : resolveDoubleParam(body, "arRho");
+        if (rho != null) {
+            req.setArRho(rho);
+        }
+        if (noiseSigma != null && noiseSigma >= 0) {
+            req.setNoiseSigma(noiseSigma);
+        }
+        if (strict8760 != null) {
+            req.setStrict8760(strict8760);
+        }
+        String mode = resolveStringParam(multiMeterMode, body, "multiMeterMode");
+        if (mode != null && !mode.trim().isEmpty()) {
+            req.setMultiMeterMode(mode.trim());
+        }
+        Double targetE = targetAnnualEnergy != null ? targetAnnualEnergy : resolveDoubleParam(body, "targetAnnualEnergy");
+        if (targetE != null && targetE > 0) {
+            req.setTargetAnnualEnergy(targetE);
+        }
+        return req;
+    }
+
+    private Boolean resolveBooleanParam(java.util.Map<String, Object> body, String key) {
+        if (body != null && body.get(key) != null) {
+            String s = body.get(key).toString().trim();
+            if ("true".equalsIgnoreCase(s)) return true;
+            if ("false".equalsIgnoreCase(s)) return false;
+        }
+        return null;
+    }
+
+    private Long resolveLongParam(Long directVal, java.util.Map<String, Object> body, String key) {
+        if (directVal != null) {
+            return directVal;
+        }
+        if (body != null && body.get(key) != null) {
+            String s = body.get(key).toString().trim();
+            if (!s.isEmpty()) {
+                try {
+                    return Long.valueOf(s);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("参数 [" + key + "] 格式非法，必须为整数: " + s);
+                }
+            }
+        }
+        return null;
+    }
+
+    private Integer resolveIntParam(java.util.Map<String, Object> body, String key) {
+        if (body != null && body.get(key) != null) {
+            String s = body.get(key).toString().trim();
+            if (!s.isEmpty()) {
+                try {
+                    return Integer.valueOf(s);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("参数 [" + key + "] 格式非法，必须为整数: " + s);
+                }
+            }
+        }
+        return null;
+    }
+
+    private Double resolveDoubleParam(java.util.Map<String, Object> body, String key) {
+        if (body != null && body.get(key) != null) {
+            String s = body.get(key).toString().trim();
+            if (!s.isEmpty()) {
+                try {
+                    return Double.valueOf(s);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("参数 [" + key + "] 格式非法，必须为数值: " + s);
+                }
+            }
+        }
+        return null;
+    }
+
+    private String resolveStringParam(String directVal, java.util.Map<String, Object> body, String key) {
+        if (directVal != null) {
+            return directVal;
+        }
+        if (body != null && body.get(key) != null) {
+            return body.get(key).toString();
+        }
+        return null;
     }
 
     @GetMapping("/tasks")

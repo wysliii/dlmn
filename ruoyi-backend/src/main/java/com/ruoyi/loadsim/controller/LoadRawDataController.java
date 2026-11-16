@@ -42,8 +42,11 @@ public class LoadRawDataController {
             @RequestParam(value = "projectId", defaultValue = "1") Long projectId,
             @RequestParam("files") MultipartFile[] files,
             @RequestParam(required = false) String meterName,
-            @RequestParam(required = false) String remark) throws Exception {
-        Map<String, Object> res = rawImportService.importFiles(projectId, files, meterName, remark);
+            @RequestParam(required = false) String meterCode,
+            @RequestParam(required = false) String remark,
+            @RequestParam(value = "treatFilesAsDistinctMeters", defaultValue = "false") boolean treatFilesAsDistinctMeters) throws Exception {
+        Map<String, Object> res = rawImportService.importFiles(
+                projectId, files, meterName, meterCode, remark, treatFilesAsDistinctMeters);
         return AjaxResult.success("成功导入 " + res.get("importedFileCount") + " 份负荷表到当前项目并完成同一时刻功率累加！", res);
     }
 
@@ -54,8 +57,9 @@ public class LoadRawDataController {
         String csvText = (String) body.get("csvText");
         String fileName = (String) body.get("fileName");
         String meterName = (String) body.get("meterName");
+        String meterCode = (String) body.get("meterCode");
         String remark = (String) body.get("remark");
-        Map<String, Object> res = rawImportService.importCsvText(projectId, csvText, fileName, meterName, remark);
+        Map<String, Object> res = rawImportService.importCsvText(projectId, csvText, fileName, meterName, meterCode, remark);
         return AjaxResult.success("成功解析导入 " + res.get("importedRecordCount") + " 条记录到当前项目并完成同一时刻累加！", res);
     }
 

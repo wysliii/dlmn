@@ -20,6 +20,7 @@ CREATE TABLE `load_project` (
   `region_name` VARCHAR(128) DEFAULT '默认区域' COMMENT '所属园区/台区/地区',
   `voltage_level` VARCHAR(32) DEFAULT '10kV' COMMENT '电压等级 (如 0.4kV / 10kV / 35kV / 110kV)',
   `default_year` INT NOT NULL DEFAULT 2026 COMMENT '默认模拟年份',
+  `scene_type` VARCHAR(32) NOT NULL DEFAULT 'GENERAL' COMMENT '场景画像: GENERAL / OFFICE / SCHOOL / HOSPITAL_24H / NORTH_HEATING',
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '项目说明',
   `create_by` VARCHAR(64) DEFAULT 'admin' COMMENT '创建人',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -36,7 +37,9 @@ CREATE TABLE `load_import_batch` (
   `project_id` BIGINT NOT NULL DEFAULT 1 COMMENT '所属项目ID',
   `batch_no` VARCHAR(64) NOT NULL COMMENT '批次流水号',
   `file_name` VARCHAR(255) NOT NULL COMMENT '原始文件名',
+  `meter_code` VARCHAR(128) NOT NULL DEFAULT 'DEFAULT_METER' COMMENT '表计编码(同表计同日同时刻去重，不同表计累加)',
   `meter_name` VARCHAR(128) DEFAULT '默认表计' COMMENT '表计/台区标识',
+  `granularity_min` INT NOT NULL DEFAULT 60 COMMENT '原始采样粒度(分钟: 15/30/60)',
   `record_count` INT NOT NULL DEFAULT 0 COMMENT '导入记录条数',
   `date_range` VARCHAR(128) DEFAULT NULL COMMENT '涵盖日期范围',
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
@@ -56,6 +59,7 @@ CREATE TABLE `load_raw_data` (
   `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `project_id` BIGINT NOT NULL DEFAULT 1 COMMENT '所属项目ID',
   `batch_id` BIGINT NOT NULL COMMENT '所属导入批次ID',
+  `meter_code` VARCHAR(128) NOT NULL DEFAULT 'DEFAULT_METER' COMMENT '表计编码',
   `source_file` VARCHAR(255) DEFAULT NULL COMMENT '来源文件名/表计名称',
   `data_date` DATE NOT NULL COMMENT '数据日期 (如 2026-07-21)',
   `sample_mode` VARCHAR(64) NOT NULL DEFAULT '表计采样' COMMENT '采样方式',
@@ -63,6 +67,7 @@ CREATE TABLE `load_raw_data` (
   `hour_index` TINYINT NOT NULL COMMENT '小时序号 (0 ~ 23)',
   `active_power` DECIMAL(16, 6) NOT NULL COMMENT '总有功功率(W)',
   `reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '总无功功率(W)',
+  `sample_count` INT NOT NULL DEFAULT 1 COMMENT '该小时内归并的原始采样点数',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (`id`),
   KEY `idx_proj_date_hour` (`project_id`, `data_date`, `hour_index`),
@@ -84,6 +89,7 @@ CREATE TABLE `load_aggregated_data` (
   `total_reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '同一时刻累加总无功功率(W)',
   `source_table_count` INT NOT NULL DEFAULT 1 COMMENT '参与相加的表/批次数量',
   `is_complete_day` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '当日是否包含完整24小时(1是 0否)',
+  `quality_status` VARCHAR(32) NOT NULL DEFAULT 'NORMAL' COMMENT '数据质量状态: NORMAL-正常, SUSPECT-待核查, ABNORMAL_EXCLUDED-异常剔除, FIXED-已修复',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_proj_date_hour` (`project_id`, `data_date`, `hour_index`),
@@ -144,15 +150,18 @@ CREATE TABLE `load_simulated_8760` (
 -- ----------------------------
 DROP TABLE IF EXISTS `sys_load_calendar`;
 CREATE TABLE `sys_load_calendar` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `project_id` BIGINT NOT NULL DEFAULT 0 COMMENT '所属项目ID (0=全局基准日历, >0=项目独立覆盖)',
   `cal_date` DATE NOT NULL COMMENT '日期',
   `cal_year` INT NOT NULL COMMENT '年份',
   `cal_month` TINYINT NOT NULL COMMENT '月份 (1~12)',
   `day_of_week` TINYINT NOT NULL COMMENT '星期几 (1=周一 ... 7=周日)',
-  `day_type` VARCHAR(20) NOT NULL COMMENT 'WORKDAY-工作日, NON_WORKDAY-非工作日(含周末与法定节假日)',
+  `day_type` VARCHAR(20) NOT NULL COMMENT 'WORKDAY-工作日, NON_WORKDAY-非工作日, VACATION-寒暑假/连续停产',
   `holiday_name` VARCHAR(64) DEFAULT NULL COMMENT '节假日或调休说明',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`cal_date`),
-  KEY `idx_year_month_type` (`cal_year`, `cal_month`, `day_type`)
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cal_proj_date` (`project_id`, `cal_date`),
+  KEY `idx_cal_proj_ym_type` (`project_id`, `cal_year`, `cal_month`, `day_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='电力负荷工作日/非工作日历配置表';
 
 -- ----------------------------
@@ -195,11 +204,37 @@ INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`
 (20022, '原始批次删除', 2002, 2, '', '', 'F', '0', '0', 'loadsim:raw:remove', '#', ''),
 (2003, '同一时刻负荷累加', 2000, 3, '/loadsim/aggregation', 'loadsim/AggregationView', 'C', '0', '0', 'loadsim:agg:list', 'Histogram', '按项目同一时刻有功/无功累加汇总'),
 (20031, '执行同一时刻累加', 2003, 1, '', '', 'F', '0', '0', 'loadsim:agg:exec', '#', ''),
-(2004, '8760小时时序模拟', 2000, 4, '/loadsim/simulation-8760', 'loadsim/Simulation8760View', 'C', '0', '0', 'loadsim:sim:list', 'TrendCharts', '按项目全年8760小时模拟与标准5列导出'),
+(2004, '8760小时时序模拟', 2000, 5, '/loadsim/simulation-8760', 'loadsim/Simulation8760View', 'C', '0', '0', 'loadsim:sim:list', 'TrendCharts', '按项目全年8760小时模拟与标准5列导出'),
 (20041, '执行8760模拟', 2004, 1, '', '', 'F', '0', '0', 'loadsim:sim:exec', '#', ''),
 (20042, '导出8760负荷表', 2004, 2, '', '', 'F', '0', '0', 'loadsim:sim:export', '#', ''),
-(2005, '工作日历与节假日', 2000, 5, '/loadsim/calendar-config', 'loadsim/CalendarConfigView', 'C', '0', '0', 'loadsim:calendar:list', 'Calendar', '工作日/非工作日历维护'),
-(20051, '修改工作日历', 2005, 1, '', '', 'F', '0', '0', 'loadsim:calendar:edit', '#', '');
+(2005, '工作日历与节假日', 2000, 6, '/loadsim/calendar-config', 'loadsim/CalendarConfigView', 'C', '0', '0', 'loadsim:calendar:list', 'Calendar', '工作日/非工作日历与寒暑假维护'),
+(20051, '修改工作日历', 2005, 1, '', '', 'F', '0', '0', 'loadsim:calendar:edit', '#', ''),
+(2006, '数据质量检查', 2000, 4, '/loadsim/data-quality', 'loadsim/DataQualityView', 'C', '0', '0', 'loadsim:quality:list', 'WarnTriangleFilled', '负荷异常日检测、寒暑假识别与人工处置'),
+(20061, '异常处理', 2006, 1, '', '', 'F', '0', '0', 'loadsim:quality:handle', '#', '');
+
+-- ----------------------------
+-- 7.1 数据质量异常问题表 (load_quality_issue)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_quality_issue`;
+CREATE TABLE `load_quality_issue` (
+  `issue_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '异常记录ID',
+  `project_id` BIGINT NOT NULL COMMENT '所属项目ID',
+  `data_date` DATE DEFAULT NULL COMMENT '异常日期(项目级汇总告警可为空)',
+  `rule_code` VARCHAR(64) NOT NULL COMMENT '规则编码',
+  `severity` VARCHAR(16) NOT NULL DEFAULT 'MEDIUM' COMMENT '严重程度: HIGH / MEDIUM / INFO',
+  `status` VARCHAR(32) NOT NULL DEFAULT 'PENDING' COMMENT '处置状态: PENDING / AUTO_EXCLUDED / KEPT / EXCLUDED / FIXED',
+  `summary` VARCHAR(1000) NOT NULL COMMENT '异常说明',
+  `day_avg_power` DECIMAL(16, 6) DEFAULT NULL COMMENT '白天(08:00-17:00)平均有功功率(W)',
+  `night_avg_power` DECIMAL(16, 6) DEFAULT NULL COMMENT '夜间(00:00-05:00)平均有功功率(W)',
+  `daily_energy` DECIMAL(20, 6) DEFAULT NULL COMMENT '当日总电量(Wh)',
+  `handle_action` VARCHAR(32) DEFAULT NULL COMMENT '处置动作: KEEP / EXCLUDE / FIX_BY_TYPICAL / MARK_VACATION',
+  `handle_by` VARCHAR(64) DEFAULT NULL COMMENT '处置人',
+  `handle_time` DATETIME DEFAULT NULL COMMENT '处置时间',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '检出时间',
+  PRIMARY KEY (`issue_id`),
+  KEY `idx_qual_proj_date` (`project_id`, `data_date`),
+  KEY `idx_qual_proj_status` (`project_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='负荷数据质量异常记录表';
 
 -- ----------------------------
 -- 8. 蒙科能碳系统用户表 (sys_user)、角色表 (sys_role) 与菜单关联表
@@ -242,5 +277,21 @@ CREATE TABLE `sys_role_menu` (
   `menu_id` BIGINT NOT NULL COMMENT '菜单ID',
   PRIMARY KEY (`role_id`, `menu_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色与菜单权限关联表';
+
+-- ----------------------------
+-- 8. 手动录入单日24点负荷数据表 (manual_day_data)
+-- ----------------------------
+DROP TABLE IF EXISTS `manual_day_data`;
+CREATE TABLE `manual_day_data` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `project_id` BIGINT NOT NULL DEFAULT 1 COMMENT '所属项目ID',
+  `data_date` DATE NOT NULL COMMENT '数据日期',
+  `hourly_values` TEXT NOT NULL COMMENT '24小时有功负荷值(逗号分隔)',
+  `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_manual_proj_date` (`project_id`, `data_date`),
+  KEY `idx_manual_proj` (`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='手动录入单日24小时负荷数据表';
 
 SET FOREIGN_KEY_CHECKS = 1;
