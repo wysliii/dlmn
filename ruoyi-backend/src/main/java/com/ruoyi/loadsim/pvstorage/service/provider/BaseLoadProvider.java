@@ -1,0 +1,144 @@
+package com.ruoyi.loadsim.pvstorage.service.provider;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.ruoyi.loadsim.domain.LoadSimTask;
+import com.ruoyi.loadsim.domain.LoadSimulated8760;
+import com.ruoyi.loadsim.mapper.LoadSimTaskMapper;
+import com.ruoyi.loadsim.mapper.LoadSimulated8760Mapper;
+import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationRequest;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * D列（建筑日常基础负荷有功）提供者：
+ * 优先复用系统现有 LoadSimTask + LoadSimulated8760 8760小时负荷模拟模块，
+ * 同时支持 FILE_UPLOAD（上传/粘贴序列）、BUILTIN_STRATEGY（典型建筑日负荷兜底）与 PENDING_ZERO。
+ */
+@Component
+public class BaseLoadProvider implements HourlySeriesProvider {
+
+    private final LoadSimTaskMapper simTaskMapper;
+    private final LoadSimulated8760Mapper simulated8760Mapper;
+
+    public BaseLoadProvider(LoadSimTaskMapper simTaskMapper, LoadSimulated8760Mapper simulated8760Mapper) {
+        this.simTaskMapper = simTaskMapper;
+        this.simulated8760Mapper = simulated8760Mapper;
+    }
+
+    @Override
+    public String getCategory() {
+        return "BASE_LOAD";
+    }
+
+    @Override
+    public String getSourceMode() {
+        return "EXISTING_SERVICE";
+    }
+
+    @Override
+    public boolean isReady(Long projectId) {
+        Long pid = projectId != null ? projectId : 1L;
+        Long count = simTaskMapper.selectCount(
+                new LambdaQueryWrapper<LoadSimTask>().eq(LoadSimTask::getProjectId, pid));
+        return count != null && count > 0;
+    }
+
+    @Override
+    public String getDescription() {
+        return "系统已有建筑8760负荷模拟模块 (load_simulated_8760)";
+    }
+
+    @Override
+    public double[] resolveHourlySeries(SimulationRequestContext context) {
+        PvStorageSimulationRequest.SourceConfig cfg = context.getRequest().getBaseLoadSource();
+        String mode = cfg != null && cfg.getSourceMode() != null ? cfg.getSourceMode() : "EXISTING_SERVICE";
+        int len = context.getLength();
+        double scale = (cfg != null && cfg.getScaleFactor() != null) ? cfg.getScaleFactor() : 1.0;
+
+        if ("PENDING_ZERO".equalsIgnoreCase(mode)) {
+            return new double[len];
+        }
+        if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
+            return SimulationRequestContext.alignSeries(cfg != null ? cfg.getCustomSeries() : null, len, scale);
+        }
+        if ("EXISTING_SERVICE".equalsIgnoreCase(mode)) {
+            double[] fromDb = loadFromExistingService(context, cfg, scale);
+            if (fromDb != null) {
+                return fromDb;
+            }
+        }
+        // BUILTIN_STRATEGY 或现有项目尚无模拟任务时的典型办公楼日负荷曲线兜底 (kW)
+        return generateBuiltinOfficeBaseLoad(context, scale);
+    }
+
+    private double[] loadFromExistingService(
+            SimulationRequestContext context,
+            PvStorageSimulationRequest.SourceConfig cfg,
+            double scale) {
+        Long taskId = cfg != null ? cfg.getSimTaskId() : null;
+        if (taskId == null) {
+            LoadSimTask latestTask = simTaskMapper.selectOne(
+                    new LambdaQueryWrapper<LoadSimTask>()
+                            .eq(LoadSimTask::getProjectId, context.getProjectId())
+                            .orderByDesc(LoadSimTask::getTaskId)
+                            .last("LIMIT 1"));
+            if (latestTask == null) {
+                return null;
+            }
+            taskId = latestTask.getTaskId();
+        }
+        List<LoadSimulated8760> rows = simulated8760Mapper.selectList(
+                new LambdaQueryWrapper<LoadSimulated8760>()
+                        .eq(LoadSimulated8760::getSimTaskId, taskId)
+                        .orderByAsc(LoadSimulated8760::getHourOfYear));
+        if (rows == null || rows.isEmpty()) {
+            return null;
+        }
+        Map<LocalDateTime, Double> map = new HashMap<>(rows.size() * 2);
+        for (LoadSimulated8760 row : rows) {
+            if (row.getDataDate() != null && row.getHourIndex() != null) {
+                LocalDateTime dt = row.getDataDate().atTime(Math.max(0, Math.min(23, row.getHourIndex())), 0);
+                double p = row.getActivePower() != null ? row.getActivePower().doubleValue() : 0.0;
+                map.put(dt, p * scale);
+            }
+        }
+        List<LocalDateTime> slots = context.getTimeSlots();
+        double[] out = new double[slots.size()];
+        for (int i = 0; i < slots.size(); i++) {
+            LocalDateTime dt = slots.get(i);
+            Double val = map.get(dt);
+            if (val == null) {
+                // 若年份不同，按同月同日同时刻回退查找
+                LocalDateTime fallbackDt = dt.withYear(rows.get(0).getSimYear() != null ? rows.get(0).getSimYear() : dt.getYear());
+                val = map.getOrDefault(fallbackDt, 0.0);
+            }
+            out[i] = val;
+        }
+        return out;
+    }
+
+    private double[] generateBuiltinOfficeBaseLoad(SimulationRequestContext context, double scale) {
+        // 典型办公建筑 24 小时基础负荷曲线 (约 90 kW 日均，全年约 79 万 kWh)
+        double[] workdayProfile = {
+                58, 55, 53, 52, 54, 58, 68, 82, 112, 128, 134, 130,
+                118, 122, 132, 135, 128, 112, 92, 80, 74, 68, 63, 60
+        };
+        double[] nonWorkdayProfile = {
+                55, 53, 52, 50, 50, 52, 56, 60, 66, 70, 72, 70,
+                68, 68, 70, 70, 68, 65, 62, 60, 58, 57, 56, 55
+        };
+        List<LocalDateTime> slots = context.getTimeSlots();
+        double[] out = new double[slots.size()];
+        for (int i = 0; i < slots.size(); i++) {
+            LocalDateTime dt = slots.get(i);
+            boolean workday = context.isWorkday(dt.toLocalDate());
+            double base = workday ? workdayProfile[dt.getHour()] : nonWorkdayProfile[dt.getHour()];
+            out[i] = base * scale;
+        }
+        return out;
+    }
+}

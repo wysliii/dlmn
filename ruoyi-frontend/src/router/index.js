@@ -48,6 +48,18 @@ const routes = [
     meta: { title: '工作日历与节假日', icon: 'Calendar' }
   },
   {
+    path: '/loadsim/pv-storage',
+    name: 'PvStorageCalculation',
+    component: () => import('@/views/loadsim/PvStorageCalculation.vue'),
+    meta: { title: '光伏情况测算', icon: 'Sunny' }
+  },
+  {
+    path: '/scada-canvas',
+    name: 'ScadaCanvas',
+    component: () => import('@/views/loadsim/ScadaCanvasView.vue'),
+    meta: { title: '组态画布编辑与展示', icon: 'Cpu' }
+  },
+  {
     path: '/system/user',
     name: 'UserManage',
     component: () => import('@/views/system/UserManageView.vue'),

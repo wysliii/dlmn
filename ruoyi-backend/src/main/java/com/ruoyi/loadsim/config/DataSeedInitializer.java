@@ -226,7 +226,14 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(2006L, "数据质量检查", 2000L, 4, "/loadsim/data-quality", "loadsim/DataQualityView", "C", "loadsim:quality:list", "WarnTriangleFilled"));
             seeds.add(buildMenu(20061L, "异常处理", 2006L, 1, "", "", "F", "loadsim:quality:handle", "#"));
 
-            seeds.add(buildMenu(100L, "系统管理", 0L, 2, "/system", null, "M", "", "Setting"));
+            seeds.add(buildMenu(4000L, "光伏测算中心", 0L, 2, "/pv-center", null, "M", "", "Sunny"));
+            seeds.add(buildMenu(2007L, "光伏情况测算", 4000L, 1, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
+            seeds.add(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
+            seeds.add(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
+
+            seeds.add(buildMenu(3000L, "组态画布中心", 0L, 3, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
+
+            seeds.add(buildMenu(100L, "系统管理", 0L, 4, "/system", null, "M", "", "Setting"));
             seeds.add(buildMenu(101L, "用户管理", 100L, 1, "/system/user", "system/UserManageView", "C", "system:user:list", "User"));
             seeds.add(buildMenu(1011L, "用户新增", 101L, 1, "", "", "F", "system:user:add", "#"));
             seeds.add(buildMenu(1012L, "用户修改", 101L, 2, "", "", "F", "system:user:edit", "#"));
@@ -237,6 +244,25 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(1031L, "菜单新增/修改", 103L, 1, "", "", "F", "system:menu:edit", "#"));
             for (SysMenu m : seeds) {
                 menuMapper.insert(m);
+            }
+        } else {
+            if (menuMapper.selectById(3000L) == null) {
+                menuMapper.insert(buildMenu(3000L, "组态画布中心", 0L, 3, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
+            }
+            if (menuMapper.selectById(4000L) == null) {
+                menuMapper.insert(buildMenu(4000L, "光伏测算中心", 0L, 2, "/pv-center", null, "M", "", "Sunny"));
+            }
+            SysMenu pvMenu = menuMapper.selectById(2007L);
+            if (pvMenu == null) {
+                menuMapper.insert(buildMenu(2007L, "光伏情况测算", 4000L, 1, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
+                menuMapper.insert(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
+                menuMapper.insert(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
+                grantPvStorageMenusToExistingRoles();
+            } else if (!Objects.equals(pvMenu.getParentId(), 4000L)) {
+                pvMenu.setParentId(4000L);
+                pvMenu.setOrderNum(1);
+                menuMapper.updateById(pvMenu);
+                grantPvStorageMenusToExistingRoles();
             }
         }
 
@@ -260,7 +286,9 @@ public class DataSeedInitializer implements CommandLineRunner {
                     2003L, 20031L,
                     2004L, 20041L, 20042L,
                     2005L, 20051L,
-                    2006L, 20061L
+                    2006L, 20061L,
+                    4000L, 2007L, 20071L, 20072L,
+                    3000L
             ));
 
             SysRole viewerRole = new SysRole();
@@ -269,7 +297,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             viewerRole.setStatus("0");
             viewerRole.setRemark("仅可查看各项目负荷曲线与导出8760结果表");
             menuService.saveRoleWithMenus(viewerRole, Arrays.asList(
-                    2000L, 2001L, 2002L, 2003L, 2004L, 20042L, 2005L, 2006L
+                    2000L, 2001L, 2002L, 2003L, 2004L, 20042L, 2005L, 2006L, 4000L, 2007L, 20072L, 3000L
             ));
         }
 
@@ -278,6 +306,23 @@ public class DataSeedInitializer implements CommandLineRunner {
             userService.createUser("admin", "系统管理员", "admin123", "admin", "超级管理员");
             userService.createUser("operator", "电力分析员", "123456", "operator", "负荷分析员");
             userService.createUser("viewer", "只读访客", "123456", "viewer", "只读访客");
+        }
+    }
+
+    private void grantPvStorageMenusToExistingRoles() {
+        try {
+            List<SysRole> roles = roleMapper.selectList(new LambdaQueryWrapper<>());
+            for (SysRole r : roles) {
+                if ("operator".equalsIgnoreCase(r.getRoleKey())) {
+                    jdbcTemplate.update("INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES (?, ?), (?, ?), (?, ?), (?, ?)",
+                            r.getRoleId(), 4000L, r.getRoleId(), 2007L, r.getRoleId(), 20071L, r.getRoleId(), 20072L);
+                } else if ("viewer".equalsIgnoreCase(r.getRoleKey())) {
+                    jdbcTemplate.update("INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES (?, ?), (?, ?), (?, ?)",
+                            r.getRoleId(), 4000L, r.getRoleId(), 2007L, r.getRoleId(), 20072L);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("为已有角色补充光伏测算菜单权限时提示: {}", e.getMessage());
         }
     }
 

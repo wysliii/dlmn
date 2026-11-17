@@ -210,7 +210,12 @@ INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`
 (2005, '工作日历与节假日', 2000, 6, '/loadsim/calendar-config', 'loadsim/CalendarConfigView', 'C', '0', '0', 'loadsim:calendar:list', 'Calendar', '工作日/非工作日历与寒暑假维护'),
 (20051, '修改工作日历', 2005, 1, '', '', 'F', '0', '0', 'loadsim:calendar:edit', '#', ''),
 (2006, '数据质量检查', 2000, 4, '/loadsim/data-quality', 'loadsim/DataQualityView', 'C', '0', '0', 'loadsim:quality:list', 'WarnTriangleFilled', '负荷异常日检测、寒暑假识别与人工处置'),
-(20061, '异常处理', 2006, 1, '', '', 'F', '0', '0', 'loadsim:quality:handle', '#', '');
+(20061, '异常处理', 2006, 1, '', '', 'F', '0', '0', 'loadsim:quality:handle', '#', ''),
+(4000, '光伏测算中心', 0, 2, '/pv-center', NULL, 'M', '0', '0', '', 'Sunny', '光伏与光储荷仿真测算一级目录'),
+(2007, '光伏情况测算', 4000, 1, '/loadsim/pv-storage', 'loadsim/PvStorageCalculation', 'C', '0', '0', 'loadsim:pvstorage:view', 'Odometer', '光储荷8760小时仿真与全年节假日收益外推'),
+(20071, '执行光储仿真测算', 2007, 1, '', '', 'F', '0', '0', 'loadsim:pvstorage:exec', '#', ''),
+(20072, '导出光储8760报表', 2007, 2, '', '', 'F', '0', '0', 'loadsim:pvstorage:export', '#', ''),
+(3000, '组态画布中心', 0, 3, '/scada-canvas', 'loadsim/ScadaCanvasView', 'C', '0', '0', 'loadsim:scada:view', 'Cpu', '源网荷储与热泵组态画布编辑、运行展示及SVG导出');
 
 -- ----------------------------
 -- 7.1 数据质量异常问题表 (load_quality_issue)

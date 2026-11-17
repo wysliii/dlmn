@@ -190,3 +190,22 @@ export const qualityApi = {
   dayCurve: (projectId, dataDate) =>
     http.get('/loadsim/quality/day-curve', { params: { projectId, dataDate } })
 }
+
+export const pvStorageApi = {
+  simulate8760: (data) => http.post('/pv-storage/simulate-8760', data),
+  extrapolate365: (data) => http.post('/pv-storage/extrapolate-365', data),
+  importSeries: (formData) =>
+    http.post('/pv-storage/import-series', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }),
+  importSeriesText: (textContent) =>
+    http.post('/pv-storage/import-series-text', { textContent }),
+  exportExcel: async (data) => {
+    const res = await http.post('/pv-storage/export-excel', data, {
+      responseType: 'blob'
+    })
+    triggerBlobDownload(res, `光储荷8760仿真与收益外推_${data?.simYear || 2026}.xlsx`)
+  },
+  getDataSources: (projectId) => http.get('/pv-storage/data-sources', { params: { projectId } }),
+  getDefaultConfig: () => http.get('/pv-storage/default-config')
+}

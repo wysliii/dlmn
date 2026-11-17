@@ -1,0 +1,4471 @@
+<template>
+  <div class="scada-workspace" :class="{ 'is-fullscreen': isFullscreen, 'is-dark-mode': canvasConfig.theme === 'dark' }">
+    <!-- ==================== 顶部工具栏 ==================== -->
+    <div class="scada-toolbar">
+      <div class="toolbar-left">
+        <el-radio-group v-model="mode" size="small" @change="handleModeChange">
+          <el-radio-button value="edit">
+            <el-icon><EditPen /></el-icon> 编辑
+          </el-radio-button>
+          <el-radio-button value="preview">
+            <el-icon><Monitor /></el-icon> 展示
+          </el-radio-button>
+        </el-radio-group>
+
+        <el-select
+          v-model="currentTemplateId"
+          size="small"
+          style="width: 235px"
+          placeholder="选择预置组态模板"
+          @change="handleTemplateChange"
+        >
+          <el-option
+            v-for="tpl in PRESET_TEMPLATES"
+            :key="tpl.id"
+            :label="tpl.name"
+            :value="tpl.id"
+          />
+          <el-option label="➕ 新建空白组态画布" value="blank" />
+        </el-select>
+
+        <template v-if="mode === 'edit'">
+          <el-radio-group v-model="pointerMode" size="small" style="margin-left: 2px">
+            <el-radio-button value="pan" title="拖拽画布平移（按住 Shift 拖拽空白区也可框选）">平移/点选</el-radio-button>
+            <el-radio-button value="marquee" title="左键拖拽矩形框选多个图元">框选</el-radio-button>
+          </el-radio-group>
+          <el-tooltip content="撤销 (Ctrl+Z)" placement="bottom">
+            <el-button size="small" :disabled="historyIndex <= 0" @click="undo">
+              <el-icon><RefreshLeft /></el-icon>
+            </el-button>
+          </el-tooltip>
+          <el-tooltip content="重做 (Ctrl+Y)" placement="bottom">
+            <el-button size="small" :disabled="historyIndex >= historyStack.length - 1" @click="redo">
+              <el-icon><RefreshRight /></el-icon>
+            </el-button>
+          </el-tooltip>
+          <el-tooltip content="复制选中图元 (Ctrl+C / V)" placement="bottom">
+            <el-button size="small" :disabled="selectedIds.length === 0 && !selectedNode" @click="duplicateSelectedNode">
+              <el-icon><CopyDocument /></el-icon>
+            </el-button>
+          </el-tooltip>
+          <el-tooltip content="删除选中元素 (Delete)" placement="bottom">
+            <el-button size="small" type="danger" plain :disabled="selectedIds.length === 0 && !selectedId" @click="deleteSelected">
+              <el-icon><Delete /></el-icon>
+            </el-button>
+          </el-tooltip>
+        </template>
+      </div>
+
+      <div class="toolbar-center">
+        <el-button-group size="small">
+          <el-button @click="adjustZoom(-0.1)">-</el-button>
+          <el-button title="点击适配整幅画布到当前窗口" @click="resetView">{{ Math.round(zoom * 100) }}% 适配</el-button>
+          <el-button @click="adjustZoom(0.1)">+</el-button>
+        </el-button-group>
+
+        <el-switch
+          v-model="canvasConfig.showGrid"
+          size="small"
+          inline-prompt
+          active-text="网格"
+          inactive-text="无网"
+        />
+        <el-switch
+          v-model="isDarkTheme"
+          size="small"
+          inline-prompt
+          active-text="深色"
+          inactive-text="浅色"
+          @change="handleThemeToggle"
+        />
+        <el-button
+          size="small"
+          :type="is3DScene ? 'primary' : 'default'"
+          :disabled="canvasMode === 'rawSvg'"
+          @click="toggle3DScene"
+        >
+          {{ is3DScene ? '返回 2D 画布' : '3D 孪生场景' }}
+        </el-button>
+      </div>
+
+      <div class="toolbar-right">
+        <input
+          ref="svgFileInputRef"
+          type="file"
+          accept=".svg"
+          style="display: none"
+          @change="handleCustomSvgUpload"
+        />
+        <input
+          ref="jsonFileInputRef"
+          type="file"
+          accept=".json"
+          style="display: none"
+          @change="handleJsonImport"
+        />
+
+        <el-button
+          size="small"
+          :type="unackedAlarmCount > 0 ? 'danger' : activeAlarms.length > 0 ? 'warning' : 'info'"
+          :plain="unackedAlarmCount === 0"
+          :class="{ 'alarm-btn-pulse': unackedAlarmCount > 0 }"
+          @click="alarmDrawerVisible = true"
+        >
+          <el-icon><Bell /></el-icon>
+          告警{{ activeAlarms.length > 0 ? ` (${unackedAlarmCount || activeAlarms.length})` : '' }}
+        </el-button>
+
+        <el-button size="small" type="warning" plain @click="openRawSvgDialog">
+          <el-icon><Document /></el-icon> 整图SVG
+        </el-button>
+
+        <el-button size="small" type="primary" plain @click="saveToCurrentProject">
+          <el-icon><FolderChecked /></el-icon> 保存
+        </el-button>
+
+        <el-button size="small" type="success" @click="exportSvgFile">
+          <el-icon><Download /></el-icon> {{ is3DScene && canvasMode === 'canvas' ? '导出可旋转 3D SVG' : '导出 SVG' }}
+        </el-button>
+
+        <el-dropdown trigger="click" @command="handleMoreExportCommand">
+          <el-button size="small">
+            更多 <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="importSvgSymbol">导入单个 .svg 图元</el-dropdown-item>
+              <el-dropdown-item command="viewSvgCode">查看/复制 SVG 源码</el-dropdown-item>
+              <el-dropdown-item v-if="is3DScene" command="export3DSvg">导出当前视角 3D SVG</el-dropdown-item>
+              <el-dropdown-item v-if="is3DScene" command="export3DHtml">导出可旋转 3D 网页 (.html)</el-dropdown-item>
+              <el-dropdown-item v-if="is3DScene" command="exportGlb">导出真 3D 模型 (.glb)</el-dropdown-item>
+              <el-dropdown-item command="exportPng">导出高清 PNG 图片</el-dropdown-item>
+              <el-dropdown-item divided command="exportJson">导出组态工程 (.json)</el-dropdown-item>
+              <el-dropdown-item command="importJson">导入组态工程 (.json)</el-dropdown-item>
+              <el-dropdown-item divided command="resetTemplate">恢复当前默认模板</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
+        <el-button size="small" @click="toggleFullscreen">
+          <el-icon><FullScreen /></el-icon>
+          {{ isFullscreen ? '退出' : '全屏' }}
+        </el-button>
+      </div>
+    </div>
+
+    <!-- ==================== 主体三栏工作区 ==================== -->
+    <div class="scada-body">
+      <!-- 1. 左侧：组态图元组件库 / 图层管理面板 (编辑模式显示) -->
+      <aside v-show="mode === 'edit'" class="scada-stencil">
+        <div class="stencil-tabs">
+          <button
+            type="button"
+            class="stencil-tab-btn"
+            :class="{ active: leftPanelTab === 'symbols' }"
+            @click="leftPanelTab = 'symbols'"
+          >
+            图元组件库
+          </button>
+          <button
+            type="button"
+            class="stencil-tab-btn"
+            :class="{ active: leftPanelTab === 'layers' }"
+            @click="leftPanelTab = 'layers'"
+          >
+            图层管理 ({{ nodes.length }})
+          </button>
+        </div>
+
+        <template v-if="leftPanelTab === 'symbols'">
+          <div class="stencil-search">
+            <el-input
+              v-model="stencilKeyword"
+              size="small"
+              clearable
+              placeholder="搜索：热泵 / 储能 / 仪表 / 曲线..."
+            />
+          </div>
+
+          <div class="stencil-list">
+            <el-collapse v-model="activeCategories">
+              <el-collapse-item
+                v-for="cat in filteredCategories"
+                :key="cat.key"
+                :title="`${cat.title} (${cat.items.length})`"
+                :name="cat.key"
+              >
+                <div class="symbol-grid">
+                  <div
+                    v-for="item in cat.items"
+                    :key="item.type"
+                    class="symbol-card"
+                    draggable="true"
+                    @dragstart="onStencilDragStart($event, item)"
+                    @click="addNodeToCenter(item)"
+                  >
+                    <div class="symbol-preview">
+                      <svg
+                        :width="68"
+                        :height="48"
+                        :viewBox="`0 0 ${item.defaultWidth || 160} ${item.defaultHeight || 130}`"
+                        preserveAspectRatio="xMidYMid meet"
+                      >
+                        <ScadaSymbolNode
+                          :node="{
+                            id: `stencil_${item.type}`,
+                            type: item.type,
+                            name: item.name,
+                            width: item.defaultWidth || 160,
+                            height: item.defaultHeight || 130,
+                            color: item.color,
+                            props: item.defaultProps || {}
+                          }"
+                          theme="light"
+                        />
+                      </svg>
+                    </div>
+                    <div class="symbol-name">{{ item.name }}</div>
+                  </div>
+                </div>
+              </el-collapse-item>
+            </el-collapse>
+
+            <div class="custom-svg-upload-box">
+              <el-button size="small" type="primary" plain style="width: 100%" @click="triggerCustomSvgUpload">
+                <el-icon><Plus /></el-icon> 上传自定义 .SVG 图元
+              </el-button>
+              <div class="upload-tip">
+                支持导入任意外部 SVG 矢量图标（如特定型号热泵、阀门、一次图），自动转为可编辑组态节点。
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- 图层大纲面板 (逆序显示顶层在最上方) -->
+        <template v-else>
+          <div class="layer-panel-toolbar">
+            <el-input v-model="layerKeyword" size="small" clearable placeholder="筛选图层名称 / 位号..." style="flex: 1" />
+          </div>
+          <div class="layer-panel-list">
+            <div v-if="layersReversed.length === 0" class="layer-empty">暂无匹配图元</div>
+            <div
+              v-for="layerNode in layersReversed"
+              :key="`layer_${layerNode.id}`"
+              class="layer-item"
+              :class="{
+                'is-selected': isNodeSelected(layerNode.id),
+                'is-hidden-node': layerNode.hidden
+              }"
+              @click="selectAndFocusLayer($event, layerNode)"
+            >
+              <span class="layer-color-dot" :style="{ backgroundColor: layerNode.color || '#38bdf8' }" />
+              <div class="layer-meta">
+                <div class="layer-name" :title="layerNode.name">{{ layerNode.name }}</div>
+                <div class="layer-sub">{{ layerNode.props?.code || layerNode.type }}</div>
+              </div>
+              <div class="layer-actions" @click.stop>
+                <button
+                  type="button"
+                  class="layer-icon-btn"
+                  :class="{ 'is-active': layerNode.locked }"
+                  :title="layerNode.locked ? '解锁图元' : '锁定位置与尺寸'"
+                  @click="toggleNodeLock(layerNode)"
+                >
+                  {{ layerNode.locked ? '🔒' : '🔓' }}
+                </button>
+                <button
+                  type="button"
+                  class="layer-icon-btn"
+                  :class="{ 'is-muted': layerNode.hidden }"
+                  :title="layerNode.hidden ? '显示图元' : '隐藏图元'"
+                  @click="toggleNodeHidden(layerNode)"
+                >
+                  {{ layerNode.hidden ? '🙈' : '👁' }}
+                </button>
+                <button type="button" class="layer-icon-btn" title="上移一层" @click="moveNodeLayer(layerNode, 1)">↑</button>
+                <button type="button" class="layer-icon-btn" title="下移一层" @click="moveNodeLayer(layerNode, -1)">↓</button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </aside>
+
+      <!-- 2. 中间：原生 SVG 交互画布 + 底部项目时序仿真控制栏 -->
+      <main class="scada-stage-wrapper">
+        <!-- 连线操作提示横幅 -->
+        <div v-if="connectingState.active" class="connecting-banner">
+          <span>
+            正在从 <strong>{{ connectingState.sourceNode?.name }}</strong> 拉出连线，请点击目标图元锚点 · 线型:
+          </span>
+          <el-radio-group v-model="defaultEdgeMedium" size="small" @mousedown.stop>
+            <el-radio-button value="auto">自动</el-radio-button>
+            <el-radio-button value="ac">交流电 AC</el-radio-button>
+            <el-radio-button value="dc">直流电 DC</el-radio-button>
+          </el-radio-group>
+          <el-button size="small" link type="warning" @click="cancelConnecting">取消</el-button>
+        </div>
+
+        <!-- 多选浮动对齐与分布工具条 (编辑模式下选中 >= 2 项时显示) -->
+        <div
+          v-if="mode === 'edit' && selectedIds.length >= 2 && !(is3DScene && canvasMode === 'canvas') && canvasMode === 'canvas'"
+          class="multi-align-bar"
+          @mousedown.stop
+        >
+          <span class="multi-count-pill">已多选 {{ selectedIds.length }} 项</span>
+          <button type="button" class="align-mini-btn" title="左对齐" @click="alignSelected('left')">左齐</button>
+          <button type="button" class="align-mini-btn" title="水平居中对齐" @click="alignSelected('centerX')">水平中</button>
+          <button type="button" class="align-mini-btn" title="右对齐" @click="alignSelected('right')">右齐</button>
+          <span class="align-sep" />
+          <button type="button" class="align-mini-btn" title="顶对齐" @click="alignSelected('top')">顶齐</button>
+          <button type="button" class="align-mini-btn" title="垂直居中对齐" @click="alignSelected('centerY')">垂直中</button>
+          <button type="button" class="align-mini-btn" title="底对齐" @click="alignSelected('bottom')">底齐</button>
+          <span class="align-sep" />
+          <button
+            type="button"
+            class="align-mini-btn"
+            :disabled="selectedIds.length < 3"
+            title="水平等间距分布 (需至少3个图元)"
+            @click="distributeSelected('x')"
+          >横等距</button>
+          <button
+            type="button"
+            class="align-mini-btn"
+            :disabled="selectedIds.length < 3"
+            title="垂直等间距分布 (需至少3个图元)"
+            @click="distributeSelected('y')"
+          >纵等距</button>
+          <span class="align-sep" />
+          <button type="button" class="align-mini-btn" title="统一设为首个选中图元宽度" @click="equalizeSelected('width')">等宽</button>
+          <button type="button" class="align-mini-btn" title="统一设为首个选中图元高度" @click="equalizeSelected('height')">等高</button>
+          <button type="button" class="align-mini-btn is-danger" @click="deleteSelected">批量删</button>
+        </div>
+
+        <!-- 展示态悬浮遥测提示条 -->
+        <div
+          v-if="mode === 'preview' && !is3DScene && hoverNode"
+          class="showcase-hover-badge"
+        >
+          <strong>{{ hoverNode.name }}</strong>
+          <span v-if="hoverNode.props?.code" class="hover-code">{{ hoverNode.props.code }}</span>
+          <span class="hover-val">{{ getNodeQuickSummary(hoverNode) }}</span>
+          <span class="hover-hint">双击打开测控面板</span>
+        </div>
+
+        <!-- 真 3D WebGL 数字孪生场景视图 -->
+        <Scada3DScene
+          v-if="is3DScene && canvasMode === 'canvas'"
+          ref="scada3dRef"
+          :nodes="nodes"
+          :edges="edges"
+          :canvas-config="canvasConfig"
+          :selected-id="selectedId"
+          :selected-pack-key="activePackKey"
+          @select-node="handle3DSelectNode"
+          @toggle-switch="handle3DToggleSwitch"
+          @toggle-door="handleToggleDoor"
+          @toggle-all-doors="handleToggleAllDoors"
+          @inspect-pack="handleInspectPack"
+        />
+
+        <!-- 2D/2.5D 原生 SVG 画布视口 -->
+        <div
+          v-show="!(is3DScene && canvasMode === 'canvas')"
+          ref="viewportRef"
+          class="scada-viewport"
+          :class="{ 'is-panning': isPanning || (mode === 'preview' && !isPanning), 'is-marquee': mode === 'edit' && pointerMode === 'marquee' }"
+          @dragover.prevent
+          @drop="onCanvasDrop"
+          @wheel.prevent="onCanvasWheel"
+          @mousedown="onViewportMouseDown"
+          @mousemove="onViewportMouseMove"
+          @mouseup="onViewportMouseUp"
+        >
+          <div
+            class="scada-canvas-transform"
+            :style="{
+              width: canvasConfig.width + 'px',
+              height: canvasConfig.height + 'px',
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`
+            }"
+          >
+            <!-- 模式1：整图 SVG 源码直载模式（直接渲染外部专业 SVG 并允许点选修改测点） -->
+            <div
+              v-if="canvasMode === 'rawSvg'"
+              ref="rawSvgHostRef"
+              class="raw-svg-host"
+              :style="{ width: canvasConfig.width + 'px', height: canvasConfig.height + 'px' }"
+              @click="onRawSvgClick"
+            />
+
+            <!-- 模式2：核心原生 SVG 自由拖拽组态根节点（导出 SVG 时直接序列化此 DOM） -->
+            <svg
+              v-else
+              ref="svgRootRef"
+              xmlns="http://www.w3.org/2000/svg"
+              :width="canvasConfig.width"
+              :height="canvasConfig.height"
+              :viewBox="`0 0 ${canvasConfig.width} ${canvasConfig.height}`"
+              class="scada-svg-root"
+            >
+              <defs>
+                <!-- 大屏深空径向背景光晕 -->
+                <radialGradient id="scada-bg-radial" cx="50%" cy="46%" r="72%">
+                  <stop offset="0%" stop-color="#0f2547" />
+                  <stop offset="55%" stop-color="#09152b" />
+                  <stop offset="100%" stop-color="#040914" />
+                </radialGradient>
+
+                <!-- 科技感点阵与蓝图网格图案 -->
+                <pattern
+                  id="scada-grid-pattern"
+                  :width="canvasConfig.gridSize || 20"
+                  :height="canvasConfig.gridSize || 20"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <path
+                    :d="`M ${canvasConfig.gridSize || 20} 0 L 0 0 0 ${canvasConfig.gridSize || 20}`"
+                    fill="none"
+                    :stroke="canvasConfig.theme === 'light' ? '#e2e8f0' : '#162744'"
+                    stroke-width="0.9"
+                  />
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r="1"
+                    :fill="canvasConfig.theme === 'light' ? '#cbd5e1' : '#25426e'"
+                  />
+                </pattern>
+              </defs>
+
+              <!-- 1. 背景与数字孪生氛围层 -->
+              <rect
+                x="0"
+                y="0"
+                :width="canvasConfig.width"
+                :height="canvasConfig.height"
+                :fill="canvasConfig.theme === 'dark' ? 'url(#scada-bg-radial)' : canvasConfig.bgColor"
+              />
+              <rect
+                v-if="canvasConfig.showGrid"
+                x="0"
+                y="0"
+                :width="canvasConfig.width"
+                :height="canvasConfig.height"
+                fill="url(#scada-grid-pattern)"
+              />
+              <!-- 大屏四角 HUD 科技装饰框线 -->
+              <path
+                v-if="canvasConfig.theme === 'dark'"
+                :d="`M 14 54 L 14 14 L 64 14 M ${canvasConfig.width - 64} 14 L ${canvasConfig.width - 14} 14 L ${canvasConfig.width - 14} 54 M 14 ${canvasConfig.height - 54} L 14 ${canvasConfig.height - 14} L 64 ${canvasConfig.height - 14} M ${canvasConfig.width - 64} ${canvasConfig.height - 14} L ${canvasConfig.width - 14} ${canvasConfig.height - 14} L ${canvasConfig.width - 14} ${canvasConfig.height - 54}`"
+                fill="none"
+                stroke="#38bdf8"
+                stroke-opacity="0.45"
+                stroke-width="2"
+              />
+
+              <!-- 2. 组态 3D 管道与能源潮流连线层 -->
+              <g class="scada-edges-layer">
+                <g
+                  v-for="edge in edges"
+                  :key="edge.id"
+                  class="scada-edge-group"
+                  @mousedown.stop="selectEdge(edge)"
+                >
+                  <!-- 透明宽点击热区 -->
+                  <path
+                    :d="computeEdgePath(edge)"
+                    fill="none"
+                    stroke="transparent"
+                    stroke-width="16"
+                    style="cursor: pointer"
+                  />
+                  <!-- 管线柔和投影底衬 -->
+                  <path
+                    :d="computeEdgePath(edge)"
+                    fill="none"
+                    :stroke="canvasConfig.theme === 'dark' ? '#020617' : '#cbd5e1'"
+                    :stroke-width="(Number(edge.width) || 3) + 4.5"
+                    :stroke-opacity="canvasConfig.theme === 'dark' ? 0.65 : 0.42"
+                    stroke-linejoin="round"
+                    stroke-linecap="round"
+                    transform="translate(0, 2)"
+                  />
+                  <!-- 管道外护套 / 直流连续底线 -->
+                  <path
+                    :d="computeEdgePath(edge)"
+                    fill="none"
+                    :stroke="selectedEdge?.id === edge.id ? '#facc15' : edge.color || '#0284c7'"
+                    :stroke-width="(Number(edge.width) || 3) + (selectedEdge?.id === edge.id ? 3.5 : 2.2)"
+                    :stroke-opacity="resolveEdgeMedium(edge) === 'dc' ? 0.36 : 0.24"
+                    stroke-linejoin="round"
+                    stroke-linecap="round"
+                  />
+                  <!-- 动态潮流/水流亮核脉冲线（区分 AC 交变双脉冲 vs DC 定向直流脉冲） -->
+                  <path
+                    :d="computeEdgePath(edge)"
+                    fill="none"
+                    :stroke="selectedEdge?.id === edge.id ? '#facc15' : edge.color || '#0284c7'"
+                    :stroke-width="Number(edge.width) || 3"
+                    stroke-linejoin="round"
+                    stroke-linecap="round"
+                    :class="getEdgeFlowClass(edge)"
+                  />
+                  <!-- 直流电 (DC)：沿轨迹方向前进的定向箭头粒子 -->
+                  <g v-if="edge.animated && resolveEdgeMedium(edge) === 'dc'">
+                    <polygon
+                      points="-6,-4.2 6.5,0 -6,4.2 -2.6,0"
+                      fill="#ffffff"
+                      :stroke="edge.color || '#f59e0b'"
+                      stroke-width="1.6"
+                      stroke-linejoin="round"
+                    >
+                      <animateMotion
+                        :path="computeEdgePath(edge)"
+                        :dur="edge.speed === 'fast' ? '1.5s' : edge.speed === 'slow' ? '3.8s' : '2.4s'"
+                        :keyPoints="edge.direction === 'reverse' ? '1;0' : '0;1'"
+                        keyTimes="0;1"
+                        :rotate="edge.direction === 'reverse' ? 'auto-reverse' : 'auto'"
+                        calcMode="linear"
+                        repeatCount="indefinite"
+                      />
+                    </polygon>
+                  </g>
+                  <!-- 交流电 (AC)：交变双环光波能量球 -->
+                  <g v-else-if="edge.animated && resolveEdgeMedium(edge) === 'ac'">
+                    <g>
+                      <circle r="5.2" fill="none" :stroke="edge.color || '#0284c7'" stroke-opacity="0.5" stroke-width="1.3" />
+                      <circle r="3.4" fill="#ffffff" :stroke="edge.color || '#0284c7'" stroke-width="2" />
+                      <animateMotion
+                        :path="computeEdgePath(edge)"
+                        :dur="edge.speed === 'fast' ? '1.6s' : edge.speed === 'slow' ? '4.2s' : '2.6s'"
+                        :keyPoints="edge.direction === 'reverse' ? '1;0' : '0;1'"
+                        keyTimes="0;1"
+                        calcMode="linear"
+                        repeatCount="indefinite"
+                      />
+                    </g>
+                  </g>
+                  <!-- 水流/信号介质：流线型圆粒子 -->
+                  <circle
+                    v-else-if="edge.animated"
+                    :r="resolveEdgeMedium(edge) === 'signal' ? 2.6 : 3.8"
+                    fill="#ffffff"
+                    :stroke="edge.color || '#0284c7'"
+                    stroke-width="1.8"
+                  >
+                    <animateMotion
+                      :path="computeEdgePath(edge)"
+                      :dur="edge.speed === 'fast' ? '1.6s' : edge.speed === 'slow' ? '4.2s' : '2.6s'"
+                      :keyPoints="edge.direction === 'reverse' ? '1;0' : '0;1'"
+                      keyTimes="0;1"
+                      calcMode="linear"
+                      repeatCount="indefinite"
+                    />
+                  </circle>
+                  <!-- 线路介质角标 (AC~ / DC⎓) 与悬浮文字胶囊标签 -->
+                  <g
+                    v-if="getEdgePillData(edge).visible"
+                    :transform="`translate(${computeEdgeMidpoint(edge).x}, ${computeEdgeMidpoint(edge).y})`"
+                  >
+                    <rect
+                      :x="-getEdgePillData(edge).totalW / 2"
+                      y="-10"
+                      :width="getEdgePillData(edge).totalW"
+                      height="20"
+                      rx="10"
+                      :fill="canvasConfig.theme === 'dark' ? '#091122' : '#ffffff'"
+                      fill-opacity="0.96"
+                      :stroke="edge.color || '#0284c7'"
+                      stroke-width="1.1"
+                    />
+                    <g v-if="getEdgePillData(edge).showBadge">
+                      <rect
+                        :x="-getEdgePillData(edge).totalW / 2 + 3"
+                        y="-7.5"
+                        :width="getEdgePillData(edge).badgeW"
+                        height="15"
+                        rx="7.5"
+                        :fill="canvasConfig.theme === 'dark' ? edge.color || '#0284c7' : getEdgePillData(edge).badgeBg"
+                        :fill-opacity="canvasConfig.theme === 'dark' ? 0.28 : 1"
+                      />
+                      <text
+                        :x="-getEdgePillData(edge).totalW / 2 + 3 + getEdgePillData(edge).badgeW / 2"
+                        y="3.2"
+                        :fill="canvasConfig.theme === 'dark' ? '#f8fafc' : getEdgePillData(edge).badgeText"
+                        font-size="8.8"
+                        font-weight="800"
+                        text-anchor="middle"
+                      >
+                        {{ getEdgePillData(edge).badge }}
+                      </text>
+                    </g>
+                    <text
+                      v-if="getEdgePillData(edge).text"
+                      :x="getEdgePillData(edge).textX"
+                      y="3.3"
+                      :fill="canvasConfig.theme === 'dark' ? '#e2e8f0' : '#1e293b'"
+                      font-size="10"
+                      font-weight="600"
+                      text-anchor="middle"
+                    >
+                      {{ getEdgePillData(edge).text }}
+                    </text>
+                  </g>
+                </g>
+
+                <!-- 正在拖拽连线时的临时预览线 -->
+                <path
+                  v-if="connectingState.active"
+                  class="scada-editor-only"
+                  :d="`M ${connectingState.startX} ${connectingState.startY} L ${connectingState.currX} ${connectingState.currY}`"
+                  fill="none"
+                  stroke="#38bdf8"
+                  stroke-width="2.5"
+                  stroke-dasharray="6 4"
+                />
+              </g>
+
+              <!-- 3. 组态设备图元层 -->
+              <g class="scada-nodes-layer">
+                <g
+                  v-for="node in visibleNodes"
+                  :key="node.id"
+                  :transform="`translate(${node.x}, ${node.y}) rotate(${node.rotation || 0}, ${node.width / 2}, ${node.height / 2})`"
+                  class="scada-node-wrapper"
+                  :style="{ cursor: mode === 'edit' ? (node.locked ? 'not-allowed' : 'move') : 'pointer' }"
+                  @mousedown.stop="onNodeMouseDown($event, node)"
+                  @click.stop="onNodeClick(node)"
+                  @dblclick.stop="onNodeDblClick(node)"
+                  @mouseenter="hoverNode = node"
+                  @mouseleave="hoverNode = null"
+                >
+                  <!-- 矢量图元本体 (含实时告警红色脉冲遮罩) -->
+                  <ScadaSymbolNode
+                    :node="node"
+                    :theme="canvasConfig.theme"
+                    :is-alarming="alarmingNodeIdSet.has(node.id)"
+                    @toggle-door="handleToggleDoor"
+                    @inspect-pack="handleInspectPack"
+                  />
+
+                  <!-- 编辑模式下的选中高亮框、锁定标、缩放手柄与连接端口 -->
+                  <g v-if="mode === 'edit'" class="scada-editor-only">
+                    <rect
+                      v-if="isNodeSelected(node.id)"
+                      x="-3"
+                      y="-3"
+                      :width="node.width + 6"
+                      :height="node.height + 6"
+                      rx="8"
+                      fill="none"
+                      :stroke="node.locked ? '#f59e0b' : '#38bdf8'"
+                      stroke-width="1.8"
+                      stroke-dasharray="5 3"
+                    />
+
+                    <!-- 锁定标志角标 -->
+                    <g v-if="node.locked" transform="translate(2, 2)">
+                      <rect x="0" y="0" width="18" height="16" rx="4" fill="#f59e0b" fill-opacity="0.9" />
+                      <text x="9" y="11.5" font-size="10" text-anchor="middle" fill="#0f172a">🔒</text>
+                    </g>
+
+                    <!-- 四角缩放控制手柄 (单选且未锁定时显示) -->
+                    <template v-if="selectedIds.length === 1 && selectedNode?.id === node.id && !node.locked">
+                      <rect
+                        v-for="handle in getResizeHandles(node)"
+                        :key="handle.dir"
+                        :x="handle.x - 4.5"
+                        :y="handle.y - 4.5"
+                        width="9"
+                        height="9"
+                        rx="2"
+                        fill="#ffffff"
+                        stroke="#0284c7"
+                        stroke-width="1.5"
+                        :style="{ cursor: handle.cursor }"
+                        @mousedown.stop="onResizeHandleMouseDown($event, node, handle.dir)"
+                      />
+                    </template>
+
+                    <!-- 连接桩锚点 (Ports) -->
+                    <circle
+                      v-for="port in getNodePorts(node)"
+                      :key="port.id"
+                      :cx="port.rx * node.width"
+                      :cy="port.ry * node.height"
+                      :r="connectingState.active || isNodeSelected(node.id) ? 5.5 : 4"
+                      class="scada-port-dot"
+                      :fill="canvasConfig.theme === 'dark' ? '#0f172a' : '#ffffff'"
+                      :stroke="canvasConfig.theme === 'dark' ? '#38bdf8' : '#0284c7'"
+                      stroke-width="2"
+                      @mousedown.stop="onPortMouseDown($event, node, port)"
+                      @mouseup.stop="onPortMouseUp($event, node, port)"
+                    />
+                  </g>
+                </g>
+              </g>
+
+              <!-- 4. 编辑模式对齐辅助线与矩形框选框 -->
+              <g v-if="mode === 'edit'" class="scada-editor-only">
+                <line
+                  v-if="alignGuides.x !== null"
+                  :x1="alignGuides.x"
+                  y1="0"
+                  :x2="alignGuides.x"
+                  :y2="canvasConfig.height"
+                  stroke="#f43f5e"
+                  stroke-width="1.2"
+                  stroke-dasharray="4 4"
+                />
+                <line
+                  v-if="alignGuides.y !== null"
+                  x1="0"
+                  :y1="alignGuides.y"
+                  :x2="canvasConfig.width"
+                  :y2="alignGuides.y"
+                  stroke="#f43f5e"
+                  stroke-width="1.2"
+                  stroke-dasharray="4 4"
+                />
+                <rect
+                  v-if="marqueeState.active"
+                  :x="marqueeRect.x"
+                  :y="marqueeRect.y"
+                  :width="marqueeRect.w"
+                  :height="marqueeRect.h"
+                  fill="rgba(56, 189, 248, 0.14)"
+                  stroke="#38bdf8"
+                  stroke-width="1.5"
+                  stroke-dasharray="5 3"
+                />
+              </g>
+            </svg>
+          </div>
+
+          <!-- 鹰眼导航缩略图（锚定在视口容器右下角，永不遮挡底部仿真栏） -->
+          <ScadaMinimap
+            v-if="canvasMode === 'canvas'"
+            :nodes="nodes"
+            :selected-ids="selectedIds"
+            :alarming-ids="Array.from(alarmingNodeIdSet)"
+            :canvas-width="canvasConfig.width"
+            :canvas-height="canvasConfig.height"
+            :pan-x="pan.x"
+            :pan-y="pan.y"
+            :zoom="zoom"
+            :viewport-width="viewportSize.width"
+            :viewport-height="viewportSize.height"
+            :theme="canvasConfig.theme"
+            @mousedown.stop
+            @wheel.stop
+            @pan-to="handleMinimapPan"
+            @fit-canvas="resetView"
+          />
+        </div>
+
+        <!-- 底部：当前项目 24 小时负荷时序驱动仿真栏 -->
+        <div class="scada-sim-bar">
+          <div class="sim-bar-left">
+            <el-tag size="small" type="primary" :effect="canvasConfig.theme === 'dark' ? 'dark' : 'light'">
+              关联项目：{{ projectStore.currentProject?.projectName || '默认示范项目' }}
+            </el-tag>
+            <el-button
+              size="small"
+              :type="isSimPlaying ? 'warning' : 'success'"
+              @click="toggleSimPlayback"
+            >
+              <el-icon><VideoPlay v-if="!isSimPlaying" /><VideoPause v-else /></el-icon>
+              {{ isSimPlaying ? '暂停时序仿真' : '24h负荷联动回放' }}
+            </el-button>
+            <el-button size="small" plain @click="syncProjectLoadCurve">
+              同步项目实测/模拟负荷
+            </el-button>
+          </div>
+
+          <div class="sim-bar-slider">
+            <span class="time-badge">{{ String(simHour).padStart(2, '0') }}:00</span>
+            <el-slider
+              v-model="simHour"
+              :min="0"
+              :max="23"
+              :step="1"
+              :format-tooltip="(val) => `${String(val).padStart(2, '0')}:00 时刻组态潮流`"
+              @input="applyHourlySimulation(simHour)"
+            />
+          </div>
+
+          <div class="sim-bar-right">
+            <span>节点: <strong>{{ nodes.length }}</strong></span>
+            <span>管线: <strong>{{ edges.length }}</strong></span>
+          </div>
+        </div>
+      </main>
+
+      <!-- 3. 右侧：组态属性配置与数据修改面板 -->
+      <aside class="scada-inspector">
+        <!-- 0. 整图 SVG 源码模式：测点实时编辑面板 -->
+        <template v-if="canvasMode === 'rawSvg'">
+          <div class="inspector-header">
+            <span>整图 SVG 测点实时编辑</span>
+            <el-tag size="small" type="warning">{{ rawSvgBindings.length }} 个测点</el-tag>
+          </div>
+          <div class="inspector-content">
+            <div style="margin-bottom: 10px; display: flex; gap: 6px">
+              <el-input
+                v-model="rawSvgSearch"
+                size="small"
+                clearable
+                placeholder="筛选测点 ID 或文字..."
+              />
+              <el-button size="small" type="primary" plain @click="exitRawSvgMode">返回画布</el-button>
+            </div>
+            <div v-if="filteredRawSvgBindings.length === 0" style="color: #909399; font-size: 12px; padding: 12px 0">
+              未检测到带 id 的文本/指示灯测点，可直接点击「导出 SVG」。
+            </div>
+            <div
+              v-for="item in filteredRawSvgBindings"
+              :key="item.id"
+              class="raw-binding-card"
+              :class="{ 'is-active': selectedRawBindingId === item.id }"
+              @click="selectedRawBindingId = item.id"
+            >
+              <div class="raw-binding-top">
+                <span class="raw-binding-id">#{{ item.id }}</span>
+                <el-tag size="small" effect="plain">{{ item.tagName }}</el-tag>
+              </div>
+              <div v-if="item.isText" style="margin-top: 6px; display: flex; gap: 6px; align-items: center">
+                <el-input
+                  v-model="item.text"
+                  size="small"
+                  @input="applyRawBindingChange(item)"
+                />
+                <el-color-picker
+                  v-model="item.color"
+                  size="small"
+                  @change="applyRawBindingChange(item)"
+                />
+              </div>
+              <div v-else style="margin-top: 6px; display: flex; gap: 8px; align-items: center">
+                <span style="font-size: 11px; color: #606266">状态/填充色：</span>
+                <el-color-picker
+                  v-model="item.color"
+                  size="small"
+                  @change="applyRawBindingChange(item)"
+                />
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- A. 选中图元节点时：修改组态设备属性 -->
+        <template v-else-if="selectedNode">
+          <div class="inspector-header">
+            <span>图元属性与基本组态修改</span>
+            <el-tag size="small" type="primary">{{ selectedNode.type }}</el-tag>
+          </div>
+
+          <div class="inspector-content">
+            <el-form label-width="82px" size="small">
+              <div class="section-title">基础标识与外观</div>
+              <el-form-item label="设备名称">
+                <el-input v-model="selectedNode.name" @change="recordHistory" />
+              </el-form-item>
+              <el-form-item label="设备编号">
+                <el-input v-model="selectedNode.props.code" placeholder="如 PDS-01 / HP-01" @change="recordHistory" />
+              </el-form-item>
+              <el-form-item v-if="selectedNode.props.badgeText !== undefined" label="顶部标识">
+                <el-input v-model="selectedNode.props.badgeText" @change="recordHistory" />
+              </el-form-item>
+              <el-form-item label="主题颜色">
+                <div class="color-picker-row">
+                  <el-color-picker v-model="selectedNode.color" @change="recordHistory" />
+                  <div class="quick-colors">
+                    <span
+                      v-for="c in ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#eab308']"
+                      :key="c"
+                      class="color-swatch"
+                      :style="{ background: c }"
+                      @click="selectedNode.color = c; recordHistory()"
+                    />
+                  </div>
+                </div>
+              </el-form-item>
+
+              <el-form-item label="坐标 (X/Y)">
+                <div class="inline-inputs">
+                  <el-input-number v-model="selectedNode.x" :step="10" controls-position="right" @change="recordHistory" />
+                  <el-input-number v-model="selectedNode.y" :step="10" controls-position="right" @change="recordHistory" />
+                </div>
+              </el-form-item>
+              <el-form-item label="尺寸 (宽/高)">
+                <div class="inline-inputs">
+                  <el-input-number v-model="selectedNode.width" :min="30" :max="1400" :step="10" controls-position="right" @change="recordHistory" />
+                  <el-input-number v-model="selectedNode.height" :min="24" :max="900" :step="10" controls-position="right" @change="recordHistory" />
+                </div>
+              </el-form-item>
+              <el-form-item label="旋转角度">
+                <el-slider v-model="selectedNode.rotation" :min="-180" :max="180" :step="15" show-stops @change="recordHistory" />
+              </el-form-item>
+
+              <div class="section-title">运行状态与实时遥测数据</div>
+              <el-form-item label="运行状态">
+                <el-radio-group v-model="selectedNode.props.status" @change="handleNodeStatusChange">
+                  <el-radio-button value="RUNNING">
+                    {{
+                      isBreakerType(selectedNode.type)
+                        ? '合闸导通'
+                        : selectedNode.type === 'onoff_valve'
+                          ? '开启导通'
+                          : '运行'
+                    }}
+                  </el-radio-button>
+                  <el-radio-button value="STOPPED">
+                    {{
+                      isBreakerType(selectedNode.type)
+                        ? '分闸断开'
+                        : selectedNode.type === 'onoff_valve'
+                          ? '关闭截断'
+                          : '停机'
+                    }}
+                  </el-radio-button>
+                  <el-radio-button value="ALARM">故障告警</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+
+              <el-form-item v-if="selectedNode.props.activePower !== undefined" label="实时主数值">
+                <div class="inline-inputs">
+                  <el-input-number
+                    v-model="selectedNode.props.activePower"
+                    :precision="1"
+                    :step="10"
+                    controls-position="right"
+                    style="flex: 2"
+                  />
+                  <el-input v-model="selectedNode.props.unit" placeholder="单位" style="flex: 1" />
+                </div>
+              </el-form-item>
+
+              <!-- 配电室专属参数 -->
+              <template v-if="selectedNode.type === 'distribution_room'">
+                <el-form-item label="电压等级">
+                  <el-input v-model="selectedNode.props.voltage" />
+                </el-form-item>
+                <el-form-item label="无功功率">
+                  <el-input-number v-model="selectedNode.props.reactivePower" :step="10" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="环境室温(℃)">
+                  <el-input-number v-model="selectedNode.props.temperature" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+              </template>
+
+              <!-- 10kV成套高压开关柜列专属参数 -->
+              <template v-if="selectedNode.type === 'hv_switchgear'">
+                <el-form-item label="电压等级">
+                  <el-input v-model="selectedNode.props.voltage" />
+                </el-form-item>
+                <el-form-item label="母线电流(A)">
+                  <el-input-number v-model="selectedNode.props.current" :precision="1" :step="10" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="柜体面数">
+                  <el-input-number v-model="selectedNode.props.cabinets" :min="1" :max="12" :step="1" style="width: 100%" />
+                </el-form-item>
+              </template>
+
+              <!-- 光伏专属参数 -->
+              <template v-if="selectedNode.type === 'pv_array'">
+                <el-form-item label="辐照(W/m²)">
+                  <el-input-number v-model="selectedNode.props.irradiance" :step="20" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="日发电(kWh)">
+                  <el-input-number v-model="selectedNode.props.dailyEnergy" :step="50" style="width: 100%" />
+                </el-form-item>
+              </template>
+
+              <!-- 风电专属参数 -->
+              <template v-if="selectedNode.type === 'wind_turbine'">
+                <el-form-item label="实时风速(m/s)">
+                  <el-input-number v-model="selectedNode.props.windSpeed" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="风轮转速(rpm)">
+                  <el-input-number v-model="selectedNode.props.rpm" :step="1" style="width: 100%" />
+                </el-form-item>
+              </template>
+
+              <!-- 储能专属参数 -->
+              <template
+                v-if="
+                  [
+                    'ess_storage',
+                    'bess_skid',
+                    'stacked_battery',
+                    'ci_ess_cabinet',
+                    'liquid_bess_container',
+                    'ac_bess_container',
+                    'bess_rack_container',
+                    'battery_rack',
+                    'lfp_cell'
+                  ].includes(selectedNode.type)
+                "
+              >
+                <el-form-item label="充放电状态">
+                  <el-select v-model="selectedNode.props.chargeMode" style="width: 100%">
+                    <el-option label="放电削峰 (DISCHARGE)" value="DISCHARGE" />
+                    <el-option label="谷电充电 (CHARGE)" value="CHARGE" />
+                    <el-option label="热备待机 (STANDBY)" value="STANDBY" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="电量 SOC(%)">
+                  <el-slider v-model="selectedNode.props.soc" :min="0" :max="100" />
+                </el-form-item>
+                <el-form-item label="额定容量(kWh)">
+                  <el-input-number v-model="selectedNode.props.capacity" :step="100" style="width: 100%" />
+                </el-form-item>
+                <el-form-item v-if="['stacked_battery', 'battery_rack'].includes(selectedNode.type)" label="堆叠/插箱层数">
+                  <el-input-number v-model="selectedNode.props.modules" :min="1" :max="12" :step="1" style="width: 100%" />
+                </el-form-item>
+                <el-form-item v-if="selectedNode.type === 'bess_rack_container'" label="并联电池簇数">
+                  <el-input-number v-model="selectedNode.props.clusters" :min="1" :max="12" :step="1" style="width: 100%" />
+                </el-form-item>
+                <el-form-item v-if="['battery_rack', 'lfp_cell'].includes(selectedNode.type)" label="额定电压">
+                  <el-input v-model="selectedNode.props.voltage" />
+                </el-form-item>
+                <el-form-item v-if="hasCabinetDoor(selectedNode.type)" label="柜门开关">
+                  <div style="display: flex; align-items: center; gap: 8px; width: 100%">
+                    <el-switch
+                      :model-value="isNodeDoorOpened(selectedNode)"
+                      active-text="已开门"
+                      inactive-text="已关门"
+                      @change="(val) => handleToggleDoor(selectedNode, val)"
+                    />
+                    <el-button size="small" type="primary" plain @click="handleInspectPack({ node: selectedNode, clusterIdx: 1, packIdx: 1 })">
+                      查看电芯
+                    </el-button>
+                  </div>
+                </el-form-item>
+                <el-form-item v-if="selectedNode.type === 'lfp_cell'" label="电芯诊断">
+                  <el-button size="small" type="primary" plain style="width: 100%" @click="handleInspectPack({ node: selectedNode, clusterIdx: 1, packIdx: 1 })">
+                    查看单体电芯工况详情
+                  </el-button>
+                </el-form-item>
+                <el-form-item v-if="selectedNode.props.pcsTemp !== undefined" label="PCS腔温(℃)">
+                  <el-input-number v-model="selectedNode.props.pcsTemp" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+              </template>
+
+              <!-- 充电桩专属参数 -->
+              <template v-if="selectedNode.type === 'ev_charger'">
+                <el-form-item label="在充枪数">
+                  <el-input-number v-model="selectedNode.props.activeGuns" :min="0" :max="selectedNode.props.totalGuns || 32" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="总充电枪数">
+                  <el-input-number v-model="selectedNode.props.totalGuns" :min="1" :max="64" style="width: 100%" />
+                </el-form-item>
+              </template>
+
+              <!-- 热泵专属参数 -->
+              <template v-if="selectedNode.type === 'heat_pump'">
+                <el-form-item label="能效比 COP">
+                  <el-input-number v-model="selectedNode.props.cop" :precision="2" :step="0.1" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="供水温度(℃)">
+                  <el-input-number v-model="selectedNode.props.supplyTemp" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="回水温度(℃)">
+                  <el-input-number v-model="selectedNode.props.returnTemp" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+              </template>
+
+              <!-- 变压器专属参数 -->
+              <template v-if="['transformer', 'oil_transformer'].includes(selectedNode.type)">
+                <el-form-item v-if="selectedNode.props.voltage !== undefined" label="电压等级">
+                  <el-input v-model="selectedNode.props.voltage" />
+                </el-form-item>
+                <el-form-item label="负载率(%)">
+                  <el-slider v-model="selectedNode.props.loadRate" :min="0" :max="120" />
+                </el-form-item>
+                <el-form-item label="油温/绕组温度">
+                  <el-input-number v-model="selectedNode.props.oilTemp" :precision="1" style="width: 100%" />
+                </el-form-item>
+              </template>
+
+              <!-- 蓄能水箱专属参数 -->
+              <template v-if="selectedNode.type === 'water_tank'">
+                <el-form-item label="液位高度(%)">
+                  <el-slider v-model="selectedNode.props.level" :min="0" :max="100" />
+                </el-form-item>
+                <el-form-item label="蓄水水温(℃)">
+                  <el-input-number v-model="selectedNode.props.temperature" :precision="1" style="width: 100%" />
+                </el-form-item>
+              </template>
+
+              <!-- 水泵/阀门/建筑负荷参数 -->
+              <template v-if="selectedNode.type === 'water_pump'">
+                <el-form-item label="流量(m³/h)">
+                  <el-input-number v-model="selectedNode.props.flowRate" :precision="1" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'valve'">
+                <el-form-item label="阀门开度(%)">
+                  <el-slider v-model="selectedNode.props.opening" :min="0" :max="100" @change="handleValveOpeningChange" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'manifold'">
+                <el-form-item label="联箱水温(℃)">
+                  <el-input-number v-model="selectedNode.props.temperature" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="管网压力(MPa)">
+                  <el-input-number v-model="selectedNode.props.pressure" :precision="2" :step="0.05" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'heat_exchanger'">
+                <el-form-item label="一次侧温度(℃)">
+                  <el-input-number v-model="selectedNode.props.primaryTemp" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="二次侧温度(℃)">
+                  <el-input-number v-model="selectedNode.props.secondaryTemp" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'cooling_tower'">
+                <el-form-item label="冷却出水(℃)">
+                  <el-input-number v-model="selectedNode.props.outletTemp" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'breaker'">
+                <el-form-item label="布置方向">
+                  <el-radio-group v-model="selectedNode.props.orientation" @change="recordHistory">
+                    <el-radio-button value="vertical">垂直</el-radio-button>
+                    <el-radio-button value="horizontal">水平</el-radio-button>
+                  </el-radio-group>
+                </el-form-item>
+                <el-form-item v-if="selectedNode.props.current !== undefined" label="实时电流(A)">
+                  <el-input-number v-model="selectedNode.props.current" :precision="1" :step="10" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'rccb'">
+                <el-form-item label="负载电流(A)">
+                  <el-input-number v-model="selectedNode.props.current" :precision="1" :step="5" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="剩余电流(mA)">
+                  <el-input-number v-model="selectedNode.props.residualCurrent" :precision="1" :min="0" :step="1" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="动作阈值(mA)">
+                  <el-input-number v-model="selectedNode.props.tripThreshold" :min="10" :step="10" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="额定电流(A)">
+                  <el-input-number v-model="selectedNode.props.ratedCurrent" :min="6" :step="16" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'vcb_breaker'">
+                <el-form-item label="电压等级">
+                  <el-input v-model="selectedNode.props.voltage" />
+                </el-form-item>
+                <el-form-item label="运行电流(A)">
+                  <el-input-number v-model="selectedNode.props.current" :precision="1" :step="20" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="手车位置">
+                  <el-radio-group v-model="selectedNode.props.truckPosition" @change="recordHistory">
+                    <el-radio-button value="WORK">工作位</el-radio-button>
+                    <el-radio-button value="TEST">试验位</el-radio-button>
+                  </el-radio-group>
+                </el-form-item>
+                <el-form-item label="弹簧储能">
+                  <el-switch v-model="selectedNode.props.springCharged" active-text="已储能" inactive-text="未储能" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="动作次数">
+                  <el-input-number v-model="selectedNode.props.operations" :min="0" :step="1" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="['inverter_pcs', 'string_inverter', 'dc_ac_inverter'].includes(selectedNode.type)">
+                <el-form-item v-if="selectedNode.props.dcPower !== undefined" label="直流输入(kW)">
+                  <el-input-number v-model="selectedNode.props.dcPower" :precision="1" :step="10" style="width: 100%" />
+                </el-form-item>
+                <el-form-item v-if="selectedNode.props.igbtTemp !== undefined" label="IGBT温度(℃)">
+                  <el-input-number v-model="selectedNode.props.igbtTemp" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="转换效率(%)">
+                  <el-input-number v-model="selectedNode.props.efficiency" :precision="1" :min="80" :max="100" :step="0.1" style="width: 100%" />
+                </el-form-item>
+                <el-form-item v-if="selectedNode.type === 'string_inverter'" label="日发电量(kWh)">
+                  <el-input-number v-model="selectedNode.props.dailyEnergy" :precision="1" :step="20" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'telemetry_panel'">
+                <div v-for="(row, rIdx) in (selectedNode.props.rows || [])" :key="rIdx" class="telemetry-edit-row">
+                  <el-input v-model="row.label" size="small" placeholder="指标名" style="flex: 1" />
+                  <el-input v-model="row.value" size="small" placeholder="数值" style="flex: 1.2" />
+                  <el-color-picker v-model="row.color" size="small" />
+                </div>
+              </template>
+              <template v-if="selectedNode.type === 'header_banner'">
+                <div v-for="(item, iIdx) in (selectedNode.props.items || [])" :key="iIdx" class="telemetry-edit-row">
+                  <el-input v-model="item.label" size="small" placeholder="指标名" style="flex: 1" />
+                  <el-input v-model="item.value" size="small" placeholder="数值" style="flex: 1.2" />
+                  <el-color-picker v-model="item.color" size="small" />
+                </div>
+              </template>
+              <template v-if="selectedNode.type === 'building_load'">
+                <el-form-item label="热负荷(kW)">
+                  <el-input-number v-model="selectedNode.props.thermalPower" :step="10" style="width: 100%" />
+                </el-form-item>
+                <el-form-item label="室内温度(℃)">
+                  <el-input-number v-model="selectedNode.props.indoorTemp" :precision="1" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'text_label'">
+                <el-form-item label="字体大小">
+                  <el-input-number v-model="selectedNode.props.fontSize" :min="10" :max="48" style="width: 100%" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'gauge_meter' || selectedNode.type === 'trend_chart'">
+                <el-form-item label="实时读数">
+                  <div class="inline-inputs">
+                    <el-input-number v-model="selectedNode.props.value" :precision="1" :step="5" controls-position="right" style="flex: 2" />
+                    <el-input v-model="selectedNode.props.unit" placeholder="单位" style="flex: 1" />
+                  </div>
+                </el-form-item>
+                <el-form-item label="量程范围">
+                  <div class="inline-inputs">
+                    <el-input-number v-model="selectedNode.props.minValue" controls-position="right" placeholder="下限" style="flex: 1" />
+                    <el-input-number v-model="selectedNode.props.maxValue" controls-position="right" placeholder="上限" style="flex: 1" />
+                  </div>
+                </el-form-item>
+              </template>
+
+              <template v-if="!['zone_platform', 'text_label', 'header_banner'].includes(selectedNode.type)">
+                <div class="section-title">实时阈值告警规则 (H / L)</div>
+                <el-form-item label="高限告警 H">
+                  <el-input-number
+                    v-model="selectedNode.props.alarmHigh"
+                    :precision="1"
+                    :step="10"
+                    placeholder="不限制"
+                    style="width: 100%"
+                  />
+                </el-form-item>
+                <el-form-item label="低限告警 L">
+                  <el-input-number
+                    v-model="selectedNode.props.alarmLow"
+                    :precision="1"
+                    :step="10"
+                    placeholder="不限制"
+                    style="width: 100%"
+                  />
+                </el-form-item>
+              </template>
+
+              <div class="section-title">图层、锁定与快捷操作</div>
+              <el-form-item label="画布状态">
+                <div class="inline-inputs">
+                  <el-checkbox v-model="selectedNode.locked" @change="recordHistory">锁定位置</el-checkbox>
+                  <el-checkbox v-model="selectedNode.hidden" @change="recordHistory">隐藏图元</el-checkbox>
+                </div>
+              </el-form-item>
+              <div class="layer-btns">
+                <el-button size="small" @click="bringToFront(selectedNode)">置于顶层</el-button>
+                <el-button size="small" @click="sendToBack(selectedNode)">置于底层</el-button>
+                <el-button size="small" type="danger" plain @click="deleteSelected">删除图元</el-button>
+              </div>
+            </el-form>
+          </div>
+        </template>
+
+        <!-- B. 选中连线/管道时：修改管线样式与流动动画 -->
+        <template v-else-if="selectedEdge">
+          <div class="inspector-header">
+            <span>管线与潮流动画属性</span>
+            <el-tag size="small" :type="resolveEdgeMedium(selectedEdge) === 'dc' ? 'warning' : 'primary'">
+              {{ getEdgeMediumMeta(resolveEdgeMedium(selectedEdge)).short }}
+            </el-tag>
+          </div>
+          <div class="inspector-content">
+            <el-form label-width="82px" size="small">
+              <el-form-item label="线路名称">
+                <el-input v-model="selectedEdge.label" placeholder="如：10kV进线 / 680V DC" @change="recordHistory" />
+              </el-form-item>
+              <el-form-item label="电流 / 介质">
+                <el-select v-model="selectedEdge.medium" style="width: 100%" @change="onEdgeMediumChange(selectedEdge)">
+                  <el-option v-for="m in EDGE_MEDIA" :key="m.value" :label="m.label" :value="m.value" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="显示 AC/DC">
+                <el-switch
+                  :model-value="selectedEdge.showMediumBadge !== false"
+                  active-text="线路上标注 AC~/DC⎓ 角标"
+                  @change="(val) => { selectedEdge.showMediumBadge = val; recordHistory() }"
+                />
+              </el-form-item>
+              <el-form-item label="连线路径">
+                <el-select v-model="selectedEdge.lineType" style="width: 100%" @change="recordHistory">
+                  <el-option label="正交折线 (工业母线/管道)" value="ortho" />
+                  <el-option label="平滑贝塞尔曲线" value="bezier" />
+                  <el-option label="点对点直线" value="straight" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="管线颜色">
+                <div class="color-picker-row">
+                  <el-color-picker v-model="selectedEdge.color" @change="recordHistory" />
+                  <div class="quick-colors">
+                    <span
+                      v-for="c in ['#0284c7', '#16a34a', '#f59e0b', '#e11d48', '#7c3aed', '#64748b']"
+                      :key="c"
+                      class="color-swatch"
+                      :style="{ background: c }"
+                      @click="selectedEdge.color = c; recordHistory()"
+                    />
+                  </div>
+                </div>
+              </el-form-item>
+              <el-form-item label="线条粗细">
+                <el-slider v-model="selectedEdge.width" :min="1.5" :max="10" :step="0.5" @change="recordHistory" />
+              </el-form-item>
+              <el-form-item label="流动动画">
+                <el-switch v-model="selectedEdge.animated" active-text="开启潮流/水流动态效果" @change="recordHistory" />
+              </el-form-item>
+              <el-form-item v-if="selectedEdge.animated" label="流动方向">
+                <el-radio-group v-model="selectedEdge.direction" @change="recordHistory">
+                  <el-radio-button value="forward">正向流动</el-radio-button>
+                  <el-radio-button value="reverse">反向流动</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item v-if="selectedEdge.animated" label="流动速度">
+                <el-radio-group v-model="selectedEdge.speed" @change="recordHistory">
+                  <el-radio-button value="slow">慢速</el-radio-button>
+                  <el-radio-button value="normal">标准</el-radio-button>
+                  <el-radio-button value="fast">高速</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <div class="edge-medium-tip">
+                <strong>流动区分：</strong>交流电 (AC) 采用交变双脉冲与波动光球；直流电 (DC) 采用连续底轨与定向箭头粒子。
+              </div>
+              <div style="margin-top: 14px">
+                <el-button type="danger" plain size="small" style="width: 100%" @click="deleteSelected">
+                  删除该连线
+                </el-button>
+              </div>
+            </el-form>
+          </div>
+        </template>
+
+        <!-- C. 未选中任何元素时：修改画布全局属性 -->
+        <template v-else>
+          <div class="inspector-header">
+            <span>画布全局配置</span>
+            <el-tag size="small" type="info">SVG Canvas</el-tag>
+          </div>
+          <div class="inspector-content">
+            <el-form label-width="82px" size="small">
+              <div class="section-title">图纸基本信息</div>
+              <el-form-item label="图纸标题">
+                <el-input v-model="canvasConfig.title" />
+              </el-form-item>
+              <el-form-item label="画布宽度">
+                <el-input-number v-model="canvasConfig.width" :min="800" :max="3840" :step="80" style="width: 100%" />
+              </el-form-item>
+              <el-form-item label="画布高度">
+                <el-input-number v-model="canvasConfig.height" :min="500" :max="2160" :step="60" style="width: 100%" />
+              </el-form-item>
+              <el-form-item label="背景颜色">
+                <div class="color-picker-row">
+                  <el-color-picker v-model="canvasConfig.bgColor" />
+                  <div class="quick-colors">
+                    <span
+                      v-for="bg in ['#ffffff', '#f8fafc', '#f0f9ff', '#0b1220']"
+                      :key="bg"
+                      class="color-swatch"
+                      :style="{ background: bg }"
+                      @click="canvasConfig.bgColor = bg"
+                    />
+                  </div>
+                </div>
+              </el-form-item>
+              <el-form-item label="网格步长">
+                <el-input-number v-model="canvasConfig.gridSize" :min="10" :max="50" :step="5" style="width: 100%" />
+              </el-form-item>
+              <el-form-item label="默认连线">
+                <el-select v-model="defaultEdgeMedium" style="width: 100%">
+                  <el-option label="自动识别 (AC/DC/热力)" value="auto" />
+                  <el-option v-for="m in EDGE_MEDIA" :key="m.value" :label="m.label" :value="m.value" />
+                </el-select>
+              </el-form-item>
+
+              <div class="section-title">快速添加核心组态设备</div>
+              <div class="quick-add-tags">
+                <el-button
+                  v-for="item in SYMBOL_CATEGORIES[0].items"
+                  :key="item.type"
+                  size="small"
+                  plain
+                  type="primary"
+                  @click="addNodeToCenter(item)"
+                >
+                  + {{ item.name }}
+                </el-button>
+              </div>
+
+              <div class="section-title">组态操作指南</div>
+              <ul class="help-tips">
+                <li><strong>添加设备</strong>：从左侧拖拽图元到画布，或直接点击图元卡片。</li>
+                <li><strong>修改组态</strong>：点击画布上任意设备（配电室/热泵/储能/光伏/风电/充电桩），在此面板实时修改名称、功率、SOC、温度、颜色与运行状态。</li>
+                <li><strong>设备连线</strong>：鼠标按住图元四周的蓝色圆点拖拽到目标图元圆点即可生成动态潮流/水流管线。</li>
+                <li><strong>开关控制</strong>：点击「断路器开关」可直接切换分/合闸并联动下游潮流动画。</li>
+                <li><strong>无损导出 SVG</strong>：点击顶部「导出 SVG」可下载纯正矢量 `.svg` 文件。</li>
+              </ul>
+            </el-form>
+          </div>
+        </template>
+      </aside>
+    </div>
+
+    <!-- ==================== SVG 源码预览与复制弹窗 ==================== -->
+    <el-dialog v-model="svgCodeDialogVisible" title="标准 SVG 矢量源码预览与导出" width="760px">
+      <div style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center">
+        <span style="font-size: 13px; color: #606266">
+          以下为当前组态画布实时生成的纯净 SVG 矢量源码（已自动剔除编辑辅助框，保留矢量图形与流动动画）：
+        </span>
+        <div>
+          <el-button size="small" type="primary" plain @click="copySvgCode">复制 SVG 源码</el-button>
+          <el-button size="small" type="success" @click="exportSvgFile">下载 .svg 文件</el-button>
+        </div>
+      </div>
+      <el-input
+        v-model="generatedSvgCode"
+        type="textarea"
+        :rows="16"
+        readonly
+        style="font-family: monospace; font-size: 12px"
+      />
+    </el-dialog>
+
+    <!-- ==================== 整图 SVG 源码导入与测点编辑弹窗 ==================== -->
+    <el-dialog v-model="rawSvgDialogVisible" title="导入 / 粘贴整张专业 SVG 组态图" width="760px">
+      <div style="margin-bottom: 10px; font-size: 13px; color: #606266; line-height: 1.6">
+        可将外部生成的完整 <code>&lt;svg ...&gt;...&lt;/svg&gt;</code> 组态图直接粘贴或上传至画布中，系统会自动识别其中所有带
+        <code>id</code> 的文本测点与状态灯，支持在右侧面板实时修改数值、颜色、3D 俯视展示并导出新 <code>.svg</code> 文件。
+      </div>
+      <div style="margin-bottom: 10px; display: flex; gap: 8px">
+        <input ref="rawSvgFileRef" type="file" accept=".svg" style="display: none" @change="handleRawSvgFilePicked" />
+        <el-button size="small" type="primary" plain @click="rawSvgFileRef?.click()">从本地选择 .svg 文件</el-button>
+      </div>
+      <el-input
+        v-model="rawSvgDraftText"
+        type="textarea"
+        :rows="14"
+        placeholder="请粘贴 <svg xmlns='http://www.w3.org/2000/svg' ...>...</svg> 完整代码"
+        style="font-family: monospace; font-size: 12px"
+      />
+      <template #footer>
+        <el-button @click="rawSvgDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="applyImportedRawSvg">载入画布并识别测点</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- ==================== 实时阈值告警抽屉 ==================== -->
+    <ScadaAlarmDrawer
+      v-model="alarmDrawerVisible"
+      :alarms="activeAlarms"
+      :unacked-count="unackedAlarmCount"
+      @locate-node="locateAlarmNode"
+      @ack-alarm="acknowledgeAlarm"
+      @ack-all="acknowledgeAllAlarms"
+      @clear-acked="clearAckedManualAlarms"
+      @trigger-test-alarm="triggerTestAlarm"
+    />
+
+    <!-- ==================== 展示态双击远程测控与趋势弹窗 ==================== -->
+    <el-dialog
+      v-model="showcaseControlVisible"
+      :title="`设备实时测控面板 · ${showcaseNode?.name || ''}`"
+      width="500px"
+    >
+      <div v-if="showcaseNode" class="showcase-ctrl-body">
+        <div class="ctrl-head-row">
+          <el-tag :type="alarmingNodeIdSet.has(showcaseNode.id) ? 'danger' : showcaseNode.props?.status === 'RUNNING' ? 'success' : 'info'" effect="dark">
+            {{ alarmingNodeIdSet.has(showcaseNode.id) ? '告警越限 ALARM' : showcaseNode.props?.status || 'RUNNING' }}
+          </el-tag>
+          <span class="ctrl-code">位号: {{ showcaseNode.props?.code || showcaseNode.id }}</span>
+        </div>
+
+        <el-form label-width="105px" size="small" style="margin-top: 12px">
+          <el-form-item label="远程启停状态">
+            <el-radio-group v-model="showcaseNode.props.status" @change="handleShowcaseStatusChange">
+              <el-radio-button value="RUNNING">{{ isBreakerType(showcaseNode.type) ? '合闸' : '运行' }}</el-radio-button>
+              <el-radio-button value="STOPPED">{{ isBreakerType(showcaseNode.type) ? '分闸' : '停机' }}</el-radio-button>
+              <el-radio-button value="ALARM">模拟故障</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+
+          <el-form-item v-if="showcaseNode.props.activePower !== undefined" label="有功/负荷数值">
+            <el-input-number v-model="showcaseNode.props.activePower" :precision="1" :step="20" style="width: 100%" />
+          </el-form-item>
+
+          <el-form-item v-if="showcaseNode.props.dcPower !== undefined" label="直流输入(kW)">
+            <el-input-number v-model="showcaseNode.props.dcPower" :precision="1" :step="10" style="width: 100%" />
+          </el-form-item>
+
+          <el-form-item v-if="showcaseNode.props.current !== undefined" label="运行电流(A)">
+            <el-input-number v-model="showcaseNode.props.current" :precision="1" :step="10" style="width: 100%" />
+          </el-form-item>
+
+          <el-form-item v-if="showcaseNode.type === 'rccb'" label="剩余电流(mA)">
+            <el-input-number v-model="showcaseNode.props.residualCurrent" :precision="1" :min="0" :step="2" style="width: 100%" />
+          </el-form-item>
+
+          <el-form-item v-if="showcaseNode.type === 'vcb_breaker'" label="手车位置">
+            <el-radio-group v-model="showcaseNode.props.truckPosition">
+              <el-radio-button value="WORK">工作位置</el-radio-button>
+              <el-radio-button value="TEST">试验位置</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+
+          <el-form-item v-if="showcaseNode.props.value !== undefined" label="实时读数">
+            <el-input-number v-model="showcaseNode.props.value" :precision="1" :step="10" style="width: 100%" />
+          </el-form-item>
+
+          <el-form-item v-if="showcaseNode.type === 'heat_pump'" label="供水设定温度">
+            <el-slider v-model="showcaseNode.props.supplyTemp" :min="25" :max="65" :step="0.5" show-input />
+          </el-form-item>
+
+          <el-form-item
+            v-if="
+              [
+                'ess_storage',
+                'bess_skid',
+                'stacked_battery',
+                'ci_ess_cabinet',
+                'liquid_bess_container',
+                'ac_bess_container',
+                'bess_rack_container',
+                'battery_rack',
+                'lfp_cell'
+              ].includes(showcaseNode.type)
+            "
+            label="储能 SOC(%)"
+          >
+            <el-slider v-model="showcaseNode.props.soc" :min="5" :max="100" show-input />
+          </el-form-item>
+
+          <el-form-item v-if="showcaseNode.type === 'valve'" label="阀门开度(%)">
+            <el-slider v-model="showcaseNode.props.opening" :min="0" :max="100" show-input />
+          </el-form-item>
+
+          <el-form-item label="高/低限阈值">
+            <div class="inline-inputs">
+              <el-input-number v-model="showcaseNode.props.alarmHigh" :precision="1" :step="10" placeholder="高限 H" style="flex: 1" />
+              <el-input-number v-model="showcaseNode.props.alarmLow" :precision="1" :step="10" placeholder="低限 L" style="flex: 1" />
+            </div>
+          </el-form-item>
+        </el-form>
+
+        <!-- 24h 趋势概览 -->
+        <div class="ctrl-mini-trend">
+          <div class="mini-trend-title">设备 24 小时模拟负荷变化参考曲线</div>
+          <svg width="100%" height="74" viewBox="0 0 440 74">
+            <rect x="0" y="0" width="440" height="74" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1" />
+            <polyline
+              :points="showcaseMiniTrendPoints"
+              fill="none"
+              stroke="#0284c7"
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+      </div>
+      <template #footer>
+        <el-button size="small" type="warning" plain @click="triggerTestAlarmOnNode(showcaseNode)">注入越限测试</el-button>
+        <el-button size="small" type="primary" @click="showcaseControlVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 电池簇 / PACK 及单体 LFP 电芯工况监测抽屉 -->
+    <el-drawer
+      v-model="packDrawerVisible"
+      title="电池簇 · PACK 及单体电芯实时工况"
+      size="460px"
+      append-to-body
+      @closed="selectedPackState = null"
+    >
+      <div v-if="inspectedPackTelemetry" class="pack-inspect-body">
+        <div class="pack-header-card">
+          <div>
+            <div class="pack-title-main">{{ inspectedPackTelemetry.nodeName }} · {{ inspectedPackTelemetry.packCode }}</div>
+            <div class="pack-sub-meta">{{ inspectedPackTelemetry.seriesConfig }}</div>
+          </div>
+          <el-tag :type="inspectedPackTelemetry.status === 'ALARM' ? 'danger' : inspectedPackTelemetry.status === 'BALANCING' ? 'warning' : 'success'" effect="dark">
+            {{ inspectedPackTelemetry.status === 'ALARM' ? '单芯越限告警' : inspectedPackTelemetry.status === 'BALANCING' ? '主动均衡中' : '电芯均衡正常' }}
+          </el-tag>
+        </div>
+
+        <!-- 切换簇与 Pack 序号 -->
+        <div v-if="inspectedNodeObj && inspectedNodeObj.type !== 'lfp_cell'" class="pack-selector-row">
+          <div class="sel-group" v-if="maxClustersForInspected > 1">
+            <span>电池簇：</span>
+            <el-input-number v-model="packSelector.clusterIdx" :min="1" :max="maxClustersForInspected" size="small" style="width: 96px" />
+          </div>
+          <div class="sel-group">
+            <span>PACK 序号：</span>
+            <el-input-number v-model="packSelector.packIdx" :min="1" :max="maxPacksForInspected" size="small" style="width: 96px" />
+          </div>
+          <el-button size="small" :type="inspectedNodeObj.props?.status === 'ALARM' ? 'success' : 'danger'" plain @click="togglePackAlarmSim">
+            {{ inspectedNodeObj.props?.status === 'ALARM' ? '消除告警' : '模拟热越限' }}
+          </el-button>
+        </div>
+
+        <!-- 核心遥测指标网格 -->
+        <div class="pack-kpi-grid">
+          <div class="pack-kpi-item">
+            <span class="k">PACK 端电压</span>
+            <strong class="v">{{ inspectedPackTelemetry.packVoltage }} V</strong>
+          </div>
+          <div class="pack-kpi-item">
+            <span class="k">实时充放电流</span>
+            <strong class="v">{{ inspectedPackTelemetry.current }} A</strong>
+          </div>
+          <div class="pack-kpi-item">
+            <span class="k">荷电状态 SOC</span>
+            <strong class="v" style="color: #0284c7">{{ inspectedPackTelemetry.soc }}%</strong>
+          </div>
+          <div class="pack-kpi-item">
+            <span class="k">健康度 SOH</span>
+            <strong class="v" style="color: #10b981">{{ inspectedPackTelemetry.soh }}%</strong>
+          </div>
+          <div class="pack-kpi-item">
+            <span class="k">最高 / 最低芯温</span>
+            <strong class="v">{{ inspectedPackTelemetry.maxTemp }} / {{ inspectedPackTelemetry.minTemp }} ℃</strong>
+          </div>
+          <div class="pack-kpi-item">
+            <span class="k">单体压差 ΔV</span>
+            <strong class="v" :style="{ color: inspectedPackTelemetry.deltaMv > 25 ? '#ef4444' : '#0f172a' }">
+              {{ inspectedPackTelemetry.deltaMv }} mV
+            </strong>
+          </div>
+          <div class="pack-kpi-item">
+            <span class="k">最高 / 最低单体电压</span>
+            <strong class="v">{{ inspectedPackTelemetry.maxCellV }} / {{ inspectedPackTelemetry.minCellV }} V</strong>
+          </div>
+          <div class="pack-kpi-item">
+            <span class="k">液冷进 / 出水温</span>
+            <strong class="v">{{ inspectedPackTelemetry.coolantIn }} / {{ inspectedPackTelemetry.coolantOut }} ℃</strong>
+          </div>
+        </div>
+
+        <!-- 16 串单体电芯微阵点击查看 -->
+        <div class="cells-section-title">
+          单体电芯采样矩阵（点击任意电芯看内阻与热分布，{{ inspectedPackTelemetry.cells.length }} 串）
+        </div>
+        <div class="cells-matrix-grid">
+          <div
+            v-for="cell in inspectedPackTelemetry.cells"
+            :key="cell.code"
+            class="cell-tile"
+            :class="[
+              `is-${cell.status.toLowerCase()}`,
+              { 'is-active': selectedCellIdx === cell.idx }
+            ]"
+            @click="selectedCellIdx = cell.idx"
+          >
+            <div class="cell-idx">#{{ cell.idx }}</div>
+            <div class="cell-v">{{ cell.voltage }}V</div>
+            <div class="cell-t">{{ cell.temp }}℃</div>
+          </div>
+        </div>
+
+        <!-- 选中单电芯精细卡 -->
+        <div v-if="activeCellDetail" class="cell-detail-box">
+          <div class="cell-detail-hd">
+            <span>{{ inspectedPackTelemetry.packCode }} · {{ activeCellDetail.code }} 单体精查</span>
+            <el-tag size="small" :type="activeCellDetail.status === 'ALARM' ? 'danger' : activeCellDetail.status === 'BALANCING' ? 'warning' : 'success'">
+              {{ activeCellDetail.status === 'ALARM' ? '温度/压差异常' : activeCellDetail.status === 'BALANCING' ? '主动均衡' : '健康优良' }}
+            </el-tag>
+          </div>
+          <div class="cell-detail-row">
+            <span>电芯端电压：<b>{{ activeCellDetail.voltage }} V</b></span>
+            <span>核心温度：<b>{{ activeCellDetail.temp }} ℃</b></span>
+            <span>直流内阻：<b>{{ activeCellDetail.internalRes }} mΩ</b></span>
+            <span>单体 SOC：<b>{{ activeCellDetail.soc }}%</b></span>
+          </div>
+        </div>
+      </div>
+    </el-drawer>
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { useProjectStore } from '@/store/projectStore'
+import { aggApi } from '@/api/loadsim'
+import {
+  SYMBOL_CATEGORIES,
+  PRESET_TEMPLATES,
+  EDGE_MEDIA,
+  getNodePorts,
+  getEdgeMediumMeta,
+  inferEdgeMedium,
+  hasCabinetDoor,
+  buildPackTelemetry
+} from './scada/scadaSymbols'
+import ScadaSymbolNode from './scada/ScadaSymbolNode.vue'
+import Scada3DScene from './scada/Scada3DScene.vue'
+import ScadaAlarmDrawer from './scada/ScadaAlarmDrawer.vue'
+import ScadaMinimap from './scada/ScadaMinimap.vue'
+
+const projectStore = useProjectStore()
+
+// 工作模式：edit | preview
+const mode = ref('edit')
+const canvasMode = ref('canvas') // 'canvas' | 'rawSvg'
+const isFullscreen = ref(false)
+const is3DScene = ref(false)
+const currentTemplateId = ref('integrated_microgrid')
+
+// 左侧图元面板搜索与折叠 / 图层管理切换
+const leftPanelTab = ref('symbols') // 'symbols' | 'layers'
+const layerKeyword = ref('')
+const stencilKeyword = ref('')
+const activeCategories = ref(['core_energy', 'power_primary', 'hvac_load', 'widgets'])
+const pointerMode = ref('pan') // 'pan' | 'marquee'
+const hoverNode = ref(null)
+
+const filteredCategories = computed(() => {
+  const kw = stencilKeyword.value.trim().toLowerCase()
+  if (!kw) return SYMBOL_CATEGORIES
+  return SYMBOL_CATEGORIES.map((cat) => ({
+    ...cat,
+    items: cat.items.filter(
+      (i) => i.name.toLowerCase().includes(kw) || i.type.toLowerCase().includes(kw)
+    )
+  })).filter((cat) => cat.items.length > 0)
+})
+
+// 画布全局配置与图元/连线数据（默认洁净白色工程风格）
+const canvasConfig = reactive({
+  title: '蒙科能碳示范园区 — 源网荷储充与热泵冷热联供全景组态图',
+  width: 1440,
+  height: 860,
+  theme: 'light',
+  bgColor: '#ffffff',
+  showGrid: true,
+  gridSize: 20
+})
+
+const isDarkTheme = ref(false)
+const defaultEdgeMedium = ref('auto')
+const nodes = ref([])
+const edges = ref([])
+
+const visibleNodes = computed(() => nodes.value.filter((n) => !n.hidden))
+const layersReversed = computed(() => {
+  const kw = layerKeyword.value.trim().toLowerCase()
+  const rev = [...nodes.value].reverse()
+  if (!kw) return rev
+  return rev.filter(
+    (n) =>
+      String(n.name || '').toLowerCase().includes(kw) ||
+      String(n.props?.code || '').toLowerCase().includes(kw) ||
+      String(n.type || '').toLowerCase().includes(kw)
+  )
+})
+
+// 选中状态（支持单选与多选）
+const selectedId = ref(null)
+const selectedIds = ref([])
+const selectedType = ref(null) // 'node' | 'edge' | null
+
+const isNodeSelected = (id) => selectedType.value === 'node' && (selectedIds.value.includes(id) || selectedId.value === id)
+
+const setNodeSelection = (ids) => {
+  const clean = Array.from(new Set(ids.filter(Boolean)))
+  selectedIds.value = clean
+  selectedId.value = clean[0] || null
+  selectedType.value = clean.length > 0 ? 'node' : null
+}
+
+const clearSelection = () => {
+  selectedIds.value = []
+  selectedId.value = null
+  selectedType.value = null
+}
+
+const selectedNode = computed(() =>
+  selectedType.value === 'node' ? nodes.value.find((n) => n.id === selectedId.value) || null : null
+)
+const selectedEdge = computed(() =>
+  selectedType.value === 'edge' ? edges.value.find((e) => e.id === selectedId.value) || null : null
+)
+
+// 视口缩放与平移
+const viewportRef = ref(null)
+const svgRootRef = ref(null)
+const scada3dRef = ref(null)
+const viewportSize = reactive({ width: 1120, height: 680 })
+const zoom = ref(0.85)
+const pan = reactive({ x: 16, y: 12 })
+const isPanning = ref(false)
+const panStart = reactive({ x: 0, y: 0, originX: 0, originY: 0 })
+
+// 矩形框选状态
+const marqueeState = reactive({
+  active: false,
+  startX: 0,
+  startY: 0,
+  currX: 0,
+  currY: 0,
+  additive: false
+})
+
+const marqueeRect = computed(() => ({
+  x: Math.min(marqueeState.startX, marqueeState.currX),
+  y: Math.min(marqueeState.startY, marqueeState.currY),
+  w: Math.abs(marqueeState.currX - marqueeState.startX),
+  h: Math.abs(marqueeState.currY - marqueeState.startY)
+}))
+
+// 节点拖拽与缩放状态（支持多选联合拖拽）
+const dragState = reactive({
+  mode: null, // 'move' | 'resize'
+  node: null,
+  resizeDir: null,
+  startX: 0,
+  startY: 0,
+  origX: 0,
+  origY: 0,
+  origW: 0,
+  origH: 0,
+  origPositions: []
+})
+
+// ==================== 实时阈值告警引擎与展示态远程操控 ====================
+const alarmDrawerVisible = ref(false)
+const ackedAlarmKeys = ref({})
+const clipboardNodes = ref([])
+const showcaseControlVisible = ref(false)
+const showcaseNode = ref(null)
+
+const BREAKER_TYPES = new Set(['breaker', 'rccb', 'vcb_breaker'])
+const isBreakerType = (type) => BREAKER_TYPES.has(type)
+
+const getNodeMonitoredMetric = (node) => {
+  const p = node.props || {}
+  if (p.value !== undefined && p.value !== '') return { label: '测点读数', val: Number(p.value), unit: p.unit || '' }
+  if (p.activePower !== undefined && p.activePower !== '') return { label: '实时功率', val: Number(p.activePower), unit: p.unit || 'kW' }
+  if (node.type === 'rccb' && p.residualCurrent !== undefined && p.residualCurrent !== '') return { label: '剩余电流', val: Number(p.residualCurrent), unit: 'mA' }
+  if (p.current !== undefined && p.current !== '') return { label: '运行电流', val: Number(p.current), unit: p.unit || 'A' }
+  if (p.loadRate !== undefined && p.loadRate !== '') return { label: '负载率', val: Number(p.loadRate), unit: '%' }
+  if (p.supplyTemp !== undefined && p.supplyTemp !== '') return { label: '供水温度', val: Number(p.supplyTemp), unit: '℃' }
+  if (p.temperature !== undefined && p.temperature !== '') return { label: '监测温度', val: Number(p.temperature), unit: '℃' }
+  if (p.soc !== undefined && p.soc !== '') return { label: '储能 SOC', val: Number(p.soc), unit: '%' }
+  return null
+}
+
+const activeAlarms = computed(() => {
+  const list = []
+  const nowStr = `${String(simHour.value).padStart(2, '0')}:00`
+  for (const node of nodes.value) {
+    const p = node.props || {}
+    if (p.status === 'ALARM') {
+      const key = `${node.id}::STATUS_ALARM`
+      list.push({
+        id: key,
+        nodeId: node.id,
+        nodeName: node.name,
+        code: p.code || '',
+        metricLabel: '设备状态',
+        valueText: '故障 ALARM',
+        thresholdText: '状态异常触发',
+        level: 'CRITICAL',
+        rule: '设备故障',
+        time: ackedAlarmKeys.value[key]?.time || nowStr,
+        acknowledged: Boolean(ackedAlarmKeys.value[key])
+      })
+    }
+    if (node.type === 'rccb' && p.tripThreshold && Number(p.residualCurrent) >= Number(p.tripThreshold)) {
+      const key = `${node.id}::RCCB_TRIP`
+      list.push({
+        id: key,
+        nodeId: node.id,
+        nodeName: node.name,
+        code: p.code || '',
+        metricLabel: '剩余漏电流',
+        valueText: `${p.residualCurrent} mA`,
+        thresholdText: `>= ${p.tripThreshold} mA`,
+        level: 'CRITICAL',
+        rule: '漏电动作越限',
+        time: ackedAlarmKeys.value[key]?.time || nowStr,
+        acknowledged: Boolean(ackedAlarmKeys.value[key])
+      })
+    }
+    const metric = getNodeMonitoredMetric(node)
+    if (!metric || Number.isNaN(metric.val)) continue
+    const hi = p.alarmHigh !== undefined && p.alarmHigh !== null && p.alarmHigh !== '' ? Number(p.alarmHigh) : null
+    const lo = p.alarmLow !== undefined && p.alarmLow !== null && p.alarmLow !== '' ? Number(p.alarmLow) : null
+
+    if (hi !== null && !Number.isNaN(hi) && metric.val >= hi) {
+      const isHH = metric.val >= hi * 1.15
+      const key = `${node.id}::HIGH::${hi}`
+      list.push({
+        id: key,
+        nodeId: node.id,
+        nodeName: node.name,
+        code: p.code || '',
+        metricLabel: metric.label,
+        valueText: `${metric.val} ${metric.unit}`.trim(),
+        thresholdText: `>= ${hi} ${metric.unit}`.trim(),
+        level: isHH ? 'CRITICAL' : 'WARNING',
+        rule: isHH ? 'HH 严重越上限' : 'H 越上限',
+        time: ackedAlarmKeys.value[key]?.time || nowStr,
+        acknowledged: Boolean(ackedAlarmKeys.value[key])
+      })
+    } else if (lo !== null && !Number.isNaN(lo) && metric.val <= lo) {
+      const key = `${node.id}::LOW::${lo}`
+      list.push({
+        id: key,
+        nodeId: node.id,
+        nodeName: node.name,
+        code: p.code || '',
+        metricLabel: metric.label,
+        valueText: `${metric.val} ${metric.unit}`.trim(),
+        thresholdText: `<= ${lo} ${metric.unit}`.trim(),
+        level: 'WARNING',
+        rule: 'L 越下限',
+        time: ackedAlarmKeys.value[key]?.time || nowStr,
+        acknowledged: Boolean(ackedAlarmKeys.value[key])
+      })
+    }
+  }
+  return list
+})
+
+const unackedAlarmCount = computed(() => activeAlarms.value.filter((a) => !a.acknowledged).length)
+const alarmingNodeIdSet = computed(() => new Set(activeAlarms.value.map((a) => a.nodeId)))
+
+const showcaseMiniTrendPoints = computed(() => {
+  const n = showcaseNode.value
+  if (!n) return ''
+  const metric = getNodeMonitoredMetric(n)
+  const base = metric && !Number.isNaN(metric.val) ? Math.max(10, Math.abs(metric.val)) : 120
+  const pts = []
+  for (let h = 0; h < 24; h++) {
+    const k = 0.55 + Math.max(0, Math.sin(((h - 6) / 14) * Math.PI)) * 0.65
+    const x = 14 + (h / 23) * 412
+    const y = 60 - Math.min(1.25, k) * 40 * (0.8 + (base % 7) * 0.03)
+    pts.push(`${x.toFixed(1)},${Math.max(10, Math.min(64, y)).toFixed(1)}`)
+  }
+  return pts.join(' ')
+})
+
+// 智能对齐辅助线
+const alignGuides = reactive({ x: null, y: null })
+
+// 端口连线状态
+const connectingState = reactive({
+  active: false,
+  sourceNode: null,
+  sourcePort: null,
+  startX: 0,
+  startY: 0,
+  currX: 0,
+  currY: 0
+})
+
+// 撤销/重做历史栈
+const historyStack = ref([])
+const historyIndex = ref(-1)
+
+const recordHistory = () => {
+  const snapshot = JSON.stringify({
+    canvas: { ...canvasConfig },
+    nodes: nodes.value,
+    edges: edges.value
+  })
+  if (historyIndex.value >= 0 && historyStack.value[historyIndex.value] === snapshot) {
+    return
+  }
+  historyStack.value = historyStack.value.slice(0, historyIndex.value + 1)
+  historyStack.value.push(snapshot)
+  if (historyStack.value.length > 40) {
+    historyStack.value.shift()
+  }
+  historyIndex.value = historyStack.value.length - 1
+}
+
+const applySnapshot = (snapshotStr) => {
+  try {
+    const parsed = JSON.parse(snapshotStr)
+    Object.assign(canvasConfig, parsed.canvas || {})
+    isDarkTheme.value = canvasConfig.theme !== 'light'
+    nodes.value = parsed.nodes || []
+    edges.value = parsed.edges || []
+  } catch (e) {
+    // ignore
+  }
+}
+
+const undo = () => {
+  if (historyIndex.value > 0) {
+    historyIndex.value -= 1
+    applySnapshot(historyStack.value[historyIndex.value])
+  }
+}
+
+const redo = () => {
+  if (historyIndex.value < historyStack.value.length - 1) {
+    historyIndex.value += 1
+    applySnapshot(historyStack.value[historyIndex.value])
+  }
+}
+
+// 加载预置模板或项目本地存储的组态图
+const getStorageKey = (pid) => `ry_loadsim_scada_diagram_v5_${pid || 'default'}`
+
+const loadTemplate = (templateId, silent = false) => {
+  canvasMode.value = 'canvas'
+  ackedAlarmKeys.value = {}
+  if (templateId === 'blank') {
+    canvasConfig.title = '新建源网荷储组态画布'
+    nodes.value = []
+    edges.value = []
+    clearSelection()
+    recordHistory()
+    return
+  }
+  const tpl = PRESET_TEMPLATES.find((t) => t.id === templateId) || PRESET_TEMPLATES[0]
+  const copy = JSON.parse(JSON.stringify(tpl))
+  Object.assign(canvasConfig, copy.canvas)
+  isDarkTheme.value = canvasConfig.theme !== 'light'
+  nodes.value = copy.nodes
+  edges.value = copy.edges
+  clearSelection()
+  recordHistory()
+  if (!silent) {
+    ElMessage.success(`已加载组态模板：${tpl.name}`)
+  }
+}
+
+const loadProjectDiagramOrDefault = () => {
+  const pid = projectStore.currentProjectId || 'default'
+  const saved = localStorage.getItem(getStorageKey(pid))
+  if (saved) {
+    try {
+      applySnapshot(saved)
+      historyStack.value = [saved]
+      historyIndex.value = 0
+      return
+    } catch (e) {
+      // fallback to preset
+    }
+  }
+  loadTemplate(currentTemplateId.value, true)
+}
+
+const saveToCurrentProject = () => {
+  const pid = projectStore.currentProjectId || 'default'
+  const payload = JSON.stringify({
+    canvas: { ...canvasConfig },
+    nodes: nodes.value,
+    edges: edges.value
+  })
+  localStorage.setItem(getStorageKey(pid), payload)
+  const projName = projectStore.currentProject?.projectName || '当前项目'
+  ElMessage.success(`组态画布已保存到【${projName}】！`)
+}
+
+const handleTemplateChange = (val) => {
+  loadTemplate(val)
+}
+
+const handleModeChange = (val) => {
+  if (val === 'preview') {
+    clearSelection()
+    cancelConnecting()
+  } else {
+    is3DScene.value = false
+    hoverNode.value = null
+  }
+}
+
+const toggle3DScene = () => {
+  is3DScene.value = !is3DScene.value
+  if (is3DScene.value) {
+    mode.value = 'preview'
+    cancelConnecting()
+    ElMessage.success('已进入【Three.js 3D 数字孪生场景】，可鼠标拖拽 360° 旋转视角')
+  }
+}
+
+const handle3DSelectNode = (nodeId) => {
+  setNodeSelection([nodeId])
+}
+
+const toggleSwitchNode = (node) => {
+  node.props.status = node.props.status === 'RUNNING' ? 'STOPPED' : 'RUNNING'
+  if (node.type === 'vcb_breaker') {
+    node.props.operations = (Number(node.props.operations) || 0) + 1
+  }
+  syncSwitchEdges(node)
+  const label = isBreakerType(node.type)
+    ? node.props.status === 'RUNNING'
+      ? '合闸导通'
+      : '分闸断开'
+    : node.props.status === 'RUNNING'
+      ? '开启导通'
+      : '关闭截断'
+  ElMessage.info(`${node.name} 已切换为：${label}`)
+}
+
+const handle3DToggleSwitch = (node) => {
+  toggleSwitchNode(node)
+}
+
+const packDrawerVisible = ref(false)
+const selectedPackState = ref(null)
+const packSelector = reactive({ clusterIdx: 1, packIdx: 1 })
+const selectedCellIdx = ref(1)
+
+const isNodeDoorOpened = (node) => {
+  if (!node) return false
+  if (node.props?.doorOpen !== undefined) return Boolean(node.props.doorOpen)
+  return ['battery_rack', 'bess_rack_container'].includes(node.type)
+}
+
+const handleToggleDoor = (node, forceOpen = undefined) => {
+  if (!node || !hasCabinetDoor(node.type)) return
+  if (!node.props) node.props = {}
+  const nextVal = forceOpen !== undefined ? Boolean(forceOpen) : !isNodeDoorOpened(node)
+  node.props.doorOpen = nextVal
+  recordHistory()
+  ElMessage.success(`${node.name} 已${nextVal ? '打开柜门，可点击内部电池包查看电芯状态' : '关闭柜门'}`)
+}
+
+const handleToggleAllDoors = (openFlag) => {
+  let changed = 0
+  nodes.value.forEach((n) => {
+    if (hasCabinetDoor(n.type)) {
+      if (!n.props) n.props = {}
+      n.props.doorOpen = Boolean(openFlag)
+      changed++
+    }
+  })
+  if (changed > 0) {
+    recordHistory()
+    ElMessage.success(`已为 ${changed} 台储能电池设备一键${openFlag ? '打开柜门' : '关闭柜门'}`)
+  }
+}
+
+const handleInspectPack = ({ node, clusterIdx = 1, packIdx = 1 }) => {
+  if (!node) return
+  setNodeSelection([node.id])
+  packSelector.clusterIdx = Math.max(1, Number(clusterIdx) || 1)
+  packSelector.packIdx = Math.max(1, Number(packIdx) || 1)
+  selectedCellIdx.value = 1
+  selectedPackState.value = { nodeId: node.id }
+  packDrawerVisible.value = true
+}
+
+const inspectedNodeObj = computed(() => {
+  if (!selectedPackState.value?.nodeId) return null
+  return nodes.value.find((n) => n.id === selectedPackState.value.nodeId) || null
+})
+
+const activePackKey = computed(() => {
+  if (!packDrawerVisible.value || !inspectedNodeObj.value) return null
+  return `${inspectedNodeObj.value.id}:${packSelector.clusterIdx}:${packSelector.packIdx}`
+})
+
+const maxClustersForInspected = computed(() => {
+  const n = inspectedNodeObj.value
+  if (!n) return 1
+  if (n.type === 'liquid_bess_container') return 6
+  if (n.type === 'ac_bess_container') return 4
+  if (n.type === 'bess_rack_container') return Math.max(4, Math.min(8, Number(n.props?.clusters || 6)))
+  return 1
+})
+
+const maxPacksForInspected = computed(() => {
+  const n = inspectedNodeObj.value
+  if (!n) return 8
+  if (n.type === 'ci_ess_cabinet') return Math.max(4, Math.min(6, Number(n.props?.modules || 5)))
+  return Math.max(4, Math.min(10, Number(n.props?.modules || 8)))
+})
+
+const inspectedPackTelemetry = computed(() => {
+  if (!inspectedNodeObj.value) return null
+  return buildPackTelemetry(inspectedNodeObj.value, packSelector.clusterIdx, packSelector.packIdx)
+})
+
+const activeCellDetail = computed(() => {
+  const list = inspectedPackTelemetry.value?.cells || []
+  return list.find((c) => c.idx === selectedCellIdx.value) || list[0] || null
+})
+
+const togglePackAlarmSim = () => {
+  const n = inspectedNodeObj.value
+  if (!n) return
+  if (!n.props) n.props = {}
+  n.props.status = n.props.status === 'ALARM' ? 'RUNNING' : 'ALARM'
+  if (n.props.status === 'ALARM') {
+    packSelector.clusterIdx = 1
+    packSelector.packIdx = 2
+    selectedCellIdx.value = 6
+  }
+  recordHistory()
+}
+
+const handleThemeToggle = (dark) => {
+  canvasConfig.theme = dark ? 'dark' : 'light'
+  canvasConfig.bgColor = dark ? '#0b1220' : '#ffffff'
+  recordHistory()
+}
+
+// ==================== 缩放与视口平移 ====================
+const syncViewportSize = () => {
+  if (!viewportRef.value) return
+  viewportSize.width = viewportRef.value.clientWidth || 1120
+  viewportSize.height = viewportRef.value.clientHeight || 680
+}
+
+const handleMinimapPan = ({ panX, panY }) => {
+  pan.x = Math.round(panX)
+  pan.y = Math.round(panY)
+}
+
+const adjustZoom = (delta) => {
+  const next = Math.min(2.2, Math.max(0.35, Number((zoom.value + delta).toFixed(2))))
+  zoom.value = next
+}
+
+const resetView = () => {
+  if (!viewportRef.value) {
+    zoom.value = 0.85
+    pan.x = 16
+    pan.y = 12
+    return
+  }
+  syncViewportSize()
+  const vw = viewportRef.value.clientWidth - 24
+  const vh = viewportRef.value.clientHeight - 24
+  const scale = Math.min(vw / canvasConfig.width, vh / canvasConfig.height, 1)
+  zoom.value = Math.max(0.45, Number(scale.toFixed(2)))
+  pan.x = Math.max(10, Math.round((vw - canvasConfig.width * zoom.value) / 2))
+  pan.y = Math.max(10, Math.round((vh - canvasConfig.height * zoom.value) / 2))
+}
+
+const onCanvasWheel = (e) => {
+  const delta = e.deltaY < 0 ? 0.08 : -0.08
+  adjustZoom(delta)
+}
+
+const screenToCanvas = (clientX, clientY) => {
+  const rect = svgRootRef.value.getBoundingClientRect()
+  return {
+    x: Math.round((clientX - rect.left) / zoom.value),
+    y: Math.round((clientY - rect.top) / zoom.value)
+  }
+}
+
+// ==================== 添加、拖拽、缩放图元 ====================
+const createNodeFromSymbol = (item, x, y) => {
+  const id = `node_${Date.now()}_${Math.floor(Math.random() * 1000)}`
+  return {
+    id,
+    type: item.type,
+    name: item.name,
+    x: Math.max(10, Math.round(x)),
+    y: Math.max(10, Math.round(y)),
+    width: item.defaultWidth || 130,
+    height: item.defaultHeight || 100,
+    rotation: 0,
+    color: item.color || '#3b82f6',
+    props: JSON.parse(JSON.stringify(item.defaultProps || { status: 'RUNNING' }))
+  }
+}
+
+const onStencilDragStart = (e, item) => {
+  e.dataTransfer.setData('application/scada-symbol', JSON.stringify(item))
+}
+
+const onCanvasDrop = (e) => {
+  if (mode.value !== 'edit') return
+  const raw = e.dataTransfer.getData('application/scada-symbol')
+  if (!raw) return
+  const item = JSON.parse(raw)
+  const pt = screenToCanvas(e.clientX, e.clientY)
+  const newNode = createNodeFromSymbol(
+    item,
+    pt.x - (item.defaultWidth || 130) / 2,
+    pt.y - (item.defaultHeight || 100) / 2
+  )
+  nodes.value.push(newNode)
+  setNodeSelection([newNode.id])
+  recordHistory()
+}
+
+const addNodeToCenter = (item) => {
+  if (mode.value !== 'edit') {
+    mode.value = 'edit'
+  }
+  const offset = (nodes.value.length % 6) * 24
+  const newNode = createNodeFromSymbol(
+    item,
+    canvasConfig.width / 2 - (item.defaultWidth || 130) / 2 + offset,
+    canvasConfig.height / 2 - (item.defaultHeight || 100) / 2 + offset
+  )
+  nodes.value.push(newNode)
+  setNodeSelection([newNode.id])
+  recordHistory()
+  ElMessage.success(`已添加【${item.name}】到画布`)
+}
+
+const getResizeHandles = (node) => [
+  { dir: 'nw', x: 0, y: 0, cursor: 'nwse-resize' },
+  { dir: 'ne', x: node.width, y: 0, cursor: 'nesw-resize' },
+  { dir: 'se', x: node.width, y: node.height, cursor: 'nwse-resize' },
+  { dir: 'sw', x: 0, y: node.height, cursor: 'nesw-resize' }
+]
+
+const onNodeMouseDown = (e, node) => {
+  if (e.shiftKey) {
+    if (selectedType.value !== 'node') {
+      setNodeSelection([node.id])
+    } else if (selectedIds.value.includes(node.id)) {
+      setNodeSelection(selectedIds.value.filter((id) => id !== node.id))
+    } else {
+      setNodeSelection([...selectedIds.value, node.id])
+    }
+    return
+  }
+
+  if (selectedType.value !== 'node' || !selectedIds.value.includes(node.id)) {
+    setNodeSelection([node.id])
+  } else {
+    selectedId.value = node.id
+  }
+
+  if (mode.value !== 'edit') return
+  if (node.locked) {
+    ElMessage.warning(`「${node.name}」已锁定，请在图层管理或属性面板解锁后再移动`)
+    return
+  }
+
+  const pt = screenToCanvas(e.clientX, e.clientY)
+  const movable = nodes.value.filter((n) => isNodeSelected(n.id) && !n.locked)
+  dragState.mode = 'move'
+  dragState.node = node
+  dragState.startX = pt.x
+  dragState.startY = pt.y
+  dragState.origX = node.x
+  dragState.origY = node.y
+  dragState.origPositions = movable.map((n) => ({ node: n, origX: n.x, origY: n.y }))
+}
+
+const onResizeHandleMouseDown = (e, node, dir) => {
+  if (mode.value !== 'edit' || node.locked) return
+  const pt = screenToCanvas(e.clientX, e.clientY)
+  dragState.mode = 'resize'
+  dragState.node = node
+  dragState.resizeDir = dir
+  dragState.startX = pt.x
+  dragState.startY = pt.y
+  dragState.origX = node.x
+  dragState.origY = node.y
+  dragState.origW = node.width
+  dragState.origH = node.height
+}
+
+const getNodeQuickSummary = (node) => {
+  const m = getNodeMonitoredMetric(node)
+  if (!m) return node.props?.status || 'RUNNING'
+  return `${m.label}: ${m.val} ${m.unit}`.trim()
+}
+
+const onNodeDblClick = (node) => {
+  if (['zone_platform', 'header_banner', 'text_label'].includes(node.type)) return
+  if (mode.value === 'preview') {
+    showcaseNode.value = node
+    showcaseControlVisible.value = true
+  }
+}
+
+const handleShowcaseStatusChange = () => {
+  if (showcaseNode.value) {
+    syncSwitchEdges(showcaseNode.value)
+  }
+}
+
+const onNodeClick = (node) => {
+  // 运行展示模式下：点击断路器或热泵开关阀可直接一键切换通断并联动管线水流/电流动画
+  if (mode.value === 'preview' && (isBreakerType(node.type) || node.type === 'onoff_valve')) {
+    toggleSwitchNode(node)
+  }
+}
+
+const handleNodeStatusChange = () => {
+  if (selectedNode.value) {
+    syncSwitchEdges(selectedNode.value)
+    recordHistory()
+  }
+}
+
+const handleValveOpeningChange = () => {
+  if (!selectedNode.value) return
+  const opening = Number(selectedNode.value.props?.opening ?? 0)
+  selectedNode.value.props.status = opening > 0 ? 'RUNNING' : 'STOPPED'
+  syncSwitchEdges(selectedNode.value)
+  recordHistory()
+}
+
+const syncSwitchEdges = (node) => {
+  const active = node.props?.status === 'RUNNING'
+  edges.value.forEach((edge) => {
+    if (edge.source === node.id || edge.target === node.id) {
+      edge.animated = active
+    }
+  })
+}
+
+const selectEdge = (edge) => {
+  if (!edge.medium) {
+    edge.medium = resolveEdgeMedium(edge)
+  }
+  selectedIds.value = []
+  selectedId.value = edge.id
+  selectedType.value = 'edge'
+}
+
+const onEdgeMediumChange = (edge) => {
+  if (!edge) return
+  const meta = getEdgeMediumMeta(edge.medium)
+  if (edge.medium === 'ac' || edge.medium === 'dc') {
+    edge.showMediumBadge = true
+  }
+  edge.color = meta.defaultColor
+  recordHistory()
+}
+
+const onViewportMouseDown = (e) => {
+  if (connectingState.active) {
+    cancelConnecting()
+    return
+  }
+  const isBg = e.target === viewportRef.value || e.target === svgRootRef.value || e.target.tagName === 'rect'
+  if (!isBg) return
+
+  if (mode.value === 'edit' && (pointerMode.value === 'marquee' || e.shiftKey)) {
+    const pt = screenToCanvas(e.clientX, e.clientY)
+    marqueeState.active = true
+    marqueeState.startX = pt.x
+    marqueeState.startY = pt.y
+    marqueeState.currX = pt.x
+    marqueeState.currY = pt.y
+    marqueeState.additive = Boolean(e.shiftKey)
+    if (!e.shiftKey) clearSelection()
+    return
+  }
+
+  clearSelection()
+  isPanning.value = true
+  panStart.x = e.clientX
+  panStart.y = e.clientY
+  panStart.originX = pan.x
+  panStart.originY = pan.y
+}
+
+const onViewportMouseMove = (e) => {
+  if (connectingState.active && svgRootRef.value) {
+    const pt = screenToCanvas(e.clientX, e.clientY)
+    connectingState.currX = pt.x
+    connectingState.currY = pt.y
+    return
+  }
+
+  if (marqueeState.active && svgRootRef.value) {
+    const pt = screenToCanvas(e.clientX, e.clientY)
+    marqueeState.currX = pt.x
+    marqueeState.currY = pt.y
+    return
+  }
+
+  if (dragState.mode === 'move' && dragState.node) {
+    const pt = screenToCanvas(e.clientX, e.clientY)
+    const step = canvasConfig.showGrid ? 5 : 1
+    let nx = Math.round((dragState.origX + (pt.x - dragState.startX)) / step) * step
+    let ny = Math.round((dragState.origY + (pt.y - dragState.startY)) / step) * step
+
+    // 智能对齐辅助线检测（仅对非多选成员进行吸附）
+    alignGuides.x = null
+    alignGuides.y = null
+    const cx = nx + dragState.node.width / 2
+    const cy = ny + dragState.node.height / 2
+    for (const other of visibleNodes.value) {
+      if (isNodeSelected(other.id)) continue
+      const ocx = other.x + other.width / 2
+      const ocy = other.y + other.height / 2
+      if (Math.abs(cx - ocx) < 6) {
+        nx = Math.round(ocx - dragState.node.width / 2)
+        alignGuides.x = ocx
+      }
+      if (Math.abs(cy - ocy) < 6) {
+        ny = Math.round(ocy - dragState.node.height / 2)
+        alignGuides.y = ocy
+      }
+    }
+
+    const dx = Math.max(-dragState.origX, Math.min(canvasConfig.width - 30 - dragState.origX, nx - dragState.origX))
+    const dy = Math.max(-dragState.origY, Math.min(canvasConfig.height - 30 - dragState.origY, ny - dragState.origY))
+    dragState.origPositions.forEach((item) => {
+      item.node.x = Math.max(0, Math.min(canvasConfig.width - 30, item.origX + dx))
+      item.node.y = Math.max(0, Math.min(canvasConfig.height - 30, item.origY + dy))
+    })
+    return
+  }
+
+  if (dragState.mode === 'resize' && dragState.node) {
+    const pt = screenToCanvas(e.clientX, e.clientY)
+    const dx = pt.x - dragState.startX
+    const dy = pt.y - dragState.startY
+    const dir = dragState.resizeDir
+    if (dir.includes('e')) {
+      dragState.node.width = Math.max(40, dragState.origW + dx)
+    }
+    if (dir.includes('s')) {
+      dragState.node.height = Math.max(26, dragState.origH + dy)
+    }
+    if (dir.includes('w')) {
+      const nw = Math.max(40, dragState.origW - dx)
+      dragState.node.x = dragState.origX + (dragState.origW - nw)
+      dragState.node.width = nw
+    }
+    if (dir.includes('n')) {
+      const nh = Math.max(26, dragState.origH - dy)
+      dragState.node.y = dragState.origY + (dragState.origH - nh)
+      dragState.node.height = nh
+    }
+    return
+  }
+
+  if (isPanning.value) {
+    pan.x = panStart.originX + (e.clientX - panStart.x)
+    pan.y = panStart.originY + (e.clientY - panStart.y)
+  }
+}
+
+const onViewportMouseUp = () => {
+  if (marqueeState.active) {
+    const { x, y, w, h } = marqueeRect.value
+    if (w > 6 && h > 6) {
+      const hits = visibleNodes.value.filter(
+        (n) =>
+          n.type !== 'zone_platform' &&
+          n.x < x + w &&
+          n.x + (n.width || 0) > x &&
+          n.y < y + h &&
+          n.y + (n.height || 0) > y
+      )
+      const hitIds = hits.map((n) => n.id)
+      if (marqueeState.additive) {
+        setNodeSelection([...selectedIds.value, ...hitIds])
+      } else {
+        setNodeSelection(hitIds)
+      }
+    }
+    marqueeState.active = false
+  }
+  if (dragState.mode) {
+    dragState.mode = null
+    dragState.node = null
+    dragState.origPositions = []
+    alignGuides.x = null
+    alignGuides.y = null
+    recordHistory()
+  }
+  isPanning.value = false
+}
+
+// ==================== 端口连线与正交路径算法 ====================
+const getPortPosition = (node, portId) => {
+  const ports = getNodePorts(node)
+  const found = ports.find((p) => p.id === portId) || ports[0]
+  return {
+    x: Math.round(node.x + found.rx * node.width),
+    y: Math.round(node.y + found.ry * node.height)
+  }
+}
+
+const onPortMouseDown = (e, node, port) => {
+  if (mode.value !== 'edit') return
+  const pos = getPortPosition(node, port.id)
+  connectingState.active = true
+  connectingState.sourceNode = node
+  connectingState.sourcePort = port.id
+  connectingState.startX = pos.x
+  connectingState.startY = pos.y
+  connectingState.currX = pos.x
+  connectingState.currY = pos.y
+}
+
+const onPortMouseUp = (e, targetNode, targetPort) => {
+  if (!connectingState.active || !connectingState.sourceNode) return
+  if (connectingState.sourceNode.id === targetNode.id) {
+    cancelConnecting()
+    return
+  }
+  const medium =
+    defaultEdgeMedium.value !== 'auto'
+      ? defaultEdgeMedium.value
+      : inferEdgeMedium({ targetPort: targetPort.id }, connectingState.sourceNode, targetNode)
+  const medMeta = getEdgeMediumMeta(medium)
+  const newEdge = {
+    id: `edge_${Date.now()}`,
+    source: connectingState.sourceNode.id,
+    sourcePort: connectingState.sourcePort,
+    target: targetNode.id,
+    targetPort: targetPort.id,
+    lineType: 'ortho',
+    medium,
+    showMediumBadge: medium === 'ac' || medium === 'dc',
+    color: medMeta.defaultColor || connectingState.sourceNode.color || '#0284c7',
+    width: 3,
+    animated: true,
+    direction: 'forward',
+    speed: 'normal',
+    label: ''
+  }
+  edges.value.push(newEdge)
+  selectedId.value = newEdge.id
+  selectedType.value = 'edge'
+  cancelConnecting()
+  recordHistory()
+}
+
+const cancelConnecting = () => {
+  connectingState.active = false
+  connectingState.sourceNode = null
+  connectingState.sourcePort = null
+}
+
+const computeEdgePoints = (edge) => {
+  const srcNode = nodes.value.find((n) => n.id === edge.source)
+  const tgtNode = nodes.value.find((n) => n.id === edge.target)
+  if (!srcNode || !tgtNode) {
+    return { p1: { x: 0, y: 0 }, p2: { x: 0, y: 0 } }
+  }
+  return {
+    p1: getPortPosition(srcNode, edge.sourcePort),
+    p2: getPortPosition(tgtNode, edge.targetPort)
+  }
+}
+
+const computeEdgePath = (edge) => {
+  const { p1, p2 } = computeEdgePoints(edge)
+  if (edge.lineType === 'straight') {
+    return `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`
+  }
+  if (edge.lineType === 'bezier') {
+    const dx = Math.abs(p2.x - p1.x) * 0.5
+    const dy = Math.abs(p2.y - p1.y) * 0.5
+    return `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y - dy * 0.2}, ${p2.x} ${p2.y}`
+  }
+  // 默认工业正交折线 (ortho)
+  const isVerticalFirst =
+    (edge.sourcePort && (edge.sourcePort.startsWith('top') || edge.sourcePort.startsWith('bottom'))) ||
+    Math.abs(p2.y - p1.y) > Math.abs(p2.x - p1.x)
+  if (isVerticalFirst) {
+    const midY = Math.round((p1.y + p2.y) / 2)
+    return `M ${p1.x} ${p1.y} L ${p1.x} ${midY} L ${p2.x} ${midY} L ${p2.x} ${p2.y}`
+  }
+  const midX = Math.round((p1.x + p2.x) / 2)
+  return `M ${p1.x} ${p1.y} L ${midX} ${p1.y} L ${midX} ${p2.y} L ${p2.x} ${p2.y}`
+}
+
+const computeEdgeMidpoint = (edge) => {
+  const { p1, p2 } = computeEdgePoints(edge)
+  return {
+    x: Math.round((p1.x + p2.x) / 2),
+    y: Math.round((p1.y + p2.y) / 2)
+  }
+}
+
+const nodeMap = computed(() => new Map(nodes.value.map((n) => [n.id, n])))
+
+const resolveEdgeMedium = (edge) =>
+  inferEdgeMedium(edge, nodeMap.value.get(edge.source), nodeMap.value.get(edge.target))
+
+const calcSvgTextWidth = (str, unitPx = 6.4) => {
+  let px = 0
+  for (const ch of String(str || '')) {
+    px += ch.charCodeAt(0) > 255 ? 10.6 : unitPx
+  }
+  return px
+}
+
+const getEdgePillData = (edge) => {
+  const medium = resolveEdgeMedium(edge)
+  const meta = getEdgeMediumMeta(medium)
+  const text = String(edge.label || '').trim()
+  const showBadge =
+    edge.showMediumBadge === true ||
+    (edge.showMediumBadge !== false && (medium === 'ac' || medium === 'dc'))
+  if (!showBadge && !text) return { visible: false }
+
+  const badge = meta.short
+  const badgeW = showBadge ? Math.max(28, Math.round(calcSvgTextWidth(badge, 6.2) + 9)) : 0
+  const textW = text ? Math.round(calcSvgTextWidth(text, 6.4)) : 0
+  const padL = showBadge ? 3 : 7
+  const padR = text ? 8 : 3
+  const gap = showBadge && text ? 5 : 0
+  const totalW = padL + badgeW + gap + textW + padR
+  const textX = -totalW / 2 + padL + badgeW + gap + textW / 2
+
+  return {
+    visible: true,
+    showBadge,
+    badge,
+    badgeW,
+    badgeBg: meta.pillBg,
+    badgeText: meta.pillText,
+    text,
+    textX,
+    totalW
+  }
+}
+
+const getEdgeFlowClass = (edge) => {
+  if (!edge.animated) return ''
+  const med = resolveEdgeMedium(edge)
+  const dir = edge.direction === 'reverse' ? 'reverse' : 'forward'
+  const spd = edge.speed || 'normal'
+  if (med === 'ac' || med === 'dc' || med === 'signal') {
+    return `scada-edge-flow-${med}-${dir}-${spd}`
+  }
+  return `scada-edge-flow-${dir}-${spd}`
+}
+
+// ==================== 复制、删除、图层排序、多选对齐分布与告警操作 ====================
+const duplicateSelectedNode = () => {
+  const targets =
+    selectedType.value === 'node' && selectedIds.value.length > 0
+      ? nodes.value.filter((n) => selectedIds.value.includes(n.id))
+      : selectedNode.value
+        ? [selectedNode.value]
+        : []
+  if (!targets.length) return
+  const newIds = []
+  targets.forEach((src, i) => {
+    const clone = JSON.parse(JSON.stringify(src))
+    clone.id = `node_${Date.now()}_${i}`
+    clone.locked = false
+    clone.x += 28
+    clone.y += 28
+    clone.name = `${clone.name}_副本`
+    nodes.value.push(clone)
+    newIds.push(clone.id)
+  })
+  setNodeSelection(newIds)
+  recordHistory()
+}
+
+const deleteSelected = () => {
+  if (selectedType.value === 'edge' && selectedId.value) {
+    edges.value = edges.value.filter((e) => e.id !== selectedId.value)
+    clearSelection()
+    recordHistory()
+    return
+  }
+  const delIds = selectedIds.value.length > 0 ? selectedIds.value : selectedId.value ? [selectedId.value] : []
+  if (!delIds.length) return
+  const removable = nodes.value.filter((n) => delIds.includes(n.id) && !n.locked).map((n) => n.id)
+  if (removable.length === 0) {
+    ElMessage.warning('选中图元处于锁定状态，请先在图层面板解锁后再删除')
+    return
+  }
+  const rmSet = new Set(removable)
+  nodes.value = nodes.value.filter((n) => !rmSet.has(n.id))
+  edges.value = edges.value.filter((e) => !rmSet.has(e.source) && !rmSet.has(e.target))
+  clearSelection()
+  recordHistory()
+}
+
+const bringToFront = (node) => {
+  const idx = nodes.value.findIndex((n) => n.id === node.id)
+  if (idx >= 0 && idx < nodes.value.length - 1) {
+    const [item] = nodes.value.splice(idx, 1)
+    nodes.value.push(item)
+    recordHistory()
+  }
+}
+
+const sendToBack = (node) => {
+  const idx = nodes.value.findIndex((n) => n.id === node.id)
+  if (idx > 0) {
+    const [item] = nodes.value.splice(idx, 1)
+    nodes.value.unshift(item)
+    recordHistory()
+  }
+}
+
+const moveNodeLayer = (node, delta) => {
+  const idx = nodes.value.findIndex((n) => n.id === node.id)
+  const target = idx + delta
+  if (idx < 0 || target < 0 || target >= nodes.value.length) return
+  const [item] = nodes.value.splice(idx, 1)
+  nodes.value.splice(target, 0, item)
+  recordHistory()
+}
+
+const toggleNodeLock = (node) => {
+  node.locked = !node.locked
+  recordHistory()
+}
+
+const toggleNodeHidden = (node) => {
+  node.hidden = !node.hidden
+  recordHistory()
+}
+
+const focusNodeCenter = (node) => {
+  if (!node) return
+  syncViewportSize()
+  const cx = node.x + (node.width || 120) / 2
+  const cy = node.y + (node.height || 100) / 2
+  pan.x = Math.round(viewportSize.width / 2 - cx * zoom.value)
+  pan.y = Math.round(viewportSize.height / 2 - cy * zoom.value)
+}
+
+const selectAndFocusLayer = (e, layerNode) => {
+  if (e.shiftKey && selectedType.value === 'node') {
+    const next = selectedIds.value.includes(layerNode.id)
+      ? selectedIds.value.filter((id) => id !== layerNode.id)
+      : [...selectedIds.value, layerNode.id]
+    setNodeSelection(next)
+  } else {
+    setNodeSelection([layerNode.id])
+    focusNodeCenter(layerNode)
+  }
+}
+
+const getSelectedEditableNodes = () => nodes.value.filter((n) => selectedIds.value.includes(n.id) && !n.locked)
+
+const alignSelected = (type) => {
+  const items = getSelectedEditableNodes()
+  if (items.length < 2) {
+    ElMessage.warning('请至少选择 2 个未锁定的图元再对齐')
+    return
+  }
+  if (type === 'left') {
+    const minX = Math.min(...items.map((n) => n.x))
+    items.forEach((n) => { n.x = minX })
+  } else if (type === 'right') {
+    const maxR = Math.max(...items.map((n) => n.x + (n.width || 0)))
+    items.forEach((n) => { n.x = Math.round(maxR - (n.width || 0)) })
+  } else if (type === 'centerX') {
+    const minX = Math.min(...items.map((n) => n.x))
+    const maxR = Math.max(...items.map((n) => n.x + (n.width || 0)))
+    const mid = (minX + maxR) / 2
+    items.forEach((n) => { n.x = Math.round(mid - (n.width || 0) / 2) })
+  } else if (type === 'top') {
+    const minY = Math.min(...items.map((n) => n.y))
+    items.forEach((n) => { n.y = minY })
+  } else if (type === 'bottom') {
+    const maxB = Math.max(...items.map((n) => n.y + (n.height || 0)))
+    items.forEach((n) => { n.y = Math.round(maxB - (n.height || 0)) })
+  } else if (type === 'centerY') {
+    const minY = Math.min(...items.map((n) => n.y))
+    const maxB = Math.max(...items.map((n) => n.y + (n.height || 0)))
+    const mid = (minY + maxB) / 2
+    items.forEach((n) => { n.y = Math.round(mid - (n.height || 0) / 2) })
+  }
+  recordHistory()
+}
+
+const distributeSelected = (axis) => {
+  const items = getSelectedEditableNodes()
+  if (items.length < 3) return
+  if (axis === 'x') {
+    const sorted = [...items].sort((a, b) => a.x - b.x)
+    const minX = sorted[0].x
+    const maxR = sorted[sorted.length - 1].x + (sorted[sorted.length - 1].width || 0)
+    const sumW = sorted.reduce((acc, n) => acc + (n.width || 0), 0)
+    const gap = (maxR - minX - sumW) / (sorted.length - 1)
+    let cur = minX
+    sorted.forEach((n) => {
+      n.x = Math.round(cur)
+      cur += (n.width || 0) + gap
+    })
+  } else {
+    const sorted = [...items].sort((a, b) => a.y - b.y)
+    const minY = sorted[0].y
+    const maxB = sorted[sorted.length - 1].y + (sorted[sorted.length - 1].height || 0)
+    const sumH = sorted.reduce((acc, n) => acc + (n.height || 0), 0)
+    const gap = (maxB - minY - sumH) / (sorted.length - 1)
+    let cur = minY
+    sorted.forEach((n) => {
+      n.y = Math.round(cur)
+      cur += (n.height || 0) + gap
+    })
+  }
+  recordHistory()
+}
+
+const equalizeSelected = (dim) => {
+  const items = getSelectedEditableNodes()
+  if (items.length < 2) return
+  const anchor = nodes.value.find((n) => n.id === selectedIds.value[0]) || items[0]
+  items.forEach((n) => {
+    if (dim === 'width') n.width = anchor.width
+    else n.height = anchor.height
+  })
+  recordHistory()
+}
+
+const locateAlarmNode = (nodeId) => {
+  const node = nodes.value.find((n) => n.id === nodeId)
+  if (!node) return
+  setNodeSelection([node.id])
+  focusNodeCenter(node)
+  alarmDrawerVisible.value = false
+}
+
+const acknowledgeAlarm = (alarmKey) => {
+  ackedAlarmKeys.value = {
+    ...ackedAlarmKeys.value,
+    [alarmKey]: { time: `${String(simHour.value).padStart(2, '0')}:00` }
+  }
+}
+
+const acknowledgeAllAlarms = () => {
+  const next = { ...ackedAlarmKeys.value }
+  activeAlarms.value.forEach((a) => {
+    if (!next[a.id]) {
+      next[a.id] = { time: a.time }
+    }
+  })
+  ackedAlarmKeys.value = next
+  ElMessage.success('已全部确认当前活动告警 (ACK)')
+}
+
+const clearAckedManualAlarms = () => {
+  nodes.value.forEach((n) => {
+    if (n.props?.status === 'ALARM') {
+      n.props.status = 'RUNNING'
+    }
+  })
+  ackedAlarmKeys.value = {}
+  ElMessage.info('已复位手动故障状态与已确认记录')
+}
+
+const triggerTestAlarmOnNode = (node) => {
+  if (!node) return
+  node.props = node.props || {}
+  if (node.props.value !== undefined) {
+    const hi = Number(node.props.alarmHigh || 80)
+    node.props.alarmHigh = hi
+    node.props.value = Number((hi * 1.18).toFixed(1))
+  } else if (node.props.activePower !== undefined) {
+    const cur = Number(node.props.activePower || 200)
+    const hi = Math.max(100, Math.round(cur * 0.85))
+    node.props.alarmHigh = hi
+    node.props.activePower = Number((hi * 1.2).toFixed(1))
+  } else {
+    node.props.status = 'ALARM'
+  }
+  ElMessage.warning(`已触发【${node.name}】越限模拟告警！`)
+}
+
+const triggerTestAlarm = () => {
+  const candidate =
+    nodes.value.find((n) => ['heat_pump', 'transformer', 'gauge_meter', 'pv_array', 'ess_storage'].includes(n.type)) ||
+    nodes.value.find((n) => !['zone_platform', 'header_banner', 'text_label'].includes(n.type))
+  if (!candidate) {
+    ElMessage.warning('画布暂无可触发告警的设备图元')
+    return
+  }
+  triggerTestAlarmOnNode(candidate)
+}
+
+// ==================== 导入外部自定义 SVG 与导出标准 SVG / PNG / JSON ====================
+const svgFileInputRef = ref(null)
+const jsonFileInputRef = ref(null)
+const svgCodeDialogVisible = ref(false)
+const generatedSvgCode = ref('')
+
+const triggerCustomSvgUpload = () => {
+  svgFileInputRef.value?.click()
+}
+
+const handleCustomSvgUpload = (e) => {
+  const file = e.target.files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    const rawSvg = String(reader.result || '')
+    const parser = new DOMParser()
+    const doc = parser.parseFromString(rawSvg, 'image/svg+xml')
+    const svgEl = doc.querySelector('svg')
+    if (!svgEl) {
+      ElMessage.error('无法解析该 SVG 文件，请检查文件格式！')
+      return
+    }
+    const viewBox =
+      svgEl.getAttribute('viewBox') ||
+      `0 0 ${parseFloat(svgEl.getAttribute('width')) || 100} ${parseFloat(svgEl.getAttribute('height')) || 100}`
+    // 移除可能存在的安全脚本标签
+    svgEl.querySelectorAll('script').forEach((s) => s.remove())
+    const newNode = {
+      id: `custom_svg_${Date.now()}`,
+      type: 'custom_svg',
+      name: file.name.replace(/\.svg$/i, ''),
+      x: Math.round(canvasConfig.width / 2 - 70),
+      y: Math.round(canvasConfig.height / 2 - 60),
+      width: 140,
+      height: 115,
+      rotation: 0,
+      color: '#38bdf8',
+      props: {
+        code: 'CUSTOM-SVG',
+        status: 'RUNNING',
+        activePower: 120,
+        unit: 'kW',
+        viewBox,
+        svgInner: svgEl.innerHTML
+      }
+    }
+    nodes.value.push(newNode)
+    selectedId.value = newNode.id
+    selectedType.value = 'node'
+    recordHistory()
+    ElMessage.success(`成功导入外部 SVG 图元：${newNode.name}`)
+    e.target.value = ''
+  }
+  reader.readAsText(file)
+}
+
+const SVG_FLOW_ANIMATION_CSS = `
+  @keyframes scada-flow-forward { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+  @keyframes scada-flow-reverse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 24; } }
+  @keyframes scada-flow-ac-forward { from { stroke-dashoffset: 23; } to { stroke-dashoffset: 0; } }
+  @keyframes scada-flow-ac-reverse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 23; } }
+  @keyframes scada-flow-dc-forward { from { stroke-dashoffset: 18; } to { stroke-dashoffset: 0; } }
+  @keyframes scada-flow-dc-reverse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 18; } }
+  @keyframes scada-flow-sig-forward { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
+  @keyframes scada-flow-sig-reverse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 16; } }
+  .scada-edge-flow-forward-slow { stroke-dasharray: 8 4; animation: scada-flow-forward 1.6s linear infinite; }
+  .scada-edge-flow-forward-normal { stroke-dasharray: 8 4; animation: scada-flow-forward 0.9s linear infinite; }
+  .scada-edge-flow-forward-fast { stroke-dasharray: 8 4; animation: scada-flow-forward 0.45s linear infinite; }
+  .scada-edge-flow-reverse-slow { stroke-dasharray: 8 4; animation: scada-flow-reverse 1.6s linear infinite; }
+  .scada-edge-flow-reverse-normal { stroke-dasharray: 8 4; animation: scada-flow-reverse 0.9s linear infinite; }
+  .scada-edge-flow-reverse-fast { stroke-dasharray: 8 4; animation: scada-flow-reverse 0.45s linear infinite; }
+  .scada-edge-flow-ac-forward-slow { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 1.6s linear infinite; }
+  .scada-edge-flow-ac-forward-normal { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 0.9s linear infinite; }
+  .scada-edge-flow-ac-forward-fast { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 0.48s linear infinite; }
+  .scada-edge-flow-ac-reverse-slow { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 1.6s linear infinite; }
+  .scada-edge-flow-ac-reverse-normal { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 0.9s linear infinite; }
+  .scada-edge-flow-ac-reverse-fast { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 0.48s linear infinite; }
+  .scada-edge-flow-dc-forward-slow { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 1.5s linear infinite; }
+  .scada-edge-flow-dc-forward-normal { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 0.85s linear infinite; }
+  .scada-edge-flow-dc-forward-fast { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 0.44s linear infinite; }
+  .scada-edge-flow-dc-reverse-slow { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 1.5s linear infinite; }
+  .scada-edge-flow-dc-reverse-normal { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 0.85s linear infinite; }
+  .scada-edge-flow-dc-reverse-fast { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 0.44s linear infinite; }
+  .scada-edge-flow-signal-forward-slow { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 1.6s linear infinite; }
+  .scada-edge-flow-signal-forward-normal { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 0.95s linear infinite; }
+  .scada-edge-flow-signal-forward-fast { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 0.55s linear infinite; }
+  .scada-edge-flow-signal-reverse-slow { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 1.6s linear infinite; }
+  .scada-edge-flow-signal-reverse-normal { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 0.95s linear infinite; }
+  .scada-edge-flow-signal-reverse-fast { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 0.55s linear infinite; }
+`
+
+// ==================== 整图专业 SVG 源码直载与测点编辑 ====================
+const rawSvgHostRef = ref(null)
+const rawSvgFileRef = ref(null)
+const rawSvgDialogVisible = ref(false)
+const rawSvgDraftText = ref('')
+const rawSvgBindings = ref([])
+const rawSvgSearch = ref('')
+const selectedRawBindingId = ref('')
+
+const filteredRawSvgBindings = computed(() => {
+  const kw = rawSvgSearch.value.trim().toLowerCase()
+  if (!kw) return rawSvgBindings.value
+  return rawSvgBindings.value.filter(
+    (b) => b.id.toLowerCase().includes(kw) || (b.text && b.text.toLowerCase().includes(kw))
+  )
+})
+
+const openRawSvgDialog = () => {
+  rawSvgDialogVisible.value = true
+}
+
+const handleRawSvgFilePicked = (e) => {
+  const file = e.target.files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    rawSvgDraftText.value = String(reader.result || '')
+    e.target.value = ''
+  }
+  reader.readAsText(file)
+}
+
+const applyImportedRawSvg = async () => {
+  const text = rawSvgDraftText.value.trim()
+  if (!text || !text.includes('<svg')) {
+    ElMessage.warning('请粘贴或选择有效的 <svg>...</svg> 源代码！')
+    return
+  }
+  const parser = new DOMParser()
+  const doc = parser.parseFromString(text, 'image/svg+xml')
+  const svgEl = doc.querySelector('svg')
+  if (!svgEl) {
+    ElMessage.error('SVG 解析失败，请检查标签格式是否正确。')
+    return
+  }
+  svgEl.querySelectorAll('script').forEach((s) => s.remove())
+
+  const vb = svgEl.getAttribute('viewBox')
+  if (vb) {
+    const parts = vb.trim().split(/[\s,]+/).map(Number)
+    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+      canvasConfig.width = parts[2]
+      canvasConfig.height = parts[3]
+    }
+  }
+  svgEl.setAttribute('width', String(canvasConfig.width))
+  svgEl.setAttribute('height', String(canvasConfig.height))
+
+  canvasMode.value = 'rawSvg'
+  rawSvgDialogVisible.value = false
+  await nextTick()
+  if (rawSvgHostRef.value) {
+    rawSvgHostRef.value.innerHTML = new XMLSerializer().serializeToString(svgEl)
+    extractRawSvgBindings()
+  }
+  setTimeout(() => resetView(), 50)
+  ElMessage.success(`已载入整张 SVG 组态图，识别出 ${rawSvgBindings.value.length} 个可编辑测点！`)
+}
+
+const extractRawSvgBindings = () => {
+  if (!rawSvgHostRef.value) return
+  const svg = rawSvgHostRef.value.querySelector('svg')
+  if (!svg) return
+  const list = []
+  svg.querySelectorAll('[id]').forEach((el) => {
+    const tag = el.tagName.toLowerCase()
+    const id = el.getAttribute('id')
+    if (!id) return
+    if (tag === 'text' || tag === 'tspan') {
+      list.push({
+        id,
+        tagName: tag,
+        isText: true,
+        text: el.textContent || '',
+        color: el.getAttribute('fill') || '#38bdf8'
+      })
+    } else if (tag === 'circle' || tag === 'rect' || tag === 'path') {
+      list.push({
+        id,
+        tagName: tag,
+        isText: false,
+        text: '',
+        color: el.getAttribute('fill') || el.getAttribute('stroke') || '#4ade80'
+      })
+    }
+  })
+  rawSvgBindings.value = list
+}
+
+const applyRawBindingChange = (item) => {
+  if (!rawSvgHostRef.value) return
+  const target = rawSvgHostRef.value.querySelector(`[id="${CSS.escape(item.id)}"]`)
+  if (!target) return
+  if (item.isText) {
+    target.textContent = item.text
+    if (item.color) target.setAttribute('fill', item.color)
+  } else if (item.color) {
+    target.setAttribute('fill', item.color)
+  }
+}
+
+const onRawSvgClick = (e) => {
+  const elWithId = e.target?.closest?.('[id]')
+  if (elWithId && rawSvgHostRef.value?.contains(elWithId)) {
+    const id = elWithId.getAttribute('id')
+    if (rawSvgBindings.value.some((b) => b.id === id)) {
+      selectedRawBindingId.value = id
+    }
+  }
+}
+
+const exitRawSvgMode = () => {
+  canvasMode.value = 'canvas'
+  setTimeout(() => resetView(), 50)
+}
+
+/**
+ * 生成纯净的标准 SVG 字符串（自动剔除编辑手柄、连接桩圆点、网格与辅助线，并内联流动动画样式）
+ */
+const buildCleanSvgString = () => {
+  if (is3DScene.value && canvasMode.value === 'canvas' && scada3dRef.value) {
+    return scada3dRef.value.build3DSvgString()
+  }
+  if (canvasMode.value === 'rawSvg' && rawSvgHostRef.value) {
+    const rawSvg = rawSvgHostRef.value.querySelector('svg')
+    if (!rawSvg) return ''
+    return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n${new XMLSerializer().serializeToString(rawSvg)}`
+  }
+  if (!svgRootRef.value) return ''
+  const cloneSvg = svgRootRef.value.cloneNode(true)
+  cloneSvg.querySelectorAll('.scada-editor-only').forEach((el) => el.remove())
+  let defsEl = cloneSvg.querySelector('defs')
+  if (!defsEl) {
+    defsEl = document.createElementNS('http://www.w3.org/2000/svg', 'defs')
+    cloneSvg.insertBefore(defsEl, cloneSvg.firstChild)
+  }
+  const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style')
+  styleEl.setAttribute('type', 'text/css')
+  styleEl.textContent = SVG_FLOW_ANIMATION_CSS
+  defsEl.insertBefore(styleEl, defsEl.firstChild)
+  cloneSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+  cloneSvg.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+  cloneSvg.setAttribute('version', '1.1')
+  const serializer = new XMLSerializer()
+  const raw = serializer.serializeToString(cloneSvg)
+  return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n<!-- 由蒙科能碳组态画布中心导出 (${canvasConfig.title}) -->\n${raw}`
+}
+
+const export3DInteractiveHtmlFile = () => {
+  scada3dRef.value?.exportInteractive3DHtml()
+}
+
+const exportSvgFile = () => {
+  const svgContent = buildCleanSvgString()
+  if (!svgContent) return
+  const blob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  const safeTitle = (canvasConfig.title || '源网荷储组态图').replace(/[\\/:*?"<>|]/g, '_')
+  link.href = url
+  link.download = `${safeTitle}.svg`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+  ElMessage.success('已成功导出标准矢量 .svg 文件！')
+}
+
+const exportPngFile = () => {
+  if (is3DScene.value && canvasMode.value === 'canvas' && scada3dRef.value) {
+    scada3dRef.value.export3DPng()
+    return
+  }
+  const svgContent = buildCleanSvgString()
+  if (!svgContent) return
+  const img = new Image()
+  const svgBlob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' })
+  const url = URL.createObjectURL(svgBlob)
+  img.onload = () => {
+    const canvas = document.createElement('canvas')
+    const scale = 2
+    canvas.width = canvasConfig.width * scale
+    canvas.height = canvasConfig.height * scale
+    const ctx = canvas.getContext('2d')
+    ctx.scale(scale, scale)
+    ctx.drawImage(img, 0, 0)
+    URL.revokeObjectURL(url)
+    canvas.toBlob((pngBlob) => {
+      if (!pngBlob) return
+      const pngUrl = URL.createObjectURL(pngBlob)
+      const link = document.createElement('a')
+      const safeTitle = (canvasConfig.title || '源网荷储组态图').replace(/[\\/:*?"<>|]/g, '_')
+      link.href = pngUrl
+      link.download = `${safeTitle}.png`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(pngUrl)
+      ElMessage.success('已成功导出 2x 高清 .png 组态图！')
+    }, 'image/png')
+  }
+  img.src = url
+}
+
+const copySvgCode = async () => {
+  try {
+    await navigator.clipboard.writeText(generatedSvgCode.value)
+    ElMessage.success('SVG 源码已复制到剪贴板！')
+  } catch (e) {
+    ElMessage.warning('请手动全选复制文本框中的 SVG 代码')
+  }
+}
+
+const handleMoreExportCommand = (cmd) => {
+  if (cmd === 'importSvgSymbol') {
+    triggerCustomSvgUpload()
+  } else if (cmd === 'viewSvgCode') {
+    generatedSvgCode.value = buildCleanSvgString()
+    svgCodeDialogVisible.value = true
+  } else if (cmd === 'export3DSvg') {
+    scada3dRef.value?.download3DSvg()
+  } else if (cmd === 'export3DHtml') {
+    export3DInteractiveHtmlFile()
+  } else if (cmd === 'exportPng') {
+    exportPngFile()
+  } else if (cmd === 'exportGlb') {
+    scada3dRef.value?.export3DGlb()
+  } else if (cmd === 'exportJson') {
+    const jsonStr = JSON.stringify(
+      { canvas: canvasConfig, nodes: nodes.value, edges: edges.value },
+      null,
+      2
+    )
+    const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${canvasConfig.title || '组态工程'}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('已导出组态工程 .json 文件')
+  } else if (cmd === 'importJson') {
+    jsonFileInputRef.value?.click()
+  } else if (cmd === 'resetTemplate') {
+    ElMessageBox.confirm('确定恢复当前模板初始状态吗？未保存的修改将重置。', '提示', {
+      type: 'warning'
+    }).then(() => {
+      loadTemplate(currentTemplateId.value)
+    })
+  }
+}
+
+const handleJsonImport = (e) => {
+  const file = e.target.files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    try {
+      applySnapshot(String(reader.result || ''))
+      recordHistory()
+      ElMessage.success('组态工程 JSON 导入成功！')
+    } catch (err) {
+      ElMessage.error('JSON 文件格式不正确')
+    }
+    e.target.value = ''
+  }
+  reader.readAsText(file)
+}
+
+// ==================== 24小时项目负荷时序联动仿真 ====================
+const simHour = ref(11)
+const isSimPlaying = ref(false)
+const hourlyBaseCurve = ref([
+  0.52, 0.48, 0.45, 0.44, 0.46, 0.54, 0.68, 0.82, 0.94, 1.05, 1.15, 1.18,
+  1.08, 0.98, 1.06, 1.22, 1.26, 1.19, 1.02, 0.88, 0.78, 0.71, 0.62, 0.56
+])
+let simTimer = null
+
+const syncProjectLoadCurve = async () => {
+  const pid = projectStore.currentProjectId
+  if (!pid) return
+  try {
+    const res = await aggApi.getOverview(pid)
+    const curve = res.data?.selectedDateCurve || []
+    if (curve.length >= 24) {
+      const vals = curve.slice(0, 24).map((r) => Number(r.totalActivePower || 0))
+      const maxVal = Math.max(...vals, 0.001)
+      hourlyBaseCurve.value = vals.map((v) => Math.max(0.25, Number((v / maxVal) * 1.25).toFixed(2)))
+      applyHourlySimulation(simHour.value)
+      ElMessage.success(`已同步当前项目实测负荷曲线并驱动组态潮流！`)
+      return
+    }
+  } catch (e) {
+    // 使用内置典型日曲线
+  }
+  applyHourlySimulation(simHour.value)
+  ElMessage.info('已应用当前项目典型 24 小时源网荷储出力曲线')
+}
+
+const applyHourlySimulation = (hour) => {
+  const factor = Number(hourlyBaseCurve.value[hour] || 1.0)
+  // 光伏日照钟形曲线 (06:00~18:00)
+  const pvFactor = hour >= 6 && hour <= 18 ? Math.sin(((hour - 6) / 12) * Math.PI) : 0
+  // 风电出力波动系数
+  const windFactor = 0.55 + 0.35 * Math.cos(((hour + 3) / 24) * Math.PI * 2)
+
+  nodes.value.forEach((node) => {
+    if (!node.props || node.props.status !== 'RUNNING') return
+    if (node.type === 'pv_array') {
+      const rated = Number(node.props.ratedPower || 800)
+      node.props.activePower = Number((rated * pvFactor * 0.85).toFixed(1))
+      node.props.irradiance = Math.round(pvFactor * 960)
+    } else if (node.type === 'wind_turbine') {
+      const rated = Number(node.props.ratedPower || 500)
+      node.props.activePower = Number((rated * Math.max(0.15, windFactor)).toFixed(1))
+      node.props.windSpeed = Number((4.5 + windFactor * 5.2).toFixed(1))
+    } else if (
+      [
+        'ess_storage',
+        'bess_skid',
+        'stacked_battery',
+        'ci_ess_cabinet',
+        'liquid_bess_container',
+        'ac_bess_container',
+        'bess_rack_container',
+        'battery_rack',
+        'lfp_cell'
+      ].includes(node.type)
+    ) {
+      const isPeakHour = (hour >= 10 && hour <= 12) || (hour >= 15 && hour <= 20)
+      node.props.chargeMode = isPeakHour ? 'DISCHARGE' : 'CHARGE'
+      const essPowerTable = {
+        bess_skid: [680, 480],
+        stacked_battery: [12.5, 8.5],
+        ci_ess_cabinet: [92, 72],
+        liquid_bess_container: [1480, 1120],
+        ac_bess_container: [1180, 880],
+        bess_rack_container: [1360, 1020],
+        battery_rack: [175, 132],
+        lfp_cell: [0.9, 0.7],
+        ess_storage: [260, 190]
+      }
+      const [disP, chgP] = essPowerTable[node.type] || [260, 190]
+      const baseP = isPeakHour ? disP : chgP
+      node.props.activePower = Number((baseP * factor).toFixed(1))
+      node.props.soc = Math.min(96, Math.max(20, Math.round(50 + Math.sin((hour / 24) * Math.PI * 2) * 32)))
+    } else if (node.type === 'ev_charger') {
+      node.props.activePower = Number((280 * factor).toFixed(1))
+      node.props.activeGuns = Math.min(node.props.totalGuns || 8, Math.max(1, Math.round(5 * factor)))
+    } else if (node.type === 'heat_pump') {
+      node.props.activePower = Number((210 * factor).toFixed(1))
+      node.props.supplyTemp = Number((47.5 + factor * 2.2).toFixed(1))
+    } else if (node.type === 'heat_exchanger') {
+      node.props.activePower = Number((580 * factor).toFixed(1))
+      node.props.primaryTemp = Number((48.5 + factor * 2.0).toFixed(1))
+      node.props.secondaryTemp = Number((45.0 + factor * 1.8).toFixed(1))
+    } else if (node.type === 'cooling_tower') {
+      node.props.activePower = Number((14.0 * factor).toFixed(1))
+      node.props.outletTemp = Number((27.5 + factor * 2.2).toFixed(1))
+    } else if (['inverter_pcs', 'string_inverter', 'dc_ac_inverter'].includes(node.type)) {
+      const k = node.type === 'string_inverter' ? pvFactor : factor
+      const eff = Number(node.props.efficiency || 98.2) / 100
+      if (node.props.dcPower !== undefined) {
+        const baseDc = node.type === 'string_inverter' ? 115 : 420
+        node.props.dcPower = Number((baseDc * k).toFixed(1))
+        node.props.activePower = Number((node.props.dcPower * eff).toFixed(1))
+      } else {
+        node.props.activePower = Number((420 * k).toFixed(1))
+      }
+    } else if (node.type === 'manifold') {
+      node.props.temperature = Number((node.color === '#38bdf8' ? 39.5 + factor * 1.6 : 46.2 + factor * 1.8).toFixed(1))
+    } else if (node.type === 'sensor_node') {
+      node.props.activePower = Number((47.2 + factor * 2.1).toFixed(1))
+    } else if (node.type === 'gauge_meter') {
+      const lo = Number(node.props.minValue ?? 0)
+      const hi = Number(node.props.maxValue ?? 100)
+      node.props.value = Number((lo + (hi - lo) * Math.min(0.95, Math.max(0.18, factor * 0.65))).toFixed(1))
+    } else if (node.type === 'trend_chart') {
+      const nextVal = Number((220 * factor + (hour % 3) * 18).toFixed(1))
+      node.props.value = nextVal
+      const hist = Array.isArray(node.props.history) ? [...node.props.history] : [140, 165, 190, 210, 235, 220, 245, 260, 250, 275, 265, 240]
+      hist.push(nextVal)
+      if (hist.length > 16) hist.shift()
+      node.props.history = hist
+    } else if (isBreakerType(node.type)) {
+      const baseCurrent = node.type === 'vcb_breaker' ? 380 : node.type === 'rccb' ? 36 : 165
+      node.props.current = Number((baseCurrent * factor).toFixed(1))
+    } else if (
+      node.type === 'distribution_room' ||
+      node.type === 'hv_switchgear' ||
+      node.type === 'transformer' ||
+      node.type === 'oil_transformer' ||
+      node.type === 'smart_meter' ||
+      node.type === 'building_load' ||
+      node.type === 'grid_source'
+    ) {
+      const base = ['distribution_room', 'hv_switchgear', 'transformer', 'oil_transformer'].includes(node.type) ? 1280 : 620
+      node.props.activePower = Number((base * factor).toFixed(1))
+      if (node.type === 'hv_switchgear' || node.props.current !== undefined) {
+        node.props.current = Number((680 * factor).toFixed(1))
+      }
+      if (node.props.loadRate !== undefined) {
+        node.props.loadRate = Math.min(98, Math.round(62 * factor))
+      }
+      if (node.props.oilTemp !== undefined) {
+        node.props.oilTemp = Number((46 + factor * 11).toFixed(1))
+      }
+    }
+  })
+}
+
+const toggleSimPlayback = () => {
+  isSimPlaying.value = !isSimPlaying.value
+  if (isSimPlaying.value) {
+    simTimer = setInterval(() => {
+      simHour.value = (simHour.value + 1) % 24
+      applyHourlySimulation(simHour.value)
+    }, 1200)
+  } else if (simTimer) {
+    clearInterval(simTimer)
+    simTimer = null
+  }
+}
+
+const toggleFullscreen = () => {
+  isFullscreen.value = !isFullscreen.value
+  setTimeout(() => resetView(), 80)
+}
+
+let resizeObs = null
+
+// 键盘快捷键支持 (Ctrl+C/V/A/Z/Y, 方向键微调, Delete/Esc)
+const onKeyDown = (e) => {
+  if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return
+  const ctrl = e.ctrlKey || e.metaKey
+  const key = e.key.toLowerCase()
+
+  if (e.key === 'Escape') {
+    cancelConnecting()
+    marqueeState.active = false
+    if (isFullscreen.value) isFullscreen.value = false
+    return
+  }
+  if (ctrl && key === 'z') {
+    e.preventDefault()
+    undo()
+    return
+  }
+  if (ctrl && key === 'y') {
+    e.preventDefault()
+    redo()
+    return
+  }
+  if (mode.value !== 'edit') return
+
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    deleteSelected()
+  } else if (ctrl && key === 'a') {
+    e.preventDefault()
+    setNodeSelection(visibleNodes.value.filter((n) => n.type !== 'zone_platform').map((n) => n.id))
+  } else if (ctrl && key === 'c') {
+    const picked = nodes.value.filter((n) => isNodeSelected(n.id))
+    if (picked.length > 0) {
+      clipboardNodes.value = JSON.parse(JSON.stringify(picked))
+      ElMessage.success(`已复制 ${picked.length} 个图元 (Ctrl+V 粘贴)`)
+    }
+  } else if (ctrl && key === 'v' && clipboardNodes.value.length > 0) {
+    e.preventDefault()
+    const newIds = []
+    clipboardNodes.value.forEach((src, i) => {
+      const clone = JSON.parse(JSON.stringify(src))
+      clone.id = `node_${Date.now()}_${i}`
+      clone.locked = false
+      clone.x += 24
+      clone.y += 24
+      nodes.value.push(clone)
+      newIds.push(clone.id)
+    })
+    setNodeSelection(newIds)
+    recordHistory()
+  } else if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) {
+    const movable = getSelectedEditableNodes()
+    if (!movable.length) return
+    e.preventDefault()
+    const step = e.shiftKey ? 10 : 1
+    const dx = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0
+    const dy = key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0
+    movable.forEach((n) => {
+      n.x = Math.max(0, Math.min(canvasConfig.width - 30, n.x + dx))
+      n.y = Math.max(0, Math.min(canvasConfig.height - 30, n.y + dy))
+    })
+  }
+}
+
+watch(
+  () => projectStore.currentProjectId,
+  () => {
+    loadProjectDiagramOrDefault()
+  }
+)
+
+onMounted(() => {
+  loadProjectDiagramOrDefault()
+  setTimeout(() => resetView(), 60)
+  if (viewportRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObs = new ResizeObserver(() => syncViewportSize())
+    resizeObs.observe(viewportRef.value)
+  }
+  window.addEventListener('keydown', onKeyDown)
+})
+
+onBeforeUnmount(() => {
+  if (simTimer) clearInterval(simTimer)
+  if (resizeObs) resizeObs.disconnect()
+  window.removeEventListener('keydown', onKeyDown)
+})
+</script>
+
+<style scoped>
+.scada-workspace {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 88px);
+  background: #f8fafc;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #dcdfe6;
+}
+.scada-workspace.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  height: 100vh;
+  border-radius: 0;
+}
+
+/* 顶部工具栏 */
+.scada-toolbar {
+  min-height: 46px;
+  height: auto;
+  background: #ffffff;
+  border-bottom: 1px solid #e4e7ed;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.toolbar-left,
+.toolbar-center,
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+/* 主体布局 */
+.scada-body {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+}
+
+/* 左侧图元库 */
+.scada-stencil {
+  width: 245px;
+  background: #ffffff;
+  border-right: 1px solid #e4e7ed;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+.stencil-header {
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #303133;
+  border-bottom: 1px solid #ebeef5;
+  background: #f8fafc;
+}
+.stencil-search {
+  padding: 8px 10px;
+  border-bottom: 1px solid #ebeef5;
+}
+.stencil-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 10px 14px;
+}
+.symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  padding-top: 4px;
+}
+.symbol-card {
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  padding: 8px 6px;
+  background: #f8fafc;
+  cursor: grab;
+  text-align: center;
+  transition: all 0.18s;
+  user-select: none;
+}
+.symbol-card:hover {
+  border-color: #409eff;
+  background: #ecf5ff;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(64, 158, 255, 0.18);
+}
+.symbol-preview {
+  height: 54px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  border: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+  overflow: hidden;
+}
+.symbol-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #303133;
+}
+.custom-svg-upload-box {
+  margin-top: 12px;
+  padding: 10px;
+  background: #f0f9eb;
+  border: 1px dashed #b3e19d;
+  border-radius: 6px;
+}
+.upload-tip {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #606266;
+  line-height: 1.4;
+}
+
+/* 中间画布舞台（整体白色工程风格，深色模式下可切换回深蓝底） */
+.scada-stage-wrapper {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: #f1f5f9;
+  position: relative;
+  overflow: hidden;
+}
+.is-dark-mode .scada-stage-wrapper {
+  background: #1e293b;
+}
+.connecting-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  background: rgba(255, 255, 255, 0.96);
+  color: #0369a1;
+  border: 1px solid #38bdf8;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.is-dark-mode .connecting-banner {
+  background: rgba(15, 23, 42, 0.92);
+  color: #38bdf8;
+}
+.scada-viewport {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  cursor: default;
+}
+.scada-viewport.is-panning {
+  cursor: grab;
+}
+.scada-canvas-transform {
+  transform-origin: 0 0;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.1);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.is-dark-mode .scada-canvas-transform {
+  border-color: #1e293b;
+  box-shadow: 0 12px 42px rgba(0, 0, 0, 0.55);
+}
+.scada-canvas-transform.is-3d-tilt {
+  transform-origin: center center;
+  box-shadow: 0 36px 80px rgba(2, 6, 23, 0.85), 0 0 0 1px rgba(56, 189, 248, 0.3);
+}
+.scada-svg-root {
+  display: block;
+  user-select: none;
+}
+.scada-port-dot {
+  cursor: crosshair;
+  transition: r 0.15s, fill 0.15s;
+}
+.scada-port-dot:hover {
+  r: 7;
+  fill: #0284c7;
+}
+
+/* 底部 24h 时序仿真控制条（白色风格） */
+.scada-sim-bar {
+  min-height: 44px;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+  color: #334155;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 14px;
+  gap: 8px 14px;
+  flex-shrink: 0;
+}
+.is-dark-mode .scada-sim-bar {
+  background: #0f172a;
+  border-top-color: #334155;
+  color: #e2e8f0;
+}
+.sim-bar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.sim-bar-slider {
+  flex: 1 1 170px;
+  min-width: 150px;
+  max-width: 460px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.time-badge {
+  background: #f0f9ff;
+  border: 1px solid #0284c7;
+  color: #0369a1;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: monospace;
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.is-dark-mode .time-badge {
+  background: #1e293b;
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+.sim-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: #475569;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.is-dark-mode .sim-bar-right {
+  color: #94a3b8;
+}
+.edge-medium-tip {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+/* 右侧组态属性面板 */
+.scada-inspector {
+  width: 295px;
+  background: #ffffff;
+  border-left: 1px solid #e4e7ed;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+.inspector-header {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #303133;
+  border-bottom: 1px solid #ebeef5;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.inspector-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px;
+}
+.section-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #409eff;
+  margin: 10px 0 10px;
+  padding-left: 8px;
+  border-left: 3px solid #409eff;
+}
+.inline-inputs {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+.color-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.quick-colors {
+  display: flex;
+  gap: 5px;
+}
+.color-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+.layer-btns {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.quick-add-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.help-tips {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: #606266;
+  line-height: 1.65;
+}
+.help-tips li {
+  margin-bottom: 6px;
+}
+.raw-svg-host {
+  display: block;
+}
+.raw-binding-card {
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.raw-binding-card.is-active {
+  border-color: #409eff;
+  background: #ecf5ff;
+}
+.raw-binding-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.raw-binding-id {
+  font-family: monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #303133;
+}
+.telemetry-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+/* 实时画布管道/潮流动态流动动画 (区分 AC 交流交变脉冲 / DC 直流脉冲 / 水流 / 信号) */
+@keyframes scada-flow-forward {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes scada-flow-reverse {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 24; }
+}
+@keyframes scada-flow-ac-forward {
+  from { stroke-dashoffset: 23; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes scada-flow-ac-reverse {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 23; }
+}
+@keyframes scada-flow-dc-forward {
+  from { stroke-dashoffset: 18; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes scada-flow-dc-reverse {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 18; }
+}
+@keyframes scada-flow-sig-forward {
+  from { stroke-dashoffset: 16; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes scada-flow-sig-reverse {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 16; }
+}
+.scada-edge-flow-forward-slow { stroke-dasharray: 8 4; animation: scada-flow-forward 1.6s linear infinite; }
+.scada-edge-flow-forward-normal { stroke-dasharray: 8 4; animation: scada-flow-forward 0.9s linear infinite; }
+.scada-edge-flow-forward-fast { stroke-dasharray: 8 4; animation: scada-flow-forward 0.45s linear infinite; }
+.scada-edge-flow-reverse-slow { stroke-dasharray: 8 4; animation: scada-flow-reverse 1.6s linear infinite; }
+.scada-edge-flow-reverse-normal { stroke-dasharray: 8 4; animation: scada-flow-reverse 0.9s linear infinite; }
+.scada-edge-flow-reverse-fast { stroke-dasharray: 8 4; animation: scada-flow-reverse 0.45s linear infinite; }
+.scada-edge-flow-ac-forward-slow { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 1.6s linear infinite; }
+.scada-edge-flow-ac-forward-normal { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 0.9s linear infinite; }
+.scada-edge-flow-ac-forward-fast { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 0.48s linear infinite; }
+.scada-edge-flow-ac-reverse-slow { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 1.6s linear infinite; }
+.scada-edge-flow-ac-reverse-normal { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 0.9s linear infinite; }
+.scada-edge-flow-ac-reverse-fast { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 0.48s linear infinite; }
+.scada-edge-flow-dc-forward-slow { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 1.5s linear infinite; }
+.scada-edge-flow-dc-forward-normal { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 0.85s linear infinite; }
+.scada-edge-flow-dc-forward-fast { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 0.44s linear infinite; }
+.scada-edge-flow-dc-reverse-slow { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 1.5s linear infinite; }
+.scada-edge-flow-dc-reverse-normal { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 0.85s linear infinite; }
+.scada-edge-flow-dc-reverse-fast { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 0.44s linear infinite; }
+.scada-edge-flow-signal-forward-slow { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 1.6s linear infinite; }
+.scada-edge-flow-signal-forward-normal { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 0.95s linear infinite; }
+.scada-edge-flow-signal-forward-fast { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 0.55s linear infinite; }
+.scada-edge-flow-signal-reverse-slow { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 1.6s linear infinite; }
+.scada-edge-flow-signal-reverse-normal { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 0.95s linear infinite; }
+.scada-edge-flow-signal-reverse-fast { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 0.55s linear infinite; }
+
+/* HMI 增强组件样式：告警脉冲按钮、左侧图元/图层切页、多选浮动工具栏、展示悬停栏 */
+@keyframes toolbarAlarmGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+  50% { box-shadow: 0 0 0 5px rgba(239, 68, 68, 0); }
+}
+
+.alarm-btn-pulse {
+  animation: toolbarAlarmGlow 1.3s infinite;
+}
+
+.stencil-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid #e4e7ed;
+  background: #f8fafc;
+}
+
+.stencil-tab-btn {
+  border: none;
+  background: transparent;
+  padding: 9px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.15s;
+}
+
+.stencil-tab-btn.active {
+  color: #0284c7;
+  background: #ffffff;
+  border-bottom-color: #0284c7;
+}
+
+.layer-panel-toolbar {
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  gap: 6px;
+}
+
+.layer-panel-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layer-empty {
+  text-align: center;
+  color: #94a3b8;
+  font-size: 12px;
+  padding: 24px 0;
+}
+
+.layer-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.layer-item:hover {
+  border-color: #93c5fd;
+  background: #f0f9ff;
+}
+
+.layer-item.is-selected {
+  border-color: #0284c7;
+  background: #e0f2fe;
+}
+
+.layer-item.is-hidden-node {
+  opacity: 0.52;
+}
+
+.layer-color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.layer-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.layer-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-sub {
+  font-size: 10px;
+  color: #64748b;
+  font-family: monospace;
+}
+
+.layer-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.layer-icon-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+  color: #475569;
+  line-height: 1;
+}
+
+.layer-icon-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.layer-icon-btn.is-active {
+  background: #fef3c7;
+}
+
+.layer-icon-btn.is-muted {
+  color: #94a3b8;
+}
+
+.scada-viewport.is-marquee {
+  cursor: crosshair;
+}
+
+.multi-align-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  white-space: nowrap;
+}
+
+.is-dark-mode .multi-align-bar {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: #334155;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+}
+
+.multi-count-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0284c7;
+  padding-right: 4px;
+}
+
+.is-dark-mode .multi-count-pill {
+  color: #38bdf8;
+}
+
+.align-mini-btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.is-dark-mode .align-mini-btn {
+  border-color: #334155;
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+.align-mini-btn:hover:not(:disabled) {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.align-mini-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.align-mini-btn.is-danger {
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.align-mini-btn.is-danger:hover {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.align-sep {
+  width: 1px;
+  height: 14px;
+  background: #cbd5e1;
+  margin: 0 2px;
+}
+
+.is-dark-mode .align-sep {
+  background: #334155;
+}
+
+.showcase-hover-badge {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  z-index: 29;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #38bdf8;
+  border-radius: 8px;
+  color: #0f172a;
+  font-size: 12px;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+}
+
+.is-dark-mode .showcase-hover-badge {
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.hover-code {
+  font-family: monospace;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.hover-val {
+  color: #16a34a;
+  font-weight: 700;
+}
+
+.is-dark-mode .hover-val {
+  color: #4ade80;
+}
+
+.hover-hint {
+  font-size: 11px;
+  color: #0284c7;
+  border-left: 1px solid #cbd5e1;
+  padding-left: 8px;
+}
+
+.is-dark-mode .hover-hint {
+  color: #38bdf8;
+  border-left-color: #334155;
+}
+
+.ctrl-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ctrl-code {
+  font-family: monospace;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.ctrl-mini-trend {
+  margin-top: 8px;
+}
+
+.mini-trend-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 6px;
+}
+
+.pack-inspect-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pack-header-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+.pack-title-main {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.pack-sub-meta {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+.pack-selector-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 10px;
+  background: #f1f5f9;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #334155;
+}
+.sel-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pack-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.pack-kpi-item {
+  padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pack-kpi-item .k {
+  font-size: 11px;
+  color: #64748b;
+}
+.pack-kpi-item .v {
+  font-size: 14px;
+  color: #0f172a;
+}
+.cells-section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1e293b;
+}
+.cells-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.cell-tile {
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f0fdf4;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cell-tile.is-balancing {
+  background: #f0f9ff;
+  border-color: #7dd3fc;
+}
+.cell-tile.is-alarm {
+  background: #fef2f2;
+  border-color: #ef4444;
+}
+.cell-tile.is-active {
+  box-shadow: 0 0 0 2px #0284c7;
+  transform: translateY(-1px);
+}
+.cell-idx {
+  font-size: 10px;
+  font-weight: 700;
+  color: #475569;
+}
+.cell-v {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.cell-t {
+  font-size: 10px;
+  color: #64748b;
+}
+.cell-detail-box {
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+.cell-detail-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 8px;
+}
+.cell-detail-row {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  font-size: 12px;
+  color: #334155;
+}
+</style>
