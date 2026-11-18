@@ -24,8 +24,10 @@ CREATE TABLE `load_project` (
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '项目说明',
   `create_by` VARCHAR(64) DEFAULT 'admin' COMMENT '创建人',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
   PRIMARY KEY (`project_id`),
-  UNIQUE KEY `uk_project_code` (`project_code`)
+  UNIQUE KEY `uk_project_code` (`project_code`, `del_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='电力负荷模拟项目表';
 
 -- ----------------------------
@@ -45,6 +47,7 @@ CREATE TABLE `load_import_batch` (
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
   `create_by` VARCHAR(64) DEFAULT 'admin' COMMENT '创建者',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '导入时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   PRIMARY KEY (`batch_id`),
   KEY `idx_project_id` (`project_id`),
   KEY `idx_batch_no` (`batch_no`)
@@ -69,6 +72,7 @@ CREATE TABLE `load_raw_data` (
   `reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '总无功功率(W)',
   `sample_count` INT NOT NULL DEFAULT 1 COMMENT '该小时内归并的原始采样点数',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   PRIMARY KEY (`id`),
   KEY `idx_proj_date_hour` (`project_id`, `data_date`, `hour_index`),
   KEY `idx_batch_id` (`batch_id`)
@@ -91,8 +95,10 @@ CREATE TABLE `load_aggregated_data` (
   `is_complete_day` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '当日是否包含完整24小时(1是 0否)',
   `quality_status` VARCHAR(32) NOT NULL DEFAULT 'NORMAL' COMMENT '数据质量状态: NORMAL-正常, SUSPECT-待核查, ABNORMAL_EXCLUDED-异常剔除, FIXED-已修复',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_proj_date_hour` (`project_id`, `data_date`, `hour_index`),
+  UNIQUE KEY `uk_proj_date_hour` (`project_id`, `data_date`, `hour_index`, `del_token`),
   KEY `idx_proj_date` (`project_id`, `data_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='同一时刻累加总用电负荷表';
 
@@ -115,6 +121,7 @@ CREATE TABLE `load_sim_task` (
   `total_active_energy` DECIMAL(20, 6) DEFAULT 0 COMMENT '全年累计总有功电量(Wh)',
   `peak_active_power` DECIMAL(16, 6) DEFAULT 0 COMMENT '全年最高有功负荷(W)',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '生成时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   PRIMARY KEY (`task_id`),
   KEY `idx_proj_year` (`project_id`, `sim_year`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='8760小时负荷模拟任务主表';
@@ -140,6 +147,7 @@ CREATE TABLE `load_simulated_8760` (
   `data_source_type` VARCHAR(32) NOT NULL COMMENT '来源分类: ORIGINAL / SAME_MONTH_SIM / ADJACENT_MONTH_FALLBACK',
   `ref_dates` VARCHAR(500) DEFAULT NULL COMMENT '参考相近有负荷日期及权重明细',
   `algorithm_used` VARCHAR(64) DEFAULT NULL COMMENT '使用的具体填充算法标识',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_task_date_hour` (`sim_task_id`, `data_date`, `hour_index`),
   KEY `idx_proj_task_hoy` (`project_id`, `sim_task_id`, `hour_of_year`)
@@ -159,8 +167,10 @@ CREATE TABLE `sys_load_calendar` (
   `day_type` VARCHAR(20) NOT NULL COMMENT 'WORKDAY-工作日, NON_WORKDAY-非工作日, VACATION-寒暑假/连续停产',
   `holiday_name` VARCHAR(64) DEFAULT NULL COMMENT '节假日或调休说明',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_cal_proj_date` (`project_id`, `cal_date`),
+  UNIQUE KEY `uk_cal_proj_date` (`project_id`, `cal_date`, `del_token`),
   KEY `idx_cal_proj_ym_type` (`project_id`, `cal_year`, `cal_month`, `day_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='电力负荷工作日/非工作日历配置表';
 
@@ -181,6 +191,7 @@ CREATE TABLE IF NOT EXISTS `sys_menu` (
   `perms` VARCHAR(100) DEFAULT NULL COMMENT '权限标识',
   `icon` VARCHAR(100) DEFAULT '#' COMMENT '菜单图标',
   `remark` VARCHAR(500) DEFAULT '' COMMENT '备注',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   PRIMARY KEY (`menu_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='若依菜单权限表';
 
@@ -237,6 +248,7 @@ CREATE TABLE `load_quality_issue` (
   `handle_by` VARCHAR(64) DEFAULT NULL COMMENT '处置人',
   `handle_time` DATETIME DEFAULT NULL COMMENT '处置时间',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '检出时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   PRIMARY KEY (`issue_id`),
   KEY `idx_qual_proj_date` (`project_id`, `data_date`),
   KEY `idx_qual_proj_status` (`project_id`, `status`)
@@ -254,8 +266,10 @@ CREATE TABLE `sys_user` (
   `status` CHAR(1) NOT NULL DEFAULT '0' COMMENT '账号状态 (0正常 1停用)',
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
   PRIMARY KEY (`user_id`),
-  UNIQUE KEY `uk_username` (`username`)
+  UNIQUE KEY `uk_username` (`username`, `del_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统用户信息表';
 
 DROP TABLE IF EXISTS `sys_role`;
@@ -266,8 +280,10 @@ CREATE TABLE `sys_role` (
   `permissions` VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '权限标识缓存',
   `status` CHAR(1) NOT NULL DEFAULT '0' COMMENT '状态 (0正常 1停用)',
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
   PRIMARY KEY (`role_id`),
-  UNIQUE KEY `uk_role_key` (`role_key`)
+  UNIQUE KEY `uk_role_key` (`role_key`, `del_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统角色权限表';
 
 DROP TABLE IF EXISTS `sys_user_role`;
@@ -295,8 +311,10 @@ CREATE TABLE `manual_day_data` (
   `hourly_values` TEXT NOT NULL COMMENT '24小时有功负荷值(逗号分隔)',
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_manual_proj_date` (`project_id`, `data_date`),
+  UNIQUE KEY `uk_manual_proj_date` (`project_id`, `data_date`, `del_token`),
   KEY `idx_manual_proj` (`project_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='手动录入单日24小时负荷数据表';
 
@@ -312,8 +330,10 @@ CREATE TABLE `load_project_module_config` (
   `result_json` LONGTEXT DEFAULT NULL COMMENT '最近一次测算结果 JSON',
   `update_by` VARCHAR(64) DEFAULT 'admin' COMMENT '更新人',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_proj_module_cfg` (`project_id`, `module_key`)
+  UNIQUE KEY `uk_proj_module_cfg` (`project_id`, `module_key`, `del_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目级模块配置与测算结果表';
 
 SET FOREIGN_KEY_CHECKS = 1;

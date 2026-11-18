@@ -8,9 +8,11 @@ CREATE TABLE IF NOT EXISTS load_project (
   scene_type VARCHAR(32) NOT NULL DEFAULT 'GENERAL',
   remark VARCHAR(500) DEFAULT NULL,
   create_by VARCHAR(64) DEFAULT 'admin',
-  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uk_proj_code ON load_project (project_code);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_proj_code ON load_project (project_code, del_token);
 
 CREATE TABLE IF NOT EXISTS load_import_batch (
   batch_id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -24,7 +26,8 @@ CREATE TABLE IF NOT EXISTS load_import_batch (
   date_range VARCHAR(128) DEFAULT NULL,
   remark VARCHAR(500) DEFAULT NULL,
   create_by VARCHAR(64) DEFAULT 'admin',
-  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
 );
 CREATE INDEX IF NOT EXISTS idx_batch_proj ON load_import_batch (project_id);
 
@@ -41,7 +44,8 @@ CREATE TABLE IF NOT EXISTS load_raw_data (
   active_power DECIMAL(16, 6) NOT NULL,
   reactive_power DECIMAL(16, 6) NOT NULL,
   sample_count INT NOT NULL DEFAULT 1,
-  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
 );
 CREATE INDEX IF NOT EXISTS idx_raw_proj_date_hour ON load_raw_data (project_id, data_date, hour_index);
 CREATE INDEX IF NOT EXISTS idx_raw_batch_id ON load_raw_data (batch_id);
@@ -58,9 +62,11 @@ CREATE TABLE IF NOT EXISTS load_aggregated_data (
   source_table_count INT NOT NULL DEFAULT 1,
   is_complete_day INT NOT NULL DEFAULT 1,
   quality_status VARCHAR(32) NOT NULL DEFAULT 'NORMAL',
-  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uk_agg_proj_date_hour ON load_aggregated_data (project_id, data_date, hour_index);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_agg_proj_date_hour ON load_aggregated_data (project_id, data_date, hour_index, del_token);
 
 CREATE TABLE IF NOT EXISTS load_sim_task (
   task_id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -76,7 +82,8 @@ CREATE TABLE IF NOT EXISTS load_sim_task (
   total_hours INT NOT NULL DEFAULT 8760,
   total_active_energy DECIMAL(20, 6) DEFAULT 0,
   peak_active_power DECIMAL(16, 6) DEFAULT 0,
-  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
 );
 
 CREATE TABLE IF NOT EXISTS load_simulated_8760 (
@@ -95,7 +102,8 @@ CREATE TABLE IF NOT EXISTS load_simulated_8760 (
   reactive_power DECIMAL(16, 6) NOT NULL,
   data_source_type VARCHAR(32) NOT NULL,
   ref_dates VARCHAR(500) DEFAULT NULL,
-  algorithm_used VARCHAR(64) DEFAULT NULL
+  algorithm_used VARCHAR(64) DEFAULT NULL,
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sim8760_task_date_hour ON load_simulated_8760 (sim_task_id, data_date, hour_index);
 CREATE INDEX IF NOT EXISTS idx_sim8760_proj_task_hoy ON load_simulated_8760 (project_id, sim_task_id, hour_of_year);
@@ -109,9 +117,11 @@ CREATE TABLE IF NOT EXISTS sys_load_calendar (
   day_of_week INT NOT NULL,
   day_type VARCHAR(20) NOT NULL,
   holiday_name VARCHAR(64) DEFAULT NULL,
-  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uk_cal_proj_date ON sys_load_calendar (project_id, cal_date);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_cal_proj_date ON sys_load_calendar (project_id, cal_date, del_token);
 CREATE INDEX IF NOT EXISTS idx_cal_proj_ym_type ON sys_load_calendar (project_id, cal_year, cal_month, day_type);
 
 CREATE TABLE IF NOT EXISTS sys_user (
@@ -121,9 +131,11 @@ CREATE TABLE IF NOT EXISTS sys_user (
   password VARCHAR(200) NOT NULL,
   status CHAR(1) NOT NULL DEFAULT '0',
   remark VARCHAR(500) DEFAULT NULL,
-  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_username ON sys_user (username);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_username ON sys_user (username, del_token);
 
 CREATE TABLE IF NOT EXISTS sys_role (
   role_id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -131,9 +143,11 @@ CREATE TABLE IF NOT EXISTS sys_role (
   role_name VARCHAR(64) NOT NULL,
   permissions VARCHAR(1000) NOT NULL,
   status CHAR(1) NOT NULL DEFAULT '0',
-  remark VARCHAR(500) DEFAULT NULL
+  remark VARCHAR(500) DEFAULT NULL,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_role_key ON sys_role (role_key);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_role_key ON sys_role (role_key, del_token);
 
 CREATE TABLE IF NOT EXISTS sys_user_role (
   user_id BIGINT NOT NULL,
@@ -153,7 +167,8 @@ CREATE TABLE IF NOT EXISTS sys_menu (
   status CHAR(1) DEFAULT '0',
   perms VARCHAR(100) DEFAULT NULL,
   icon VARCHAR(100) DEFAULT '#',
-  remark VARCHAR(500) DEFAULT ''
+  remark VARCHAR(500) DEFAULT '',
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
 );
 
 CREATE TABLE IF NOT EXISTS sys_role_menu (
@@ -176,7 +191,8 @@ CREATE TABLE IF NOT EXISTS load_quality_issue (
   handle_action VARCHAR(32) DEFAULT NULL,
   handle_by VARCHAR(64) DEFAULT NULL,
   handle_time TIMESTAMP DEFAULT NULL,
-  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
 );
 CREATE INDEX IF NOT EXISTS idx_qual_proj_date ON load_quality_issue (project_id, data_date);
 CREATE INDEX IF NOT EXISTS idx_qual_proj_status ON load_quality_issue (project_id, status);
@@ -187,9 +203,11 @@ CREATE TABLE IF NOT EXISTS manual_day_data (
   data_date DATE NOT NULL,
   hourly_values TEXT NOT NULL,
   remark VARCHAR(500) DEFAULT NULL,
-  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uk_manual_proj_date ON manual_day_data (project_id, data_date);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_manual_proj_date ON manual_day_data (project_id, data_date, del_token);
 
 CREATE TABLE IF NOT EXISTS load_project_module_config (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -198,7 +216,9 @@ CREATE TABLE IF NOT EXISTS load_project_module_config (
   config_json LONGTEXT NOT NULL,
   result_json LONGTEXT DEFAULT NULL,
   update_by VARCHAR(64) DEFAULT 'admin',
-  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uk_proj_module_cfg ON load_project_module_config (project_id, module_key);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_proj_module_cfg ON load_project_module_config (project_id, module_key, del_token);
 

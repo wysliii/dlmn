@@ -174,6 +174,8 @@ public class LoadAggregationService {
                         copy.setIsCompleteDay(1);
                         copy.setQualityStatus("FIXED");
                         copy.setUpdateTime(fixedTime != null ? fixedTime : now);
+                        copy.setDelFlag("0");
+                        copy.setDelToken(0L);
                         aggregatedDataMapper.insert(copy);
                         totalHours++;
                         if (copy.getTotalActivePower() != null) {
@@ -223,6 +225,8 @@ public class LoadAggregationService {
                 agg.setIsCompleteDay(completeFlag);
                 agg.setQualityStatus(preservedStatus);
                 agg.setUpdateTime(now);
+                agg.setDelFlag("0");
+                agg.setDelToken(0L);
 
                 aggregatedDataMapper.insert(agg);
                 totalHours++;

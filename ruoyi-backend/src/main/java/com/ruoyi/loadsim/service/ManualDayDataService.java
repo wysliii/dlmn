@@ -68,6 +68,8 @@ public class ManualDayDataService {
             record.setRemark(dto.getRemark() != null && !dto.getRemark().trim().isEmpty()
                     ? dto.getRemark().trim() : "手动录入24点负荷数据");
             record.setCreateTime(new Date());
+            record.setDelFlag("0");
+            record.setDelToken(0L);
             manualDayDataMapper.insert(record);
             log.info("已新增项目 [{}] 日期 [{}] 的手动24点负荷数据", projectId, date);
         }

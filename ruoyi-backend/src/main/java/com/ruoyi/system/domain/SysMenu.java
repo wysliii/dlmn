@@ -1,9 +1,12 @@
 package com.ruoyi.system.domain;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -34,6 +37,12 @@ public class SysMenu implements Serializable {
     private String icon;
     private String remark;
 
+    /** 删除标志（0代表存在 2代表删除） */
+    @TableLogic(value = "0", delval = "2")
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private String delFlag = "0";
+
     @TableField(exist = false)
     private List<SysMenu> children = new ArrayList<>();
 
@@ -61,6 +70,8 @@ public class SysMenu implements Serializable {
     public void setIcon(String icon) { this.icon = icon; }
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
+    public String getDelFlag() { return delFlag; }
+    public void setDelFlag(String delFlag) { this.delFlag = delFlag; }
     public List<SysMenu> getChildren() { return children; }
     public void setChildren(List<SysMenu> children) { this.children = children; }
 }

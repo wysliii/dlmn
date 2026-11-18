@@ -128,6 +128,8 @@ public class CalendarService {
                 cal.setHolidayName("工作日");
             }
             cal.setUpdateTime(new Date());
+            cal.setDelFlag("0");
+            cal.setDelToken(0L);
             calendarMapper.insert(cal);
         }
     }
@@ -198,6 +200,8 @@ public class CalendarService {
             cal.setDayType(dayType);
             cal.setHolidayName(label);
             cal.setUpdateTime(new Date());
+            cal.setDelFlag("0");
+            cal.setDelToken(0L);
             calendarMapper.insert(cal);
         } else {
             cal.setDayType(dayType);

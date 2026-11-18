@@ -216,6 +216,7 @@ public class DataQualityService {
                 issue.setNightAvgPower(BigDecimal.valueOf(m.nightAvgPower).setScale(4, RoundingMode.HALF_UP));
                 issue.setDailyEnergy(BigDecimal.valueOf(m.dailyEnergy).setScale(4, RoundingMode.HALF_UP));
                 issue.setCreateTime(now);
+                issue.setDelFlag("0");
                 issueMapper.insert(issue);
                 newIssues++;
             }
@@ -273,6 +274,7 @@ public class DataQualityService {
                     hasAligned ? "在同月样本对齐对比下" : "剔除已排除异常日后",
                     formatPower(avgNonWork), formatPower(avgWork)));
             projIssue.setCreateTime(now);
+            projIssue.setDelFlag("0");
             issueMapper.insert(projIssue);
             newIssues++;
         }
@@ -520,6 +522,8 @@ public class DataQualityService {
             row.setIsCompleteDay(1);
             row.setQualityStatus("FIXED");
             row.setUpdateTime(now);
+            row.setDelFlag("0");
+            row.setDelToken(0L);
             aggregatedDataMapper.insert(row);
         }
     }

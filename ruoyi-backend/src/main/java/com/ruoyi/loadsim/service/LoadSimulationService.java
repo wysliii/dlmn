@@ -184,6 +184,7 @@ public class LoadSimulationService {
         task.setTotalActiveEnergy(BigDecimal.ZERO);
         task.setPeakActivePower(BigDecimal.ZERO);
         task.setCreateTime(new java.util.Date());
+        task.setDelFlag("0");
         simTaskMapper.insert(task);
 
         // 调用高级时序模拟引擎生成 8760 条记录
@@ -392,8 +393,8 @@ public class LoadSimulationService {
         String sql = "INSERT INTO load_simulated_8760 (" +
                 "project_id, sim_task_id, sim_year, hour_of_year, data_date, month_num, day_type, " +
                 "sample_mode, time_point, hour_index, active_power, reactive_power, " +
-                "data_source_type, ref_dates, algorithm_used" +
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "data_source_type, ref_dates, algorithm_used, del_flag" +
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         jdbcTemplate.batchUpdate(sql, new BatchPreparedStatementSetter() {
             @Override
@@ -414,6 +415,7 @@ public class LoadSimulationService {
                 ps.setString(13, r.getDataSourceType());
                 ps.setString(14, r.getRefDates());
                 ps.setString(15, r.getAlgorithmUsed());
+                ps.setString(16, "0");
             }
 
             @Override

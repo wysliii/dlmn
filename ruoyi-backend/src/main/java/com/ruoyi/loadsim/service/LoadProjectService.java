@@ -117,6 +117,8 @@ public class LoadProjectService {
         }
         project.setCreateBy("admin");
         project.setCreateTime(new Date());
+        project.setDelFlag("0");
+        project.setDelToken(0L);
         projectMapper.insert(project);
         return project;
     }
@@ -162,6 +164,10 @@ public class LoadProjectService {
         if (projectId == null) {
             return;
         }
+        LoadProject existing = projectMapper.selectById(projectId);
+        if (existing == null) {
+            return;
+        }
         long count = projectMapper.selectCount(new LambdaQueryWrapper<>());
         if (count <= 1) {
             throw new IllegalArgumentException("系统至少需保留一个项目，无法删除最后一个项目！");
@@ -170,7 +176,9 @@ public class LoadProjectService {
         simTaskMapper.delete(new LambdaQueryWrapper<LoadSimTask>().eq(LoadSimTask::getProjectId, projectId));
         qualityIssueMapper.delete(new LambdaQueryWrapper<LoadQualityIssue>().eq(LoadQualityIssue::getProjectId, projectId));
         manualDayDataMapper.delete(new LambdaQueryWrapper<ManualDayData>().eq(ManualDayData::getProjectId, projectId));
-        calendarMapper.delete(new LambdaQueryWrapper<SysLoadCalendar>().eq(SysLoadCalendar::getProjectId, projectId));
+        if (projectId > 0L) {
+            calendarMapper.delete(new LambdaQueryWrapper<SysLoadCalendar>().eq(SysLoadCalendar::getProjectId, projectId));
+        }
         aggregatedDataMapper.delete(new LambdaQueryWrapper<LoadAggregatedData>().eq(LoadAggregatedData::getProjectId, projectId));
         rawDataMapper.delete(new LambdaQueryWrapper<LoadRawData>().eq(LoadRawData::getProjectId, projectId));
         batchMapper.delete(new LambdaQueryWrapper<LoadImportBatch>().eq(LoadImportBatch::getProjectId, projectId));

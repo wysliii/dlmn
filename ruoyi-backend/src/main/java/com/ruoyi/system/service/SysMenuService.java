@@ -71,10 +71,17 @@ public class SysMenuService {
         if (roleId == null) {
             return Collections.emptySet();
         }
-        return roleMenuMapper.selectList(
+        Set<Long> rawIds = roleMenuMapper.selectList(
                         new LambdaQueryWrapper<SysRoleMenu>().eq(SysRoleMenu::getRoleId, roleId))
                 .stream()
                 .map(SysRoleMenu::getMenuId)
+                .collect(Collectors.toSet());
+        if (rawIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        return menuMapper.selectBatchIds(rawIds)
+                .stream()
+                .map(SysMenu::getMenuId)
                 .collect(Collectors.toSet());
     }
 
@@ -139,8 +146,20 @@ public class SysMenuService {
             if (exists > 0) {
                 throw new IllegalArgumentException("角色权限字符 [" + role.getRoleKey() + "] 已存在！");
             }
+            role.setDelFlag("0");
+            role.setDelToken(0L);
             roleMapper.insert(role);
         } else {
+            if (roleMapper.selectById(role.getRoleId()) == null) {
+                throw new IllegalArgumentException("角色不存在或已被删除！");
+            }
+            long dupExists = roleMapper.selectCount(
+                    new LambdaQueryWrapper<SysRole>()
+                            .eq(SysRole::getRoleKey, role.getRoleKey())
+                            .ne(SysRole::getRoleId, role.getRoleId()));
+            if (dupExists > 0) {
+                throw new IllegalArgumentException("角色权限字符 [" + role.getRoleKey() + "] 已存在！");
+            }
             roleMapper.updateById(role);
         }
 
@@ -156,11 +175,16 @@ public class SysMenuService {
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteRole(Long roleId) {
+        if (roleId == null) {
+            return;
+        }
         SysRole role = roleMapper.selectById(roleId);
-        if (role != null && "admin".equalsIgnoreCase(role.getRoleKey())) {
+        if (role == null) {
+            return;
+        }
+        if ("admin".equalsIgnoreCase(role.getRoleKey())) {
             throw new IllegalArgumentException("超级管理员角色不允许删除！");
         }
-        roleMenuMapper.delete(new LambdaQueryWrapper<SysRoleMenu>().eq(SysRoleMenu::getRoleId, roleId));
         roleMapper.deleteById(roleId);
     }
 
@@ -182,8 +206,12 @@ public class SysMenuService {
             menu.setStatus("0");
         }
         if (menu.getMenuId() == null) {
+            menu.setDelFlag("0");
             menuMapper.insert(menu);
         } else {
+            if (menuMapper.selectById(menu.getMenuId()) == null) {
+                throw new IllegalArgumentException("菜单不存在或已被删除！");
+            }
             menuMapper.updateById(menu);
         }
         return menu;
@@ -191,7 +219,9 @@ public class SysMenuService {
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteMenu(Long menuId) {
-        roleMenuMapper.delete(new LambdaQueryWrapper<SysRoleMenu>().eq(SysRoleMenu::getMenuId, menuId));
+        if (menuId == null) {
+            return;
+        }
         menuMapper.deleteById(menuId);
     }
 

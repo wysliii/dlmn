@@ -107,6 +107,8 @@ public class LoadProjectModuleConfigService {
         entity.setResultJson(resStr);
         entity.setUpdateBy(operator);
         entity.setUpdateTime(now);
+        entity.setDelFlag("0");
+        entity.setDelToken(0L);
         try {
             mapper.insert(entity);
             return entity;

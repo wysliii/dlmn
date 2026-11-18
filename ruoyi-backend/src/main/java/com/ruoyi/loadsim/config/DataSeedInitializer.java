@@ -69,6 +69,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             ensureManualDayTableExists();
             ensureModuleConfigTableExists();
             ensureSceneAndCalendarSchemaUpgrades();
+            ensureLogicalDeleteSchemaUpgrades();
             initMenusAndRolesAndUsers();
             calendarService.ensureAndGetYearCalendarMap(2026);
 
@@ -162,7 +163,9 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "  hourly_values TEXT NOT NULL," +
                     "  remark VARCHAR(500) DEFAULT NULL," +
                     "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
-                    "  CONSTRAINT uk_manual_proj_date UNIQUE (project_id, data_date)" +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_manual_proj_date UNIQUE (project_id, data_date, del_token)" +
                     ")"
             );
         } catch (Exception e) {
@@ -181,7 +184,9 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "  result_json LONGTEXT DEFAULT NULL," +
                     "  update_by VARCHAR(64) DEFAULT 'admin'," +
                     "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
-                    "  CONSTRAINT uk_proj_module_cfg UNIQUE (project_id, module_key)" +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_proj_module_cfg UNIQUE (project_id, module_key, del_token)" +
                     ")"
             );
         } catch (Exception e) {
@@ -224,9 +229,89 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
+    private void ensureLogicalDeleteSchemaUpgrades() {
+        try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            if (product == null || !product.toLowerCase().contains("mysql")) {
+                return;
+            }
+            List<String> allTables = Arrays.asList(
+                    "load_project", "load_import_batch", "load_raw_data", "load_aggregated_data",
+                    "load_sim_task", "load_simulated_8760", "sys_load_calendar", "sys_menu",
+                    "load_quality_issue", "sys_user", "sys_role", "manual_day_data",
+                    "load_project_module_config"
+            );
+            for (String table : allTables) {
+                ensureColumnExists(table, "del_flag",
+                        "CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）'");
+            }
+            Map<String, String[]> tokenUniqueSpecs = new LinkedHashMap<>();
+            tokenUniqueSpecs.put("load_project", new String[]{"uk_project_code", "project_code, del_token"});
+            tokenUniqueSpecs.put("load_aggregated_data", new String[]{"uk_proj_date_hour", "project_id, data_date, hour_index, del_token"});
+            tokenUniqueSpecs.put("sys_load_calendar", new String[]{"uk_cal_proj_date", "project_id, cal_date, del_token"});
+            tokenUniqueSpecs.put("sys_user", new String[]{"uk_username", "username, del_token"});
+            tokenUniqueSpecs.put("sys_role", new String[]{"uk_role_key", "role_key, del_token"});
+            tokenUniqueSpecs.put("manual_day_data", new String[]{"uk_manual_proj_date", "project_id, data_date, del_token"});
+            tokenUniqueSpecs.put("load_project_module_config", new String[]{"uk_proj_module_cfg", "project_id, module_key, del_token"});
+
+            for (Map.Entry<String, String[]> entry : tokenUniqueSpecs.entrySet()) {
+                String table = entry.getKey();
+                String indexName = entry.getValue()[0];
+                String indexCols = entry.getValue()[1];
+                ensureColumnExists(table, "del_token",
+                        "BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)'");
+                ensureUniqueIndexIncludesDelToken(table, indexName, indexCols);
+            }
+        } catch (Exception e) {
+            log.warn("检查逻辑删除表结构升级时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureColumnExists(String table, String column, String columnDef) {
+        Integer cnt = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS " +
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                Integer.class, table, column);
+        if (cnt != null && cnt == 0) {
+            jdbcTemplate.execute("ALTER TABLE `" + table + "` ADD COLUMN `" + column + "` " + columnDef);
+            log.info("已自动为 {} 表新增 {} 字段", table, column);
+        }
+    }
+
+    private void ensureUniqueIndexIncludesDelToken(String table, String indexName, String indexCols) {
+        Integer hasTokenInIdx = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS " +
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? AND COLUMN_NAME = 'del_token'",
+                Integer.class, table, indexName);
+        if (hasTokenInIdx != null && hasTokenInIdx > 0) {
+            return;
+        }
+        Integer idxExists = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS " +
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?",
+                Integer.class, table, indexName);
+        if (idxExists != null && idxExists > 0) {
+            jdbcTemplate.execute("ALTER TABLE `" + table + "` DROP INDEX `" + indexName + "`, ADD UNIQUE KEY `" + indexName + "` (" + indexCols + ")");
+        } else {
+            jdbcTemplate.execute("ALTER TABLE `" + table + "` ADD UNIQUE KEY `" + indexName + "` (" + indexCols + ")");
+        }
+        log.info("已自动升级 {} 表的唯一索引 {} 为 ({})", table, indexName, indexCols);
+    }
+
+    private boolean isMenuTablePhysicallyEmpty() {
+        Integer cnt = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_menu", Integer.class);
+        return cnt == null || cnt == 0;
+    }
+
+    private boolean menuExistsInDbIncludingDeleted(Long menuId) {
+        Integer cnt = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE menu_id = ?", Integer.class, menuId);
+        return cnt != null && cnt > 0;
+    }
+
     private void initMenusAndRolesAndUsers() {
         // 1. 确保标准菜单树存在 (H2 测试或空库时插入)
-        if (menuMapper.selectCount(new LambdaQueryWrapper<>()) == 0) {
+        if (isMenuTablePhysicallyEmpty()) {
             List<SysMenu> seeds = new ArrayList<>();
             seeds.add(buildMenu(2000L, "电力负荷模拟中心", 0L, 1, "/loadsim", null, "M", "", "DataLine"));
             seeds.add(buildMenu(2001L, "负荷项目管理", 2000L, 1, "/loadsim/project-manage", "loadsim/ProjectManageView", "C", "loadsim:project:list", "FolderOpened"));
@@ -267,25 +352,29 @@ public class DataSeedInitializer implements CommandLineRunner {
                 menuMapper.insert(m);
             }
         } else {
-            if (menuMapper.selectById(3000L) == null) {
+            if (!menuExistsInDbIncludingDeleted(3000L)) {
                 menuMapper.insert(buildMenu(3000L, "组态画布中心", 0L, 3, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
             }
-            if (menuMapper.selectById(4000L) == null) {
+            if (!menuExistsInDbIncludingDeleted(4000L)) {
                 menuMapper.insert(buildMenu(4000L, "光伏测算中心", 0L, 2, "/pv-center", null, "M", "", "Sunny"));
             }
             SysMenu pvMenu = menuMapper.selectById(2007L);
-            if (pvMenu == null) {
+            if (pvMenu == null && !menuExistsInDbIncludingDeleted(2007L)) {
                 menuMapper.insert(buildMenu(2007L, "光伏情况测算", 4000L, 2, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
-                menuMapper.insert(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
-                menuMapper.insert(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
+                if (!menuExistsInDbIncludingDeleted(20071L)) {
+                    menuMapper.insert(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
+                }
+                if (!menuExistsInDbIncludingDeleted(20072L)) {
+                    menuMapper.insert(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
+                }
                 grantPvStorageMenusToExistingRoles();
-            } else if (!Objects.equals(pvMenu.getParentId(), 4000L)) {
+            } else if (pvMenu != null && !Objects.equals(pvMenu.getParentId(), 4000L)) {
                 pvMenu.setParentId(4000L);
                 pvMenu.setOrderNum(2);
                 menuMapper.updateById(pvMenu);
                 grantPvStorageMenusToExistingRoles();
             }
-            if (menuMapper.selectById(2008L) == null) {
+            if (!menuExistsInDbIncludingDeleted(2008L)) {
                 menuMapper.insert(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
                 grantRooftopPvMenusToExistingRoles();
             }
@@ -380,6 +469,7 @@ public class DataSeedInitializer implements CommandLineRunner {
         m.setStatus("0");
         m.setPerms(perms);
         m.setIcon(icon);
+        m.setDelFlag("0");
         return m;
     }
 }

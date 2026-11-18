@@ -160,6 +160,8 @@ public class SysUserService {
         user.setStatus("0");
         user.setRemark(remark);
         user.setCreateTime(new Date());
+        user.setDelFlag("0");
+        user.setDelToken(0L);
         userMapper.insert(user);
 
         assignRole(user.getUserId(), roleKey != null ? roleKey : "operator");
@@ -220,11 +222,16 @@ public class SysUserService {
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteUser(Long userId) {
+        if (userId == null) {
+            return;
+        }
         SysUser user = userMapper.selectById(userId);
-        if (user != null && "admin".equals(user.getUsername())) {
+        if (user == null) {
+            return;
+        }
+        if ("admin".equals(user.getUsername())) {
             throw new IllegalArgumentException("超级管理员 admin 不允许删除！");
         }
-        userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, userId));
         userMapper.deleteById(userId);
     }
 

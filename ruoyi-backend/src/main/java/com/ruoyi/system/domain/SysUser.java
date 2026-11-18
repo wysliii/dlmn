@@ -1,10 +1,13 @@
 package com.ruoyi.system.domain;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.io.Serializable;
@@ -31,6 +34,17 @@ public class SysUser implements Serializable {
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date createTime;
 
+    /** 删除标志（0代表存在 2代表删除） */
+    @TableLogic(value = "0", delval = "2")
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private String delFlag = "0";
+
+    /** 逻辑删除唯一防冲突令牌（0=有效，>0=已删除主键ID） */
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    @JsonIgnore
+    private Long delToken = 0L;
+
     @TableField(exist = false)
     private String roleKey;
     @TableField(exist = false)
@@ -52,6 +66,10 @@ public class SysUser implements Serializable {
     public void setRemark(String remark) { this.remark = remark; }
     public Date getCreateTime() { return createTime; }
     public void setCreateTime(Date createTime) { this.createTime = createTime; }
+    public String getDelFlag() { return delFlag; }
+    public void setDelFlag(String delFlag) { this.delFlag = delFlag; }
+    public Long getDelToken() { return delToken; }
+    public void setDelToken(Long delToken) { this.delToken = delToken; }
     public String getRoleKey() { return roleKey; }
     public void setRoleKey(String roleKey) { this.roleKey = roleKey; }
     public String getRoleName() { return roleName; }

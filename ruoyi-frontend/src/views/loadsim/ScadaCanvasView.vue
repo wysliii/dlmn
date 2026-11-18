@@ -15,18 +15,47 @@
         <el-select
           v-model="currentTemplateId"
           size="small"
-          style="width: 235px"
-          placeholder="选择预置组态模板"
+          style="width: 225px"
+          placeholder="选择组态图 / 模板"
           @change="handleTemplateChange"
         >
-          <el-option
-            v-for="tpl in PRESET_TEMPLATES"
-            :key="tpl.id"
-            :label="tpl.name"
-            :value="tpl.id"
-          />
-          <el-option label="➕ 新建空白组态画布" value="blank" />
+          <el-option label="➕ 新增组态图..." :value="CREATE_NEW_OPTION_VALUE" />
+          <el-option-group v-if="customDiagrams.length > 0" :label="`新增组态图 (${customDiagrams.length})`">
+            <el-option
+              v-for="diag in customDiagrams"
+              :key="diag.id"
+              :label="diag.name"
+              :value="diag.id"
+            />
+          </el-option-group>
+          <el-option-group label="预置组态基本模板">
+            <el-option
+              v-for="tpl in PRESET_TEMPLATES"
+              :key="tpl.id"
+              :label="tpl.name"
+              :value="tpl.id"
+            />
+          </el-option-group>
         </el-select>
+
+        <el-tooltip content="新增空白组态图或复制当前画布新建" placement="bottom">
+          <el-button size="small" type="primary" plain @click="openCreateDiagramDialog">
+            <el-icon><Plus /></el-icon> 新增
+          </el-button>
+        </el-tooltip>
+
+        <template v-if="activeCustomDiagram">
+          <el-tooltip content="编辑当前新增组态图名称" placement="bottom">
+            <el-button size="small" plain @click="promptRenameCustomDiagram">
+              <el-icon><Edit /></el-icon> 改名
+            </el-button>
+          </el-tooltip>
+          <el-tooltip content="删除当前新增组态图" placement="bottom">
+            <el-button size="small" type="danger" plain @click="deleteCurrentCustomDiagram">
+              <el-icon><Delete /></el-icon>
+            </el-button>
+          </el-tooltip>
+        </template>
 
         <template v-if="mode === 'edit'">
           <el-radio-group v-model="pointerMode" size="small" style="margin-left: 2px">
@@ -141,7 +170,9 @@
               <el-dropdown-item command="exportPng">导出高清 PNG 图片</el-dropdown-item>
               <el-dropdown-item divided command="exportJson">导出组态工程 (.json)</el-dropdown-item>
               <el-dropdown-item command="importJson">导入组态工程 (.json)</el-dropdown-item>
-              <el-dropdown-item divided command="resetTemplate">恢复当前默认模板</el-dropdown-item>
+              <el-dropdown-item divided command="resetTemplate">
+                {{ activeCustomDiagram ? '清空当前新增组态图' : '恢复当前默认模板' }}
+              </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -1368,8 +1399,17 @@
           <div class="inspector-content">
             <el-form label-width="82px" size="small">
               <div class="section-title">图纸基本信息</div>
+              <el-form-item v-if="activeCustomDiagram" label="组态图名称">
+                <el-input
+                  v-model="customNameDraft"
+                  placeholder="输入新增组态图名称"
+                  maxlength="60"
+                  @change="commitCustomDiagramNameFromInspector"
+                  @blur="commitCustomDiagramNameFromInspector(customNameDraft)"
+                />
+              </el-form-item>
               <el-form-item label="图纸标题">
-                <el-input v-model="canvasConfig.title" />
+                <el-input v-model="canvasConfig.title" @change="recordHistory" />
               </el-form-item>
               <el-form-item label="画布宽度">
                 <el-input-number v-model="canvasConfig.width" :min="800" :max="3840" :step="80" style="width: 100%" />
@@ -1469,6 +1509,39 @@
       <template #footer>
         <el-button @click="rawSvgDialogVisible = false">取消</el-button>
         <el-button type="primary" @click="applyImportedRawSvg">载入画布并识别测点</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- ==================== 新增组态图弹窗 ==================== -->
+    <el-dialog
+      v-model="createDiagramDialogVisible"
+      title="新增组态图"
+      width="440px"
+      append-to-body
+      @opened="focusCreateDiagramInput"
+    >
+      <el-form label-width="92px" size="small" @submit.prevent>
+        <el-form-item label="组态图名称" required>
+          <el-input
+            ref="createDiagramNameInputRef"
+            v-model="createDiagramForm.name"
+            placeholder="请输入组态图名称，如：1#配电室组态图"
+            maxlength="60"
+            show-word-limit
+            @keyup.enter="confirmCreateDiagram"
+          />
+        </el-form-item>
+        <el-form-item label="画布初始化">
+          <el-radio-group v-model="createDiagramForm.source">
+            <el-radio-button value="blank_light">空白画布(浅色)</el-radio-button>
+            <el-radio-button value="blank_dark">空白画布(深色)</el-radio-button>
+            <el-radio-button value="clone_current">复制当前画布</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button size="small" @click="createDiagramDialogVisible = false">取消</el-button>
+        <el-button size="small" type="primary" @click="confirmCreateDiagram">确定新增</el-button>
       </template>
     </el-dialog>
 
@@ -1733,8 +1806,30 @@ const rawSvgCode = ref('')
 const isFullscreen = ref(false)
 const is3DScene = ref(false)
 const hasMounted3D = ref(false)
+const CREATE_NEW_OPTION_VALUE = '__create_blank__'
+const PRESET_TEMPLATE_ID_SET = new Set(PRESET_TEMPLATES.map((t) => t.id))
+
 const isViewActive = ref(true)
 const currentTemplateId = ref('integrated_microgrid')
+const customDiagrams = ref([])
+const activeCustomDiagram = computed(
+  () => customDiagrams.value.find((d) => d.id === currentTemplateId.value) || null
+)
+const customNameDraft = ref('')
+const createDiagramDialogVisible = ref(false)
+const createDiagramNameInputRef = ref(null)
+const createDiagramForm = reactive({
+  name: '',
+  source: 'blank_light'
+})
+
+watch(
+  activeCustomDiagram,
+  (diag) => {
+    customNameDraft.value = diag ? diag.name : ''
+  },
+  { immediate: true }
+)
 
 // 左侧图元面板搜索与折叠 / 图层管理切换
 const leftPanelTab = ref('symbols') // 'symbols' | 'layers'
@@ -2042,6 +2137,7 @@ const migrateLegacyNodes = (list) =>
 
 const stashCurrentTemplateSnapshot = () => {
   const tplKey = activeTemplateSnapshotId || currentTemplateId.value || 'integrated_microgrid'
+  if (tplKey === CREATE_NEW_OPTION_VALUE) return
   if (canvasMode.value === 'rawSvg' && rawSvgHostRef.value?.innerHTML) {
     rawSvgCode.value = rawSvgHostRef.value.innerHTML
   }
@@ -2064,6 +2160,7 @@ const buildScadaPayloadObj = () => ({
   canvas: { ...canvasConfig },
   nodes: nodes.value,
   edges: edges.value,
+  customDiagrams: customDiagrams.value,
   byTemplate: savedTemplatesByKey,
   updatedAt: Date.now()
 })
@@ -2072,6 +2169,7 @@ const buildScadaResultSummary = (updatedAt) => ({
   templateId: currentTemplateId.value,
   canvasMode: canvasMode.value,
   canvasTitle: canvasConfig.title,
+  customDiagramCount: customDiagrams.value.length,
   nodeCount: nodes.value.length,
   edgeCount: edges.value.length,
   updatedAt
@@ -2156,24 +2254,67 @@ const applySnapshot = (snapshotInput, markDirtyAfterHydrate = false) => {
   try {
     const parsed = typeof snapshotInput === 'string' ? JSON.parse(snapshotInput) : snapshotInput
     if (!parsed || typeof parsed !== 'object') return
+    const isBareSingleCanvasImport =
+      !parsed.templateId &&
+      !Array.isArray(parsed.customDiagrams) &&
+      (!parsed.byTemplate || typeof parsed.byTemplate !== 'object')
+
     Object.assign(canvasConfig, parsed.canvas || {})
     isDarkTheme.value = canvasConfig.theme !== 'light'
     nodes.value = migrateLegacyNodes(parsed.nodes)
     edges.value = Array.isArray(parsed.edges) ? parsed.edges : []
 
-    if (parsed.byTemplate && typeof parsed.byTemplate === 'object') {
-      const cleaned = {}
-      Object.entries(parsed.byTemplate).forEach(([k, v]) => {
-        if (v && Array.isArray(v.nodes)) {
-          cleaned[k] = { ...v, nodes: migrateLegacyNodes(v.nodes) }
+    if (!isBareSingleCanvasImport) {
+      if (parsed.byTemplate && typeof parsed.byTemplate === 'object') {
+        const cleaned = {}
+        Object.entries(parsed.byTemplate).forEach(([k, v]) => {
+          if (v && Array.isArray(v.nodes)) {
+            cleaned[k] = { ...v, nodes: migrateLegacyNodes(v.nodes) }
+          }
+        })
+        savedTemplatesByKey = cleaned
+      } else {
+        savedTemplatesByKey = {}
+      }
+
+      const nextCustom = []
+      const seenCustomIds = new Set()
+      const pushCustom = (item) => {
+        if (!item || !item.id || PRESET_TEMPLATE_ID_SET.has(item.id) || item.id === CREATE_NEW_OPTION_VALUE) return
+        if (seenCustomIds.has(item.id)) return
+        seenCustomIds.add(item.id)
+        nextCustom.push({
+          id: String(item.id),
+          name: String(item.name || '').trim() || '新建组态图',
+          createdAt: Number(item.createdAt) || Date.now()
+        })
+      }
+
+      if (Array.isArray(parsed.customDiagrams)) {
+        parsed.customDiagrams.forEach(pushCustom)
+      }
+
+      // 兼容旧版保存的数据中仅通过 templateId / byTemplate['blank'] 记录的新增组态图
+      Object.entries(savedTemplatesByKey).forEach(([k, v]) => {
+        if (!PRESET_TEMPLATE_ID_SET.has(k) && !seenCustomIds.has(k)) {
+          pushCustom({
+            id: k,
+            name: v?.canvas?.title || (k === 'blank' ? '新建空白组态画布' : k),
+            createdAt: v?.updatedAt || Date.now()
+          })
         }
       })
-      savedTemplatesByKey = cleaned
-    } else {
-      savedTemplatesByKey = {}
+      if (parsed.templateId && !PRESET_TEMPLATE_ID_SET.has(parsed.templateId) && !seenCustomIds.has(parsed.templateId)) {
+        pushCustom({
+          id: parsed.templateId,
+          name: parsed.canvas?.title || (parsed.templateId === 'blank' ? '新建空白组态画布' : parsed.templateId),
+          createdAt: parsed.updatedAt || Date.now()
+        })
+      }
+      customDiagrams.value = nextCustom
     }
 
-    if (parsed.templateId) {
+    if (parsed.templateId && parsed.templateId !== CREATE_NEW_OPTION_VALUE) {
       currentTemplateId.value = parsed.templateId
       activeTemplateSnapshotId = parsed.templateId
     } else {
@@ -2222,8 +2363,9 @@ const loadTemplate = (templateId, silent = false) => {
   rawSvgCode.value = ''
   ackedAlarmKeys.value = {}
   activeTemplateSnapshotId = templateId
-  if (templateId === 'blank') {
-    canvasConfig.title = '新建源网荷储组态画布'
+  if (templateId === 'blank' || !PRESET_TEMPLATE_ID_SET.has(templateId)) {
+    const customMeta = customDiagrams.value.find((d) => d.id === templateId)
+    canvasConfig.title = customMeta?.name || '新建源网荷储组态画布'
     nodes.value = []
     edges.value = []
     clearSelection()
@@ -2258,6 +2400,7 @@ const resetTransientCanvasState = () => {
   showcaseNode.value = null
   rawSvgCode.value = ''
   savedTemplatesByKey = {}
+  customDiagrams.value = []
   linkedTypical24h.value = null
   linkedRooftopPv.value = null
   syncSourceLabel.value = '默认典型日'
@@ -2315,6 +2458,7 @@ const loadProjectDiagramOrDefault = async () => {
   }
 
   savedTemplatesByKey = {}
+  customDiagrams.value = []
   currentTemplateId.value = 'integrated_microgrid'
   activeTemplateSnapshotId = 'integrated_microgrid'
   loadTemplate(currentTemplateId.value, true)
@@ -2322,7 +2466,196 @@ const loadProjectDiagramOrDefault = async () => {
   await syncProjectLoadCurve(true)
 }
 
+const nextDefaultDiagramName = () => {
+  const existingNames = new Set(customDiagrams.value.map((d) => d.name))
+  let idx = customDiagrams.value.length + 1
+  while (existingNames.has(`新建组态图 ${idx}`)) {
+    idx += 1
+  }
+  return `新建组态图 ${idx}`
+}
+
+const openCreateDiagramDialog = () => {
+  createDiagramForm.name = nextDefaultDiagramName()
+  createDiagramForm.source = isDarkTheme.value ? 'blank_dark' : 'blank_light'
+  createDiagramDialogVisible.value = true
+}
+
+const focusCreateDiagramInput = () => {
+  nextTick(() => {
+    const inp = createDiagramNameInputRef.value
+    inp?.focus?.()
+    inp?.select?.()
+  })
+}
+
+const confirmCreateDiagram = () => {
+  if (!createDiagramDialogVisible.value) return
+  const name = String(createDiagramForm.name || '').trim()
+  if (!name) {
+    ElMessage.warning('请输入组态图名称')
+    return
+  }
+  if (customDiagrams.value.some((d) => d.name === name)) {
+    ElMessage.warning(`已存在名为「${name}」的新增组态图，请更换名称`)
+    return
+  }
+
+  stashCurrentTemplateSnapshot()
+
+  const newId = `custom_${Date.now()}_${Math.floor(Math.random() * 1000)}`
+  const now = Date.now()
+  customDiagrams.value.push({ id: newId, name, createdAt: now })
+
+  isHydratingSnapshot = true
+  try {
+    ackedAlarmKeys.value = {}
+    if (createDiagramForm.source === 'clone_current') {
+      if (canvasMode.value === 'rawSvg' && rawSvgHostRef.value?.innerHTML) {
+        const clonedSvg = rawSvgHostRef.value.innerHTML
+        canvasMode.value = 'rawSvg'
+        rawSvgCode.value = clonedSvg
+        nextTick(() => {
+          if (rawSvgHostRef.value) {
+            rawSvgHostRef.value.innerHTML = rawSvgCode.value
+            extractRawSvgBindings()
+          }
+        })
+      } else {
+        canvasMode.value = 'canvas'
+        rawSvgCode.value = ''
+        nodes.value = migrateLegacyNodes(JSON.parse(JSON.stringify(nodes.value)))
+        edges.value = JSON.parse(JSON.stringify(edges.value))
+      }
+      canvasConfig.title = name
+    } else {
+      const useDark = createDiagramForm.source === 'blank_dark'
+      canvasMode.value = 'canvas'
+      rawSvgCode.value = ''
+      canvasConfig.title = name
+      canvasConfig.width = 1480
+      canvasConfig.height = 880
+      canvasConfig.gridSize = 20
+      canvasConfig.theme = useDark ? 'dark' : 'light'
+      canvasConfig.bgColor = useDark ? '#0b1220' : '#ffffff'
+      canvasConfig.showGrid = !useDark
+      isDarkTheme.value = useDark
+      nodes.value = []
+      edges.value = []
+    }
+
+    currentTemplateId.value = newId
+    activeTemplateSnapshotId = newId
+    is3DScene.value = false
+    mode.value = 'edit'
+    clearSelection()
+    cancelConnecting()
+    resetHistoryFromCurrent()
+  } finally {
+    nextTick(() => {
+      isHydratingSnapshot = false
+    })
+  }
+
+  createDiagramDialogVisible.value = false
+  stashCurrentTemplateSnapshot()
+  const hasPid = Number(activeProjectId ?? projectStore.currentProjectId) > 0
+  hasDirtyUserEdit = !hasPid
+  if (hasPid) {
+    saveToCurrentProject(true)
+  }
+  setTimeout(() => resetView(), 50)
+  ElMessage.success(`已新增组态图：${name}`)
+}
+
+const renameCustomDiagram = (diagId, rawNewName) => {
+  const target = customDiagrams.value.find((d) => d.id === diagId)
+  if (!target) return false
+  const nextName = String(rawNewName || '').trim()
+  if (!nextName) {
+    ElMessage.warning('组态图名称不能为空')
+    customNameDraft.value = target.name
+    return false
+  }
+  if (customDiagrams.value.some((d) => d.id !== diagId && d.name === nextName)) {
+    ElMessage.warning(`已存在名为「${nextName}」的新增组态图，请使用其他名称`)
+    customNameDraft.value = target.name
+    return false
+  }
+  const oldName = target.name
+  if (oldName === nextName) return true
+  target.name = nextName
+  customNameDraft.value = nextName
+  if (currentTemplateId.value === diagId && (!canvasConfig.title || canvasConfig.title === oldName)) {
+    canvasConfig.title = nextName
+  }
+  if (savedTemplatesByKey[diagId]?.canvas && (!savedTemplatesByKey[diagId].canvas.title || savedTemplatesByKey[diagId].canvas.title === oldName)) {
+    savedTemplatesByKey[diagId].canvas.title = nextName
+  }
+  saveToCurrentProject(true)
+  return true
+}
+
+const promptRenameCustomDiagram = () => {
+  const target = activeCustomDiagram.value
+  if (!target) return
+  ElMessageBox.prompt('请输入新的组态图名称', '编辑组态图名称', {
+    confirmButtonText: '保存名称',
+    cancelButtonText: '取消',
+    inputValue: target.name,
+    inputValidator: (val) => {
+      const trimmed = String(val || '').trim()
+      if (!trimmed) return '组态图名称不能为空'
+      if (customDiagrams.value.some((d) => d.id !== target.id && d.name === trimmed)) {
+        return `已存在名为「${trimmed}」的新增组态图`
+      }
+      return true
+    }
+  })
+    .then(({ value }) => {
+      if (renameCustomDiagram(target.id, value)) {
+        ElMessage.success(`组态图已重命名为：${String(value).trim()}`)
+      }
+    })
+    .catch(() => {})
+}
+
+const commitCustomDiagramNameFromInspector = (val) => {
+  const target = activeCustomDiagram.value
+  if (!target) return
+  const prevName = target.name
+  if (renameCustomDiagram(target.id, val) && target.name !== prevName) {
+    ElMessage.success(`已更新组态图名称：${target.name}`)
+  }
+}
+
+const deleteCurrentCustomDiagram = () => {
+  const target = activeCustomDiagram.value
+  if (!target) return
+  ElMessageBox.confirm(`确定删除新增组态图「${target.name}」吗？删除后画布内容将不可恢复。`, '删除确认', {
+    type: 'warning',
+    confirmButtonText: '删除',
+    cancelButtonText: '取消'
+  })
+    .then(() => {
+      const delId = target.id
+      customDiagrams.value = customDiagrams.value.filter((d) => d.id !== delId)
+      delete savedTemplatesByKey[delId]
+      const fallbackId = customDiagrams.value[0]?.id || PRESET_TEMPLATES[0].id
+      activeTemplateSnapshotId = ''
+      currentTemplateId.value = fallbackId
+      handleTemplateChange(fallbackId)
+      ElMessage.success(`已删除组态图：${target.name}`)
+    })
+    .catch(() => {})
+}
+
 const handleTemplateChange = (val) => {
+  if (val === CREATE_NEW_OPTION_VALUE) {
+    currentTemplateId.value = activeTemplateSnapshotId || PRESET_TEMPLATES[0].id
+    openCreateDiagramDialog()
+    return
+  }
   const prevTpl = activeTemplateSnapshotId
   if (prevTpl && prevTpl !== val) {
     stashCurrentTemplateSnapshot()
@@ -2349,7 +2682,11 @@ const handleTemplateChange = (val) => {
     recordHistory(true)
     nextTick(() => { isHydratingSnapshot = false })
     saveToCurrentProject(true)
-    const tplTitle = PRESET_TEMPLATES.find((t) => t.id === val)?.name || '空白组态画布'
+    const tplTitle =
+      PRESET_TEMPLATES.find((t) => t.id === val)?.name ||
+      customDiagrams.value.find((d) => d.id === val)?.name ||
+      canvasConfig.title ||
+      '自定义组态图'
     ElMessage.success(`已切换并恢复上次编辑内容：${tplTitle}`)
     return
   }
@@ -3618,7 +3955,10 @@ const handleMoreExportCommand = (cmd) => {
   } else if (cmd === 'importJson') {
     jsonFileInputRef.value?.click()
   } else if (cmd === 'resetTemplate') {
-    ElMessageBox.confirm('确定恢复当前模板初始状态吗？当前模板已保存的修改将重置。', '提示', {
+    const confirmMsg = activeCustomDiagram.value
+      ? `确定清空新增组态图「${activeCustomDiagram.value.name}」的画布内容吗？`
+      : '确定恢复当前模板初始状态吗？当前模板已保存的修改将重置。'
+    ElMessageBox.confirm(confirmMsg, '提示', {
       type: 'warning'
     })
       .then(() => {

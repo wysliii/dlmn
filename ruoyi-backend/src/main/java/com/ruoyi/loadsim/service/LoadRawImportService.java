@@ -182,6 +182,7 @@ public class LoadRawImportService {
         batch.setRemark(remark != null ? remark : (granularityMin < 60 ? granularityMin + "分钟采样已按小时均值归并" : "表计24小时负荷采样导入"));
         batch.setCreateBy("admin");
         batch.setCreateTime(new Date());
+        batch.setDelFlag("0");
         batchMapper.insert(batch);
 
         Date now = new Date();
@@ -194,6 +195,7 @@ public class LoadRawImportService {
                 row.setSampleCount(1);
             }
             row.setCreateTime(now);
+            row.setDelFlag("0");
             rawDataMapper.insert(row);
         }
         return batch;
@@ -201,8 +203,14 @@ public class LoadRawImportService {
 
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> deleteBatch(Long batchId) {
+        if (batchId == null) {
+            return Collections.emptyMap();
+        }
         LoadImportBatch batch = batchMapper.selectById(batchId);
-        Long pid = batch != null && batch.getProjectId() != null ? batch.getProjectId() : 1L;
+        if (batch == null) {
+            return Collections.emptyMap();
+        }
+        Long pid = batch.getProjectId() != null ? batch.getProjectId() : 1L;
         rawDataMapper.delete(new LambdaQueryWrapper<LoadRawData>().eq(LoadRawData::getBatchId, batchId));
         batchMapper.deleteById(batchId);
         return aggregationService.aggregateProjectSameTimePoints(pid);
