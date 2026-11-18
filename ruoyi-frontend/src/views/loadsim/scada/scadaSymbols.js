@@ -133,7 +133,6 @@ export function inferEdgeMedium(edge, srcNode = null, tgtNode = null) {
   if (srcT === 'dc_combiner' || tgtT === 'dc_combiner') return 'dc'
   if (srcT === 'pv_array' && (invTypes.has(tgtT) || tgtT === 'dc_combiner')) return 'dc'
   const dcBatteryTypes = new Set([
-    'ess_storage',
     'stacked_battery',
     'ci_ess_cabinet',
     'liquid_bess_container',
@@ -208,25 +207,6 @@ export const SYMBOL_CATEGORIES = [
           rpm: 18,
           unit: 'kW',
           badgeText: '风电机组'
-        }
-      },
-      {
-        type: 'ess_storage',
-        name: '储能系统',
-        defaultWidth: 180,
-        defaultHeight: 138,
-        color: '#10b981',
-        defaultProps: {
-          code: 'ESS-01',
-          status: 'RUNNING',
-          chargeMode: 'DISCHARGE', // CHARGE | DISCHARGE | STANDBY
-          ratedPower: 500,
-          capacity: 1000,
-          activePower: 260,
-          soc: 76,
-          soh: 99,
-          unit: 'kW',
-          badgeText: '磷酸铁锂储能舱'
         }
       },
       {
@@ -434,8 +414,8 @@ export const SYMBOL_CATEGORIES = [
       {
         type: 'transformer',
         name: '主变压器',
-        defaultWidth: 110,
-        defaultHeight: 110,
+        defaultWidth: 145,
+        defaultHeight: 132,
         color: '#f97316',
         defaultProps: {
           code: 'T1',
@@ -445,7 +425,8 @@ export const SYMBOL_CATEGORIES = [
           loadRate: 64,
           oilTemp: 52.3,
           voltage: '10/0.4kV',
-          unit: 'kVA'
+          unit: 'kVA',
+          badgeText: '10/0.4kV 干式主变'
         }
       },
       {
@@ -462,20 +443,23 @@ export const SYMBOL_CATEGORIES = [
           loadRate: 65,
           oilTemp: 56.2,
           voltage: '10/0.4kV',
-          unit: 'kVA'
+          unit: 'kVA',
+          badgeText: '油浸式电力变压器'
         }
       },
       {
         type: 'breaker',
         name: '断路器开关',
-        defaultWidth: 74,
-        defaultHeight: 90,
+        defaultWidth: 96,
+        defaultHeight: 108,
         color: '#ef4444',
         defaultProps: {
           code: 'QF01',
           status: 'RUNNING', // RUNNING=合闸, STOPPED=分闸, ALARM=故障跳闸
+          ratedCurrent: 630,
           current: 185.4,
-          unit: 'A'
+          unit: 'A',
+          badgeText: '框架断路器开关'
         }
       },
       {
@@ -564,7 +548,13 @@ export const SYMBOL_CATEGORIES = [
         defaultProps: {
           code: 'DC-BOX-01',
           status: 'RUNNING',
-          unit: 'V'
+          ratedPower: 400,
+          activePower: 386.4,
+          voltage: '725.0V',
+          current: 533.0,
+          strings: 16,
+          unit: 'kW',
+          badgeText: '16路直流汇流箱'
         }
       },
       {
@@ -579,7 +569,9 @@ export const SYMBOL_CATEGORIES = [
           activePower: 540.5,
           reactivePower: 112.0,
           powerFactor: 0.98,
-          unit: 'kW'
+          voltage: '0.40kV',
+          unit: 'kW',
+          badgeText: '双向智能关口表'
         }
       },
       {
@@ -593,7 +585,9 @@ export const SYMBOL_CATEGORIES = [
           status: 'RUNNING',
           activePower: 685,
           voltage: '10.2kV',
-          unit: 'kW'
+          frequency: 50.0,
+          unit: 'kW',
+          badgeText: '10kV 市电进线'
         }
       },
       {
@@ -605,9 +599,12 @@ export const SYMBOL_CATEGORIES = [
         defaultProps: {
           code: 'PCS-500kW',
           status: 'RUNNING',
+          ratedPower: 500,
           activePower: 450,
           efficiency: 98.4,
-          unit: 'kW'
+          voltage: '0.40kV',
+          unit: 'kW',
+          badgeText: '储能双向变流器'
         }
       },
       {
@@ -656,7 +653,8 @@ export const SYMBOL_CATEGORIES = [
         defaultProps: {
           code: 'KV-01',
           status: 'RUNNING', // RUNNING=开启, STOPPED=关闭
-          unit: ''
+          unit: '',
+          badgeText: '电动二通开关阀'
         }
       },
       {
@@ -671,7 +669,8 @@ export const SYMBOL_CATEGORIES = [
           temperature: 48.2,
           pressure: 0.45,
           branches: 3,
-          unit: '℃'
+          unit: '℃',
+          badgeText: '不锈钢分集水器'
         }
       },
       {
@@ -683,10 +682,13 @@ export const SYMBOL_CATEGORIES = [
         defaultProps: {
           code: 'HE-01',
           status: 'RUNNING',
+          ratedPower: 800,
           activePower: 620,
           primaryTemp: 52.0,
           secondaryTemp: 46.5,
-          unit: 'kW'
+          flowRate: 95.0,
+          unit: 'kW',
+          badgeText: '板式换热机组'
         }
       },
       {
@@ -698,9 +700,14 @@ export const SYMBOL_CATEGORIES = [
         defaultProps: {
           code: 'CT-01',
           status: 'RUNNING',
+          ratedPower: 18.5,
           activePower: 15.0,
+          inletTemp: 34.5,
           outletTemp: 29.5,
-          unit: '℃'
+          wetBulbTemp: 26.2,
+          flowRate: 120.0,
+          unit: 'kW',
+          badgeText: '复合流闭式冷却塔'
         }
       },
       {
@@ -715,7 +722,8 @@ export const SYMBOL_CATEGORIES = [
           level: 78,
           temperature: 46.8,
           volume: 120,
-          unit: '%'
+          unit: '%',
+          badgeText: '不锈钢蓄能水箱'
         }
       },
       {
@@ -727,10 +735,13 @@ export const SYMBOL_CATEGORIES = [
         defaultProps: {
           code: 'P-01',
           status: 'RUNNING',
+          ratedPower: 30.0,
           activePower: 22.5,
           flowRate: 68.0,
+          head: 32.0,
           pressure: 0.42,
-          unit: 'm³/h'
+          unit: 'kW',
+          badgeText: '卧式离心循环泵'
         }
       },
       {
@@ -743,7 +754,9 @@ export const SYMBOL_CATEGORIES = [
           code: 'YV-01',
           status: 'RUNNING',
           opening: 85,
-          unit: '%'
+          flowRate: 78.0,
+          unit: '%',
+          badgeText: '比例电动调节阀'
         }
       },
       {
@@ -756,7 +769,8 @@ export const SYMBOL_CATEGORIES = [
           code: 'TT-01',
           status: 'RUNNING',
           activePower: 48.6,
-          unit: '℃'
+          unit: '℃',
+          badgeText: '工业传感测点'
         }
       },
       {
@@ -768,10 +782,12 @@ export const SYMBOL_CATEGORIES = [
         defaultProps: {
           code: 'LOAD-A',
           status: 'RUNNING',
+          ratedPower: 1200,
           activePower: 760,
           thermalPower: 310,
           indoorTemp: 22.5,
-          unit: 'kW'
+          unit: 'kW',
+          badgeText: '园区建筑综合负荷'
         }
       }
     ]
@@ -1193,23 +1209,26 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'n_ess',
-        type: 'ess_storage',
-        name: '液冷储能系统',
-        x: 70,
+        type: 'liquid_bess_container',
+        name: '液冷储能集装箱',
+        x: 56,
         y: 455,
-        width: 185,
+        width: 215,
         height: 145,
         rotation: 0,
         color: '#10b981',
         props: {
-          code: 'ESS-1MWh',
+          code: 'BESS-1MWh',
           status: 'RUNNING',
           chargeMode: 'DISCHARGE',
+          doorOpen: false,
           ratedPower: 500,
           capacity: 1000,
           activePower: 260,
           soc: 78,
           soh: 99,
+          clusters: 6,
+          modules: 8,
           unit: 'kW',
           badgeText: '储能削峰填谷',
           loadFactor: 0.2
@@ -1314,10 +1333,12 @@ export const PRESET_TEMPLATES = [
         props: {
           code: 'WP-01',
           status: 'RUNNING',
+          ratedPower: 22.0,
           activePower: 18.5,
           flowRate: 72.4,
           pressure: 0.45,
-          unit: 'm³/h'
+          unit: 'kW',
+          badgeText: '热网循环水泵'
         }
       },
       {
@@ -1653,15 +1674,27 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'p_ess',
-        type: 'ess_storage',
-        name: '削峰储能舱',
-        x: 545,
-        y: 676,
-        width: 185,
-        height: 142,
+        type: 'ci_ess_cabinet',
+        name: '工商业储能一体柜',
+        x: 560,
+        y: 668,
+        width: 155,
+        height: 158,
         rotation: 0,
         color: '#10b981',
-        props: { code: 'ESS-01', status: 'RUNNING', chargeMode: 'CHARGE', activePower: 180, soc: 64, unit: 'kW', badgeText: '工商业储能柜' }
+        props: {
+          code: 'ESS-01',
+          status: 'RUNNING',
+          chargeMode: 'CHARGE',
+          doorOpen: false,
+          ratedPower: 180,
+          capacity: 380,
+          activePower: 180,
+          soc: 64,
+          modules: 5,
+          unit: 'kW',
+          badgeText: '工商业储能柜'
+        }
       },
       {
         id: 'p_meter',
@@ -1790,7 +1823,18 @@ export const PRESET_TEMPLATES = [
         height: 145,
         rotation: 0,
         color: '#06b6d4',
-        props: { code: 'CT-01', status: 'RUNNING', activePower: 15.0, outletTemp: 29.5, unit: '℃' }
+        props: {
+          code: 'CT-01',
+          status: 'RUNNING',
+          ratedPower: 18.5,
+          activePower: 15.0,
+          inletTemp: 34.5,
+          outletTemp: 29.5,
+          wetBulbTemp: 26.2,
+          flowRate: 120.0,
+          unit: 'kW',
+          badgeText: '复合流闭式冷却塔'
+        }
       },
       {
         id: 'h_pump1',
@@ -1802,7 +1846,7 @@ export const PRESET_TEMPLATES = [
         height: 120,
         rotation: 0,
         color: '#14b8a6',
-        props: { code: 'P-101', status: 'RUNNING', activePower: 15.0, flowRate: 85.0, pressure: 0.48, unit: 'm³/h' }
+        props: { code: 'P-101', status: 'RUNNING', ratedPower: 22.0, activePower: 15.0, flowRate: 85.0, pressure: 0.48, unit: 'kW', badgeText: '一次侧循环泵' }
       },
       {
         id: 'h_hx',
@@ -1850,7 +1894,7 @@ export const PRESET_TEMPLATES = [
         height: 120,
         rotation: 0,
         color: '#14b8a6',
-        props: { code: 'P-201', status: 'RUNNING', activePower: 18.5, flowRate: 92.0, pressure: 0.44, unit: 'm³/h' }
+        props: { code: 'P-201', status: 'RUNNING', ratedPower: 22.0, activePower: 18.5, flowRate: 92.0, pressure: 0.44, unit: 'kW', badgeText: '二次变频循环泵' }
       },
       {
         id: 'h_manifold_sup',
@@ -1965,7 +2009,32 @@ export const PRESET_TEMPLATES = [
       { id: 's_pv', type: 'pv_array', name: '车棚光伏阵列', x: 80, y: 145, width: 175, height: 142, rotation: 0, color: '#f59e0b', props: { code: 'PV-600kWp', status: 'RUNNING', ratedPower: 600, activePower: 485, irradiance: 890, dailyEnergy: 3120, unit: 'kW' } },
       { id: 's_wind', type: 'wind_turbine', name: '园区微风发电', x: 350, y: 135, width: 165, height: 155, rotation: 0, color: '#06b6d4', props: { code: 'WT-200kW', status: 'RUNNING', ratedPower: 200, activePower: 145, windSpeed: 7.4, rpm: 21, unit: 'kW' } },
       { id: 's_pcs', type: 'inverter_pcs', name: '光储一体变流器', x: 680, y: 145, width: 165, height: 140, rotation: 0, color: '#0ea5e9', props: { code: 'PCS-800', status: 'RUNNING', activePower: 630, efficiency: 98.6, unit: 'kW' } },
-      { id: 's_ess', type: 'ess_storage', name: '2MWh 液冷储能舱', x: 930, y: 145, width: 190, height: 145, rotation: 0, color: '#10b981', props: { code: 'ESS-2MWh', status: 'RUNNING', chargeMode: 'DISCHARGE', ratedPower: 1000, capacity: 2000, activePower: 380, soc: 81, soh: 99, unit: 'kW' } },
+      {
+        id: 's_ess',
+        type: 'liquid_bess_container',
+        name: '2MWh 液冷储能集装箱',
+        x: 916,
+        y: 145,
+        width: 220,
+        height: 145,
+        rotation: 0,
+        color: '#10b981',
+        props: {
+          code: 'BESS-2MWh',
+          status: 'RUNNING',
+          chargeMode: 'DISCHARGE',
+          doorOpen: false,
+          ratedPower: 1000,
+          capacity: 2000,
+          activePower: 380,
+          soc: 81,
+          soh: 99,
+          clusters: 6,
+          modules: 8,
+          unit: 'kW',
+          badgeText: '5MWh全液冷架构'
+        }
+      },
       { id: 's_room', type: 'distribution_room', name: '微网箱式配电室', x: 1185, y: 142, width: 195, height: 148, rotation: 0, color: '#3b82f6', props: { code: 'PDS-EV', status: 'RUNNING', activePower: 1010, reactivePower: 120, voltage: '10kV/0.4kV', temperature: 25.0, unit: 'kW', badgeText: '箱式变电站' } },
       { id: 's_bus', type: 'busbar', name: '750V 直流光储超充母线', x: 120, y: 385, width: 1220, height: 36, rotation: 0, color: '#eab308', props: { code: 'DC-750V', status: 'RUNNING', voltage: '750V DC', unit: 'V' } },
       { id: 's_ev1', type: 'ev_charger', name: '1# 液冷超充区 (600kW)', x: 140, y: 530, width: 185, height: 148, rotation: 0, color: '#8b5cf6', props: { code: 'EV-600A', status: 'RUNNING', ratedPower: 600, activePower: 420, activeGuns: 6, totalGuns: 8, unit: 'kW' } },

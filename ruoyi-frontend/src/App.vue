@@ -67,7 +67,7 @@
             <el-icon color="#409EFF"><FolderOpened /></el-icon>
             <span class="switcher-label">当前项目：</span>
             <el-select
-              v-model="projectStore.currentProjectId"
+              :model-value="projectStore.currentProjectId"
               placeholder="选择当前项目"
               size="default"
               style="width: 240px"
@@ -111,7 +111,14 @@
       </el-header>
 
       <el-main class="ruoyi-main">
-        <router-view />
+        <router-view v-if="projectStore.initialized" v-slot="{ Component }">
+          <keep-alive :include="['ScadaCanvasView']">
+            <component :is="Component" />
+          </keep-alive>
+        </router-view>
+        <div v-else style="padding: 60px 20px; text-align: center; color: #909399;">
+          正在加载当前项目工作空间与模块联动上下文...
+        </div>
       </el-main>
     </el-container>
 
@@ -134,6 +141,15 @@
             <el-option label="35kV 变电站" value="35kV" />
             <el-option label="110kV 变电站" value="110kV" />
             <el-option label="220kV 区域电网" value="220kV" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="负荷场景画像">
+          <el-select v-model="newProjForm.sceneType" style="width: 100%">
+            <el-option label="通用综合负荷 (GENERAL)" value="GENERAL" />
+            <el-option label="办公楼/政务建筑 (OFFICE)" value="OFFICE" />
+            <el-option label="学校/高校园区 (SCHOOL)" value="SCHOOL" />
+            <el-option label="医院/24小时连续 (HOSPITAL_24H)" value="HOSPITAL_24H" />
+            <el-option label="北方电采暖建筑 (NORTH_HEATING)" value="NORTH_HEATING" />
           </el-select>
         </el-form-item>
         <el-form-item label="默认模拟年份">
@@ -168,7 +184,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
@@ -186,14 +202,16 @@ const currentTitle = computed(() => route.meta?.title || '负荷项目管理')
 
 const quickCreateDialogVisible = ref(false)
 const creating = ref(false)
-const newProjForm = ref({
+const createEmptyProjForm = () => ({
   projectName: '',
   projectCode: '',
   regionName: '',
   voltageLevel: '10kV',
+  sceneType: 'GENERAL',
   defaultYear: 2026,
   remark: ''
 })
+const newProjForm = ref(createEmptyProjForm())
 
 const pwdDialogVisible = ref(false)
 const pwdForm = ref({ oldPassword: '', newPassword: '' })
@@ -216,18 +234,11 @@ const submitQuickCreate = async () => {
     const res = await projectApi.create(newProjForm.value)
     ElMessage.success(res.msg)
     quickCreateDialogVisible.value = false
-    newProjForm.value = {
-      projectName: '',
-      projectCode: '',
-      regionName: '',
-      voltageLevel: '10kV',
-      defaultYear: 2026,
-      remark: ''
-    }
-    await projectStore.fetchProjects()
+    newProjForm.value = createEmptyProjForm()
     if (res.data?.projectId) {
       projectStore.setCurrentProjectId(res.data.projectId)
     }
+    await projectStore.fetchProjects()
   } finally {
     creating.value = false
   }
@@ -238,16 +249,19 @@ const handleUserCommand = (cmd) => {
     pwdForm.value = { oldPassword: '', newPassword: '' }
     pwdDialogVisible.value = true
   } else if (cmd === 'logout') {
-    ElMessageBox.confirm('确认退出当前登录账号吗？', '安全提示', { type: 'warning' }).then(async () => {
-      try {
-        await authApi.logout()
-      } catch (e) {
-        // ignore
-      }
-      authStore.clearAuth()
-      ElMessage.success('已安全退出登录')
-      router.push('/login')
-    })
+    ElMessageBox.confirm('确认退出当前登录账号吗？', '安全提示', { type: 'warning' })
+      .then(async () => {
+        try {
+          await authApi.logout()
+        } catch (e) {
+          // ignore
+        }
+        authStore.clearAuth()
+        projectStore.resetStore()
+        ElMessage.success('已安全退出登录')
+        router.push('/login')
+      })
+      .catch(() => {})
   }
 }
 
@@ -257,16 +271,31 @@ const submitUpdatePwd = async () => {
   pwdDialogVisible.value = false
 }
 
-onMounted(async () => {
+const ensureSessionAndProjects = async () => {
   if (authStore.isLoggedIn && route.path !== '/login') {
-    try {
-      const infoRes = await authApi.getInfo()
-      authStore.setAuth(infoRes.data)
-    } catch (e) {
-      // 401 handled by interceptor
+    if (!authStore.user) {
+      try {
+        const infoRes = await authApi.getInfo()
+        authStore.setAuth(infoRes.data)
+      } catch (e) {
+        // 401 handled by interceptor
+      }
     }
-    projectStore.fetchProjects()
+    if (!projectStore.initialized) {
+      await projectStore.fetchProjects()
+    }
   }
+}
+
+watch(
+  () => route.path,
+  () => {
+    ensureSessionAndProjects()
+  }
+)
+
+onMounted(async () => {
+  await ensureSessionAndProjects()
 })
 </script>
 

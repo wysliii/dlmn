@@ -312,6 +312,21 @@
               【{{ projectStore.currentProject?.projectName }}】8760 小时全年负荷数据表 (前5列与导出表头完全一致)
             </span>
             <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">
+              <el-select
+                v-if="taskList.length > 0"
+                v-model="queryParams.taskId"
+                placeholder="切换历史模拟版本"
+                size="small"
+                style="width: 225px"
+                @change="handleTaskChange"
+              >
+                <el-option
+                  v-for="t in taskList"
+                  :key="t.taskId"
+                  :label="`#${t.taskId} | ${t.simYear}年 (${t.algorithmCode})`"
+                  :value="t.taskId"
+                />
+              </el-select>
               <el-select v-model="queryParams.monthNum" placeholder="按月份筛选" clearable size="small" style="width: 115px" @change="handleSearch">
                 <el-option v-for="m in 12" :key="m" :label="`${m}月`" :value="m" />
               </el-select>
@@ -433,9 +448,12 @@ const simulatingMonth = ref(false)
 const tableLoading = ref(false)
 const manualDayDialogRef = ref(null)
 
+const defaultYear = computed(() => projectStore.defaultProjectYear || 2026)
+
 // 按日 / 按月直接模拟的目标选择器绑定值
-const targetSimDate = ref('2026-08-15')
-const targetSimMonth = ref('2026-08')
+const targetSimDate = ref(`${defaultYear.value}-08-15`)
+const targetSimMonth = ref(`${defaultYear.value}-08`)
+const taskList = ref([])
 
 // 按日 / 按月专项模拟结果展示状态
 const partialSimResult = reactive({
@@ -479,8 +497,24 @@ const openManualDayDialog = (defaultDate = null) => {
   manualDayDialogRef.value?.open(dateStr)
 }
 
+const fetchTaskList = async () => {
+  const pid = projectStore.currentProjectId || 1
+  try {
+    const res = await simApi.listTasks(pid)
+    taskList.value = res.data || []
+  } catch (_) {
+    taskList.value = []
+  }
+}
+
 const fetchLatestTask = async () => {
+  await fetchTaskList()
   await Promise.all([fetchAnalytics(), fetchTablePage(), projectStore.fetchProjects()])
+}
+
+const handleTaskChange = async () => {
+  queryParams.value.pageNum = 1
+  await Promise.all([fetchAnalytics(), fetchTablePage()])
 }
 
 const handleManualDaySaved = async () => {
@@ -502,7 +536,7 @@ const focusMonth = ref(7)
 
 const simForm = ref({
   projectId: 1,
-  simYear: 2026,
+  simYear: projectStore.defaultProjectYear || 2026,
   algorithmCode: 'STL_FOURIER_AR',
   neighborK: 3,
   arRho: 0.55,
@@ -532,6 +566,11 @@ const partialSimChartRef = ref(null)
 let yearChart = null
 let monthHourlyChart = null
 let partialSimChart = null
+const handleResize = () => {
+  yearChart?.resize()
+  monthHourlyChart?.resize()
+  partialSimChart?.resize()
+}
 
 const handleGenerate8760 = async () => {
   generating.value = true
@@ -543,6 +582,7 @@ const handleGenerate8760 = async () => {
     currentTask.value = res.data
     queryParams.value.projectId = pid
     queryParams.value.taskId = res.data.taskId
+    await fetchTaskList()
     await Promise.all([fetchAnalytics(), fetchTablePage(), projectStore.fetchProjects()])
   } finally {
     generating.value = false
@@ -587,6 +627,7 @@ const handleSimulateDay = async () => {
     queryParams.value.dataDate = targetSimDate.value
     queryParams.value.monthNum = null
     queryParams.value.pageNum = 1
+    await fetchTaskList()
     await Promise.all([fetchAnalytics(), fetchTablePage(), projectStore.fetchProjects()])
   } finally {
     simulatingDay.value = false
@@ -737,7 +778,7 @@ const renderPartialSimChart = () => {
           data: qData
         }
       ]
-    })
+    }, true)
   })
 }
 
@@ -847,7 +888,7 @@ const renderYearChart = (data) => {
           itemStyle: { color: '#E6A23C' }
         }
       ]
-    })
+    }, true)
   })
 }
 
@@ -899,26 +940,18 @@ const renderMonthHourlyChart = (rows) => {
           data: qData
         }
       ]
-    })
+    }, true)
   })
 }
 
-watch(
-  () => projectStore.currentProjectId,
-  async () => {
-    queryParams.value.taskId = null
-    clearPartialSimResult()
-    yearChart = null
-    monthHourlyChart = null
-    await Promise.all([fetchAnalytics(), fetchTablePage()])
-  }
-)
+const syncYearDefaults = () => {
+  const y = projectStore.defaultProjectYear || 2026
+  simForm.value.simYear = y
+  targetSimDate.value = `${y}-08-15`
+  targetSimMonth.value = `${y}-08`
+}
 
-onMounted(async () => {
-  await Promise.all([fetchAnalytics(), fetchTablePage()])
-})
-
-onBeforeUnmount(() => {
+const disposeAnalyticsCharts = () => {
   if (yearChart) {
     yearChart.dispose()
     yearChart = null
@@ -927,6 +960,31 @@ onBeforeUnmount(() => {
     monthHourlyChart.dispose()
     monthHourlyChart = null
   }
+}
+
+watch(
+  () => projectStore.currentProjectId,
+  async () => {
+    queryParams.value.taskId = null
+    currentTask.value = null
+    syncYearDefaults()
+    clearPartialSimResult()
+    disposeAnalyticsCharts()
+    await fetchTaskList()
+    await Promise.all([fetchAnalytics(), fetchTablePage()])
+  }
+)
+
+onMounted(async () => {
+  syncYearDefaults()
+  window.addEventListener('resize', handleResize)
+  await fetchTaskList()
+  await Promise.all([fetchAnalytics(), fetchTablePage()])
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+  disposeAnalyticsCharts()
   if (partialSimChart) {
     partialSimChart.dispose()
     partialSimChart = null

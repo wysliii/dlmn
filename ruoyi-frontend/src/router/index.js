@@ -48,6 +48,12 @@ const routes = [
     meta: { title: '工作日历与节假日', icon: 'Calendar' }
   },
   {
+    path: '/loadsim/rooftop-pv',
+    name: 'RooftopPvEvaluation',
+    component: () => import('@/views/loadsim/RooftopPvEvaluationView.vue'),
+    meta: { title: '混凝土屋面光伏评估', icon: 'Grid' }
+  },
+  {
     path: '/loadsim/pv-storage',
     name: 'PvStorageCalculation',
     component: () => import('@/views/loadsim/PvStorageCalculation.vue'),

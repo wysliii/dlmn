@@ -118,7 +118,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, nextTick } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { aggApi } from '@/api/loadsim'
@@ -133,6 +133,7 @@ const subTables = ref([])
 
 const aggChartRef = ref(null)
 let aggChart = null
+const handleResize = () => aggChart?.resize()
 
 const fetchOverview = async (dateStr) => {
   loading.value = true
@@ -141,7 +142,7 @@ const fetchOverview = async (dateStr) => {
     const res = await aggApi.getOverview(pid, dateStr)
     const data = res.data || {}
     dailySummaries.value = data.dailySummaries || []
-    selectedDate.value = data.selectedDate
+    selectedDate.value = data.selectedDate || null
     aggregatedRows.value = data.selectedDateAggregated || []
     subTables.value = data.selectedDateSubTables || []
     renderComparisonChart()
@@ -160,7 +161,7 @@ const handleExecuteAgg = async () => {
     const pid = projectStore.currentProjectId || 1
     const res = await aggApi.execute(pid)
     ElMessage.success(res.msg)
-    await fetchOverview(selectedDate.value)
+    await Promise.all([fetchOverview(selectedDate.value), projectStore.fetchProjects()])
   } finally {
     loading.value = false
   }
@@ -239,6 +240,15 @@ watch(
 
 onMounted(() => {
   fetchOverview()
+  window.addEventListener('resize', handleResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+  if (aggChart) {
+    aggChart.dispose()
+    aggChart = null
+  }
 })
 </script>
 

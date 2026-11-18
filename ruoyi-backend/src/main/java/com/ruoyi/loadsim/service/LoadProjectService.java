@@ -24,6 +24,7 @@ public class LoadProjectService {
     private final LoadQualityIssueMapper qualityIssueMapper;
     private final ManualDayDataMapper manualDayDataMapper;
     private final SysLoadCalendarMapper calendarMapper;
+    private final LoadProjectModuleConfigMapper moduleConfigMapper;
 
     public LoadProjectService(
             LoadProjectMapper projectMapper,
@@ -34,7 +35,8 @@ public class LoadProjectService {
             LoadSimulated8760Mapper simulated8760Mapper,
             LoadQualityIssueMapper qualityIssueMapper,
             ManualDayDataMapper manualDayDataMapper,
-            SysLoadCalendarMapper calendarMapper) {
+            SysLoadCalendarMapper calendarMapper,
+            LoadProjectModuleConfigMapper moduleConfigMapper) {
         this.projectMapper = projectMapper;
         this.batchMapper = batchMapper;
         this.rawDataMapper = rawDataMapper;
@@ -44,6 +46,7 @@ public class LoadProjectService {
         this.qualityIssueMapper = qualityIssueMapper;
         this.manualDayDataMapper = manualDayDataMapper;
         this.calendarMapper = calendarMapper;
+        this.moduleConfigMapper = moduleConfigMapper;
     }
 
     /**
@@ -88,9 +91,18 @@ public class LoadProjectService {
         project.setProjectName(project.getProjectName().trim());
         if (project.getProjectCode() == null || project.getProjectCode().trim().isEmpty()) {
             project.setProjectCode("PROJ-" + (System.currentTimeMillis() % 1000000));
+        } else {
+            project.setProjectCode(project.getProjectCode().trim());
+        }
+        long codeExists = projectMapper.selectCount(
+                new LambdaQueryWrapper<LoadProject>().eq(LoadProject::getProjectCode, project.getProjectCode()));
+        if (codeExists > 0) {
+            throw new IllegalArgumentException("项目编码 [" + project.getProjectCode() + "] 已存在，请更换编码！");
         }
         if (project.getRegionName() == null || project.getRegionName().trim().isEmpty()) {
             project.setRegionName("默认园区/台区");
+        } else {
+            project.setRegionName(project.getRegionName().trim());
         }
         if (project.getVoltageLevel() == null || project.getVoltageLevel().trim().isEmpty()) {
             project.setVoltageLevel("10kV");
@@ -113,6 +125,30 @@ public class LoadProjectService {
     public LoadProject updateProject(LoadProject project) {
         if (project.getProjectId() == null) {
             throw new IllegalArgumentException("项目ID不能为空！");
+        }
+        LoadProject existing = projectMapper.selectById(project.getProjectId());
+        if (existing == null) {
+            throw new IllegalArgumentException("未找到对应项目，可能已被删除！");
+        }
+        if (project.getProjectName() != null) {
+            if (project.getProjectName().trim().isEmpty()) {
+                throw new IllegalArgumentException("项目名称不能为空！");
+            }
+            project.setProjectName(project.getProjectName().trim());
+        }
+        if (project.getProjectCode() != null) {
+            String trimmedCode = project.getProjectCode().trim();
+            if (trimmedCode.isEmpty()) {
+                throw new IllegalArgumentException("项目编码不能为空！");
+            }
+            long dupCount = projectMapper.selectCount(
+                    new LambdaQueryWrapper<LoadProject>()
+                            .eq(LoadProject::getProjectCode, trimmedCode)
+                            .ne(LoadProject::getProjectId, project.getProjectId()));
+            if (dupCount > 0) {
+                throw new IllegalArgumentException("项目编码 [" + trimmedCode + "] 已被其他项目占用！");
+            }
+            project.setProjectCode(trimmedCode);
         }
         if (project.getSceneType() != null && !project.getSceneType().trim().isEmpty()) {
             project.setSceneType(project.getSceneType().trim().toUpperCase());
@@ -138,6 +174,7 @@ public class LoadProjectService {
         aggregatedDataMapper.delete(new LambdaQueryWrapper<LoadAggregatedData>().eq(LoadAggregatedData::getProjectId, projectId));
         rawDataMapper.delete(new LambdaQueryWrapper<LoadRawData>().eq(LoadRawData::getProjectId, projectId));
         batchMapper.delete(new LambdaQueryWrapper<LoadImportBatch>().eq(LoadImportBatch::getProjectId, projectId));
+        moduleConfigMapper.delete(new LambdaQueryWrapper<LoadProjectModuleConfig>().eq(LoadProjectModuleConfig::getProjectId, projectId));
         projectMapper.deleteById(projectId);
     }
 }

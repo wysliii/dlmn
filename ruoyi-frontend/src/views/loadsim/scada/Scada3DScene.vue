@@ -96,7 +96,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -115,7 +115,8 @@ const props = defineProps({
   edges: { type: Array, default: () => [] },
   canvasConfig: { type: Object, required: true },
   selectedId: { type: String, default: null },
-  selectedPackKey: { type: String, default: null }
+  selectedPackKey: { type: String, default: null },
+  active: { type: Boolean, default: true }
 })
 
 const emit = defineEmits(['select-node', 'toggle-switch', 'toggle-door', 'toggle-all-doors', 'inspect-pack'])
@@ -257,6 +258,9 @@ let resizeObserver = null
 const raycaster = new THREE.Raycaster()
 const pointer = new THREE.Vector2()
 let pointerDownPos = { x: 0, y: 0 }
+let needsRebuild = false
+let animateLoopFn = null
+let resizeRendererFn = null
 
 const spinningParts = []
 const doorAnimItems = []
@@ -266,6 +270,27 @@ const pickableMeshes = []
 const labelTargets = []
 const zoneRectsForExport = []
 const edgeCurvesForExport = []
+const deviceSelectionMap = new Map()
+const edgeVisualMap = new Map()
+const packVisualMap = new Map()
+
+const markShadowsDirty = () => {
+  if (renderer?.shadowMap) {
+    renderer.shadowMap.needsUpdate = true
+  }
+}
+
+const stopAnimLoop = () => {
+  if (animFrameId) {
+    cancelAnimationFrame(animFrameId)
+    animFrameId = null
+  }
+}
+
+const startAnimLoop = () => {
+  if (!animateLoopFn || animFrameId || !props.active) return
+  animFrameId = requestAnimationFrame(animateLoopFn)
+}
 
 const getTheme = () => SCENE_THEMES[sceneTheme.value] || SCENE_THEMES.daylight
 
@@ -275,6 +300,59 @@ const toWorld = (cx, cy) => {
   return {
     x: (cx - cw / 2) * SCALE,
     z: (cy - ch / 2) * SCALE
+  }
+}
+
+const getScaledNodeDims = (node) => ({
+  nw: Math.max(2.2, (Number(node?.width) || 140) * SCALE),
+  nd: Math.max(1.8, (Number(node?.height) || 110) * SCALE)
+})
+
+/**
+ * 统一初始/通用 3D 设备规范尺寸、基础台座 footprint 与管线吸附边界，保证比例协调且接口严丝合缝
+ */
+const getNormalizedDeviceSpec = (node) => {
+  const { nw, nd } = getScaledNodeDims(node)
+  switch (node?.type) {
+    case 'cooling_tower': {
+      const w = Math.min(Math.max(2.75, nw * 0.48), 3.35)
+      const d = Math.min(Math.max(2.35, nd * 0.46), 2.85)
+      return { w, d, h: 2.58, plinth: [w + 1.05, d + 0.56], ext: [w * 0.5 + 0.14, d * 0.5 + 0.06], portY: 1.15 }
+    }
+    case 'heat_pump': {
+      const w = Math.min(Math.max(3.1, nw * 0.56), 4.1)
+      const d = Math.min(Math.max(2.1, nd * 0.45), 2.55)
+      return { w, d, h: 2.35, plinth: [w + 0.56, d + 0.52], ext: [w * 0.5 + 0.08, d * 0.5 + 0.05], portY: 0.72 }
+    }
+    case 'water_tank': {
+      const r = Math.min(Math.max(1.25, Math.min(nw, nd) * 0.26), 1.62)
+      return { r, w: r * 2, d: r * 2, h: 3.25, plinth: [r * 2.48, r * 2.48], ext: [r * 0.98, r * 0.98], portY: 0.85 }
+    }
+    case 'manifold': {
+      const w = Math.min(Math.max(3.6, nw * 0.62), 6.2)
+      return { w, d: 1.0, h: 1.85, plinth: [w + 0.58, 1.72], ext: [w * 0.48, 0.48], portY: 0.95 }
+    }
+    case 'heat_exchanger': {
+      const w = Math.min(Math.max(2.6, nw * 0.48), 3.45)
+      return { w, d: 1.35, h: 2.05, plinth: [w + 0.56, 2.05], ext: [w * 0.5 + 0.16, 0.56], portY: 0.9 }
+    }
+    case 'distribution_room': {
+      const w = Math.min(Math.max(4.4, nw * 0.72), 5.95)
+      const d = Math.min(Math.max(3.0, nd * 0.64), 4.05)
+      return { w, d, h: 2.65, plinth: [w + 0.65, d + 0.65], ext: [w * 0.5 + 0.06, d * 0.5 + 0.06], portY: 0.75 }
+    }
+    case 'inverter_pcs': {
+      const w = Math.min(Math.max(1.85, nw * 0.42), 2.5)
+      const d = Math.min(Math.max(1.25, nd * 0.36), 1.65)
+      return { w, d, h: 2.24, plinth: [w + 0.5, d + 0.52], ext: [w * 0.5 + 0.04, d * 0.5 + 0.04], portY: 0.65 }
+    }
+    case 'building_load': {
+      const w = Math.min(Math.max(5.6, nw * 0.78), 6.8)
+      const d = Math.min(Math.max(3.9, nd * 0.68), 4.8)
+      return { w, d, h: 3.9, plinth: [w + 0.58, d + 0.58], ext: [w * 0.48, d * 0.42], portY: 0.65 }
+    }
+    default:
+      return null
   }
 }
 
@@ -303,8 +381,8 @@ const getPortWorldPos = (node, portId) => {
     ry = [0.22, 0.5, 0.78][idx - 1] ?? 0.5
   }
 
-  const nw = Math.max(2.2, (Number(node.width) || 140) * SCALE)
-  const nd = Math.max(1.8, (Number(node.height) || 110) * SCALE)
+  const { nw, nd } = getScaledNodeDims(node)
+  const spec = getNormalizedDeviceSpec(node)
   const edgePt = toWorld(node.x + rx * node.width, node.y + ry * node.height)
   const centerPt = toWorld(node.x + node.width / 2, node.y + node.height / 2)
 
@@ -318,49 +396,42 @@ const getPortWorldPos = (node, portId) => {
     return { x: centerPt.x + xSign * 0.2, z: edgePt.z, y: 0.88 }
   }
 
-  const tankR = Math.min(nw, nd) * 0.34
   const extentsMap = {
-    distribution_room: [nw * 0.37, nd * 0.32],
     pv_array: [nw * 0.36, nd * 0.28],
-    wind_turbine: [0.76, 0.76],
-    ess_storage: [nw * 0.38, nd * 0.31],
-    bess_skid: [nw * 0.44, nd * 0.34],
+    wind_turbine: [0.82, 0.82],
+    bess_skid: [2.9, 1.22],
     stacked_battery: [1.12, 0.48],
     ci_ess_cabinet: [1.18, 0.72],
-    liquid_bess_container: [nw * 0.44, nd * 0.34],
-    ac_bess_container: [nw * 0.44, nd * 0.34],
-    bess_rack_container: [nw * 0.44, nd * 0.34],
+    liquid_bess_container: [Math.max(5.6, nw * 0.8) * 0.5, 1.15],
+    ac_bess_container: [Math.max(5.5, nw * 0.8) * 0.5, 1.2],
+    bess_rack_container: [Math.max(5.5, nw * 0.8) * 0.5, 1.12],
     battery_rack: [0.95, 0.72],
     lfp_cell: [1.05, 0.56],
-    ev_charger: [0.56, 0.35],
-    heat_pump: [nw * 0.39, nd * 0.32],
-    water_tank: [tankR * 0.94, tankR * 0.94],
-    water_pump: [1.45, 0.68],
-    cooling_tower: [nw * 0.34, nd * 0.3],
-    onoff_valve: [0.66, 0.3],
-    valve: [0.66, 0.3],
-    manifold: [nw * 0.41, 0.45],
-    transformer: [1.12, 0.76],
-    oil_transformer: [1.45, 0.96],
-    breaker: [0.62, 0.48],
+    ev_charger: [0.58, 0.38],
+    water_pump: [1.55, 0.72],
+    onoff_valve: [0.72, 0.4],
+    valve: [0.72, 0.4],
+    transformer: [1.22, 0.82],
+    oil_transformer: [1.45, 0.92],
+    breaker: [0.65, 0.52],
     rccb: [1.62, 0.88],
     vcb_breaker: [1.92, 1.68],
-    hv_switchgear: [nw * 0.41, nd * 0.34],
-    string_inverter: [1.45, 0.56],
-    dc_ac_inverter: [1.22, 0.62],
-    inverter_pcs: [1.35, 0.72],
-    building_load: [nw * 0.39, nd * 0.25],
-    grid_source: [0.6, 0.6],
-    heat_exchanger: [nw * 0.32, 0.52],
-    sensor_node: [0.18, 0.18]
+    hv_switchgear: [nw * 0.41, 1.05],
+    string_inverter: [0.86, 0.35],
+    dc_ac_inverter: [0.82, 0.48],
+    building_load: [Math.min(nw * 0.39, 3.45), Math.min(nd * 0.25, 2.2)],
+    grid_source: [0.98, 0.65],
+    smart_meter: [1.08, 0.72],
+    dc_combiner: [0.94, 0.62],
+    sensor_node: [0.22, 0.22]
   }
-  const [hx, hz] = extentsMap[node.type] || [nw * 0.34, nd * 0.27]
+  const [hx, hz] = spec?.ext || extentsMap[node.type] || [Math.min(nw * 0.34, 1.65), Math.min(nd * 0.27, 1.2)]
   const u = (rx - 0.5) * 2
   const v = (ry - 0.5) * 2
   return {
     x: centerPt.x + u * hx,
     z: centerPt.z + v * hz,
-    y: 0.55
+    y: spec?.portY ?? 0.58
   }
 }
 
@@ -371,6 +442,7 @@ const clearGroup = (group) => {
     group.remove(child)
     child.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose()
+      if (obj.userData?.sharedSelPackMat) obj.userData.sharedSelPackMat.dispose()
       if (obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
         mats.forEach((m) => {
@@ -393,7 +465,8 @@ const makeMat = (color, opts = {}) =>
     emissive: opts.emissive ?? 0x000000,
     emissiveIntensity: opts.emissiveIntensity ?? 0,
     transparent: opts.transparent ?? false,
-    opacity: opts.opacity ?? 1
+    opacity: opts.opacity ?? 1,
+    side: opts.side ?? THREE.FrontSide
   })
 
 const addBox = (parent, w, h, d, mat, x = 0, y = 0, z = 0, cast = true, receive = true) => {
@@ -413,6 +486,33 @@ const addCyl = (parent, rt, rb, h, seg, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0
   m.receiveShadow = true
   parent.add(m)
   return m
+}
+
+const addOpenFanStack = (parent, { rTop, rBot, h, seg = 24, wallColor = 0x94a3b8, rimMat, throatMat, guardMat, x = 0, baseY = 0, z = 0 }) => {
+  const wallMat = makeMat(wallColor, { metalness: 0.45, roughness: 0.36, side: THREE.DoubleSide })
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, seg, 1, true), wallMat)
+  wall.position.set(x, baseY + h / 2, z)
+  wall.castShadow = true
+  wall.receiveShadow = true
+  parent.add(wall)
+
+  // 顶部翻边风口环 + 底部内缩暗色底腔隔板（位于旋转扇叶下方，避免闭合圆柱顶盖遮挡风扇）
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(rTop - 0.02, 0.032, 10, seg), rimMat)
+  lip.rotation.x = Math.PI / 2
+  lip.position.set(x, baseY + h - 0.015, z)
+  lip.castShadow = true
+  parent.add(lip)
+
+  addCyl(parent, rBot * 0.92, rBot * 0.92, 0.06, seg, throatMat, x, baseY + h * 0.18, z, 0, 0, 0, false)
+
+  if (guardMat) {
+    addBox(parent, (rTop - 0.04) * 2, 0.02, 0.024, guardMat, x, baseY + h + 0.01, z, false)
+    addBox(parent, 0.024, 0.02, (rTop - 0.04) * 2, guardMat, x, baseY + h + 0.01, z, false)
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(rTop * 0.56, 0.012, 8, seg), guardMat)
+    ring.rotation.x = Math.PI / 2
+    ring.position.set(x, baseY + h + 0.01, z)
+    parent.add(ring)
+  }
 }
 
 const addLouvers = (parent, count, w, h, d, startY, stepY, x, z, mat, axis = 'z') => {
@@ -576,7 +676,7 @@ const addHingedDoor = (g, node, keySuffix, opts) => {
   const targetFrac = isOpen ? 1 : 0
   const curFrac = prevDoorFracs.has(animKey) ? prevDoorFracs.get(animKey) : targetFrac
   pivot.rotation.y = openAngle * curFrac
-  doorAnimItems.push({ key: animKey, pivot, openAngle, curFrac, targetFrac })
+  doorAnimItems.push({ key: animKey, nodeId: node.id, pivot, openAngle, curFrac, targetFrac })
   return pivot
 }
 
@@ -645,6 +745,14 @@ const addBatteryRackUnit = (parent, node, clusterIdx, opts) => {
   const packX = cx - (showManifolds ? 0.02 : 0)
   const slotStep = busSpan / packCount
   const packH = slotStep * 0.76
+  const sharedSelPackMat =
+    parent.userData.sharedSelPackMat ||
+    (parent.userData.sharedSelPackMat = makeMat(0xe0f2fe, {
+      roughness: 0.25,
+      metalness: 0.18,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.35
+    }))
   for (let p = 1; p <= packCount; p++) {
     const py = baseY + bottomReserve + (packCount - p + 0.5) * slotStep
     const isHotPack = alarmFlag && clusterIdx === 1 && p === 2
@@ -653,13 +761,11 @@ const addBatteryRackUnit = (parent, node, clusterIdx, opts) => {
 
     // 托架导轨
     addBox(parent, w - 0.12, 0.016, d - 0.08, railMat, cx, py - packH / 2 - 0.008, cz, false)
-    // Pack 主体托盘
-    const trayMat = isSelectedPack
-      ? makeMat(0xe0f2fe, { roughness: 0.25, metalness: 0.18, emissive: 0x0284c7, emissiveIntensity: 0.35 })
-      : isHotPack
-        ? makeMat(0xfee2e2, { roughness: 0.3, metalness: 0.14, emissive: 0xef4444, emissiveIntensity: 0.32 })
-        : packBodyMat
-    const trayMesh = addBox(parent, innerW, packH, d - 0.12, trayMat, packX, py, cz + 0.02)
+    // Pack 主体托盘（预挂载高亮边线与材质缓存，支持 O(1) 切换选中态而不整场重建）
+    const defaultMat = isHotPack
+      ? makeMat(0xfee2e2, { roughness: 0.3, metalness: 0.14, emissive: 0xef4444, emissiveIntensity: 0.32 })
+      : packBodyMat
+    const trayMesh = addBox(parent, innerW, packH, d - 0.12, isSelectedPack ? sharedSelPackMat : defaultMat, cx - (showManifolds ? 0.02 : 0), py, cz + 0.02)
     trayMesh.userData.packInfo = { nodeId: node.id, clusterIdx, packIdx: p }
 
     // 顶部暗灰液冷板边框 + 前置橙色 MSD + 红黑快插 + 状态灯
@@ -677,14 +783,14 @@ const addBatteryRackUnit = (parent, node, clusterIdx, opts) => {
       addBox(parent, 0.1, 0.016, 0.018, pipeSupply, cx + w / 2 - 0.12, py, cz + d * 0.3, false)
       addBox(parent, 0.07, 0.014, 0.016, pipeReturn, cx + w / 2 - 0.15, py - packH * 0.18, cz + d * 0.3, false)
     }
-    if (isSelectedPack) {
-      const hi = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(innerW + 0.03, packH + 0.03, d - 0.08)),
-        new THREE.LineBasicMaterial({ color: 0x0ea5e9 })
-      )
-      hi.position.set(packX, py, cz + 0.02)
-      parent.add(hi)
-    }
+    const hi = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(innerW + 0.03, packH + 0.03, d - 0.08)),
+      new THREE.LineBasicMaterial({ color: 0x0ea5e9 })
+    )
+    hi.position.set(packX, py, cz + 0.02)
+    hi.visible = isSelectedPack
+    parent.add(hi)
+    packVisualMap.set(packKey, { trayMesh, defaultMat, selMat: sharedSelPackMat, hi })
   }
 }
 
@@ -707,11 +813,11 @@ const setupLightingAndTheme = () => {
   const dirLight = new THREE.DirectionalLight(th.keyColor, th.keyIntensity)
   dirLight.position.set(28, 46, 30)
   dirLight.castShadow = true
-  dirLight.shadow.mapSize.width = 2048
-  dirLight.shadow.mapSize.height = 2048
+  dirLight.shadow.mapSize.width = 1024
+  dirLight.shadow.mapSize.height = 1024
   dirLight.shadow.camera.near = 6
   dirLight.shadow.camera.far = 140
-  dirLight.shadow.bias = -0.0004
+  dirLight.shadow.bias = -0.0005
   dirLight.shadow.normalBias = 0.025
   const d = 44
   dirLight.shadow.camera.left = -d
@@ -719,6 +825,7 @@ const setupLightingAndTheme = () => {
   dirLight.shadow.camera.top = d
   dirLight.shadow.camera.bottom = -d
   lightsGroup.add(dirLight)
+  markShadowsDirty()
 
   const rimLight = new THREE.DirectionalLight(th.rimColor, th.rimIntensity)
   rimLight.position.set(-26, 20, -24)
@@ -787,6 +894,64 @@ const buildTaperedBlade = (bladeMat, rootLen = 2.05) => {
   return grp
 }
 
+const getNodePlinthFootprint = (node) => {
+  const { nw, nd } = getScaledNodeDims(node)
+  const spec = getNormalizedDeviceSpec(node)
+  if (spec?.plinth) return spec.plinth
+
+  const compactPlinthTable = {
+    wind_turbine: [2.65, 2.65],
+    ev_charger: [3.05, 1.95],
+    water_pump: [3.95, 2.05],
+    onoff_valve: [1.95, 1.45],
+    valve: [1.95, 1.45],
+    transformer: [3.65, 2.25],
+    oil_transformer: [3.65, 2.15],
+    breaker: [1.95, 1.65],
+    rccb: [4.05, 2.25],
+    vcb_breaker: [4.35, 3.65],
+    string_inverter: [2.35, 1.45],
+    dc_ac_inverter: [2.2, 1.6],
+    grid_source: [2.95, 2.45],
+    smart_meter: [2.6, 1.9],
+    dc_combiner: [2.4, 1.75],
+    sensor_node: [1.35, 1.35],
+    stacked_battery: [2.7, 1.45],
+    ci_ess_cabinet: [2.8, 1.9],
+    battery_rack: [2.4, 1.85],
+    lfp_cell: [2.5, 1.5],
+    bess_skid: [6.4, 3.15],
+    liquid_bess_container: [9.0, 3.35],
+    ac_bess_container: [8.8, 3.35],
+    bess_rack_container: [8.6, 3.15],
+    hv_switchgear: [8.8, 3.0],
+    building_load: [7.4, 5.2],
+    pv_array: [9.2, 4.8]
+  }
+  const fixedTypes = new Set([
+    'wind_turbine',
+    'ev_charger',
+    'water_pump',
+    'onoff_valve',
+    'valve',
+    'transformer',
+    'oil_transformer',
+    'breaker',
+    'rccb',
+    'vcb_breaker',
+    'string_inverter',
+    'dc_ac_inverter',
+    'grid_source',
+    'smart_meter',
+    'dc_combiner',
+    'sensor_node'
+  ])
+  const cap = compactPlinthTable[node?.type]
+  if (!cap) return [nw * 0.88, nd * 0.84]
+  if (fixedTypes.has(node?.type)) return cap
+  return [Math.min(nw * 0.88, cap[0]), Math.min(nd * 0.84, cap[1])]
+}
+
 const build3DDeviceGroup = (node) => {
   const g = new THREE.Group()
   const th = getTheme()
@@ -799,15 +964,7 @@ const build3DDeviceGroup = (node) => {
 
   // 工业预制混凝土设备基础墩 + 钢制裙边 + 正面低矮状态灯带
   if (!['busbar', 'busbar_v', 'text_label', 'header_banner', 'data_card'].includes(node.type)) {
-    const compactPlinthTable = {
-      stacked_battery: [2.7, 1.45],
-      ci_ess_cabinet: [2.8, 1.9],
-      battery_rack: [2.4, 1.85],
-      lfp_cell: [2.5, 1.5]
-    }
-    const [plinthW, plinthD] = compactPlinthTable[node.type]
-      ? [Math.min(nw * 0.88, compactPlinthTable[node.type][0]), Math.min(nd * 0.84, compactPlinthTable[node.type][1])]
-      : [nw * 0.88, nd * 0.84]
+    const [plinthW, plinthD] = getNodePlinthFootprint(node)
     addBox(
       g,
       plinthW,
@@ -832,38 +989,29 @@ const build3DDeviceGroup = (node) => {
       false,
       true
     )
-    addBox(
-      g,
-      plinthW * 0.62,
-      0.06,
-      0.06,
-      makeMat(props.selectedId === node.id ? 0xfacc15 : accentColor, {
-        emissive: props.selectedId === node.id ? 0xfacc15 : accentColor,
-        emissiveIntensity: 0.85
-      }),
-      0,
-      0.14,
-      plinthD * 0.5 + 0.02,
-      false,
-      false
+    const barMat = makeMat(props.selectedId === node.id ? 0xfacc15 : accentColor, {
+      emissive: props.selectedId === node.id ? 0xfacc15 : accentColor,
+      emissiveIntensity: 0.85
+    })
+    addBox(g, plinthW * 0.62, 0.06, 0.06, barMat, 0, 0.14, plinthD * 0.5 + 0.02, false, false)
+    const selRing = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(plinthW + 0.24, 0.22, plinthD + 0.24)),
+      new THREE.LineBasicMaterial({ color: 0xfacc15 })
     )
-    if (props.selectedId === node.id) {
-      const selRing = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(plinthW + 0.24, 0.22, plinthD + 0.24)),
-        new THREE.LineBasicMaterial({ color: 0xfacc15 })
-      )
-      selRing.position.y = 0.12
-      g.add(selRing)
-    }
+    selRing.position.y = 0.12
+    selRing.visible = props.selectedId === node.id
+    g.add(selRing)
+    deviceSelectionMap.set(node.id, { barMat, accentHex, selRing })
   }
 
   const baseTop = 0.18
 
   // ==================== 1. 智能配电室 (工业预制舱+屋檐+百叶+透视开关柜) ====================
   if (node.type === 'distribution_room') {
-    const bw = nw * 0.78
-    const bh = 2.45
-    const bd = nd * 0.68
+    const spec = getNormalizedDeviceSpec(node)
+    const bw = spec?.w || nw * 0.72
+    const bh = spec?.h || 2.65
+    const bd = spec?.d || nd * 0.64
     const wallMat = makeMat(0xe2e8f0, { metalness: 0.18, roughness: 0.55 })
     const trimMat = makeMat(0x334155, { metalness: 0.45, roughness: 0.42 })
     const roofMat = makeMat(0x475569, { metalness: 0.5, roughness: 0.38 })
@@ -883,20 +1031,20 @@ const build3DDeviceGroup = (node) => {
     addCyl(g, 0.28, 0.34, 0.28, 12, trimMat, -bw * 0.26, baseTop + bh + 0.44, -bd * 0.15)
     addCyl(g, 0.025, 0.04, 0.75, 8, makeMat(0x94a3b8, { metalness: 0.8 }), bw * 0.36, baseTop + bh + 0.7, -bd * 0.3)
 
-    // 两侧散热百叶窗
-    addLouvers(g, 4, 0.08, 0.08, bd * 0.44, baseTop + 1.0, 0.22, -bw / 2 - 0.03, 0, trimMat, 'z')
-    addLouvers(g, 4, 0.08, 0.08, bd * 0.44, baseTop + 1.0, 0.22, bw / 2 + 0.03, 0, trimMat, 'z')
+    // 两侧散热百叶窗（沿 Z 向展开，X 轴向突出）
+    addLouvers(g, 4, bd * 0.44, 0.075, 0.08, baseTop + 1.05, 0.22, -bw / 2 - 0.03, 0, trimMat, 'x')
+    addLouvers(g, 4, bd * 0.44, 0.075, 0.08, baseTop + 1.05, 0.22, bw / 2 + 0.03, 0, trimMat, 'x')
 
     // 正面右侧防盗双开门 + 黄黑安全警示条
-    addBox(g, bw * 0.26, 1.55, 0.08, trimMat, bw * 0.28, baseTop + 0.88, bd / 2 + 0.03)
+    addBox(g, bw * 0.26, 1.68, 0.08, trimMat, bw * 0.28, baseTop + 0.94, bd / 2 + 0.03)
     addBox(g, bw * 0.28, 0.12, 0.1, makeMat(0xf59e0b), bw * 0.28, baseTop + 0.12, bd / 2 + 0.05)
 
     // 正面左侧 3 面 10kV KYN28 高压开关柜（独立突出展示柜体、仪表屏、断路器手柄）
     for (let i = 0; i < 3; i++) {
       const cx = -bw * 0.32 + i * (bw * 0.22)
-      addBox(g, bw * 0.19, 1.5, 0.18, makeMat(0x1e293b, { metalness: 0.5, roughness: 0.35 }), cx, baseTop + 0.92, bd / 2 + 0.09)
-      addBox(g, bw * 0.15, 0.38, 0.06, makeMat(0x0ea5e9, { emissive: 0x0284c7, emissiveIntensity: 0.55 }), cx, baseTop + 1.38, bd / 2 + 0.19)
-      addBox(g, bw * 0.06, 0.08, 0.08, makeMat(statusHex, { emissive: statusHex, emissiveIntensity: 0.85 }), cx, baseTop + 1.02, bd / 2 + 0.19)
+      addBox(g, bw * 0.19, 1.62, 0.18, makeMat(0x1e293b, { metalness: 0.5, roughness: 0.35 }), cx, baseTop + 0.98, bd / 2 + 0.09)
+      addBox(g, bw * 0.15, 0.42, 0.06, makeMat(0x0ea5e9, { emissive: 0x0284c7, emissiveIntensity: 0.55 }), cx, baseTop + 1.48, bd / 2 + 0.19)
+      addBox(g, bw * 0.06, 0.08, 0.08, makeMat(statusHex, { emissive: statusHex, emissiveIntensity: 0.85 }), cx, baseTop + 1.1, bd / 2 + 0.19)
     }
 
     addFloatingLabel(g, node, baseTop + bh + 1.35)
@@ -908,19 +1056,21 @@ const build3DDeviceGroup = (node) => {
     const concreteMat = makeMat(0x64748b, { metalness: 0.1, roughness: 0.85 })
     const aluMat = makeMat(0xe2e8f0, { metalness: 0.78, roughness: 0.26 })
     const cellMat = makeMat(0x0f2d5c, { metalness: 0.58, roughness: 0.14, emissive: 0x0c4a6e, emissiveIntensity: 0.2 })
+    const pvSpan = Math.min(nw * 0.78, 8.2)
+    const rowStep = Math.min(nd * 0.19, 1.05)
 
     for (const row of [-1, 1]) {
-      const rz = row * nd * 0.19
+      const rz = row * rowStep
       // 混凝土配重墩 + 前后H型钢立柱 + 横向檩条
-      for (const sx of [-nw * 0.27, nw * 0.27]) {
+      for (const sx of [-pvSpan * 0.35, pvSpan * 0.35]) {
         addBox(g, 0.32, 0.18, 0.32, concreteMat, sx, baseTop + 0.09, rz)
         addCyl(g, 0.065, 0.075, 0.95, 8, steelMat, sx, baseTop + 0.62, rz - 0.1)
         addCyl(g, 0.055, 0.065, 0.66, 8, steelMat, sx, baseTop + 0.45, rz + 0.25)
       }
-      addBox(g, nw * 0.72, 0.09, 0.09, steelMat, 0, baseTop + 0.85, rz - 0.06)
+      addBox(g, pvSpan * 0.92, 0.09, 0.09, steelMat, 0, baseTop + 0.85, rz - 0.06)
 
-      const pw = nw * 0.78
-      const pd = nd * 0.36
+      const pw = pvSpan
+      const pd = Math.min(nd * 0.36, 1.9)
       const panelGroup = new THREE.Group()
       panelGroup.position.set(0, baseTop + 1.02, rz + 0.04)
       panelGroup.rotation.x = 0.4
@@ -994,132 +1144,126 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, baseTop + 6.1)
   }
 
-  // ==================== 4. 液冷储能舱 (波纹钢集装箱+侧液冷机组+双开舱门+SOC柱) ====================
-  else if (node.type === 'ess_storage') {
-    const cw = nw * 0.8
-    const ch = 2.15
-    const cd = nd * 0.66
-    const shellMat = makeMat(0xe2e8f0, { metalness: 0.35, roughness: 0.42 })
-    const frameMat = makeMat(0x334155, { metalness: 0.55, roughness: 0.35 })
-    const ribMat = makeMat(0xcbd5e1, { metalness: 0.4, roughness: 0.4 })
-
-    // 集装箱主体 + 顶部/底部钢框架角件
-    addBox(g, cw, ch, cd, shellMat, 0, baseTop + ch / 2, 0)
-    addBox(g, cw + 0.08, 0.14, cd + 0.08, frameMat, 0, baseTop + 0.07, 0)
-    addBox(g, cw + 0.08, 0.14, cd + 0.08, frameMat, 0, baseTop + ch + 0.02, 0)
-
-    // 集装箱正面金属瓦楞波纹竖筋
-    for (let k = -4; k <= 3; k++) {
-      addBox(g, 0.09, ch * 0.84, 0.05, ribMat, k * (cw * 0.095), baseTop + ch / 2, cd / 2 + 0.025)
-    }
-
-    // 正面双开舱门线框 + 绿色储能标识条带
-    addBox(g, cw * 0.46, 0.18, 0.06, makeMat(0x10b981, { emissive: 0x059669, emissiveIntensity: 0.35 }), -cw * 0.18, baseTop + ch * 0.78, cd / 2 + 0.04)
-    addBox(g, 0.05, ch * 0.82, 0.06, frameMat, -cw * 0.16, baseTop + ch * 0.46, cd / 2 + 0.05)
-
-    // 右侧集成液冷冷机外挂模组（百叶散热格栅）
-    addBox(g, cw * 0.24, ch * 0.72, 0.22, frameMat, cw * 0.31, baseTop + ch * 0.46, cd / 2 + 0.11)
-    addLouvers(g, 4, cw * 0.2, 0.07, 0.06, baseTop + 0.55, 0.22, cw * 0.31, cd / 2 + 0.24, makeMat(0x64748b), 'z')
-
-    // 顶部双变频液冷散热模块 + 消防泄压排风管
-    for (const sx of [-1, 1]) {
-      addBox(g, cw * 0.26, 0.34, cd * 0.52, makeMat(0x0f766e, { metalness: 0.45 }), sx * cw * 0.22, baseTop + ch + 0.24, 0)
-      addCyl(g, 0.26, 0.28, 0.12, 12, frameMat, sx * cw * 0.22, baseTop + ch + 0.45, 0)
-    }
-
-    // 发光 SOC 电量垂直光柱（槽内嵌装）
-    const socPct = Math.min(100, Math.max(8, Number(node.props?.soc ?? 75))) / 100
-    const socColor = node.props?.chargeMode === 'CHARGE' ? 0x38bdf8 : 0x22c55e
-    addBox(g, 0.36, ch * 0.74, 0.08, makeMat(0x0f172a), cw * 0.14, baseTop + ch * 0.5, cd / 2 + 0.04)
-    addBox(
-      g,
-      0.24,
-      ch * 0.68 * socPct,
-      0.09,
-      makeMat(socColor, { emissive: socColor, emissiveIntensity: 0.9 }),
-      cw * 0.14,
-      baseTop + 0.28 + (ch * 0.68 * socPct) / 2,
-      cd / 2 + 0.06
-    )
-
-    addFloatingLabel(g, node, baseTop + ch + 1.25)
-  }
-
   // ==================== 5. 立式双枪直流充电桩 (防撞柱+工业桩身+触摸屏+双枪头) ====================
   else if (node.type === 'ev_charger') {
-    const whiteShell = makeMat(0xf8fafc, { metalness: 0.25, roughness: 0.28 })
+    const whiteShell = makeMat(0xf8fafc, { metalness: 0.22, roughness: 0.28 })
     const graphiteMat = makeMat(0x1e293b, { metalness: 0.45, roughness: 0.35 })
 
     // 两侧黄黑防护防撞立柱
     for (const side of [-1, 1]) {
-      addCyl(g, 0.1, 0.1, 0.95, 10, makeMat(0xf59e0b, { roughness: 0.35 }), side * 1.15, baseTop + 0.48, 0.45)
+      addCyl(g, 0.085, 0.085, 0.88, 10, makeMat(0xf59e0b, { roughness: 0.35 }), side * 1.05, baseTop + 0.44, 0.42)
     }
 
     // 充电桩主柜体 + 深灰前脸操作面 + 状态顶灯冠
-    addBox(g, 1.18, 2.7, 0.74, whiteShell, 0, baseTop + 1.35, 0)
-    addBox(g, 0.94, 2.2, 0.08, graphiteMat, 0, baseTop + 1.38, 0.39)
-    addBox(g, 1.24, 0.22, 0.8, makeMat(statusHex, { emissive: statusHex, emissiveIntensity: 0.85 }), 0, baseTop + 2.8, 0)
+    addBox(g, 1.12, 2.25, 0.68, whiteShell, 0, baseTop + 1.125, 0)
+    addBox(g, 0.9, 1.88, 0.08, graphiteMat, 0, baseTop + 1.15, 0.36)
+    addBox(g, 1.18, 0.18, 0.74, makeMat(statusHex, { emissive: statusHex, emissiveIntensity: 0.85 }), 0, baseTop + 2.34, 0)
 
-    // 触控屏幕 + 刷卡区 + 急停按钮
-    addBox(g, 0.68, 0.56, 0.06, makeMat(0x0ea5e9, { emissive: 0x0284c7, emissiveIntensity: 0.6 }), 0, baseTop + 1.98, 0.44)
-    addBox(g, 0.36, 0.22, 0.06, makeMat(0x38bdf8, { emissive: 0x0284c7, emissiveIntensity: 0.35 }), -0.15, baseTop + 1.42, 0.44)
-    addCyl(g, 0.07, 0.07, 0.08, 10, makeMat(0xef4444), 0.24, baseTop + 1.42, 0.45, Math.PI / 2, 0, 0)
+    // 触控 HMI 屏幕（实时充电功率示数）+ 刷卡区 + 急停按钮
+    addLabelDecal(
+      g,
+      0.66,
+      0.48,
+      0x0ea5e9,
+      (ctx, cw, ch) => {
+        ctx.fillStyle = '#0b1526'
+        ctx.fillRect(0, 0, cw, ch)
+        ctx.strokeStyle = '#38bdf8'
+        ctx.lineWidth = 4
+        ctx.strokeRect(4, 4, cw - 8, ch - 8)
+        ctx.fillStyle = '#38bdf8'
+        ctx.font = 'bold 34px Consolas, monospace'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(`${node.props?.activePower ?? 180}kW`, cw / 2, ch * 0.42)
+        ctx.fillStyle = '#22c55e'
+        ctx.font = 'bold 20px sans-serif'
+        ctx.fillText(`GUN ${node.props?.activeGuns ?? 2}/${node.props?.totalGuns ?? 2} READY`, cw / 2, ch * 0.76)
+      },
+      0,
+      baseTop + 1.66,
+      0.41
+    )
+    addBox(g, 0.34, 0.2, 0.06, makeMat(0x38bdf8, { emissive: 0x0284c7, emissiveIntensity: 0.35 }), -0.15, baseTop + 1.14, 0.41)
+    addCyl(g, 0.065, 0.065, 0.08, 10, makeMat(0xef4444), 0.22, baseTop + 1.14, 0.42, Math.PI / 2, 0, 0)
 
     // 双侧枪座 + 重载液冷充电线缆 + 拔插枪头
     for (const side of [-1, 1]) {
-      addBox(g, 0.18, 0.38, 0.26, graphiteMat, side * 0.66, baseTop + 1.35, 0.05)
-      addBox(g, 0.14, 0.32, 0.14, makeMat(0x6366f1), side * 0.72, baseTop + 1.56, 0.1)
+      addBox(g, 0.16, 0.34, 0.24, graphiteMat, side * 0.62, baseTop + 1.15, 0.04)
+      addBox(g, 0.13, 0.28, 0.13, makeMat(0x6366f1), side * 0.68, baseTop + 1.34, 0.09)
       const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(side * 0.62, baseTop + 2.05, 0),
-        new THREE.Vector3(side * 1.02, baseTop + 1.15, 0.16),
-        new THREE.Vector3(side * 0.74, baseTop + 1.4, 0.08)
+        new THREE.Vector3(side * 0.58, baseTop + 1.78, 0),
+        new THREE.Vector3(side * 0.94, baseTop + 0.96, 0.15),
+        new THREE.Vector3(side * 0.7, baseTop + 1.2, 0.08)
       ])
       const cable = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 12, 0.055, 8, false),
+        new THREE.TubeGeometry(curve, 12, 0.05, 8, false),
         makeMat(0x1e293b, { roughness: 0.6 })
       )
       cable.castShadow = true
       g.add(cable)
     }
-    addFloatingLabel(g, node, baseTop + 3.65)
+    addFloatingLabel(g, node, baseTop + 3.1)
   }
 
-  // ==================== 6. 空气源热泵机组 (减振底座+百叶翅片+双喇叭口风机罩) ====================
+  // ==================== 6. 空气源热泵机组 (减振底座+百叶翅片+双喇叭口风机罩+侧水路法兰) ====================
   else if (node.type === 'heat_pump') {
-    const hw = nw * 0.82
-    const hh = 2.05
-    const hd = nd * 0.68
-    const frameMat = makeMat(0xe2e8f0, { metalness: 0.38, roughness: 0.38 })
+    const spec = getNormalizedDeviceSpec(node)
+    const hw = spec?.w || 3.6
+    const hh = spec?.h || 2.35
+    const hd = spec?.d || 2.35
+    const frameMat = makeMat(0xe2e8f0, { metalness: 0.34, roughness: 0.38 })
     const darkMat = makeMat(0x334155, { metalness: 0.5, roughness: 0.45 })
     const finMat = makeMat(0x64748b, { metalness: 0.65, roughness: 0.32 })
+    const hotPipe = makeMat(0xe11d48, { metalness: 0.35, roughness: 0.3 })
+    const coldPipe = makeMat(0x0284c7, { metalness: 0.35, roughness: 0.3 })
 
     // 底部槽钢机座与角柱框架
     addBox(g, hw + 0.08, 0.16, hd + 0.08, darkMat, 0, baseTop + 0.08, 0)
     addBox(g, hw, hh * 0.86, hd * 0.88, frameMat, 0, baseTop + hh * 0.48, 0)
 
-    // 正面左右蒸发器铝翅片百叶 + 中央电控箱门
-    addLouvers(g, 6, hw * 0.28, 0.06, 0.08, baseTop + 0.35, 0.22, -hw * 0.29, hd * 0.45, finMat, 'z')
-    addLouvers(g, 6, hw * 0.28, 0.06, 0.08, baseTop + 0.35, 0.22, hw * 0.29, hd * 0.45, finMat, 'z')
-    addBox(g, hw * 0.22, hh * 0.7, 0.1, darkMat, 0, baseTop + hh * 0.46, hd * 0.46)
-    addBox(g, hw * 0.14, 0.22, 0.05, makeMat(0x38bdf8, { emissive: 0x0284c7, emissiveIntensity: 0.5 }), 0, baseTop + hh * 0.62, hd * 0.52)
+    // 正面及两侧蒸发器铝翅片百叶 + 中央电控箱门
+    addLouvers(g, 7, hw * 0.28, 0.055, 0.07, baseTop + 0.36, 0.21, -hw * 0.29, hd * 0.45, finMat, 'z')
+    addLouvers(g, 7, hw * 0.28, 0.055, 0.07, baseTop + 0.36, 0.21, hw * 0.29, hd * 0.45, finMat, 'z')
+    addLouvers(g, 7, hd * 0.66, 0.055, 0.07, baseTop + 0.36, 0.21, -hw * 0.51, 0, finMat, 'x')
+    addBox(g, hw * 0.22, hh * 0.7, 0.1, darkMat, 0, baseTop + hh * 0.48, hd * 0.46)
+    addBox(g, hw * 0.14, 0.22, 0.05, makeMat(0x38bdf8, { emissive: 0x0284c7, emissiveIntensity: 0.55 }), 0, baseTop + hh * 0.64, hd * 0.52)
+
+    // 右侧进/回水保温管道法兰接口
+    addFlangePipe(g, 0.1, 0.32, 0.18, hotPipe, darkMat, hw * 0.5 + 0.12, baseTop + 1.38, 0.18, 0, -Math.PI / 2)
+    addFlangePipe(g, 0.1, 0.32, 0.18, coldPipe, darkMat, hw * 0.5 + 0.12, baseTop + 0.62, 0.18, 0, -Math.PI / 2)
 
     // 顶部声学导流盖板（珊瑚红工业顶框）
     addBox(g, hw + 0.1, 0.18, hd + 0.1, makeMat(0xdc2626, { metalness: 0.35, roughness: 0.35 }), 0, baseTop + hh + 0.06, 0)
 
-    // 对称双顶喇叭口风机筒 + 电机中心毂 + 4片倾角风扇
+    // 对称双顶喇叭口风机筒 + 电机中心毂 + 4片倾角风扇 + 防护网
+    const fanR = Math.min(hw * 0.2, hd * 0.36)
     for (const side of [-1, 1]) {
-      const fx = side * (hw * 0.24)
-      addCyl(g, 0.72, 0.64, 0.36, 18, darkMat, fx, baseTop + hh + 0.32, 0)
-      addCyl(g, 0.64, 0.64, 0.14, 16, makeMat(0x0f172a), fx, baseTop + hh + 0.34, 0)
+      const fx = side * (hw * 0.25)
+      const fanBaseY = baseTop + hh + 0.14
+      const fanStackH = 0.38
+      addOpenFanStack(g, {
+        rTop: fanR,
+        rBot: fanR * 0.9,
+        h: fanStackH,
+        seg: 20,
+        wallColor: 0x334155,
+        rimMat: darkMat,
+        throatMat: makeMat(0x0f172a),
+        guardMat: makeMat(0x94a3b8),
+        x: fx,
+        baseY: fanBaseY,
+        z: 0
+      })
 
       const blades = new THREE.Group()
       blades.name = `spin_hp_${sanitizeId(node.id)}_${side > 0 ? 'r' : 'l'}`
-      blades.position.set(fx, baseTop + hh + 0.44, 0)
-      addCyl(blades, 0.16, 0.16, 0.14, 12, makeMat(0xe2e8f0, { metalness: 0.6 }), 0, 0, 0)
+      blades.position.set(fx, fanBaseY + fanStackH * 0.66, 0)
+      addCyl(blades, fanR * 0.22, fanR * 0.22, 0.14, 12, makeMat(0xe2e8f0, { metalness: 0.6 }), 0, 0, 0)
       for (let b = 0; b < 4; b++) {
         const bp = new THREE.Group()
         bp.rotation.y = (b * Math.PI) / 2
-        const blade = addBox(bp, 0.54, 0.04, 0.18, makeMat(0xf8fafc, { metalness: 0.3 }), 0.3, 0, 0)
+        const blade = addBox(bp, fanR * 0.68, 0.04, 0.18, makeMat(0xf8fafc, { metalness: 0.3 }), fanR * 0.42, 0, 0)
         blade.rotation.x = 0.35
         blades.add(bp)
       }
@@ -1130,7 +1274,7 @@ const build3DDeviceGroup = (node) => {
           axis: 'y',
           speed: 5.5,
           svgKind: 'fan_blades',
-          radius: 0.58,
+          radius: fanR * 0.82,
           bladeColor: '#e2e8f0',
           hubColor: '#94a3b8'
         })
@@ -1139,23 +1283,24 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, baseTop + hh + 1.25)
   }
 
-  // ==================== 7. 蓄能水箱 (不锈钢外包护壳+加强箍+爬梯+液位计视镜+法兰管口) ====================
+  // ==================== 7. 蓄能水箱 (不锈钢外包护壳+加强箍+爬梯+液位计视镜+两侧法兰管口) ====================
   else if (node.type === 'water_tank') {
-    const radius = Math.min(nw, nd) * 0.34
-    const tankH = 3.15
+    const spec = getNormalizedDeviceSpec(node)
+    const radius = spec?.r || 1.45
+    const tankH = spec?.h || 3.25
     const lvl = Math.min(100, Math.max(10, Number(node.props?.level ?? 80))) / 100
     const cladMat = makeMat(0xdbe2ea, { metalness: 0.62, roughness: 0.28 })
     const steelMat = makeMat(0x475569, { metalness: 0.65, roughness: 0.35 })
 
     // 圆形混凝土垫层 + 罐体主身
     addCyl(g, radius * 1.12, radius * 1.18, 0.2, 20, makeMat(0x94a3b8, { roughness: 0.85 }), 0, baseTop + 0.1, 0)
-    addCyl(g, radius, radius, tankH, 22, cladMat, 0, baseTop + 0.2 + tankH / 2, 0)
+    addCyl(g, radius, radius, tankH, 24, cladMat, 0, baseTop + 0.2 + tankH / 2, 0)
 
     // 3 道不锈钢加强环带 + 锥形人孔顶盖与呼吸阀
     for (const ry of [0.25, 0.55, 0.85]) {
-      addCyl(g, radius * 1.03, radius * 1.03, 0.08, 22, steelMat, 0, baseTop + 0.2 + tankH * ry, 0)
+      addCyl(g, radius * 1.03, radius * 1.03, 0.08, 24, steelMat, 0, baseTop + 0.2 + tankH * ry, 0)
     }
-    addCyl(g, radius * 0.35, radius * 1.04, 0.32, 20, cladMat, 0, baseTop + 0.36 + tankH, 0)
+    addCyl(g, radius * 0.35, radius * 1.04, 0.32, 22, cladMat, 0, baseTop + 0.36 + tankH, 0)
     addCyl(g, 0.22, 0.22, 0.24, 12, steelMat, 0.28, baseTop + tankH + 0.56, 0)
 
     // 正面外置高对比液位观察视镜 + 动态液位柱
@@ -1179,9 +1324,10 @@ const build3DDeviceGroup = (node) => {
       addBox(g, 0.04, 0.04, 0.3, steelMat, -radius - 0.12, baseTop + 0.5 + s * 0.42, 0)
     }
 
-    // 底部与上部进出水管法兰短节（外侧朝向 +X）
-    addFlangePipe(g, 0.14, 0.45, 0.24, steelMat, steelMat, radius + 0.2, baseTop + 0.7, 0, 0, -Math.PI / 2)
-    addFlangePipe(g, 0.14, 0.45, 0.24, steelMat, steelMat, radius + 0.2, baseTop + tankH - 0.3, 0, 0, -Math.PI / 2)
+    // 左右进出水管法兰短节
+    addFlangePipe(g, 0.13, 0.4, 0.22, steelMat, steelMat, radius + 0.18, baseTop + 0.75, 0, 0, -Math.PI / 2)
+    addFlangePipe(g, 0.13, 0.4, 0.22, steelMat, steelMat, radius + 0.18, baseTop + tankH - 0.35, 0, 0, -Math.PI / 2)
+    addFlangePipe(g, 0.13, 0.4, 0.22, steelMat, steelMat, -radius - 0.18, baseTop + 0.75, 0, 0, Math.PI / 2)
 
     addFloatingLabel(g, node, baseTop + tankH + 1.2)
   }
@@ -1256,35 +1402,138 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, baseTop + 2.65)
   }
 
-  // ==================== 9. 闭式冷却塔 (玻璃钢箱体+百叶进风口+FRP收水风筒+轴流风机) ====================
+  // ==================== 9. 闭式冷却塔 (复合流结构：可见蓄水底盆+百叶进风室+镀铝锌盘管箱+蛇形铜盘管视窗+检修门+爬梯+喷淋泵+喇叭风筒) ====================
   else if (node.type === 'cooling_tower') {
-    const cw = nw * 0.72
-    const cd = nd * 0.64
-    const frpMat = makeMat(0xe2e8f0, { metalness: 0.2, roughness: 0.35 })
-    const accentMat = makeMat(0x0891b2, { metalness: 0.35, roughness: 0.35 })
-    const darkMat = makeMat(0x334155, { metalness: 0.5 })
+    const spec = getNormalizedDeviceSpec(node)
+    const cw = spec?.w || 3.15
+    const cd = spec?.d || 2.65
+    const bodyH = spec?.h || 2.58
+    const cx = -0.18
+    const galvMat = makeMat(0xdce4ee, { metalness: 0.28, roughness: 0.34 })
+    const seamMat = makeMat(0x94a3b8, { metalness: 0.45, roughness: 0.38 })
+    const basinMat = makeMat(0x64748b, { metalness: 0.55, roughness: 0.32 })
+    const waterMat = makeMat(0x06b6d4, { metalness: 0.12, roughness: 0.14, transparent: true, opacity: 0.82 })
+    const accentMat = makeMat(0x0284c7, { metalness: 0.38, roughness: 0.3 })
+    const darkMat = makeMat(0x1e293b, { metalness: 0.5, roughness: 0.42 })
+    const copperMat = makeMat(0xd97706, { metalness: 0.78, roughness: 0.22 })
+    const hotCollar = makeMat(0xef4444, { metalness: 0.3, roughness: 0.32 })
+    const coldCollar = makeMat(0x0ea5e9, { metalness: 0.3, roughness: 0.32 })
+    const ladderMat = makeMat(0x475569, { metalness: 0.72, roughness: 0.28 })
 
-    // 集水底盆 + 塔体主体 + 蓝色腰线
-    addBox(g, cw + 0.14, 0.38, cd + 0.14, darkMat, 0, baseTop + 0.19, 0)
-    addBox(g, cw, 2.05, cd, frpMat, 0, baseTop + 1.38, 0)
-    addBox(g, cw + 0.05, 0.2, cd + 0.05, accentMat, 0, baseTop + 2.32, 0)
+    // 1. 不锈钢深集水底盆（含右侧外延泵位甲板、盆顶开放水池水面与正面玻璃液位视镜）
+    const basinH = 0.4
+    addBox(g, cw + 0.74, basinH, cd + 0.16, basinMat, cx + 0.28, baseTop + basinH / 2, 0)
+    const tankBase = baseTop + basinH
+    addBox(g, cw - 0.14, 0.05, cd - 0.14, waterMat, cx, tankBase + 0.02, 0, false)
+    addBox(g, 0.09, 0.24, 0.04, darkMat, cx + cw * 0.16, baseTop + 0.22, cd / 2 + 0.09, false)
+    addBox(g, 0.045, 0.16, 0.05, waterMat, cx + cw * 0.16, baseTop + 0.2, cd / 2 + 0.105, false)
 
-    // 下部两侧进风百叶窗 + 外置立式循环水立管
-    addLouvers(g, 4, cw * 0.72, 0.07, 0.08, baseTop + 0.52, 0.2, 0, cd / 2 + 0.04, darkMat, 'z')
-    addFlangePipe(g, 0.12, 1.8, 0.2, accentMat, darkMat, cw / 2 + 0.18, baseTop + 1.2, 0)
+    // 2. 下部开放式湿空进风喷淋室（内缩深腔+四周防溅百叶+四角重型立柱）
+    const louverZoneH = 0.72
+    addBox(g, cw - 0.32, louverZoneH, cd - 0.32, darkMat, cx, tankBase + louverZoneH / 2, 0)
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        addBox(g, 0.14, louverZoneH, 0.14, basinMat, cx + sx * (cw / 2 - 0.05), tankBase + louverZoneH / 2, sz * (cd / 2 - 0.05))
+      }
+    }
+    addLouvers(g, 5, cw * 0.76, 0.045, 0.06, tankBase + 0.16, 0.125, cx, cd / 2 - 0.04, seamMat, 'z')
+    addLouvers(g, 5, cw * 0.76, 0.045, 0.06, tankBase + 0.16, 0.125, cx, -cd / 2 + 0.04, seamMat, 'z')
+    addLouvers(g, 5, cd * 0.74, 0.045, 0.06, tankBase + 0.16, 0.125, cx - cw / 2 + 0.04, 0, seamMat, 'x')
 
-    // 顶部玻璃钢风筒 + 4叶风机
-    addCyl(g, 0.84, 1.02, 0.48, 18, frpMat, 0, baseTop + 2.66, 0)
-    addCyl(g, 0.76, 0.76, 0.15, 16, darkMat, 0, baseTop + 2.68, 0)
+    // 3. 上部镀铝锌模块化闭式盘管箱体 + 中腰连接法兰 + 顶部蓝色收水檐梁
+    const upperStart = tankBase + louverZoneH
+    const upperH = bodyH - louverZoneH
+    addBox(g, cw, upperH, cd, galvMat, cx, upperStart + upperH / 2, 0)
+    addBox(g, cw + 0.08, 0.09, cd + 0.08, seamMat, cx, upperStart, 0)
+    addBox(g, cw + 0.08, 0.15, cd + 0.08, accentMat, cx, tankBase + bodyH - 0.05, 0)
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        addBox(g, 0.1, upperH, 0.1, seamMat, cx + sx * (cw / 2 - 0.01), upperStart + upperH / 2, sz * (cd / 2 - 0.01), false)
+      }
+    }
+
+    // 4. 正面左侧上部：蛇形紫铜闭式换热盘管透视窗（窗框四周独立边框+深腔衬底+外凸紫铜蛇管，零 Z-fighting）
+    const winW = cw * 0.36
+    const winH = upperH * 0.58
+    const winX = cx - cw * 0.19
+    const winY = upperStart + upperH * 0.52
+    addBox(g, winW, winH, 0.024, darkMat, winX, winY, cd / 2 + 0.016, false)
+    // 上/下/左/右不锈钢凸出视窗框
+    addBox(g, winW + 0.08, 0.05, 0.09, seamMat, winX, winY + winH / 2 + 0.02, cd / 2 + 0.05)
+    addBox(g, winW + 0.08, 0.05, 0.09, seamMat, winX, winY - winH / 2 - 0.02, cd / 2 + 0.05)
+    addBox(g, 0.05, winH, 0.09, seamMat, winX - winW / 2 - 0.015, winY, cd / 2 + 0.05)
+    addBox(g, 0.05, winH, 0.09, seamMat, winX + winW / 2 + 0.015, winY, cd / 2 + 0.05)
+    // 6 排水平紫铜换热盘管 + 左右蛇形U型连接弯头
+    for (let r = 0; r < 6; r++) {
+      const py = winY - winH * 0.36 + r * (winH * 0.72 / 5)
+      addCyl(g, 0.028, 0.028, winW - 0.12, 10, copperMat, winX, py, cd / 2 + 0.062, 0, 0, Math.PI / 2, false)
+      if (r < 5) {
+        const bendSide = r % 2 === 0 ? 1 : -1
+        addCyl(g, 0.026, 0.026, winH * 0.72 / 5, 8, copperMat, winX + bendSide * (winW / 2 - 0.07), py + winH * 0.072, cd / 2 + 0.062, 0, 0, 0, false)
+      }
+    }
+
+    // 5. 正面右侧上部：带 EPDM 密封边框与不锈钢锁扣的检修门 + 左侧外挂安全爬梯
+    const doorW = cw * 0.28
+    const doorH = upperH * 0.62
+    const doorX = cx + cw * 0.21
+    addBox(g, doorW, doorH, 0.024, darkMat, doorX, winY, cd / 2 + 0.015)
+    addBox(g, doorW - 0.07, doorH - 0.07, 0.024, seamMat, doorX, winY, cd / 2 + 0.032)
+    addBox(g, 0.04, 0.16, 0.035, darkMat, doorX - doorW * 0.32, winY, cd / 2 + 0.056, false)
+
+    const ladX = cx - cw / 2 + 0.16
+    addCyl(g, 0.022, 0.022, bodyH + 0.38, 8, ladderMat, ladX - 0.09, tankBase + bodyH / 2 + 0.18, cd / 2 + 0.09)
+    addCyl(g, 0.022, 0.022, bodyH + 0.38, 8, ladderMat, ladX + 0.09, tankBase + bodyH / 2 + 0.18, cd / 2 + 0.09)
+    for (let r = 0; r < 8; r++) {
+      addCyl(g, 0.015, 0.015, 0.18, 8, ladderMat, ladX, tankBase + 0.2 + r * 0.32, cd / 2 + 0.09, 0, 0, Math.PI / 2, false)
+    }
+
+    // 6. 右侧外置立式喷淋水泵 + 无缝对接喷淋回水立管与顶弯头 + 左侧内循环盘管红/蓝双法兰
+    const pumpX = cx + cw / 2 + 0.32
+    const headerY = tankBase + bodyH - 0.24
+    addCyl(g, 0.17, 0.19, 0.34, 14, accentMat, pumpX, tankBase + 0.18, 0.12)
+    addCyl(g, 0.135, 0.135, 0.28, 12, darkMat, pumpX, tankBase + 0.49, 0.12)
+    const riserBot = tankBase + 0.62
+    const riserLen = headerY - riserBot
+    addFlangePipe(g, 0.072, riserLen, 0.125, accentMat, darkMat, pumpX, riserBot + riserLen / 2, 0.12)
+    addCyl(g, 0.088, 0.088, 0.14, 12, darkMat, pumpX, headerY, 0.12, 0, 0, Math.PI / 2)
+    const elbowW = pumpX - (cx + cw / 2 - 0.04)
+    addFlangePipe(g, 0.072, elbowW, 0.125, accentMat, darkMat, cx + cw / 2 - 0.04 + elbowW / 2, headerY, 0.12, 0, Math.PI / 2)
+    // 内循环高温进（红）与冷却回（蓝）盘管法兰
+    addFlangePipe(g, 0.095, 0.36, 0.16, hotCollar, seamMat, cx - cw / 2 - 0.16, upperStart + upperH * 0.72, 0.16, 0, Math.PI / 2)
+    addFlangePipe(g, 0.095, 0.36, 0.16, coldCollar, seamMat, cx - cw / 2 - 0.16, upperStart + upperH * 0.28, 0.16, 0, Math.PI / 2)
+
+    // 7. 顶部宽口径上下贯通玻璃钢喇叭风筒 + 防异物防护丝网 + 5叶外露高速轴流风机
+    const stackRTop = Math.min(cw, cd) * 0.4
+    const stackRBot = Math.min(cw, cd) * 0.34
+    const stackH = 0.62
+    const stackBaseY = tankBase + bodyH
+    const stackY = stackBaseY + stackH / 2
+    addOpenFanStack(g, {
+      rTop: stackRTop,
+      rBot: stackRBot,
+      h: stackH,
+      seg: 26,
+      wallColor: 0x94a3b8,
+      rimMat: seamMat,
+      throatMat: darkMat,
+      guardMat: ladderMat,
+      x: cx,
+      baseY: stackBaseY,
+      z: 0
+    })
+
     const fan = new THREE.Group()
     fan.name = `spin_ct_${sanitizeId(node.id)}`
-    fan.position.y = baseTop + 2.86
-    addCyl(fan, 0.18, 0.18, 0.14, 12, darkMat, 0, 0, 0)
-    for (let b = 0; b < 4; b++) {
+    fan.position.set(cx, stackBaseY + stackH * 0.66, 0)
+    addCyl(fan, 0.22, 0.22, 0.16, 14, darkMat, 0, 0, 0)
+    addCyl(fan, 0.14, 0.14, 0.04, 14, makeMat(0xe2e8f0, { metalness: 0.7 }), 0, 0.09, 0)
+    const bladeLen = stackRTop * 0.64
+    for (let b = 0; b < 5; b++) {
       const bp = new THREE.Group()
-      bp.rotation.y = (b * Math.PI) / 2
-      const blade = addBox(bp, 0.62, 0.04, 0.2, makeMat(0x38bdf8, { metalness: 0.35 }), 0.34, 0, 0)
-      blade.rotation.x = 0.35
+      bp.rotation.y = (b * Math.PI * 2) / 5
+      const blade = addBox(bp, bladeLen, 0.045, 0.22, makeMat(0x38bdf8, { metalness: 0.25, roughness: 0.3 }), bladeLen * 0.56, 0, 0)
+      blade.rotation.x = 0.36
       fan.add(bp)
     }
     g.add(fan)
@@ -1294,12 +1543,12 @@ const build3DDeviceGroup = (node) => {
         axis: 'y',
         speed: 4.8,
         svgKind: 'fan_blades',
-        radius: 0.66,
+        radius: stackRTop * 0.78,
         bladeColor: '#38bdf8',
         hubColor: '#334155'
       })
     }
-    addFloatingLabel(g, node, baseTop + 3.65)
+    addFloatingLabel(g, node, stackY + 0.65)
   }
 
   // ==================== 10. 开关阀 / 电动调节阀 (双法兰阀体+阀盖+电动执行器+手轮) ====================
@@ -1321,26 +1570,34 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, baseTop + 2.6)
   }
 
-  // ==================== 11. 分/集水器 (卧式钢制集管+鞍形支座+压力温度表+3支路法兰) ====================
+  // ==================== 11. 分/集水器 (卧式钢制集管+封头法兰+鞍形支座+压力温度表+3支路法兰) ====================
   else if (node.type === 'manifold') {
+    const spec = getNormalizedDeviceSpec(node)
+    const mw = spec?.w || 4.8
     const steelMat = makeMat(0x64748b, { metalness: 0.68, roughness: 0.28 })
-    const bandMat = makeMat(accentColor, { emissive: accentColor, emissiveIntensity: 0.3 })
+    const bandMat = makeMat(accentColor, { emissive: accentColor, emissiveIntensity: 0.26 })
     const darkMat = makeMat(0x334155, { metalness: 0.5 })
 
-    // 两侧鞍式支撑架
-    for (const sx of [-nw * 0.32, nw * 0.32]) {
-      addBox(g, 0.24, 0.58, 0.84, darkMat, sx, baseTop + 0.29, 0)
+    // 鞍式支撑架（宽集管自动 3 支座，常规 2 支座）
+    const saddleXs = mw > 4.8 ? [-mw * 0.34, 0, mw * 0.34] : [-mw * 0.3, mw * 0.3]
+    for (const sx of saddleXs) {
+      addBox(g, 0.24, 0.56, 0.84, darkMat, sx, baseTop + 0.28, 0)
     }
 
-    // 主筒体 + 保温色带 + 封头
-    addCyl(g, 0.48, 0.48, nw * 0.86, 18, steelMat, 0, baseTop + 0.92, 0, 0, 0, Math.PI / 2)
-    addCyl(g, 0.5, 0.5, nw * 0.66, 18, bandMat, 0, baseTop + 0.92, 0, 0, 0, Math.PI / 2)
-    for (const rx of [-0.3, 0, 0.3]) {
-      addFlangePipe(g, 0.14, 0.52, 0.24, steelMat, darkMat, rx * nw, baseTop + 1.56, 0)
+    // 主筒体 + 保温色带 + 左右封头盲板法兰
+    addCyl(g, 0.44, 0.44, mw, 20, steelMat, 0, baseTop + 0.9, 0, 0, 0, Math.PI / 2)
+    addCyl(g, 0.46, 0.46, mw * 0.78, 20, bandMat, 0, baseTop + 0.9, 0, 0, 0, Math.PI / 2)
+    for (const side of [-1, 1]) {
+      addCyl(g, 0.52, 0.52, 0.1, 20, darkMat, side * (mw / 2 + 0.04), baseTop + 0.9, 0, 0, 0, Math.PI / 2)
     }
-    // 压力表表盘
-    addCyl(g, 0.14, 0.14, 0.08, 12, makeMat(0xf8fafc), -nw * 0.15, baseTop + 1.55, 0.28, Math.PI / 2, 0, 0)
-    addFloatingLabel(g, node, baseTop + 2.25)
+    // 与 top-1/2/3 对齐的 3 支路法兰接管
+    for (const rx of [-0.288, 0, 0.288]) {
+      addFlangePipe(g, 0.13, 0.48, 0.22, steelMat, darkMat, rx * mw, baseTop + 1.5, 0)
+    }
+    // 压力表与温度表表盘
+    addCyl(g, 0.14, 0.14, 0.08, 12, makeMat(0xf8fafc), -mw * 0.15, baseTop + 1.48, 0.28, Math.PI / 2, 0, 0)
+    addCyl(g, 0.12, 0.12, 0.08, 12, makeMat(0xfef08a), mw * 0.15, baseTop + 1.48, 0.28, Math.PI / 2, 0, 0)
+    addFloatingLabel(g, node, baseTop + 2.2)
   }
 
   // ==================== 12. 主变压器 (型钢底架+散热翅片油箱+顶置储油柜+三相裙边瓷瓶) ====================
@@ -1376,16 +1633,19 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, baseTop + 3.15)
   }
 
-  // ==================== 13. 断路器开关柜 ====================
+  // ==================== 13. 断路器开关柜 (珍珠白工业外壳+分合指示+顶套管) ====================
   else if (node.type === 'breaker') {
     const bColor = isRunning ? 0xef4444 : 0x22c55e
-    const cabMat = makeMat(0x334155, { metalness: 0.5, roughness: 0.35 })
-    const steelMat = makeMat(0x94a3b8, { metalness: 0.65 })
-    addBox(g, 1.3, 1.55, 1.05, cabMat, 0, baseTop + 0.78, 0)
-    addBox(g, 1.0, 0.42, 0.08, makeMat(bColor, { emissive: bColor, emissiveIntensity: 0.8 }), 0, baseTop + 1.12, 0.55)
-    addBox(g, 0.4, 0.12, 0.14, steelMat, 0, baseTop + 0.65, 0.56)
-    for (const sx of [-0.36, 0.36]) {
-      addCyl(g, 0.08, 0.1, 0.38, 10, makeMat(0xb91c1c), sx, baseTop + 1.72, 0)
+    const cabMat = makeMat(0xe2e8f0, { metalness: 0.24, roughness: 0.36 })
+    const frameMat = makeMat(0x334155, { metalness: 0.5, roughness: 0.38 })
+    const steelMat = makeMat(0x94a3b8, { metalness: 0.68 })
+    addBox(g, 1.38, 0.12, 1.12, frameMat, 0, baseTop + 0.06, 0)
+    addBox(g, 1.32, 1.48, 1.06, cabMat, 0, baseTop + 0.86, 0)
+    addBox(g, 1.08, 1.24, 0.04, makeMat(0xf8fafc, { roughness: 0.3 }), 0, baseTop + 0.86, 0.53)
+    addBox(g, 0.92, 0.38, 0.07, makeMat(bColor, { emissive: bColor, emissiveIntensity: 0.8 }), 0, baseTop + 1.18, 0.56)
+    addBox(g, 0.42, 0.12, 0.14, steelMat, 0, baseTop + 0.64, 0.57)
+    for (const sx of [-0.36, 0, 0.36]) {
+      addCyl(g, 0.075, 0.095, 0.38, 10, makeMat(0x991b1b), sx, baseTop + 1.78, 0)
     }
     addFloatingLabel(g, node, baseTop + 2.3)
   }
@@ -1845,35 +2105,171 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, 1.65)
   }
 
-  // ==================== 15. 园区办公与产线建筑群 (幕墙玻璃写字楼 + 锯齿屋面厂房) ====================
+  // ==================== 15. 园区智慧办公大楼与洁净研发厂房群 (现代玻璃幕墙塔楼 + 悬挑门厅 + 空中连廊 + 真锯齿天窗厂房) ====================
   else if (node.type === 'building_load') {
-    const facadeMat = makeMat(0xe2e8f0, { metalness: 0.16, roughness: 0.55 })
-    const mullionMat = makeMat(0x334155, { metalness: 0.45, roughness: 0.4 })
-    const glassMat = makeMat(0x0ea5e9, { metalness: 0.75, roughness: 0.12, emissive: 0x0369a1, emissiveIntensity: th.isDark ? 0.65 : 0.2 })
+    const spec = getNormalizedDeviceSpec(node)
+    const bSpan = spec?.w || 6.1
+    const bDepth = spec?.d || 4.1
+    const stoneMat = makeMat(0x475569, { metalness: 0.2, roughness: 0.72 })
+    const facadeMat = makeMat(0xf1f5f9, { metalness: 0.14, roughness: 0.36 })
+    const wingMat = makeMat(0xe2e8f0, { metalness: 0.22, roughness: 0.42 })
+    const mullionMat = makeMat(0x1e293b, { metalness: 0.48, roughness: 0.38 })
+    const roofDeckMat = makeMat(0x64748b, { metalness: 0.25, roughness: 0.65 })
+    const glassMat = makeMat(0x0284c7, {
+      metalness: 0.72,
+      roughness: 0.12,
+      emissive: 0x0369a1,
+      emissiveIntensity: th.isDark ? 0.58 : 0.2
+    })
+    const lobbyGlassMat = makeMat(0x38bdf8, {
+      metalness: 0.55,
+      roughness: 0.14,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: isRunning ? 0.42 : 0.12
+    })
+    const warmWindowMat = makeMat(0xfef3c7, {
+      metalness: 0.2,
+      roughness: 0.25,
+      emissive: 0xfde047,
+      emissiveIntensity: isRunning ? 0.42 : 0.05
+    })
+    const greenMat = makeMat(0x16a34a, { metalness: 0.05, roughness: 0.85 })
+    const pvMat = makeMat(0x0f2d5c, { metalness: 0.58, roughness: 0.14 })
 
-    // 研发办公主楼
-    const w1 = nw * 0.45
-    const h1 = 3.6
-    const d1 = nd * 0.56
-    const cx1 = -nw * 0.18
-    addBox(g, w1, h1, d1, facadeMat, cx1, baseTop + h1 / 2, 0)
-    addBox(g, w1 + 0.12, 0.18, d1 + 0.12, mullionMat, cx1, baseTop + h1 + 0.09, 0)
-    for (let fl = 0; fl < 3; fl++) {
-      const wy = baseTop + 0.9 + fl * 0.96
-      addBox(g, w1 + 0.04, 0.48, d1 + 0.04, glassMat, cx1, wy, 0)
-      addBox(g, w1 + 0.08, 0.07, d1 + 0.08, mullionMat, cx1, wy + 0.28, 0)
+    // 1. 园区建筑石材台基、大门入口台阶与两侧绿化花坛
+    addBox(g, bSpan * 0.96, 0.14, bDepth * 0.9, stoneMat, 0, baseTop + 0.07, 0)
+    const podiumTop = baseTop + 0.14
+
+    // 2. 1# 现代化四层玻璃幕墙研发办公主楼（白色外框柱+连续玻璃幕墙+金属竖梃+层间铝板腰线）
+    const w1 = bSpan * 0.45
+    const h1 = 3.85
+    const d1 = bDepth * 0.62
+    const x1 = -bSpan * 0.21
+
+    // 绿化花池与主楼入口踏步
+    addBox(g, w1 * 0.64, 0.08, 0.42, facadeMat, x1, podiumTop + 0.04, d1 / 2 + 0.2)
+    for (const side of [-1, 1]) {
+      addBox(g, 0.68, 0.12, 0.28, stoneMat, x1 + side * (w1 * 0.36), podiumTop + 0.06, d1 / 2 + 0.22)
+      addBox(g, 0.58, 0.14, 0.2, greenMat, x1 + side * (w1 * 0.36), podiumTop + 0.15, d1 / 2 + 0.22)
     }
 
-    // 邻接工业生产车间（含玻璃天窗与卷帘大门）
-    const w2 = nw * 0.38
-    const h2 = 2.2
-    const d2 = nd * 0.5
-    const cx2 = nw * 0.24
-    addBox(g, w2, h2, d2, makeMat(0xcbd5e1, { metalness: 0.25, roughness: 0.5 }), cx2, baseTop + h2 / 2, 0.06)
-    addBox(g, w2 * 0.66, 0.3, d2 * 0.42, glassMat, cx2, baseTop + h2 + 0.15, 0.06)
-    addBox(g, w2 * 0.48, 1.15, 0.08, mullionMat, cx2, baseTop + 0.65, 0.06 + d2 / 2 + 0.03)
+    // 主楼内缩连续深蓝低辐射玻璃幕墙核体
+    addBox(g, w1 - 0.12, h1 - 0.1, d1 - 0.12, glassMat, x1, podiumTop + h1 / 2, 0)
+    // 四个转角白色实体结构柱（包裹幕墙角部，彻底避免“色带乱贴”）
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        addBox(g, 0.26, h1, 0.26, facadeMat, x1 + sx * (w1 / 2 - 0.11), podiumTop + h1 / 2, sz * (d1 / 2 - 0.11))
+      }
+    }
+    // 首层挑高基座与 2~4 层白色铝板层间水平腰线、顶部女儿墙压顶
+    addBox(g, w1 - 0.02, 0.26, d1 - 0.02, facadeMat, x1, podiumTop + 0.13, 0)
+    for (const ly of [0.96, 1.88, 2.8, 3.74]) {
+      addBox(g, w1 - 0.02, ly === 3.74 ? 0.24 : 0.2, d1 - 0.02, facadeMat, x1, podiumTop + ly, 0)
+      addBox(g, w1 - 0.06, 0.05, d1 - 0.06, mullionMat, x1, podiumTop + ly - 0.11, 0, false)
+    }
+    // 前后与左右立面精细金属幕墙竖梃网格
+    for (const mf of [-0.3, -0.1, 0.1, 0.3]) {
+      for (const zSide of [-1, 1]) {
+        addBox(g, 0.045, h1 - 0.24, 0.05, mullionMat, x1 + mf * w1, podiumTop + h1 / 2, zSide * (d1 / 2 - 0.045), false)
+      }
+    }
+    for (const ms of [-0.22, 0.22]) {
+      for (const xSide of [-1, 1]) {
+        addBox(g, 0.05, h1 - 0.24, 0.045, mullionMat, x1 + xSide * (w1 / 2 - 0.045), podiumTop + h1 / 2, ms * d1, false)
+      }
+    }
+    // 错落有致的暖光照明办公窗格点缀（体现真实在营办公楼层次）
+    for (const [wxOff, wyOff] of [
+      [-0.2, 2.34],
+      [0.2, 1.42],
+      [0.0, 3.26],
+      [-0.2, 1.42]
+    ]) {
+      addBox(g, w1 * 0.16, 0.48, 0.03, warmWindowMat, x1 + wxOff * w1, podiumTop + wyOff, d1 / 2 - 0.052, false)
+    }
 
-    addFloatingLabel(g, node, baseTop + h1 + 0.95)
+    // 首层大堂透明玻璃门厅 + 悬挑入口白色铝塑雨棚 + 钢拉杆 + 建筑门头招牌
+    addBox(g, w1 * 0.44, 0.78, 0.08, lobbyGlassMat, x1, podiumTop + 0.48, d1 / 2 - 0.03, false)
+    addBox(g, 0.04, 0.78, 0.1, mullionMat, x1, podiumTop + 0.48, d1 / 2 - 0.02, false)
+    const canopyZ = d1 / 2 + 0.24
+    addBox(g, w1 * 0.64, 0.09, 0.5, facadeMat, x1, podiumTop + 0.94, canopyZ)
+    addBox(g, w1 * 0.66, 0.035, 0.52, mullionMat, x1, podiumTop + 0.99, canopyZ, false)
+    for (const rx of [-0.24, 0.24]) {
+      addCyl(g, 0.018, 0.018, 0.46, 8, mullionMat, x1 + rx * w1, podiumTop + 1.15, d1 / 2 + 0.16, -0.7, 0, 0, false)
+    }
+    addLabelDecal(
+      g,
+      w1 * 0.56,
+      0.16,
+      0x1e293b,
+      (ctx, cw, ch) => {
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(0, 0, cw, ch)
+        ctx.fillStyle = '#38bdf8'
+        ctx.font = 'bold 30px "Microsoft YaHei", sans-serif'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText('OFFICE · 智慧办公中心', cw / 2, ch / 2 + 1)
+      },
+      x1,
+      podiumTop + 0.96,
+      canopyZ + 0.265
+    )
+
+    // 办公主楼屋顶平台：防滑屋面 + VRF 空调机房间 + 屋顶分布式微光伏顶棚 + 通信信号标杆
+    addBox(g, w1 - 0.34, 0.06, d1 - 0.34, roofDeckMat, x1, podiumTop + h1 + 0.02, 0, false)
+    addBox(g, w1 * 0.38, 0.42, d1 * 0.34, facadeMat, x1 - w1 * 0.18, podiumTop + h1 + 0.24, -d1 * 0.12)
+    addLouvers(g, 3, w1 * 0.3, 0.04, 0.04, podiumTop + h1 + 0.14, 0.1, x1 - w1 * 0.18, -d1 * 0.12 + d1 * 0.18, mullionMat, 'z')
+    const roofPv = addBox(g, w1 * 0.44, 0.05, d1 * 0.42, pvMat, x1 + w1 * 0.2, podiumTop + h1 + 0.22, 0.08)
+    roofPv.rotation.x = 0.24
+    addCyl(g, 0.025, 0.035, 0.72, 8, mullionMat, x1 - w1 * 0.26, podiumTop + h1 + 0.72, -d1 * 0.16)
+    addCyl(g, 0.055, 0.055, 0.08, 10, makeMat(statusHex, { emissive: statusHex, emissiveIntensity: 0.95 }), x1 - w1 * 0.26, podiumTop + h1 + 1.08, -d1 * 0.16)
+
+    // 3. 二层空中全透明玻璃连廊（物理衔接主办公楼与右侧研发车间）
+    const x2 = bSpan * 0.25
+    const w2 = bSpan * 0.38
+    const h2 = 2.22
+    const d2 = bDepth * 0.56
+    const leftEdge1 = x1 + w1 / 2
+    const rightEdge2 = x2 - w2 / 2
+    const bridgeLen = Math.max(0.32, rightEdge2 - leftEdge1 + 0.12)
+    const bridgeCx = (leftEdge1 + rightEdge2) / 2
+    addBox(g, bridgeLen, 0.68, d2 * 0.44, lobbyGlassMat, bridgeCx, podiumTop + 1.48, -0.04)
+    addBox(g, bridgeLen + 0.04, 0.1, d2 * 0.48, facadeMat, bridgeCx, podiumTop + 1.86, -0.04)
+    addBox(g, bridgeLen + 0.04, 0.1, d2 * 0.48, mullionMat, bridgeCx, podiumTop + 1.1, -0.04)
+
+    // 4. 2# 数字化研发车间 / 配套产线翼楼（真实三跨锯齿形采光天窗屋面 + 高窗 + 卷帘大门 + 侧机电接口箱）
+    addBox(g, w2, h2, d2, wingMat, x2, podiumTop + h2 / 2, 0.04)
+    addBox(g, w2 + 0.04, 0.22, d2 + 0.04, mullionMat, x2, podiumTop + 0.11, 0.04)
+    // 三跨锯齿天窗屋面（倾斜白板+竖向/斜向蓝色采光天窗）
+    const sawCount = 3
+    const bayW = w2 / sawCount
+    for (let s = 0; s < sawCount; s++) {
+      const bx = x2 - w2 / 2 + bayW * (s + 0.5)
+      const sawRoof = addBox(g, bayW * 0.92, 0.09, d2 + 0.08, facadeMat, bx, podiumTop + h2 + 0.22, 0.04)
+      sawRoof.rotation.z = 0.28
+      addBox(g, 0.06, 0.38, d2 - 0.04, glassMat, bx + bayW * 0.42, podiumTop + h2 + 0.19, 0.04)
+    }
+    // 车间横向高窗带与竖向窗框分割
+    addBox(g, w2 * 0.84, 0.44, 0.05, glassMat, x2, podiumTop + 1.62, 0.04 + d2 / 2 + 0.012, false)
+    for (const vx of [-0.28, 0, 0.28]) {
+      addBox(g, 0.045, 0.46, 0.06, mullionMat, x2 + vx * w2, podiumTop + 1.62, 0.04 + d2 / 2 + 0.015, false)
+    }
+    // 物流电动卷帘门（带橙色警示防撞柱与安全门眉）+ 右侧能源机电计量接驳箱
+    addBox(g, w2 * 0.46, 1.06, 0.06, mullionMat, x2 - w2 * 0.14, podiumTop + 0.58, 0.04 + d2 / 2 + 0.015)
+    for (const gy of [0.32, 0.54, 0.76, 0.96]) {
+      addBox(g, w2 * 0.42, 0.03, 0.075, roofDeckMat, x2 - w2 * 0.14, podiumTop + gy, 0.04 + d2 / 2 + 0.02, false)
+    }
+    addBox(g, w2 * 0.2, 0.86, 0.05, lobbyGlassMat, x2 + w2 * 0.28, podiumTop + 0.52, 0.04 + d2 / 2 + 0.015, false)
+    for (const bx of [-w2 * 0.4, w2 * 0.12]) {
+      addCyl(g, 0.045, 0.045, 0.52, 8, makeMat(0xf59e0b), x2 + bx, podiumTop + 0.26, 0.04 + d2 / 2 + 0.14)
+    }
+    // 右外墙机电接入终端箱（供电与冷热水管线接驳点）
+    addBox(g, 0.18, 0.72, 0.56, stoneMat, x2 + w2 / 2 + 0.08, podiumTop + 0.52, 0.04)
+    addFlangePipe(g, 0.08, 0.24, 0.14, makeMat(0xe11d48), mullionMat, x2 + w2 / 2 + 0.2, podiumTop + 0.68, -0.1, 0, -Math.PI / 2)
+    addFlangePipe(g, 0.08, 0.24, 0.14, makeMat(0x0284c7), mullionMat, x2 + w2 / 2 + 0.2, podiumTop + 0.36, 0.12, 0, -Math.PI / 2)
+
+    addFloatingLabel(g, node, baseTop + h1 + 1.35)
   }
 
   // ==================== 16. 10kV 外部市政电网铁塔 (四柱桁架+交叉斜腹杆+双横担+绝缘子串) ====================
@@ -1918,20 +2314,27 @@ const build3DDeviceGroup = (node) => {
 
   // ==================== 17. 板式换热器 (前后碳钢压紧板+不锈钢波纹换热板片组+四法兰接口) ====================
   else if (node.type === 'heat_exchanger') {
+    const spec = getNormalizedDeviceSpec(node)
+    const hw = spec?.w || 3.1
     const plateMat = makeMat(0xea580c, { metalness: 0.4, roughness: 0.38 })
     const packMat = makeMat(0xdbe2ea, { metalness: 0.78, roughness: 0.22 })
     const steelMat = makeMat(0x475569, { metalness: 0.68, roughness: 0.3 })
+    const hotPipe = makeMat(0xe11d48, { metalness: 0.35 })
+    const coldPipe = makeMat(0x0284c7, { metalness: 0.35 })
 
-    addBox(g, nw * 0.7, 0.16, 1.35, steelMat, 0, baseTop + 0.08, 0)
-    addBox(g, 0.22, 1.85, 1.15, plateMat, -nw * 0.24, baseTop + 1.08, 0)
-    addBox(g, 0.22, 1.85, 1.15, plateMat, nw * 0.24, baseTop + 1.08, 0)
-    addFinBank(g, 10, 0.05, 1.65, 1.02, nw * 0.36, 'x', packMat, 0, baseTop + 1.08, 0)
+    addBox(g, hw, 0.16, 1.35, steelMat, 0, baseTop + 0.08, 0)
+    addBox(g, 0.22, 1.85, 1.15, plateMat, -hw * 0.34, baseTop + 1.08, 0)
+    addBox(g, 0.22, 1.85, 1.15, plateMat, hw * 0.34, baseTop + 1.08, 0)
+    addFinBank(g, 10, 0.045, 1.65, 1.02, hw * 0.52, 'x', packMat, 0, baseTop + 1.08, 0)
     // 上下导杆及拉紧螺杆
-    addCyl(g, 0.06, 0.06, nw * 0.68, 8, steelMat, 0, baseTop + 2.02, 0, 0, 0, Math.PI / 2)
-    addCyl(g, 0.05, 0.05, nw * 0.68, 8, steelMat, 0, baseTop + 0.42, 0.46, 0, 0, Math.PI / 2)
-    addCyl(g, 0.05, 0.05, nw * 0.68, 8, steelMat, 0, baseTop + 0.42, -0.46, 0, 0, Math.PI / 2)
-    addFlangePipe(g, 0.12, 0.38, 0.2, steelMat, steelMat, -nw * 0.36, baseTop + 1.65, 0.28, 0, Math.PI / 2)
-    addFlangePipe(g, 0.12, 0.38, 0.2, steelMat, steelMat, -nw * 0.36, baseTop + 0.65, 0.28, 0, Math.PI / 2)
+    addCyl(g, 0.055, 0.055, hw * 0.94, 8, steelMat, 0, baseTop + 2.02, 0, 0, 0, Math.PI / 2)
+    addCyl(g, 0.045, 0.045, hw * 0.94, 8, steelMat, 0, baseTop + 0.42, 0.46, 0, 0, Math.PI / 2)
+    addCyl(g, 0.045, 0.045, hw * 0.94, 8, steelMat, 0, baseTop + 0.42, -0.46, 0, 0, Math.PI / 2)
+    // 一次侧（左）+ 二次侧（右）四法兰进出接口
+    addFlangePipe(g, 0.11, 0.36, 0.19, hotPipe, steelMat, -hw * 0.48, baseTop + 1.65, 0.26, 0, Math.PI / 2)
+    addFlangePipe(g, 0.11, 0.36, 0.19, coldPipe, steelMat, -hw * 0.48, baseTop + 0.65, 0.26, 0, Math.PI / 2)
+    addFlangePipe(g, 0.11, 0.36, 0.19, hotPipe, steelMat, hw * 0.48, baseTop + 1.65, -0.26, 0, -Math.PI / 2)
+    addFlangePipe(g, 0.11, 0.36, 0.19, coldPipe, steelMat, hw * 0.48, baseTop + 0.65, -0.26, 0, -Math.PI / 2)
     addFloatingLabel(g, node, baseTop + 2.65)
   }
 
@@ -2051,9 +2454,10 @@ const build3DDeviceGroup = (node) => {
   // ==================== 18B. DC/AC 逆变器符号块 / 工业逆变柜 (DC/AC Inverter & PCS) ====================
   else if (node.type === 'dc_ac_inverter' || node.type === 'inverter_pcs') {
     const isSymbolBlock = node.type === 'dc_ac_inverter'
-    const cw = isSymbolBlock ? 1.56 : Math.max(1.72, nw * 0.72)
-    const ch = isSymbolBlock ? 1.72 : 2.12
-    const cd = isSymbolBlock ? 0.9 : Math.max(1.02, nd * 0.56)
+    const spec = isSymbolBlock ? null : getNormalizedDeviceSpec(node)
+    const cw = isSymbolBlock ? 1.56 : spec?.w || 2.15
+    const ch = isSymbolBlock ? 1.72 : spec?.h || 2.24
+    const cd = isSymbolBlock ? 0.9 : spec?.d || 1.42
     const cabMat = makeMat(0xf1f5f9, { metalness: 0.22, roughness: 0.35 })
     const trimMat = makeMat(0x1e293b, { metalness: 0.5, roughness: 0.4 })
     const orangeMat = makeMat(0xf97316, { metalness: 0.18, roughness: 0.38 })
@@ -3213,9 +3617,9 @@ const build3DDeviceGroup = (node) => {
 
   // ==================== 19. PCS 变流器 / 直流汇流箱 / 智能电表 / 测点立柱 ====================
   else {
-    const cw = nw * 0.72
-    const ch = node.type === 'sensor_node' ? 1.5 : 1.95
-    const cd = nd * 0.58
+    const cw = Math.min(Math.max(1.45, nw * 0.42), 2.1)
+    const ch = node.type === 'sensor_node' ? 1.5 : 1.98
+    const cd = Math.min(Math.max(1.05, nd * 0.36), 1.48)
     const cabMat = makeMat(0xe2e8f0, { metalness: 0.32, roughness: 0.38 })
     const trimMat = makeMat(0x1e293b, { metalness: 0.5, roughness: 0.4 })
 
@@ -3242,22 +3646,41 @@ const build3DDeviceGroup = (node) => {
 const isSwitchBreaker = (type) => ['breaker', 'rccb', 'vcb_breaker'].includes(type)
 
 const getNodeStatusValStr = (node) => {
-  if (node.props?.activePower !== undefined) {
-    return `${node.props.activePower}${node.props.unit || 'kW'}`
+  const p = node.props || {}
+  if (node.type === 'cooling_tower') {
+    const t = p.outletTemp !== undefined ? `${p.outletTemp}℃` : ''
+    const pw = p.activePower !== undefined ? `${p.activePower}kW` : ''
+    return t && pw ? `${t} · ${pw}` : t || pw
+  }
+  if (node.type === 'water_pump') {
+    const fl = p.flowRate !== undefined ? `${p.flowRate}m³/h` : ''
+    const pw = p.activePower !== undefined ? `${p.activePower}kW` : ''
+    return fl && pw ? `${fl} · ${pw}` : fl || pw
+  }
+  if (node.type === 'water_tank') {
+    const lvl = p.level !== undefined ? `${p.level}%` : ''
+    const tp = p.temperature !== undefined ? `${p.temperature}℃` : ''
+    return lvl && tp ? `${lvl} · ${tp}` : tp || lvl
+  }
+  if (node.type === 'valve') {
+    return p.opening !== undefined ? `开度 ${p.opening}%` : p.status === 'RUNNING' ? '开启' : '关闭'
   }
   if (node.type === 'onoff_valve') {
-    return node.props?.status === 'RUNNING' ? '开启' : '关闭'
+    return p.status === 'RUNNING' ? '开启' : '关闭'
   }
   if (isSwitchBreaker(node.type)) {
-    return node.props?.status === 'RUNNING' ? '合闸' : '分闸'
+    return p.status === 'RUNNING' ? '合闸' : '分闸'
   }
-  if (node.props?.temperature !== undefined) {
-    return `${node.props.temperature}℃`
+  if (p.activePower !== undefined) {
+    return `${p.activePower}${p.unit || 'kW'}`
+  }
+  if (p.temperature !== undefined) {
+    return `${p.temperature}℃`
   }
   return ''
 }
 
-const addFloatingLabel = (group, node, yHeight, isZone = false) => {
+const addFloatingLabel = (group, node, _yHeight, isZone = false) => {
   const div = document.createElement('div')
   div.className = isZone ? 'scada-3d-zone-tag' : 'scada-3d-node-tag'
   const accent = node.props?.status === 'ALARM' ? '#ef4444' : node.color || '#0284c7'
@@ -3270,10 +3693,15 @@ const addFloatingLabel = (group, node, yHeight, isZone = false) => {
     div.innerHTML = `<span class="tag-name">${node.name}</span>${valStr ? `<span class="tag-val" style="color:${accent}">${valStr}</span>` : ''}`
   }
 
+  // 设备名称固定放置在设备前下方底座处，不再顶在设备头顶遮挡视图
+  const [, plinthD] = getNodePlinthFootprint(node)
+  const labelY = 0.12
+  const zOffset = isZone ? 0 : ['busbar', 'busbar_v'].includes(node.type) ? 0.88 : plinthD * 0.5 + 0.92
+
   const label = new CSS2DObject(div)
-  label.position.set(0, yHeight, 0)
+  label.position.set(0, labelY, zOffset)
   group.add(label)
-  labelTargets.push({ node, yHeight, isZone })
+  labelTargets.push({ nodeId: node.id, node, yHeight: labelY, zOffset, isZone, div })
 }
 
 const build3DEdgeGroup = (edge) => {
@@ -3315,21 +3743,21 @@ const build3DEdgeGroup = (edge) => {
   }
 
   const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1)
-  const edgeColor = new THREE.Color(props.selectedId === edge.id ? '#facc15' : edge.color || '#0284c7')
+  const origColorHex = edge.color || '#0284c7'
+  const edgeColor = new THREE.Color(props.selectedId === edge.id ? '#facc15' : origColorHex)
   const g = new THREE.Group()
 
   const tubeRadius = Math.max(0.095, (Number(edge.width) || 3) * 0.032)
-  const tube = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 36, tubeRadius, 8, false),
-    makeMat(edgeColor, {
-      metalness: 0.35,
-      roughness: 0.35,
-      emissive: edgeColor,
-      emissiveIntensity: edge.animated ? 0.32 : 0.1
-    })
-  )
+  const tubeMat = makeMat(edgeColor, {
+    metalness: 0.35,
+    roughness: 0.35,
+    emissive: edgeColor,
+    emissiveIntensity: edge.animated ? 0.32 : 0.1
+  })
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, tubeRadius, 8, false), tubeMat)
   tube.castShadow = true
   g.add(tube)
+  edgeVisualMap.set(edge.id, { tubeMat, origColorHex })
 
   // 起止接口金属连接端子箍，视觉上锚固于设备接口壁面
   const collarMat = makeMat(0x64748b, { metalness: 0.72, roughness: 0.28 })
@@ -3370,8 +3798,86 @@ const build3DEdgeGroup = (edge) => {
   return g
 }
 
+const updateSelectionVisuals = () => {
+  const selId = props.selectedId
+  deviceSelectionMap.forEach((item, id) => {
+    const isSel = id === selId
+    if (item.selRing) item.selRing.visible = isSel
+    if (item.barMat) {
+      const col = new THREE.Color(isSel ? 0xfacc15 : item.accentHex)
+      item.barMat.color.copy(col)
+      item.barMat.emissive.copy(col)
+    }
+  })
+  edgeVisualMap.forEach((item, id) => {
+    const isSel = id === selId
+    if (item.tubeMat) {
+      const col = new THREE.Color(isSel ? '#facc15' : item.origColorHex)
+      item.tubeMat.color.copy(col)
+      item.tubeMat.emissive.copy(col)
+    }
+  })
+}
+
+const updatePackHighlightVisuals = () => {
+  const key = props.selectedPackKey
+  packVisualMap.forEach((item, packKey) => {
+    const isSel = packKey === key
+    if (item.hi) item.hi.visible = isSel
+    if (item.trayMesh) item.trayMesh.material = isSel ? item.selMat : item.defaultMat
+  })
+}
+
+const updateDoorTargets = () => {
+  const nodeMap = new Map(props.nodes.map((n) => [n.id, n]))
+  let changed = false
+  for (const dItem of doorAnimItems) {
+    const latestNode = nodeMap.get(dItem.nodeId)
+    if (!latestNode) continue
+    const nextTarget = isNodeDoorOpen(latestNode) ? 1 : 0
+    if (dItem.targetFrac !== nextTarget) {
+      dItem.targetFrac = nextTarget
+      changed = true
+    }
+  }
+  if (changed) markShadowsDirty()
+}
+
+const updateDynamicNodeReadouts = () => {
+  const nodeMap = new Map(props.nodes.map((n) => [n.id, n]))
+  for (const item of labelTargets) {
+    const latest = nodeMap.get(item.nodeId)
+    if (!latest) continue
+    item.node = latest
+    const div = item.div
+    if (!div) continue
+    const accent = latest.props?.status === 'ALARM' ? '#ef4444' : latest.color || '#0284c7'
+    div.style.borderColor = accent
+    if (item.isZone) {
+      div.textContent = latest.name
+    } else {
+      const valStr = getNodeStatusValStr(latest)
+      const nameEl = div.querySelector('.tag-name')
+      if (nameEl) nameEl.textContent = latest.name
+      let valEl = div.querySelector('.tag-val')
+      if (valStr) {
+        if (!valEl) {
+          valEl = document.createElement('span')
+          valEl.className = 'tag-val'
+          div.appendChild(valEl)
+        }
+        valEl.style.color = accent
+        valEl.textContent = valStr
+      } else if (valEl) {
+        valEl.remove()
+      }
+    }
+  }
+}
+
 const rebuildSceneFromCanvas = () => {
   if (!devicesGroup || !zonesGroup || !edgesGroup) return
+  needsRebuild = false
   spinningParts.length = 0
   doorAnimItems.length = 0
   edgeParticleItems.length = 0
@@ -3379,6 +3885,9 @@ const rebuildSceneFromCanvas = () => {
   labelTargets.length = 0
   zoneRectsForExport.length = 0
   edgeCurvesForExport.length = 0
+  deviceSelectionMap.clear()
+  edgeVisualMap.clear()
+  packVisualMap.clear()
   clearGroup(zonesGroup)
   clearGroup(edgesGroup)
   clearGroup(devicesGroup)
@@ -3439,6 +3948,7 @@ const rebuildSceneFromCanvas = () => {
     const eg = build3DEdgeGroup(edge)
     if (eg) edgesGroup.add(eg)
   }
+  markShadowsDirty()
 }
 
 const initThree = () => {
@@ -3454,9 +3964,10 @@ const initThree = () => {
 
   renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' })
   renderer.setSize(width, height)
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.shadowMap.autoUpdate = false
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   el.appendChild(renderer.domElement)
 
@@ -3497,7 +4008,7 @@ const initThree = () => {
   renderer.domElement.addEventListener('pointerup', onCanvasPointerUp)
   renderer.domElement.addEventListener('dblclick', onCanvasDblClick)
 
-  resizeObserver = new ResizeObserver(() => {
+  resizeRendererFn = () => {
     if (!containerRef.value || !renderer || !camera || !labelRenderer) return
     const nw = containerRef.value.clientWidth
     const nh = containerRef.value.clientHeight
@@ -3506,12 +4017,17 @@ const initThree = () => {
     camera.updateProjectionMatrix()
     renderer.setSize(nw, nh)
     labelRenderer.setSize(nw, nh)
-  })
+  }
+  resizeObserver = new ResizeObserver(resizeRendererFn)
   resizeObserver.observe(el)
 
   const clock = new THREE.Clock()
-  const animate = () => {
-    animFrameId = requestAnimationFrame(animate)
+  animateLoopFn = () => {
+    if (!props.active) {
+      animFrameId = null
+      return
+    }
+    animFrameId = requestAnimationFrame(animateLoopFn)
     const dt = Math.min(clock.getDelta(), 0.05)
 
     for (const item of spinningParts) {
@@ -3520,13 +4036,16 @@ const initThree = () => {
       else item.mesh.rotation.y += dt * item.speed
     }
 
+    let doorsMoving = false
     for (const dItem of doorAnimItems) {
       if (Math.abs(dItem.targetFrac - dItem.curFrac) > 0.002) {
         dItem.curFrac += (dItem.targetFrac - dItem.curFrac) * Math.min(1, dt * 8.5)
         dItem.pivot.rotation.y = dItem.openAngle * dItem.curFrac
         prevDoorFracs.set(dItem.key, dItem.curFrac)
+        doorsMoving = true
       }
     }
+    if (doorsMoving) markShadowsDirty()
 
     for (const p of edgeParticleItems) {
       p.t += dt * p.speed * p.dir
@@ -3542,7 +4061,10 @@ const initThree = () => {
     renderer.render(scene, camera)
     labelRenderer.render(scene, camera)
   }
-  animate()
+  if (props.active) {
+    clock.getDelta()
+    startAnimLoop()
+  }
 }
 
 const onCanvasPointerDown = (e) => {
@@ -3955,13 +4477,14 @@ const build3DSvgString = () => {
   for (const item of labelTargets) {
     if (item.isZone) continue
     const worldPos = toWorld(item.node.x + item.node.width / 2, item.node.y + item.node.height / 2)
-    const p = projectPt(worldPos.x, item.yHeight, worldPos.z)
+    const labelZ = worldPos.z + (item.zOffset || 0)
+    const p = projectPt(worldPos.x, item.yHeight, labelZ)
     if (p.z > 1) continue
     const text = getNodeLabelText(item.node)
     const boxW = Math.max(108, text.length * 11.4 + 24)
     const accent = item.node.props?.status === 'ALARM' ? '#ef4444' : item.node.color || '#0284c7'
     interactiveLabels.push({
-      p: [Number(worldPos.x.toFixed(2)), Number(item.yHeight.toFixed(2)), Number(worldPos.z.toFixed(2))],
+      p: [Number(worldPos.x.toFixed(2)), Number(item.yHeight.toFixed(2)), Number(labelZ.toFixed(2))],
       text,
       bw: Math.round(boxW),
       accent
@@ -4082,7 +4605,7 @@ const export3DPng = () => {
   for (const item of labelTargets) {
     if (item.isZone) continue
     const worldPos = toWorld(item.node.x + item.node.width / 2, item.node.y + item.node.height / 2)
-    projVec.set(worldPos.x, item.yHeight, worldPos.z).project(camera)
+    projVec.set(worldPos.x, item.yHeight, worldPos.z + (item.zOffset || 0)).project(camera)
     if (projVec.z > 1) continue
     const sx = (projVec.x * 0.5 + 0.5) * w
     const sy = (-projVec.y * 0.5 + 0.5) * h
@@ -4216,7 +4739,7 @@ const buildInteractive3DHtmlString = async () => {
       return {
         x: Number(wp.x.toFixed(2)),
         y: Number(it.yHeight.toFixed(2)),
-        z: Number(wp.z.toFixed(2)),
+        z: Number((wp.z + (it.zOffset || 0)).toFixed(2)),
         name: it.node.name,
         val: valText,
         accent: it.node.props?.status === 'ALARM' ? '#ef4444' : it.node.color || '#0284c7'
@@ -4439,17 +4962,105 @@ defineExpose({
   openInteractivePreview
 })
 
-watch(
-  () => [props.nodes, props.edges, props.selectedId, props.selectedPackKey],
-  () => {
+const getSceneStructureSignature = () => {
+  const nSig = props.nodes
+    .map((n) => {
+      const p = n.props || {}
+      return [
+        n.id,
+        n.type,
+        n.x,
+        n.y,
+        n.width,
+        n.height,
+        n.rotation,
+        n.color,
+        n.hidden ? 1 : 0,
+        p.status,
+        p.cabinets,
+        p.clusters,
+        p.modules,
+        p.truckPosition,
+        p.springCharged,
+        p.orientation,
+        p.chargeMode,
+        p.soc !== undefined ? Math.round(Number(p.soc)) : '',
+        p.level !== undefined ? Math.round(Number(p.level)) : ''
+      ].join('|')
+    })
+    .join(';')
+  const eSig = props.edges
+    .map((e) => [e.id, e.source, e.sourcePort, e.target, e.targetPort, e.color, e.width, e.animated ? 1 : 0, e.direction, e.speed, e.medium].join('|'))
+    .join(';')
+  return `${nSig}||${eSig}`
+}
+
+watch(getSceneStructureSignature, () => {
+  if (!devicesGroup) return
+  if (props.active) {
     rebuildSceneFromCanvas()
-  },
-  { deep: true }
+  } else {
+    needsRebuild = true
+  }
+})
+
+watch(
+  () => props.selectedId,
+  () => {
+    if (props.active) updateSelectionVisuals()
+  }
+)
+
+watch(
+  () => props.selectedPackKey,
+  () => {
+    if (props.active) updatePackHighlightVisuals()
+  }
+)
+
+watch(
+  () => props.nodes.map((n) => `${n.id}:${isNodeDoorOpen(n) ? 1 : 0}`).join('|'),
+  () => {
+    if (props.active) updateDoorTargets()
+    else needsRebuild = true
+  }
+)
+
+watch(
+  () => props.nodes.map((n) => `${n.id}:${n.name}:${n.color}:${getNodeStatusValStr(n)}`).join('|'),
+  () => {
+    if (props.active && !needsRebuild) updateDynamicNodeReadouts()
+  }
+)
+
+watch(
+  () => props.active,
+  async (val) => {
+    if (val) {
+      await nextTick()
+      resizeRendererFn?.()
+      if (needsRebuild) {
+        rebuildSceneFromCanvas()
+      } else {
+        updateSelectionVisuals()
+        updatePackHighlightVisuals()
+        updateDoorTargets()
+        updateDynamicNodeReadouts()
+      }
+      startAnimLoop()
+    } else {
+      stopAnimLoop()
+    }
+  }
 )
 
 watch(
   () => [props.canvasConfig?.width, props.canvasConfig?.height],
   () => {
+    if (!props.active) {
+      needsRebuild = true
+      return
+    }
     buildFloorGrid()
     rebuildSceneFromCanvas()
   }
@@ -4458,7 +5069,8 @@ watch(
 watch(sceneTheme, () => {
   setupLightingAndTheme()
   buildFloorGrid()
-  rebuildSceneFromCanvas()
+  if (props.active) rebuildSceneFromCanvas()
+  else needsRebuild = true
 })
 
 watch(
@@ -4473,13 +5085,16 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (animFrameId) cancelAnimationFrame(animFrameId)
+  stopAnimLoop()
   if (resizeObserver) resizeObserver.disconnect()
   if (renderer?.domElement) {
     renderer.domElement.removeEventListener('pointerdown', onCanvasPointerDown)
     renderer.domElement.removeEventListener('pointerup', onCanvasPointerUp)
     renderer.domElement.removeEventListener('dblclick', onCanvasDblClick)
   }
+  deviceSelectionMap.clear()
+  edgeVisualMap.clear()
+  packVisualMap.clear()
   clearGroup(lightsGroup)
   clearGroup(gridGroup)
   clearGroup(zonesGroup)

@@ -231,10 +231,10 @@ const parsedTip = computed(() => {
 
 const open = (defaultDate = null) => {
   visible.value = true
+  const defaultYear = projectStore.defaultProjectYear || 2026
   if (typeof defaultDate === 'string' && defaultDate.trim()) {
     formData.date = defaultDate.trim()
-  } else if (!formData.date) {
-    const defaultYear = projectStore.currentProject?.defaultYear || 2026
+  } else {
     formData.date = `${defaultYear}-08-15`
   }
   fetchManualDays()

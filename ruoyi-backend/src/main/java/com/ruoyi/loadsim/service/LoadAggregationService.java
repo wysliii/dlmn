@@ -3,12 +3,15 @@ package com.ruoyi.loadsim.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ruoyi.loadsim.domain.LoadAggregatedData;
 import com.ruoyi.loadsim.domain.LoadImportBatch;
+import com.ruoyi.loadsim.domain.LoadQualityIssue;
 import com.ruoyi.loadsim.domain.LoadRawData;
 import com.ruoyi.loadsim.domain.ManualDayData;
 import com.ruoyi.loadsim.mapper.LoadAggregatedDataMapper;
 import com.ruoyi.loadsim.mapper.LoadImportBatchMapper;
+import com.ruoyi.loadsim.mapper.LoadQualityIssueMapper;
 import com.ruoyi.loadsim.mapper.LoadRawDataMapper;
 import com.ruoyi.loadsim.mapper.ManualDayDataMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,18 +32,22 @@ public class LoadAggregationService {
     private final LoadImportBatchMapper batchMapper;
     private final ManualDayDataMapper manualDayDataMapper;
     private final CalendarService calendarService;
+    private final LoadQualityIssueMapper qualityIssueMapper;
 
+    @Autowired
     public LoadAggregationService(
             LoadRawDataMapper rawDataMapper,
             LoadAggregatedDataMapper aggregatedDataMapper,
             LoadImportBatchMapper batchMapper,
             ManualDayDataMapper manualDayDataMapper,
-            CalendarService calendarService) {
+            CalendarService calendarService,
+            LoadQualityIssueMapper qualityIssueMapper) {
         this.rawDataMapper = rawDataMapper;
         this.aggregatedDataMapper = aggregatedDataMapper;
         this.batchMapper = batchMapper;
         this.manualDayDataMapper = manualDayDataMapper;
         this.calendarService = calendarService;
+        this.qualityIssueMapper = qualityIssueMapper;
     }
 
     /**
@@ -88,6 +95,10 @@ public class LoadAggregationService {
                 new LambdaQueryWrapper<LoadAggregatedData>().eq(LoadAggregatedData::getProjectId, pid));
 
         if (allRaw.isEmpty() && manualDays.isEmpty()) {
+            if (qualityIssueMapper != null) {
+                qualityIssueMapper.delete(new LambdaQueryWrapper<LoadQualityIssue>()
+                        .eq(LoadQualityIssue::getProjectId, pid));
+            }
             Map<String, Object> emptyRes = new LinkedHashMap<>();
             emptyRes.put("projectId", pid);
             emptyRes.put("aggregatedDays", 0);
@@ -219,6 +230,9 @@ public class LoadAggregationService {
             }
         }
 
+        // 清理已不存在日期（如批次/手动日被删除）或已被手动数据覆盖的遗留质量告警记录
+        cleanupObsoleteQualityIssues(pid, grouped.keySet(), manualDateSet);
+
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("projectId", pid);
         summary.put("aggregatedDays", grouped.size());
@@ -226,6 +240,23 @@ public class LoadAggregationService {
         summary.put("totalActiveEnergyWh", totalActiveEnergy.setScale(4, RoundingMode.HALF_UP));
         summary.put("dates", grouped.keySet());
         return summary;
+    }
+
+    private void cleanupObsoleteQualityIssues(Long pid, Set<LocalDate> activeDates, Set<LocalDate> manualDates) {
+        if (qualityIssueMapper == null) {
+            return;
+        }
+        List<LoadQualityIssue> issues = qualityIssueMapper.selectList(
+                new LambdaQueryWrapper<LoadQualityIssue>().eq(LoadQualityIssue::getProjectId, pid));
+        for (LoadQualityIssue issue : issues) {
+            LocalDate d = issue.getDataDate();
+            if (d == null) {
+                continue;
+            }
+            if (!activeDates.contains(d) || manualDates.contains(d)) {
+                qualityIssueMapper.deleteById(issue.getIssueId());
+            }
+        }
     }
 
     /**

@@ -119,7 +119,7 @@
           <el-icon><Document /></el-icon> 整图SVG
         </el-button>
 
-        <el-button size="small" type="primary" plain @click="saveToCurrentProject">
+        <el-button size="small" type="primary" plain @click="saveToCurrentProject(false)">
           <el-icon><FolderChecked /></el-icon> 保存
         </el-button>
 
@@ -351,10 +351,12 @@
           <span class="hover-hint">双击打开测控面板</span>
         </div>
 
-        <!-- 真 3D WebGL 数字孪生场景视图 -->
+        <!-- 真 3D WebGL 数字孪生场景视图（保持实例挂载，切换 2D/3D 毫秒级响应且后台自动暂停渲染） -->
         <Scada3DScene
-          v-if="is3DScene && canvasMode === 'canvas'"
+          v-if="hasMounted3D && canvasMode === 'canvas'"
+          v-show="is3DScene"
           ref="scada3dRef"
+          :active="is3DScene && canvasMode === 'canvas' && isViewActive"
           :nodes="nodes"
           :edges="edges"
           :canvas-config="canvasConfig"
@@ -777,9 +779,12 @@
               <el-icon><VideoPlay v-if="!isSimPlaying" /><VideoPause v-else /></el-icon>
               {{ isSimPlaying ? '暂停时序仿真' : '24h负荷联动回放' }}
             </el-button>
-            <el-button size="small" plain @click="syncProjectLoadCurve">
+            <el-button size="small" plain @click="syncProjectLoadCurve(false)">
               同步项目实测/模拟负荷
             </el-button>
+            <el-tag size="small" type="info" effect="plain">
+              数据源：{{ syncSourceLabel }}
+            </el-tag>
           </div>
 
           <div class="sim-bar-slider">
@@ -995,7 +1000,6 @@
               <template
                 v-if="
                   [
-                    'ess_storage',
                     'bess_skid',
                     'stacked_battery',
                     'ci_ess_cabinet',
@@ -1103,6 +1107,9 @@
                 <el-form-item label="流量(m³/h)">
                   <el-input-number v-model="selectedNode.props.flowRate" :precision="1" style="width: 100%" />
                 </el-form-item>
+                <el-form-item v-if="selectedNode.props.pressure !== undefined" label="扬程压力(MPa)">
+                  <el-input-number v-model="selectedNode.props.pressure" :precision="2" :step="0.05" style="width: 100%" />
+                </el-form-item>
               </template>
               <template v-if="selectedNode.type === 'valve'">
                 <el-form-item label="阀门开度(%)">
@@ -1126,8 +1133,14 @@
                 </el-form-item>
               </template>
               <template v-if="selectedNode.type === 'cooling_tower'">
+                <el-form-item v-if="selectedNode.props.inletTemp !== undefined" label="冷却进水(℃)">
+                  <el-input-number v-model="selectedNode.props.inletTemp" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
                 <el-form-item label="冷却出水(℃)">
                   <el-input-number v-model="selectedNode.props.outletTemp" :precision="1" :step="0.5" style="width: 100%" />
+                </el-form-item>
+                <el-form-item v-if="selectedNode.props.flowRate !== undefined" label="冷却流量(m³/h)">
+                  <el-input-number v-model="selectedNode.props.flowRate" :precision="1" :step="5" style="width: 100%" />
                 </el-form-item>
               </template>
               <template v-if="selectedNode.type === 'breaker'">
@@ -1528,7 +1541,6 @@
           <el-form-item
             v-if="
               [
-                'ess_storage',
                 'bess_skid',
                 'stacked_battery',
                 'ci_ess_cabinet',
@@ -1691,10 +1703,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
-import { aggApi } from '@/api/loadsim'
+import { aggApi, scadaApi } from '@/api/loadsim'
 import {
   SYMBOL_CATEGORIES,
   PRESET_TEMPLATES,
@@ -1710,13 +1722,18 @@ import Scada3DScene from './scada/Scada3DScene.vue'
 import ScadaAlarmDrawer from './scada/ScadaAlarmDrawer.vue'
 import ScadaMinimap from './scada/ScadaMinimap.vue'
 
+defineOptions({ name: 'ScadaCanvasView' })
+
 const projectStore = useProjectStore()
 
 // 工作模式：edit | preview
 const mode = ref('edit')
 const canvasMode = ref('canvas') // 'canvas' | 'rawSvg'
+const rawSvgCode = ref('')
 const isFullscreen = ref(false)
 const is3DScene = ref(false)
+const hasMounted3D = ref(false)
+const isViewActive = ref(true)
 const currentTemplateId = ref('integrated_microgrid')
 
 // 左侧图元面板搜索与折叠 / 图层管理切换
@@ -1968,11 +1985,155 @@ const connectingState = reactive({
   currY: 0
 })
 
-// 撤销/重做历史栈
+// 撤销/重做历史栈与持久化状态管理
 const historyStack = ref([])
 const historyIndex = ref(-1)
+let activeTemplateSnapshotId = 'integrated_microgrid'
+let savedTemplatesByKey = {}
+let hasDirtyUserEdit = false
+let isHydratingSnapshot = false
+let autoSaveTimer = null
+let activeProjectId = null
+let loadSeq = 0
+const syncSourceLabel = ref('默认典型日')
+const linkedTypical24h = ref(null)
+const linkedRooftopPv = ref(null)
 
-const recordHistory = () => {
+const getStorageKey = (pid) => {
+  const num = Number(pid)
+  return num > 0 ? `ry_loadsim_scada_diagram_v5_${num}` : null
+}
+
+const safeWriteStorage = (key, valueStr) => {
+  try {
+    localStorage.setItem(key, valueStr)
+    return true
+  } catch (err) {
+    try {
+      Object.keys(localStorage).forEach((k) => {
+        if (/^ry_loadsim_scada_diagram_v[1-4]_/.test(k)) {
+          localStorage.removeItem(k)
+        }
+      })
+      localStorage.setItem(key, valueStr)
+      return true
+    } catch (err2) {
+      console.error('SCADA 持久化保存失败:', err2)
+      return false
+    }
+  }
+}
+
+const migrateLegacyNodes = (list) =>
+  (Array.isArray(list) ? list : []).map((n) =>
+    n?.type === 'ess_storage'
+      ? {
+          ...n,
+          type: 'liquid_bess_container',
+          props: {
+            doorOpen: false,
+            clusters: 6,
+            modules: 8,
+            ...(n.props || {})
+          }
+        }
+      : n
+  )
+
+const stashCurrentTemplateSnapshot = () => {
+  const tplKey = activeTemplateSnapshotId || currentTemplateId.value || 'integrated_microgrid'
+  if (canvasMode.value === 'rawSvg' && rawSvgHostRef.value?.innerHTML) {
+    rawSvgCode.value = rawSvgHostRef.value.innerHTML
+  }
+  savedTemplatesByKey[tplKey] = {
+    canvasMode: canvasMode.value,
+    rawSvgCode: canvasMode.value === 'rawSvg' ? rawSvgCode.value : '',
+    canvas: JSON.parse(JSON.stringify({ ...canvasConfig })),
+    nodes: JSON.parse(JSON.stringify(nodes.value)),
+    edges: JSON.parse(JSON.stringify(edges.value)),
+    updatedAt: Date.now()
+  }
+}
+
+const buildScadaPayloadObj = () => ({
+  version: 5,
+  templateId: currentTemplateId.value,
+  canvasMode: canvasMode.value,
+  rawSvgCode: canvasMode.value === 'rawSvg' ? rawSvgCode.value : '',
+  is3DScene: is3DScene.value,
+  canvas: { ...canvasConfig },
+  nodes: nodes.value,
+  edges: edges.value,
+  byTemplate: savedTemplatesByKey,
+  updatedAt: Date.now()
+})
+
+const buildScadaResultSummary = (updatedAt) => ({
+  templateId: currentTemplateId.value,
+  canvasMode: canvasMode.value,
+  canvasTitle: canvasConfig.title,
+  nodeCount: nodes.value.length,
+  edgeCount: edges.value.length,
+  updatedAt
+})
+
+const saveToCurrentProject = async (silent = false, explicitPid = undefined) => {
+  const isSilent = silent === true
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer)
+    autoSaveTimer = null
+  }
+  const rawPid = explicitPid ?? activeProjectId ?? projectStore.currentProjectId
+  const pid = Number(rawPid)
+  const storageKey = getStorageKey(pid)
+  if (!pid || !storageKey) return
+
+  stashCurrentTemplateSnapshot()
+  const payloadObj = buildScadaPayloadObj()
+  const localOk = safeWriteStorage(storageKey, JSON.stringify(payloadObj))
+  let dbOk = false
+  try {
+    await scadaApi.save(
+      {
+        projectId: pid,
+        config: payloadObj,
+        result: buildScadaResultSummary(payloadObj.updatedAt)
+      },
+      isSilent ? { silentError: true } : {}
+    )
+    dbOk = true
+    if (pid === Number(projectStore.currentProjectId)) {
+      await projectStore.fetchSharedContext(pid)
+    }
+  } catch (_) {
+    dbOk = false
+  }
+
+  if (dbOk || localOk) {
+    hasDirtyUserEdit = false
+  }
+  if (!isSilent) {
+    const projName = projectStore.currentProject?.projectName || '当前项目'
+    if (dbOk) {
+      ElMessage.success(`组态画布已保存到【${projName}】数据库！`)
+    } else if (localOk) {
+      ElMessage.warning(`已暂存至本地缓存，但写入【${projName}】服务器失败，请检查网络或权限`)
+    } else {
+      ElMessage.error('保存失败：请导出 .json 工程备份后重试')
+    }
+  }
+}
+
+const scheduleAutoSave = () => {
+  if (isHydratingSnapshot) return
+  hasDirtyUserEdit = true
+  if (autoSaveTimer) clearTimeout(autoSaveTimer)
+  autoSaveTimer = setTimeout(() => {
+    saveToCurrentProject(true)
+  }, 400)
+}
+
+const recordHistory = (skipAutoSave = false) => {
   const snapshot = JSON.stringify({
     canvas: { ...canvasConfig },
     nodes: nodes.value,
@@ -1987,46 +2148,87 @@ const recordHistory = () => {
     historyStack.value.shift()
   }
   historyIndex.value = historyStack.value.length - 1
+  if (!skipAutoSave) scheduleAutoSave()
 }
 
-const applySnapshot = (snapshotStr) => {
+const applySnapshot = (snapshotInput, markDirtyAfterHydrate = false) => {
+  isHydratingSnapshot = true
   try {
-    const parsed = JSON.parse(snapshotStr)
+    const parsed = typeof snapshotInput === 'string' ? JSON.parse(snapshotInput) : snapshotInput
+    if (!parsed || typeof parsed !== 'object') return
     Object.assign(canvasConfig, parsed.canvas || {})
     isDarkTheme.value = canvasConfig.theme !== 'light'
-    nodes.value = parsed.nodes || []
-    edges.value = parsed.edges || []
+    nodes.value = migrateLegacyNodes(parsed.nodes)
+    edges.value = Array.isArray(parsed.edges) ? parsed.edges : []
+
+    if (parsed.byTemplate && typeof parsed.byTemplate === 'object') {
+      const cleaned = {}
+      Object.entries(parsed.byTemplate).forEach(([k, v]) => {
+        if (v && Array.isArray(v.nodes)) {
+          cleaned[k] = { ...v, nodes: migrateLegacyNodes(v.nodes) }
+        }
+      })
+      savedTemplatesByKey = cleaned
+    } else {
+      savedTemplatesByKey = {}
+    }
+
+    if (parsed.templateId) {
+      currentTemplateId.value = parsed.templateId
+      activeTemplateSnapshotId = parsed.templateId
+    } else {
+      activeTemplateSnapshotId = currentTemplateId.value
+    }
+
+    canvasMode.value = parsed.canvasMode === 'rawSvg' ? 'rawSvg' : 'canvas'
+    rawSvgCode.value = parsed.rawSvgCode || ''
+    if (canvasMode.value === 'rawSvg' && rawSvgCode.value) {
+      nextTick(() => {
+        if (rawSvgHostRef.value) {
+          rawSvgHostRef.value.innerHTML = rawSvgCode.value
+          extractRawSvgBindings()
+        }
+      })
+    }
   } catch (e) {
     // ignore
+  } finally {
+    nextTick(() => {
+      isHydratingSnapshot = false
+      if (markDirtyAfterHydrate) {
+        scheduleAutoSave()
+      }
+    })
   }
 }
 
 const undo = () => {
   if (historyIndex.value > 0) {
     historyIndex.value -= 1
-    applySnapshot(historyStack.value[historyIndex.value])
+    applySnapshot(historyStack.value[historyIndex.value], true)
   }
 }
 
 const redo = () => {
   if (historyIndex.value < historyStack.value.length - 1) {
     historyIndex.value += 1
-    applySnapshot(historyStack.value[historyIndex.value])
+    applySnapshot(historyStack.value[historyIndex.value], true)
   }
 }
 
-// 加载预置模板或项目本地存储的组态图
-const getStorageKey = (pid) => `ry_loadsim_scada_diagram_v5_${pid || 'default'}`
-
 const loadTemplate = (templateId, silent = false) => {
+  isHydratingSnapshot = true
   canvasMode.value = 'canvas'
+  rawSvgCode.value = ''
   ackedAlarmKeys.value = {}
+  activeTemplateSnapshotId = templateId
   if (templateId === 'blank') {
     canvasConfig.title = '新建源网荷储组态画布'
     nodes.value = []
     edges.value = []
     clearSelection()
-    recordHistory()
+    recordHistory(true)
+    nextTick(() => { isHydratingSnapshot = false })
     return
   }
   const tpl = PRESET_TEMPLATES.find((t) => t.id === templateId) || PRESET_TEMPLATES[0]
@@ -2036,42 +2238,123 @@ const loadTemplate = (templateId, silent = false) => {
   nodes.value = copy.nodes
   edges.value = copy.edges
   clearSelection()
-  recordHistory()
+  recordHistory(true)
+  nextTick(() => { isHydratingSnapshot = false })
   if (!silent) {
     ElMessage.success(`已加载组态模板：${tpl.name}`)
   }
 }
 
-const loadProjectDiagramOrDefault = () => {
-  const pid = projectStore.currentProjectId || 'default'
-  const saved = localStorage.getItem(getStorageKey(pid))
-  if (saved) {
-    try {
-      applySnapshot(saved)
-      historyStack.value = [saved]
-      historyIndex.value = 0
-      return
-    } catch (e) {
-      // fallback to preset
-    }
+const resetTransientCanvasState = () => {
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer)
+    autoSaveTimer = null
   }
-  loadTemplate(currentTemplateId.value, true)
+  clearSelection()
+  cancelConnecting()
+  ackedAlarmKeys.value = {}
+  hoverNode.value = null
+  alarmDrawerVisible.value = false
+  showcaseNode.value = null
+  rawSvgCode.value = ''
+  savedTemplatesByKey = {}
+  linkedTypical24h.value = null
+  linkedRooftopPv.value = null
+  syncSourceLabel.value = '默认典型日'
 }
 
-const saveToCurrentProject = () => {
-  const pid = projectStore.currentProjectId || 'default'
-  const payload = JSON.stringify({
-    canvas: { ...canvasConfig },
-    nodes: nodes.value,
-    edges: edges.value
-  })
-  localStorage.setItem(getStorageKey(pid), payload)
-  const projName = projectStore.currentProject?.projectName || '当前项目'
-  ElMessage.success(`组态画布已保存到【${projName}】！`)
+const resetHistoryFromCurrent = () => {
+  historyStack.value = [
+    JSON.stringify({
+      canvas: { ...canvasConfig },
+      nodes: nodes.value,
+      edges: edges.value
+    })
+  ]
+  historyIndex.value = 0
+}
+
+const loadProjectDiagramOrDefault = async () => {
+  const pid = Number(projectStore.currentProjectId)
+  const reqId = ++loadSeq
+  resetTransientCanvasState()
+
+  if (pid > 0) {
+    activeProjectId = pid
+    try {
+      const res = await scadaApi.getSaved(pid, { silentError: true })
+      if (reqId !== loadSeq) return
+      if (res.data?.exists && res.data?.config) {
+        applySnapshot(res.data.config, false)
+        const sk = getStorageKey(pid)
+        if (sk) safeWriteStorage(sk, JSON.stringify(res.data.config))
+        resetHistoryFromCurrent()
+        hasDirtyUserEdit = false
+        await syncProjectLoadCurve(true)
+        return
+      }
+    } catch (_) {
+      if (reqId !== loadSeq) return
+    }
+
+    const storageKey = getStorageKey(pid)
+    const localSaved = storageKey ? localStorage.getItem(storageKey) : null
+    if (localSaved) {
+      try {
+        applySnapshot(localSaved, false)
+        resetHistoryFromCurrent()
+        hasDirtyUserEdit = false
+        await syncProjectLoadCurve(true)
+        return
+      } catch (e) {
+        // fallback to preset
+      }
+    }
+  } else {
+    activeProjectId = null
+  }
+
+  savedTemplatesByKey = {}
+  currentTemplateId.value = 'integrated_microgrid'
+  activeTemplateSnapshotId = 'integrated_microgrid'
+  loadTemplate(currentTemplateId.value, true)
+  hasDirtyUserEdit = false
+  await syncProjectLoadCurve(true)
 }
 
 const handleTemplateChange = (val) => {
+  const prevTpl = activeTemplateSnapshotId
+  if (prevTpl && prevTpl !== val) {
+    stashCurrentTemplateSnapshot()
+  }
+  activeTemplateSnapshotId = val
+  const cached = savedTemplatesByKey[val]
+  if (cached && Array.isArray(cached.nodes)) {
+    isHydratingSnapshot = true
+    canvasMode.value = cached.canvasMode === 'rawSvg' ? 'rawSvg' : 'canvas'
+    rawSvgCode.value = cached.rawSvgCode || ''
+    Object.assign(canvasConfig, JSON.parse(JSON.stringify(cached.canvas || {})))
+    isDarkTheme.value = canvasConfig.theme !== 'light'
+    nodes.value = migrateLegacyNodes(JSON.parse(JSON.stringify(cached.nodes)))
+    edges.value = JSON.parse(JSON.stringify(cached.edges || []))
+    if (canvasMode.value === 'rawSvg' && rawSvgCode.value) {
+      nextTick(() => {
+        if (rawSvgHostRef.value) {
+          rawSvgHostRef.value.innerHTML = rawSvgCode.value
+          extractRawSvgBindings()
+        }
+      })
+    }
+    clearSelection()
+    recordHistory(true)
+    nextTick(() => { isHydratingSnapshot = false })
+    saveToCurrentProject(true)
+    const tplTitle = PRESET_TEMPLATES.find((t) => t.id === val)?.name || '空白组态画布'
+    ElMessage.success(`已切换并恢复上次编辑内容：${tplTitle}`)
+    return
+  }
   loadTemplate(val)
+  saveToCurrentProject(true)
 }
 
 const handleModeChange = (val) => {
@@ -2087,9 +2370,9 @@ const handleModeChange = (val) => {
 const toggle3DScene = () => {
   is3DScene.value = !is3DScene.value
   if (is3DScene.value) {
+    hasMounted3D.value = true
     mode.value = 'preview'
     cancelConnecting()
-    ElMessage.success('已进入【Three.js 3D 数字孪生场景】，可鼠标拖拽 360° 旋转视角')
   }
 }
 
@@ -2103,6 +2386,7 @@ const toggleSwitchNode = (node) => {
     node.props.operations = (Number(node.props.operations) || 0) + 1
   }
   syncSwitchEdges(node)
+  scheduleAutoSave()
   const label = isBreakerType(node.type)
     ? node.props.status === 'RUNNING'
       ? '合闸导通'
@@ -2973,7 +3257,7 @@ const triggerTestAlarmOnNode = (node) => {
 
 const triggerTestAlarm = () => {
   const candidate =
-    nodes.value.find((n) => ['heat_pump', 'transformer', 'gauge_meter', 'pv_array', 'ess_storage'].includes(n.type)) ||
+    nodes.value.find((n) => ['heat_pump', 'transformer', 'gauge_meter', 'pv_array', 'liquid_bess_container', 'ci_ess_cabinet'].includes(n.type)) ||
     nodes.value.find((n) => !['zone_platform', 'header_banner', 'text_label'].includes(n.type))
   if (!candidate) {
     ElMessage.warning('画布暂无可触发告警的设备图元')
@@ -3137,7 +3421,9 @@ const applyImportedRawSvg = async () => {
   await nextTick()
   if (rawSvgHostRef.value) {
     rawSvgHostRef.value.innerHTML = new XMLSerializer().serializeToString(svgEl)
+    rawSvgCode.value = rawSvgHostRef.value.innerHTML
     extractRawSvgBindings()
+    scheduleAutoSave()
   }
   setTimeout(() => resetView(), 50)
   ElMessage.success(`已载入整张 SVG 组态图，识别出 ${rawSvgBindings.value.length} 个可编辑测点！`)
@@ -3183,6 +3469,8 @@ const applyRawBindingChange = (item) => {
   } else if (item.color) {
     target.setAttribute('fill', item.color)
   }
+  rawSvgCode.value = rawSvgHostRef.value.innerHTML
+  scheduleAutoSave()
 }
 
 const onRawSvgClick = (e) => {
@@ -3197,6 +3485,8 @@ const onRawSvgClick = (e) => {
 
 const exitRawSvgMode = () => {
   canvasMode.value = 'canvas'
+  rawSvgCode.value = ''
+  scheduleAutoSave()
   setTimeout(() => resetView(), 50)
 }
 
@@ -3328,11 +3618,15 @@ const handleMoreExportCommand = (cmd) => {
   } else if (cmd === 'importJson') {
     jsonFileInputRef.value?.click()
   } else if (cmd === 'resetTemplate') {
-    ElMessageBox.confirm('确定恢复当前模板初始状态吗？未保存的修改将重置。', '提示', {
+    ElMessageBox.confirm('确定恢复当前模板初始状态吗？当前模板已保存的修改将重置。', '提示', {
       type: 'warning'
-    }).then(() => {
-      loadTemplate(currentTemplateId.value)
     })
+      .then(() => {
+        delete savedTemplatesByKey[currentTemplateId.value]
+        loadTemplate(currentTemplateId.value)
+        saveToCurrentProject(true)
+      })
+      .catch(() => {})
   }
 }
 
@@ -3342,8 +3636,8 @@ const handleJsonImport = (e) => {
   const reader = new FileReader()
   reader.onload = () => {
     try {
-      applySnapshot(String(reader.result || ''))
-      recordHistory()
+      applySnapshot(String(reader.result || ''), true)
+      nextTick(() => recordHistory(false))
       ElMessage.success('组态工程 JSON 导入成功！')
     } catch (err) {
       ElMessage.error('JSON 文件格式不正确')
@@ -3362,29 +3656,103 @@ const hourlyBaseCurve = ref([
 ])
 let simTimer = null
 
-const syncProjectLoadCurve = async () => {
-  const pid = projectStore.currentProjectId
+const syncProjectLoadCurve = async (silent = false) => {
+  const isSilent = silent === true
+  const pid = Number(projectStore.currentProjectId)
   if (!pid) return
+
+  const ctx = await projectStore.fetchSharedContext(pid)
+  linkedRooftopPv.value = ctx?.rooftopPv || null
+
+  const applyWithGuard = () => {
+    if (isSilent) {
+      const prev = isHydratingSnapshot
+      isHydratingSnapshot = true
+      applyHourlySimulation(simHour.value)
+      nextTick(() => {
+        isHydratingSnapshot = prev
+      })
+    } else {
+      applyHourlySimulation(simHour.value)
+    }
+  }
+
+  const pvDay = ctx?.pvStorage?.typicalDay24h
+  if (Array.isArray(pvDay) && pvDay.length >= 24) {
+    const ordered = [...pvDay].sort((a, b) => Number(a.hourIndex || 0) - Number(b.hourIndex || 0)).slice(0, 24)
+    linkedTypical24h.value = {
+      points: ordered,
+      essMaxCapacity: Number(ctx?.pvStorage?.essMaxCapacity || 0),
+      pvInstalledCap: Number(ctx?.pvStorage?.pvInstalledCap || 0),
+      transformerPower: Number(ctx?.pvStorage?.transformerPower || 0)
+    }
+    const vals = ordered.map((p) => Number(p.totalLoadKw || 0))
+    const maxVal = Math.max(...vals, 0.001)
+    hourlyBaseCurve.value = vals.map((v) => Math.max(0.25, Number(((v / maxVal) * 1.25).toFixed(2))))
+    syncSourceLabel.value = '光储24h典型日'
+    applyWithGuard()
+    if (!isSilent) {
+      ElMessage.success('已从当前项目【光储情况测算】同步 24h 源网荷储实景功率曲线！')
+    }
+    return
+  }
+
+  linkedTypical24h.value = null
+  const simDay = ctx?.latestSimDayCurve
+  if (Array.isArray(simDay) && simDay.length >= 24) {
+    const vals = simDay.slice(0, 24).map((r) => Number(r.activePower || 0))
+    const maxVal = Math.max(...vals, 0.001)
+    hourlyBaseCurve.value = vals.map((v) => Math.max(0.25, Number(((v / maxVal) * 1.25).toFixed(2))))
+    syncSourceLabel.value = `8760模拟(${ctx.latestSimDayDate || '最新'})`
+    applyWithGuard()
+    if (!isSilent) {
+      ElMessage.success(`已同步当前项目【8760负荷模拟】(${ctx.latestSimDayDate || '最新'})曲线！`)
+    }
+    return
+  }
+
+  const aggDay = ctx?.latestAggCurve
+  if (Array.isArray(aggDay) && aggDay.length >= 24) {
+    const vals = aggDay.slice(0, 24).map((r) => Number(r.totalActivePower || 0))
+    const maxVal = Math.max(...vals, 0.001)
+    hourlyBaseCurve.value = vals.map((v) => Math.max(0.25, Number(((v / maxVal) * 1.25).toFixed(2))))
+    syncSourceLabel.value = `实测汇总(${ctx.latestAggDate || '最新'})`
+    applyWithGuard()
+    if (!isSilent) {
+      ElMessage.success(`已同步当前项目【多表汇总实测】(${ctx.latestAggDate || '最新'})负荷曲线！`)
+    }
+    return
+  }
+
   try {
     const res = await aggApi.getOverview(pid)
-    const curve = res.data?.selectedDateCurve || []
+    const curve = res.data?.selectedDateAggregated || []
     if (curve.length >= 24) {
       const vals = curve.slice(0, 24).map((r) => Number(r.totalActivePower || 0))
       const maxVal = Math.max(...vals, 0.001)
-      hourlyBaseCurve.value = vals.map((v) => Math.max(0.25, Number((v / maxVal) * 1.25).toFixed(2)))
-      applyHourlySimulation(simHour.value)
-      ElMessage.success(`已同步当前项目实测负荷曲线并驱动组态潮流！`)
+      hourlyBaseCurve.value = vals.map((v) => Math.max(0.25, Number(((v / maxVal) * 1.25).toFixed(2))))
+      syncSourceLabel.value = `实测汇总(${res.data?.selectedDate || '最新'})`
+      applyWithGuard()
+      if (!isSilent) {
+        ElMessage.success('已同步当前项目实测负荷曲线并驱动组态潮流！')
+      }
       return
     }
   } catch (e) {
     // 使用内置典型日曲线
   }
-  applyHourlySimulation(simHour.value)
-  ElMessage.info('已应用当前项目典型 24 小时源网荷储出力曲线')
+
+  syncSourceLabel.value = ctx?.rooftopPv?.recommendedCapacityKw ? '典型日+屋面光伏' : '默认典型日'
+  applyWithGuard()
+  if (!isSilent) {
+    ElMessage.info('当前项目暂无实测/光储仿真结果，已应用典型 24 小时源网荷储出力曲线')
+  }
 }
 
 const applyHourlySimulation = (hour) => {
   const factor = Number(hourlyBaseCurve.value[hour] || 1.0)
+  const realPt = linkedTypical24h.value?.points?.[hour] || null
+  const rooftopRecKw = Number(linkedRooftopPv.value?.recommendedCapacityKw || 0)
   // 光伏日照钟形曲线 (06:00~18:00)
   const pvFactor = hour >= 6 && hour <= 18 ? Math.sin(((hour - 6) / 12) * Math.PI) : 0
   // 风电出力波动系数
@@ -3393,8 +3761,15 @@ const applyHourlySimulation = (hour) => {
   nodes.value.forEach((node) => {
     if (!node.props || node.props.status !== 'RUNNING') return
     if (node.type === 'pv_array') {
-      const rated = Number(node.props.ratedPower || 800)
-      node.props.activePower = Number((rated * pvFactor * 0.85).toFixed(1))
+      if (realPt) {
+        const pvCap = linkedTypical24h.value.pvInstalledCap
+        if (pvCap > 0) node.props.ratedPower = Number(pvCap.toFixed(1))
+        node.props.activePower = Number(Number(realPt.pvPowerKw || 0).toFixed(1))
+      } else {
+        if (rooftopRecKw > 0) node.props.ratedPower = Number(rooftopRecKw.toFixed(1))
+        const rated = Number(node.props.ratedPower || 800)
+        node.props.activePower = Number((rated * pvFactor * 0.85).toFixed(1))
+      }
       node.props.irradiance = Math.round(pvFactor * 960)
     } else if (node.type === 'wind_turbine') {
       const rated = Number(node.props.ratedPower || 500)
@@ -3402,7 +3777,6 @@ const applyHourlySimulation = (hour) => {
       node.props.windSpeed = Number((4.5 + windFactor * 5.2).toFixed(1))
     } else if (
       [
-        'ess_storage',
         'bess_skid',
         'stacked_battery',
         'ci_ess_cabinet',
@@ -3413,28 +3787,42 @@ const applyHourlySimulation = (hour) => {
         'lfp_cell'
       ].includes(node.type)
     ) {
-      const isPeakHour = (hour >= 10 && hour <= 12) || (hour >= 15 && hour <= 20)
-      node.props.chargeMode = isPeakHour ? 'DISCHARGE' : 'CHARGE'
-      const essPowerTable = {
-        bess_skid: [680, 480],
-        stacked_battery: [12.5, 8.5],
-        ci_ess_cabinet: [92, 72],
-        liquid_bess_container: [1480, 1120],
-        ac_bess_container: [1180, 880],
-        bess_rack_container: [1360, 1020],
-        battery_rack: [175, 132],
-        lfp_cell: [0.9, 0.7],
-        ess_storage: [260, 190]
+      if (realPt) {
+        const dis = Number(realPt.essDischargeKw || 0)
+        const chg = Number(realPt.essChargeKw || 0)
+        node.props.chargeMode = dis >= chg ? 'DISCHARGE' : 'CHARGE'
+        node.props.activePower = Number(Math.max(dis, chg).toFixed(1))
+        const essMax = Number(linkedTypical24h.value?.essMaxCapacity || 0)
+        if (essMax > 0) {
+          node.props.soc = Math.min(100, Math.max(0, Math.round((Number(realPt.socKwh || 0) / essMax) * 100)))
+        }
+      } else {
+        const isPeakHour = (hour >= 10 && hour <= 12) || (hour >= 15 && hour <= 20)
+        node.props.chargeMode = isPeakHour ? 'DISCHARGE' : 'CHARGE'
+        const essPowerTable = {
+          bess_skid: [680, 480],
+          stacked_battery: [12.5, 8.5],
+          ci_ess_cabinet: [92, 72],
+          liquid_bess_container: [1480, 1120],
+          ac_bess_container: [1180, 880],
+          bess_rack_container: [1360, 1020],
+          battery_rack: [175, 132],
+          lfp_cell: [0.9, 0.7]
+        }
+        const [disP, chgP] = essPowerTable[node.type] || [92, 72]
+        const baseP = isPeakHour ? disP : chgP
+        node.props.activePower = Number((baseP * factor).toFixed(1))
+        node.props.soc = Math.min(96, Math.max(20, Math.round(50 + Math.sin((hour / 24) * Math.PI * 2) * 32)))
       }
-      const [disP, chgP] = essPowerTable[node.type] || [260, 190]
-      const baseP = isPeakHour ? disP : chgP
-      node.props.activePower = Number((baseP * factor).toFixed(1))
-      node.props.soc = Math.min(96, Math.max(20, Math.round(50 + Math.sin((hour / 24) * Math.PI * 2) * 32)))
     } else if (node.type === 'ev_charger') {
-      node.props.activePower = Number((280 * factor).toFixed(1))
+      node.props.activePower = realPt
+        ? Number(Number(realPt.evAvailableKw || 0).toFixed(1))
+        : Number((280 * factor).toFixed(1))
       node.props.activeGuns = Math.min(node.props.totalGuns || 8, Math.max(1, Math.round(5 * factor)))
     } else if (node.type === 'heat_pump') {
-      node.props.activePower = Number((210 * factor).toFixed(1))
+      node.props.activePower = realPt
+        ? Number(Number(realPt.heatPumpKw || 0).toFixed(1))
+        : Number((210 * factor).toFixed(1))
       node.props.supplyTemp = Number((47.5 + factor * 2.2).toFixed(1))
     } else if (node.type === 'heat_exchanger') {
       node.props.activePower = Number((580 * factor).toFixed(1))
@@ -3446,7 +3834,10 @@ const applyHourlySimulation = (hour) => {
     } else if (['inverter_pcs', 'string_inverter', 'dc_ac_inverter'].includes(node.type)) {
       const k = node.type === 'string_inverter' ? pvFactor : factor
       const eff = Number(node.props.efficiency || 98.2) / 100
-      if (node.props.dcPower !== undefined) {
+      if (realPt && node.type === 'string_inverter') {
+        node.props.dcPower = Number(Number(realPt.pvPowerKw || 0).toFixed(1))
+        node.props.activePower = Number((node.props.dcPower * eff).toFixed(1))
+      } else if (node.props.dcPower !== undefined) {
         const baseDc = node.type === 'string_inverter' ? 115 : 420
         node.props.dcPower = Number((baseDc * k).toFixed(1))
         node.props.activePower = Number((node.props.dcPower * eff).toFixed(1))
@@ -3462,7 +3853,9 @@ const applyHourlySimulation = (hour) => {
       const hi = Number(node.props.maxValue ?? 100)
       node.props.value = Number((lo + (hi - lo) * Math.min(0.95, Math.max(0.18, factor * 0.65))).toFixed(1))
     } else if (node.type === 'trend_chart') {
-      const nextVal = Number((220 * factor + (hour % 3) * 18).toFixed(1))
+      const nextVal = realPt
+        ? Number(Number(realPt.totalLoadKw || 0).toFixed(1))
+        : Number((220 * factor + (hour % 3) * 18).toFixed(1))
       node.props.value = nextVal
       const hist = Array.isArray(node.props.history) ? [...node.props.history] : [140, 165, 190, 210, 235, 220, 245, 260, 250, 275, 265, 240]
       hist.push(nextVal)
@@ -3480,13 +3873,24 @@ const applyHourlySimulation = (hour) => {
       node.type === 'building_load' ||
       node.type === 'grid_source'
     ) {
-      const base = ['distribution_room', 'hv_switchgear', 'transformer', 'oil_transformer'].includes(node.type) ? 1280 : 620
-      node.props.activePower = Number((base * factor).toFixed(1))
+      if (realPt) {
+        const val = node.type === 'grid_source'
+          ? Number(realPt.gridSupplyKw || 0)
+          : Number(realPt.totalLoadKw || 0)
+        node.props.activePower = Number(val.toFixed(1))
+        const txCap = Number(linkedTypical24h.value?.transformerPower || 0)
+        if (node.props.loadRate !== undefined && txCap > 0) {
+          node.props.loadRate = Math.min(100, Math.round((Number(realPt.gridSupplyKw || val) / txCap) * 100))
+        }
+      } else {
+        const base = ['distribution_room', 'hv_switchgear', 'transformer', 'oil_transformer'].includes(node.type) ? 1280 : 620
+        node.props.activePower = Number((base * factor).toFixed(1))
+        if (node.props.loadRate !== undefined) {
+          node.props.loadRate = Math.min(98, Math.round(62 * factor))
+        }
+      }
       if (node.type === 'hv_switchgear' || node.props.current !== undefined) {
         node.props.current = Number((680 * factor).toFixed(1))
-      }
-      if (node.props.loadRate !== undefined) {
-        node.props.loadRate = Math.min(98, Math.round(62 * factor))
       }
       if (node.props.oilTemp !== undefined) {
         node.props.oilTemp = Number((46 + factor * 11).toFixed(1))
@@ -3525,6 +3929,11 @@ const onKeyDown = (e) => {
     cancelConnecting()
     marqueeState.active = false
     if (isFullscreen.value) isFullscreen.value = false
+    return
+  }
+  if (ctrl && key === 's') {
+    e.preventDefault()
+    saveToCurrentProject(false)
     return
   }
   if (ctrl && key === 'z') {
@@ -3575,17 +3984,52 @@ const onKeyDown = (e) => {
       n.x = Math.max(0, Math.min(canvasConfig.width - 30, n.x + dx))
       n.y = Math.max(0, Math.min(canvasConfig.height - 30, n.y + dy))
     })
+    recordHistory()
   }
 }
 
+watch(is3DScene, (v) => {
+  if (v) hasMounted3D.value = true
+})
+
+watch(
+  [nodes, edges, canvasConfig],
+  () => {
+    if (!isHydratingSnapshot && !isSimPlaying.value) {
+      scheduleAutoSave()
+    }
+  },
+  { deep: true }
+)
+
 watch(
   () => projectStore.currentProjectId,
-  () => {
-    loadProjectDiagramOrDefault()
+  async (newPid, oldPid) => {
+    if (newPid === oldPid) return
+    if (oldPid && hasDirtyUserEdit) {
+      await saveToCurrentProject(true, oldPid)
+    } else if (!oldPid && newPid && hasDirtyUserEdit) {
+      await saveToCurrentProject(true, newPid)
+      return
+    }
+    await loadProjectDiagramOrDefault()
   }
 )
 
+const flushSaveOnUnload = () => {
+  if (hasDirtyUserEdit) {
+    const pid = activeProjectId || projectStore.currentProjectId
+    if (!pid) return
+    const key = getStorageKey(pid)
+    if (key) {
+      stashCurrentTemplateSnapshot()
+      safeWriteStorage(key, JSON.stringify(buildScadaPayloadObj()))
+    }
+  }
+}
+
 onMounted(() => {
+  isViewActive.value = true
   loadProjectDiagramOrDefault()
   setTimeout(() => resetView(), 60)
   if (viewportRef.value && typeof ResizeObserver !== 'undefined') {
@@ -3593,12 +4037,36 @@ onMounted(() => {
     resizeObs.observe(viewportRef.value)
   }
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('beforeunload', flushSaveOnUnload)
+})
+
+onActivated(async () => {
+  isViewActive.value = true
+  nextTick(() => syncViewportSize())
+  window.removeEventListener('keydown', onKeyDown)
+  window.addEventListener('keydown', onKeyDown)
+  const currPid = Number(projectStore.currentProjectId)
+  if (currPid > 0 && Number(activeProjectId) !== currPid) {
+    await loadProjectDiagramOrDefault()
+  } else if (currPid > 0 && !isSimPlaying.value) {
+    await syncProjectLoadCurve(true)
+  }
+})
+
+onDeactivated(() => {
+  isViewActive.value = false
+  if (hasDirtyUserEdit) saveToCurrentProject(true)
+  window.removeEventListener('keydown', onKeyDown)
 })
 
 onBeforeUnmount(() => {
+  isViewActive.value = false
+  if (hasDirtyUserEdit) saveToCurrentProject(true)
+  if (autoSaveTimer) clearTimeout(autoSaveTimer)
   if (simTimer) clearInterval(simTimer)
   if (resizeObs) resizeObs.disconnect()
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('beforeunload', flushSaveOnUnload)
 })
 </script>
 

@@ -34,7 +34,7 @@ http.interceptors.response.use(
         localStorage.removeItem('ry_loadsim_user')
         ElMessage.error(res.msg || '登录已过期，请重新登录！')
         router.push('/login')
-      } else {
+      } else if (!response.config?.silentError) {
         ElMessage.error(res.msg || '请求处理失败')
       }
       return Promise.reject(new Error(res.msg || 'Error'))
@@ -43,6 +43,7 @@ http.interceptors.response.use(
   },
   (error) => {
     const status = error.response?.status
+    const silent = Boolean(error.config?.silentError)
     if (status === 401) {
       localStorage.removeItem(TOKEN_KEY)
       localStorage.removeItem('ry_loadsim_user')
@@ -50,10 +51,12 @@ http.interceptors.response.use(
       if (router.currentRoute.value.path !== '/login') {
         router.push('/login')
       }
-    } else if (status === 403) {
-      ElMessage.error(error.response?.data?.msg || '权限不足，无法执行该操作！')
-    } else {
-      ElMessage.error(error.response?.data?.msg || error.message || '网络请求异常')
+    } else if (!silent) {
+      if (status === 403) {
+        ElMessage.error(error.response?.data?.msg || '权限不足，无法执行该操作！')
+      } else {
+        ElMessage.error(error.response?.data?.msg || error.message || '网络请求异常')
+      }
     }
     return Promise.reject(error)
   }
@@ -84,6 +87,8 @@ export const userApi = {
 export const projectApi = {
   list: () => http.get('/loadsim/project/list'),
   get: (projectId) => http.get(`/loadsim/project/${projectId}`),
+  getSharedContext: (projectId, config = {}) =>
+    http.get('/loadsim/project/shared-context', { params: { projectId }, ...config }),
   create: (data) => http.post('/loadsim/project/create', data),
   update: (data) => http.put('/loadsim/project/update', data),
   delete: (projectId) => http.delete(`/loadsim/project/${projectId}`)
@@ -207,5 +212,24 @@ export const pvStorageApi = {
     triggerBlobDownload(res, `光储荷8760仿真与收益外推_${data?.simYear || 2026}.xlsx`)
   },
   getDataSources: (projectId) => http.get('/pv-storage/data-sources', { params: { projectId } }),
-  getDefaultConfig: () => http.get('/pv-storage/default-config')
+  getDefaultConfig: () => http.get('/pv-storage/default-config'),
+  getSaved: (projectId, config = {}) =>
+    http.get('/pv-storage/saved', { params: { projectId }, ...config }),
+  save: (data, config = {}) => http.post('/pv-storage/save', data, config)
+}
+
+export const rooftopPvApi = {
+  evaluate: (data, config = {}) => http.post('/pv/rooftop-capacity/evaluate', data, config),
+  getDefaults: () => http.get('/pv/rooftop-capacity/defaults'),
+  loadPreview: (params, config = {}) =>
+    http.get('/pv/rooftop-capacity/load-preview', { params, ...config }),
+  getSaved: (projectId, config = {}) =>
+    http.get('/pv/rooftop-capacity/saved', { params: { projectId }, ...config }),
+  save: (data, config = {}) => http.post('/pv/rooftop-capacity/save', data, config)
+}
+
+export const scadaApi = {
+  getSaved: (projectId, config = {}) =>
+    http.get('/loadsim/scada/saved', { params: { projectId }, ...config }),
+  save: (data, config = {}) => http.post('/loadsim/scada/save', data, config)
 }

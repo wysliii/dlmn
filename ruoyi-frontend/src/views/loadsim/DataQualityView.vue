@@ -133,7 +133,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, nextTick } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { qualityApi } from '@/api/loadsim'
@@ -149,6 +149,7 @@ const autoExcludeHigh = ref(true)
 const scanning = ref(false)
 const curveChartRef = ref(null)
 let chartInstance = null
+const handleResize = () => chartInstance?.resize()
 
 const ruleLabels = {
   R0_REST_HIGHER_WORKDAY: '休息日>工作日',
@@ -186,13 +187,16 @@ const fmtVal = (v) => {
 
 const fetchOverview = async () => {
   const pid = projectStore.currentProjectId || 1
+  selectedIds.value = []
   const res = await qualityApi.overview(pid)
   overview.value = res.data || {}
   issues.value = overview.value.issues || []
   const firstWithDate = issues.value.find((i) => i.dataDate)
   if (firstWithDate) {
-    loadDayCurve(firstWithDate.dataDate)
+    await loadDayCurve(firstWithDate.dataDate)
   } else {
+    selectedDate.value = ''
+    curveMeta.value = {}
     renderCurve([])
   }
 }
@@ -205,8 +209,16 @@ const runScan = async () => {
     ElMessage.success(res.msg || '扫描完成！')
     overview.value = res.data || {}
     issues.value = overview.value.issues || []
+    selectedIds.value = []
     const firstWithDate = issues.value.find((i) => i.dataDate)
-    if (firstWithDate) loadDayCurve(firstWithDate.dataDate)
+    if (firstWithDate) {
+      await loadDayCurve(firstWithDate.dataDate)
+    } else {
+      selectedDate.value = ''
+      curveMeta.value = {}
+      renderCurve([])
+    }
+    await projectStore.fetchSharedContext(pid)
   } finally {
     scanning.value = false
   }
@@ -228,7 +240,9 @@ const handleSingle = async (row, action) => {
   ElMessage.success(res.msg || '处置成功')
   overview.value = res.data || {}
   issues.value = overview.value.issues || []
-  if (row.dataDate) loadDayCurve(row.dataDate)
+  selectedIds.value = []
+  if (row.dataDate) await loadDayCurve(row.dataDate)
+  await projectStore.fetchSharedContext(pid)
 }
 
 const batchHandle = async (action) => {
@@ -237,6 +251,8 @@ const batchHandle = async (action) => {
   ElMessage.success(res.msg || '批量处置成功')
   overview.value = res.data || {}
   issues.value = overview.value.issues || []
+  selectedIds.value = []
+  await projectStore.fetchSharedContext(pid)
 }
 
 const loadDayCurve = async (dateStr) => {
@@ -276,7 +292,7 @@ const renderCurve = (points) => {
           itemStyle: { color: '#409EFF' }
         }
       ]
-    })
+    }, true)
   })
 }
 
@@ -286,6 +302,15 @@ watch(() => projectStore.currentProjectId, () => {
 
 onMounted(() => {
   fetchOverview()
+  window.addEventListener('resize', handleResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+  if (chartInstance) {
+    chartInstance.dispose()
+    chartInstance = null
+  }
 })
 </script>
 

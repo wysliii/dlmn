@@ -1,0 +1,271 @@
+package com.ruoyi.loadsim.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.ruoyi.loadsim.domain.*;
+import com.ruoyi.loadsim.mapper.*;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/**
+ * 项目级跨模块数据共享上下文服务：
+ * 将同一项目下的项目基础信息、原始/汇总负荷、手动日数据、质量状态、8760模拟任务、
+ * 混凝土屋面光伏评估、光储荷8760测算与组态画布状态聚合成统一的共享视图，确保全链路数据通用与联动。
+ */
+@Service
+public class ProjectSharedContextService {
+
+    private final LoadProjectService projectService;
+    private final LoadImportBatchMapper batchMapper;
+    private final LoadAggregatedDataMapper aggregatedDataMapper;
+    private final ManualDayDataMapper manualDayDataMapper;
+    private final LoadQualityIssueMapper qualityIssueMapper;
+    private final LoadSimTaskMapper simTaskMapper;
+    private final LoadSimulated8760Mapper simulated8760Mapper;
+    private final LoadProjectModuleConfigService moduleConfigService;
+
+    public ProjectSharedContextService(
+            LoadProjectService projectService,
+            LoadImportBatchMapper batchMapper,
+            LoadAggregatedDataMapper aggregatedDataMapper,
+            ManualDayDataMapper manualDayDataMapper,
+            LoadQualityIssueMapper qualityIssueMapper,
+            LoadSimTaskMapper simTaskMapper,
+            LoadSimulated8760Mapper simulated8760Mapper,
+            LoadProjectModuleConfigService moduleConfigService) {
+        this.projectService = projectService;
+        this.batchMapper = batchMapper;
+        this.aggregatedDataMapper = aggregatedDataMapper;
+        this.manualDayDataMapper = manualDayDataMapper;
+        this.qualityIssueMapper = qualityIssueMapper;
+        this.simTaskMapper = simTaskMapper;
+        this.simulated8760Mapper = simulated8760Mapper;
+        this.moduleConfigService = moduleConfigService;
+    }
+
+    public Map<String, Object> getSharedContext(Long projectId) {
+        LoadProject project = projectService.getProject(projectId);
+        if (project == null) {
+            throw new IllegalArgumentException("未找到指定项目: " + projectId);
+        }
+        Long pid = project.getProjectId();
+
+        long batchCount = batchMapper.selectCount(
+                new LambdaQueryWrapper<LoadImportBatch>().eq(LoadImportBatch::getProjectId, pid));
+        long manualDayCount = manualDayDataMapper.selectCount(
+                new LambdaQueryWrapper<ManualDayData>().eq(ManualDayData::getProjectId, pid));
+        long pendingQualityCount = qualityIssueMapper.selectCount(
+                new LambdaQueryWrapper<LoadQualityIssue>()
+                        .eq(LoadQualityIssue::getProjectId, pid)
+                        .eq(LoadQualityIssue::getStatus, "PENDING"));
+
+        List<LoadAggregatedData> allAgg = aggregatedDataMapper.selectList(
+                new LambdaQueryWrapper<LoadAggregatedData>()
+                        .eq(LoadAggregatedData::getProjectId, pid)
+                        .orderByAsc(LoadAggregatedData::getDataDate, LoadAggregatedData::getHourIndex));
+
+        Set<LocalDate> aggDates = new TreeSet<>();
+        Set<LocalDate> excludedDates = new HashSet<>();
+        for (LoadAggregatedData row : allAgg) {
+            if (row.getDataDate() != null) {
+                aggDates.add(row.getDataDate());
+                if ("ABNORMAL_EXCLUDED".equals(row.getQualityStatus())) {
+                    excludedDates.add(row.getDataDate());
+                }
+            }
+        }
+
+        LocalDate latestAggDate = aggDates.isEmpty() ? null : ((TreeSet<LocalDate>) aggDates).last();
+        List<Map<String, Object>> latestAggCurve = new ArrayList<>();
+        if (latestAggDate != null) {
+            for (LoadAggregatedData row : allAgg) {
+                if (latestAggDate.equals(row.getDataDate())) {
+                    Map<String, Object> pt = new LinkedHashMap<>();
+                    pt.put("hourIndex", row.getHourIndex());
+                    pt.put("timePoint", row.getTimePoint());
+                    pt.put("totalActivePower", row.getTotalActivePower());
+                    pt.put("totalReactivePower", row.getTotalReactivePower());
+                    pt.put("qualityStatus", row.getQualityStatus());
+                    latestAggCurve.add(pt);
+                }
+            }
+        }
+
+        List<LoadSimTask> simTasks = simTaskMapper.selectList(
+                new LambdaQueryWrapper<LoadSimTask>()
+                        .eq(LoadSimTask::getProjectId, pid)
+                        .orderByDesc(LoadSimTask::getTaskId));
+
+        LoadSimTask latestSimTask = null;
+        if (!simTasks.isEmpty()) {
+            Integer defYear = project.getDefaultYear();
+            latestSimTask = simTasks.stream()
+                    .filter(t -> defYear != null && defYear.equals(t.getSimYear()))
+                    .findFirst()
+                    .orElse(simTasks.get(0));
+        }
+
+        LocalDate simDayDate = null;
+        List<Map<String, Object>> latestSimDayCurve = new ArrayList<>();
+        if (latestSimTask != null) {
+            int simYear = latestSimTask.getSimYear() != null ? latestSimTask.getSimYear() : 2026;
+            LocalDate preferred = (latestAggDate != null && latestAggDate.getYear() == simYear)
+                    ? latestAggDate
+                    : LocalDate.of(simYear, 7, 21);
+            List<LoadSimulated8760> dayRows = simulated8760Mapper.selectList(
+                    new LambdaQueryWrapper<LoadSimulated8760>()
+                            .eq(LoadSimulated8760::getSimTaskId, latestSimTask.getTaskId())
+                            .eq(LoadSimulated8760::getDataDate, preferred)
+                            .orderByAsc(LoadSimulated8760::getHourIndex));
+            if (dayRows.isEmpty()) {
+                dayRows = simulated8760Mapper.selectList(
+                        new LambdaQueryWrapper<LoadSimulated8760>()
+                                .eq(LoadSimulated8760::getSimTaskId, latestSimTask.getTaskId())
+                                .orderByAsc(LoadSimulated8760::getHourOfYear)
+                                .last("LIMIT 24"));
+            }
+            if (!dayRows.isEmpty()) {
+                simDayDate = dayRows.get(0).getDataDate();
+                for (LoadSimulated8760 r : dayRows) {
+                    Map<String, Object> pt = new LinkedHashMap<>();
+                    pt.put("hourIndex", r.getHourIndex());
+                    pt.put("timePoint", r.getTimePoint());
+                    pt.put("activePower", r.getActivePower());
+                    pt.put("reactivePower", r.getReactivePower());
+                    pt.put("dataSourceType", r.getDataSourceType());
+                    pt.put("dayType", r.getDayType());
+                    latestSimDayCurve.add(pt);
+                }
+            }
+        }
+
+        project.setBatchCount(batchCount);
+        project.setAggregatedDayCount((long) aggDates.size());
+        project.setSimTaskCount((long) simTasks.size());
+
+        Map<String, Object> rawStats = new LinkedHashMap<>();
+        rawStats.put("batchCount", batchCount);
+        rawStats.put("aggregatedDayCount", aggDates.size());
+        rawStats.put("manualDayCount", manualDayCount);
+        rawStats.put("pendingQualityIssues", pendingQualityCount);
+        rawStats.put("excludedDays", excludedDates.size());
+        rawStats.put("latestAggDate", latestAggDate != null ? latestAggDate.toString() : null);
+
+        Map<String, Object> rooftopSummary = buildRooftopSummary(pid);
+        Map<String, Object> pvStorageSummary = buildPvStorageSummary(pid);
+        Map<String, Object> scadaSummary = buildScadaSummary(pid);
+
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("projectId", pid);
+        context.put("project", project);
+        context.put("rawStats", rawStats);
+        context.put("latestSimTask", latestSimTask);
+        context.put("simTasks", simTasks);
+        context.put("latestAggDate", latestAggDate != null ? latestAggDate.toString() : null);
+        context.put("latestAggCurve", latestAggCurve);
+        context.put("latestSimDayDate", simDayDate != null ? simDayDate.toString() : null);
+        context.put("latestSimDayCurve", latestSimDayCurve);
+        context.put("rooftopPv", rooftopSummary);
+        context.put("pvStorage", pvStorageSummary);
+        context.put("scadaCanvas", scadaSummary);
+        return context;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> buildRooftopSummary(Long pid) {
+        Map<String, Object> saved = moduleConfigService.getSavedPayload(pid, "ROOFTOP_PV");
+        Map<String, Object> out = new LinkedHashMap<>();
+        boolean exists = Boolean.TRUE.equals(saved.get("exists"));
+        out.put("exists", exists);
+        if (!exists) {
+            return out;
+        }
+        out.put("updateTime", saved.get("updateTime"));
+        Map<String, Object> cfg = asMap(saved.get("config"));
+        Map<String, Object> form = cfg.get("form") instanceof Map ? asMap(cfg.get("form")) : cfg;
+        Map<String, Object> res = asMap(saved.get("result"));
+
+        out.put("simYear", form.get("simYear"));
+        out.put("moduleRatedPowerW", res.get("moduleRatedPowerW") != null ? res.get("moduleRatedPowerW") : form.get("moduleRatedPowerW"));
+        out.put("buildingConsumptionType", form.get("buildingConsumptionType"));
+        out.put("loadDataMode", form.get("loadDataMode"));
+        out.put("hourlySeriesSource", form.get("hourlySeriesSource"));
+        out.put("loadScaleFactor", form.get("loadScaleFactor"));
+        out.put("simTaskId", form.get("simTaskId"));
+        out.put("includeHeatPumpLoad", form.get("includeHeatPumpLoad"));
+        out.put("includeOtherLoad", form.get("includeOtherLoad"));
+
+        out.put("physicalModuleCount", res.get("physicalModuleCount"));
+        out.put("physicalCapacityKw", res.get("physicalCapacityKw"));
+        out.put("recommendedModuleCount", res.get("recommendedModuleCount"));
+        out.put("recommendedCapacityKw", res.get("recommendedCapacityKw"));
+        out.put("consumptionLimitKw", res.get("consumptionLimitKw"));
+        out.put("limitingFactor", res.get("limitingFactor"));
+        out.put("limitingFactorLabel", res.get("limitingFactorLabel"));
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> buildPvStorageSummary(Long pid) {
+        Map<String, Object> saved = moduleConfigService.getSavedPayload(pid, "PV_STORAGE");
+        Map<String, Object> out = new LinkedHashMap<>();
+        boolean exists = Boolean.TRUE.equals(saved.get("exists"));
+        out.put("exists", exists);
+        if (!exists) {
+            return out;
+        }
+        out.put("updateTime", saved.get("updateTime"));
+        Map<String, Object> cfg = asMap(saved.get("config"));
+        Map<String, Object> form = cfg.get("form") instanceof Map ? asMap(cfg.get("form")) : cfg;
+        Map<String, Object> res = asMap(saved.get("result"));
+
+        out.put("simYear", form.get("simYear"));
+        out.put("pvInstalledCap", form.get("pvInstalledCap"));
+        out.put("essMaxCapacity", form.get("essMaxCapacity"));
+        out.put("essMaxChargePower", form.get("essMaxChargePower"));
+        out.put("essMaxDischargePower", form.get("essMaxDischargePower"));
+        out.put("transformerPower", form.get("transformerPower"));
+        out.put("pvModules", cfg.get("pvModules"));
+
+        Map<String, Object> baseSrc = asMap(form.get("baseLoadSource"));
+        Map<String, Object> hpSrc = asMap(form.get("heatPumpSource"));
+        List<?> otherSources = form.get("otherLoadSources") instanceof List ? (List<?>) form.get("otherLoadSources") : Collections.emptyList();
+        out.put("baseLoadSourceMode", baseSrc.get("sourceMode"));
+        out.put("baseLoadSimTaskId", baseSrc.get("simTaskId"));
+        out.put("baseLoadScaleFactor", baseSrc.get("scaleFactor"));
+        out.put("heatPumpSourceMode", hpSrc.get("sourceMode"));
+        out.put("otherLoadCount", otherSources.size());
+        out.put("hasCustomTariff", cfg.get("tariffConfig") != null);
+        out.put("hasCustomHpConfig", cfg.get("hpConfig") != null);
+
+        out.put("kpi", res.get("kpi"));
+        out.put("typicalDay24h", res.get("typicalDay24h"));
+        return out;
+    }
+
+    private Map<String, Object> buildScadaSummary(Long pid) {
+        Map<String, Object> saved = moduleConfigService.getSavedPayload(pid, "SCADA_CANVAS");
+        Map<String, Object> out = new LinkedHashMap<>();
+        boolean exists = Boolean.TRUE.equals(saved.get("exists"));
+        out.put("exists", exists);
+        if (!exists) {
+            return out;
+        }
+        out.put("updateTime", saved.get("updateTime"));
+        Map<String, Object> cfg = asMap(saved.get("config"));
+        out.put("templateId", cfg.get("templateId"));
+        out.put("canvasMode", cfg.get("canvasMode"));
+        List<?> nodes = cfg.get("nodes") instanceof List ? (List<?>) cfg.get("nodes") : Collections.emptyList();
+        List<?> edges = cfg.get("edges") instanceof List ? (List<?>) cfg.get("edges") : Collections.emptyList();
+        out.put("nodeCount", nodes.size());
+        out.put("edgeCount", edges.size());
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> asMap(Object obj) {
+        return (obj instanceof Map) ? (Map<String, Object>) obj : Collections.emptyMap();
+    }
+}

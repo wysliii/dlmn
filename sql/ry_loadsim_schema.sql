@@ -212,7 +212,8 @@ INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`
 (2006, '数据质量检查', 2000, 4, '/loadsim/data-quality', 'loadsim/DataQualityView', 'C', '0', '0', 'loadsim:quality:list', 'WarnTriangleFilled', '负荷异常日检测、寒暑假识别与人工处置'),
 (20061, '异常处理', 2006, 1, '', '', 'F', '0', '0', 'loadsim:quality:handle', '#', ''),
 (4000, '光伏测算中心', 0, 2, '/pv-center', NULL, 'M', '0', '0', '', 'Sunny', '光伏与光储荷仿真测算一级目录'),
-(2007, '光伏情况测算', 4000, 1, '/loadsim/pv-storage', 'loadsim/PvStorageCalculation', 'C', '0', '0', 'loadsim:pvstorage:view', 'Odometer', '光储荷8760小时仿真与全年节假日收益外推'),
+(2008, '混凝土屋面光伏评估', 4000, 1, '/loadsim/rooftop-pv', 'loadsim/RooftopPvEvaluationView', 'C', '0', '0', 'loadsim:rooftop:view', 'Grid', '混凝土平屋面光伏排布与消纳容量评估'),
+(2007, '光伏情况测算', 4000, 2, '/loadsim/pv-storage', 'loadsim/PvStorageCalculation', 'C', '0', '0', 'loadsim:pvstorage:view', 'Odometer', '光储荷8760小时仿真与全年节假日收益外推'),
 (20071, '执行光储仿真测算', 2007, 1, '', '', 'F', '0', '0', 'loadsim:pvstorage:exec', '#', ''),
 (20072, '导出光储8760报表', 2007, 2, '', '', 'F', '0', '0', 'loadsim:pvstorage:export', '#', ''),
 (3000, '组态画布中心', 0, 3, '/scada-canvas', 'loadsim/ScadaCanvasView', 'C', '0', '0', 'loadsim:scada:view', 'Cpu', '源网荷储与热泵组态画布编辑、运行展示及SVG导出');
@@ -298,5 +299,21 @@ CREATE TABLE `manual_day_data` (
   UNIQUE KEY `uk_manual_proj_date` (`project_id`, `data_date`),
   KEY `idx_manual_proj` (`project_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='手动录入单日24小时负荷数据表';
+
+-- ----------------------------
+-- 9. 项目级模块配置与测算结果持久化表 (load_project_module_config)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_project_module_config`;
+CREATE TABLE `load_project_module_config` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `project_id` BIGINT NOT NULL DEFAULT 1 COMMENT '所属项目ID',
+  `module_key` VARCHAR(64) NOT NULL COMMENT '模块标识 (ROOFTOP_PV / PV_STORAGE 等)',
+  `config_json` LONGTEXT NOT NULL COMMENT '模块配置参数 JSON',
+  `result_json` LONGTEXT DEFAULT NULL COMMENT '最近一次测算结果 JSON',
+  `update_by` VARCHAR(64) DEFAULT 'admin' COMMENT '更新人',
+  `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_proj_module_cfg` (`project_id`, `module_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目级模块配置与测算结果表';
 
 SET FOREIGN_KEY_CHECKS = 1;

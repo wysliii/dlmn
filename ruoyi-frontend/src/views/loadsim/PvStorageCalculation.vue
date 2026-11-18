@@ -17,6 +17,9 @@
             <el-button type="primary" :loading="simulating" @click="runSimulation(true)">
               <el-icon><Cpu /></el-icon> 执行 8760 光储荷仿真
             </el-button>
+            <el-button type="primary" plain :loading="saving" @click="saveToProject(false)">
+              <el-icon><FolderChecked /></el-icon> 保存测算方案
+            </el-button>
             <el-button type="success" plain :loading="exporting" @click="handleExportExcel">
               <el-icon><Download /></el-icon> 导出 25 列 8760 &amp; 365天报表 (.xlsx)
             </el-button>
@@ -26,6 +29,37 @@
 
       <el-collapse-transition>
         <div v-show="!configCollapsed">
+          <!-- 项目共享联动与滞后提示条 -->
+          <div class="linkage-banner">
+            <div class="linkage-items">
+              <span v-if="rooftopSummary?.exists && rooftopSummary?.recommendedCapacityKw != null" class="linkage-chip">
+                <strong>屋面光伏推荐：</strong>
+                {{ Number(rooftopSummary.recommendedCapacityKw).toFixed(2) }} kW
+                ({{ rooftopSummary.recommendedModuleCount }} 块 × {{ rooftopSummary.moduleRatedPowerW }} W)
+                <el-button type="primary" link size="small" @click="applyRooftopCapacity(true)">
+                  一键带入并重算
+                </el-button>
+              </span>
+              <span v-else class="linkage-chip muted">
+                屋面光伏评估：暂未保存推荐方案
+              </span>
+              <span class="linkage-divider">|</span>
+              <span v-if="latestProjectSimTask" class="linkage-chip">
+                <strong>项目 8760 基础负荷：</strong>
+                任务 #{{ latestProjectSimTask.taskId }} ({{ latestProjectSimTask.simYear }}年 · {{ latestProjectSimTask.algorithmCode }})
+              </span>
+              <span v-else class="linkage-chip muted">
+                项目 8760 基础负荷：暂无实测模拟任务
+              </span>
+              <el-tag v-if="isResultStale" type="warning" size="small" effect="dark" style="margin-left: 8px">
+                参数或上游负荷已变动，待重算生效
+              </el-tag>
+            </div>
+            <el-button link type="primary" size="small" @click="$router.push('/loadsim/rooftop-pv')">
+              前往混凝土屋面光伏评估 →
+            </el-button>
+          </div>
+
           <!-- 硬件与容量参数区 -->
           <el-divider content-position="left">硬件与容量参数 (AB2 ~ AB10)</el-divider>
           <el-form :inline="true" :model="form" label-width="130px" size="default" class="param-form">
@@ -120,6 +154,21 @@
                   <el-option label="上传/粘贴 Excel/CSV (FILE_UPLOAD)" value="FILE_UPLOAD" />
                   <el-option label="置零占位 (PENDING_ZERO)" value="PENDING_ZERO" />
                 </el-select>
+                <el-select
+                  v-if="form.baseLoadSource.sourceMode === 'EXISTING_SERVICE'"
+                  v-model="form.baseLoadSource.simTaskId"
+                  clearable
+                  size="small"
+                  placeholder="自动匹配当前年份最新 8760 任务"
+                  style="width: 100%; margin-bottom: 8px"
+                >
+                  <el-option
+                    v-for="t in projectSimTasks"
+                    :key="t.taskId"
+                    :label="`#${t.taskId} | ${t.simYear}年 (${t.algorithmCode})`"
+                    :value="t.taskId"
+                  />
+                </el-select>
                 <div class="source-sub">
                   <span>缩放系数：</span>
                   <el-input-number v-model="form.baseLoadSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 110px" />
@@ -208,7 +257,17 @@
                 <div v-else class="ext-list">
                   <div v-for="(ext, idx) in form.otherLoadSources" :key="idx" class="ext-item">
                     <el-switch v-model="ext.enabled" size="small" />
-                    <el-input v-model="ext.name" size="small" style="width: 110px" placeholder="负荷名称" />
+                    <el-input v-model="ext.name" size="small" style="width: 90px" placeholder="负荷名称" />
+                    <el-input-number
+                      v-model="ext.scaleFactor"
+                      :min="0"
+                      :step="0.1"
+                      :precision="4"
+                      :controls="false"
+                      size="small"
+                      style="width: 64px"
+                      title="缩放系数"
+                    />
                     <el-button link type="primary" size="small" @click="openImportDialog('OTHER_LOAD', idx)">
                       {{ ext.customSeries?.length ? `${ext.customSeries.length}点` : '导入' }}
                     </el-button>
@@ -409,6 +468,13 @@
 
         <!-- Tab 3: 热泵 12 时段运行策略与全年电费表 (可配置) -->
         <el-tab-pane label="热泵 12 时段策略与全年电费 (可配置)" name="heatpump">
+          <el-alert
+            v-if="form.heatPumpSource.sourceMode !== 'BUILTIN_STRATEGY'"
+            type="warning"
+            :closable="false"
+            style="margin-bottom: 10px"
+            :title="`提示：当前 E列热泵数据源为【${form.heatPumpSource.sourceMode}】，下表仅预览内置 12 时段策略能耗，主仿真按所选数据源计算。`"
+          />
           <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 12px; flex-wrap: wrap">
             <span>水泵基础功率 (kW)：<el-input-number v-model="hpConfig.pumpBasePower" :min="0" :precision="1" size="small" /></span>
             <span>单台热泵功率 (kW)：<el-input-number v-model="hpConfig.unitPower" :min="0" :precision="1" size="small" /></span>
@@ -505,10 +571,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
-import { Sunny, Cpu, Download, Plus } from '@element-plus/icons-vue'
+import { Sunny, Cpu, Download, Plus, FolderChecked } from '@element-plus/icons-vue'
 import { pvStorageApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 
@@ -516,7 +582,10 @@ const projectStore = useProjectStore()
 
 const configCollapsed = ref(false)
 const simulating = ref(false)
+const saving = ref(false)
 const exporting = ref(false)
+const hydrating = ref(false)
+const hasInitialized = ref(false)
 const showExtrapolatedPvRev = ref(false)
 const balanceChartMode = ref('TYPICAL_24H')
 const activeTab = ref('hourly')
@@ -589,10 +658,34 @@ let socTariffChart = null
 let workdayBarChart = null
 let heatmapChart = null
 
+const projectSimTasks = computed(() => projectStore.sharedContext?.simTasks || [])
+const latestProjectSimTask = computed(() => projectStore.sharedContext?.latestSimTask || null)
+const rooftopSummary = computed(() => projectStore.sharedContext?.rooftopPv || null)
+const lastSimulatedDigest = ref('')
+
 const applyPvModulesCalc = () => {
   const totalCount = (pvModules.canteen || 0) + (pvModules.building || 0) + (pvModules.meeting || 0)
   form.pvInstalledCap = Number(((totalCount * (pvModules.wpPerModule || 0)) / 1000).toFixed(2))
   ElMessage.success(`已联动更新光伏装机容量为 ${form.pvInstalledCap} kWp`)
+}
+
+const applyRooftopCapacity = async (autoRun = true) => {
+  const rec = rooftopSummary.value
+  if (!rec?.exists || rec?.recommendedCapacityKw == null) {
+    ElMessage.info('当前项目尚未保存屋面光伏评估推荐装机容量')
+    return
+  }
+  form.pvInstalledCap = Number(Number(rec.recommendedCapacityKw).toFixed(2))
+  if (rec.recommendedModuleCount != null && rec.moduleRatedPowerW != null) {
+    pvModules.canteen = Number(rec.recommendedModuleCount)
+    pvModules.building = 0
+    pvModules.meeting = 0
+    pvModules.wpPerModule = Number(rec.moduleRatedPowerW)
+  }
+  ElMessage.success(`已从屋面光伏评估带入推荐装机 ${form.pvInstalledCap} kWp`)
+  if (autoRun) {
+    await runSimulation(true)
+  }
 }
 
 const addOtherLoadSource = () => {
@@ -671,21 +764,138 @@ const submitImportSeries = async () => {
   }
 }
 
-const buildRequestPayload = () => ({
+const buildRequestPayload = (explicitPid) => ({
   ...form,
-  projectId: projectStore.currentProjectId || 1,
+  projectId: explicitPid || projectStore.currentProjectId || 1,
   tariffConfig: tariffConfig.monthlyPrices.length ? tariffConfig : null,
   heatPumpConfig: hpConfig.periods.length ? hpConfig : null
 })
 
-const runSimulation = async (resetPage = false) => {
+const computeSimDigest = (explicitPid) => {
+  const p = buildRequestPayload(explicitPid)
+  const { pageNum, pageSize, ...core } = p
+  const upstreamTaskId =
+    core.baseLoadSource?.sourceMode === 'EXISTING_SERVICE'
+      ? core.baseLoadSource?.simTaskId || latestProjectSimTask.value?.taskId || null
+      : null
+  return JSON.stringify({ core, upstreamTaskId })
+}
+
+const isResultStale = computed(() => {
+  if (!simResult.value || !lastSimulatedDigest.value) return false
+  return lastSimulatedDigest.value !== computeSimDigest()
+})
+
+const getStorageKey = (pid) => `ry_loadsim_pv_storage_${pid || 1}`
+
+const buildSaveSnapshot = () => ({
+  pvModules: JSON.parse(JSON.stringify(pvModules)),
+  form: JSON.parse(JSON.stringify(form)),
+  tariffConfig: JSON.parse(JSON.stringify(tariffConfig)),
+  hpConfig: JSON.parse(JSON.stringify(hpConfig)),
+  showExtrapolatedPvRev: showExtrapolatedPvRev.value,
+  balanceChartMode: balanceChartMode.value,
+  savedSimDigest: lastSimulatedDigest.value || ''
+})
+
+const applyConfigSnapshot = (cfg) => {
+  if (!cfg || typeof cfg !== 'object') return
+  if (cfg.pvModules && typeof cfg.pvModules === 'object') Object.assign(pvModules, cfg.pvModules)
+  if (cfg.form && typeof cfg.form === 'object') {
+    Object.assign(form, cfg.form)
+    if (!form.baseLoadSource || typeof form.baseLoadSource !== 'object') {
+      form.baseLoadSource = { sourceMode: 'EXISTING_SERVICE', simTaskId: null, scaleFactor: 1.0, customSeries: null }
+    } else if (form.baseLoadSource.simTaskId === undefined) {
+      form.baseLoadSource.simTaskId = null
+    }
+    if (!Array.isArray(form.otherLoadSources)) {
+      form.otherLoadSources = []
+    }
+  }
+  if (cfg.tariffConfig && typeof cfg.tariffConfig === 'object') Object.assign(tariffConfig, cfg.tariffConfig)
+  if (cfg.hpConfig && typeof cfg.hpConfig === 'object') Object.assign(hpConfig, cfg.hpConfig)
+  if (typeof cfg.showExtrapolatedPvRev === 'boolean') showExtrapolatedPvRev.value = cfg.showExtrapolatedPvRev
+  if (cfg.balanceChartMode) balanceChartMode.value = cfg.balanceChartMode
+}
+
+const resetToInitialFormDefaults = (pid) => {
+  const targetPid = pid || projectStore.currentProjectId || 1
+  const defaultYear = projectStore.defaultProjectYear || 2026
+  lastSimulatedDigest.value = ''
+  simResult.value = null
+  Object.assign(pvModules, { canteen: 99, building: 135, meeting: 48, wpPerModule: 663.12 })
+  Object.assign(form, {
+    projectId: targetPid,
+    simYear: defaultYear,
+    essMaxCapacity: 0.0,
+    essMinReserve: 0.0,
+    essInitSocKwh: 20.0,
+    essMaxChargePower: 400.0,
+    essMaxDischargePower: 400.0,
+    essChargeEff: 0.95,
+    essDischargeEff: 0.92,
+    transformerPower: 1152.0,
+    pvInstalledCap: 187.0,
+    pvBaseCapRef: 187.0,
+    essRevenueIncludePvCharge: false,
+    baseLoadSource: { sourceMode: 'EXISTING_SERVICE', simTaskId: null, scaleFactor: 1.0, customSeries: null },
+    heatPumpSource: { sourceMode: 'BUILTIN_STRATEGY', scaleFactor: 1.0, customSeries: null },
+    pvBaselineSource: { sourceMode: 'BUILTIN_STRATEGY', scaleFactor: 1.0, customSeries: null },
+    otherLoadSources: [],
+    pageNum: 1,
+    pageSize: 100
+  })
+  showExtrapolatedPvRev.value = false
+  balanceChartMode.value = 'TYPICAL_24H'
+}
+
+const saveToProject = async (silent = false, explicitPid = undefined, includeResult = undefined) => {
+  const pid = explicitPid || projectStore.currentProjectId || 1
+  const shouldIncludeResult =
+    includeResult !== undefined ? includeResult : Boolean(simResult.value) && !isResultStale.value
+  const snapshot = buildSaveSnapshot()
+  const resultToSave = shouldIncludeResult ? simResult.value : null
+  try {
+    localStorage.setItem(getStorageKey(pid), JSON.stringify(snapshot))
+  } catch (_) {}
+  if (!silent) saving.value = true
+  try {
+    await pvStorageApi.save(
+      {
+        projectId: pid,
+        config: snapshot,
+        result: resultToSave
+      },
+      silent ? { silentError: true } : {}
+    )
+    if (Number(pid) === Number(projectStore.currentProjectId)) {
+      await projectStore.fetchSharedContext(pid)
+    }
+    if (!silent) {
+      ElMessage.success(shouldIncludeResult ? '光伏情况测算方案与仿真结果已保存！' : '测算参数已保存（待重新执行仿真）！')
+    }
+  } catch (err) {
+    if (!silent) {
+      ElMessage.error('保存测算方案失败，请检查网络连接')
+    }
+  } finally {
+    if (!silent) saving.value = false
+  }
+}
+
+const runSimulation = async (resetPage = false, autoSave = true) => {
   if (resetPage) form.pageNum = 1
+  const targetPid = form.projectId || projectStore.currentProjectId || 1
   simulating.value = true
   try {
-    const res = await pvStorageApi.simulate8760(buildRequestPayload())
+    const res = await pvStorageApi.simulate8760(buildRequestPayload(targetPid))
     simResult.value = res.data
+    lastSimulatedDigest.value = computeSimDigest(targetPid)
     await nextTick()
     renderAllCharts()
+    if (autoSave && hasInitialized.value && !hydrating.value && Number(targetPid) === Number(projectStore.currentProjectId || 1)) {
+      await saveToProject(true, targetPid, true)
+    }
   } finally {
     simulating.value = false
   }
@@ -707,8 +917,8 @@ const resetDefaultConfigs = async () => {
   ElMessage.success('已恢复默认 10kV 分时电价与热泵策略参数')
 }
 
-const loadInitMetadata = async () => {
-  const pid = projectStore.currentProjectId || 1
+const loadInitMetadata = async (explicitPid) => {
+  const pid = explicitPid || projectStore.currentProjectId || 1
   const [dsRes, cfgRes] = await Promise.all([
     pvStorageApi.getDataSources(pid),
     pvStorageApi.getDefaultConfig()
@@ -860,13 +1070,79 @@ const handleResize = () => {
   heatmapChart?.resize()
 }
 
+const loadSavedForProject = async (pid) => {
+  hydrating.value = true
+  try {
+    resetToInitialFormDefaults(pid)
+    await Promise.all([loadInitMetadata(pid), projectStore.fetchSharedContext(pid)])
+    form.projectId = pid
+    let loaded = false
+    let needFreshSim = true
+    try {
+      const res = await pvStorageApi.getSaved(pid, { silentError: true })
+      if (res.data?.exists && res.data?.config) {
+        applyConfigSnapshot(res.data.config)
+        form.projectId = pid
+        loaded = true
+        const savedDigest = res.data.config.savedSimDigest || ''
+        const currentDigest = computeSimDigest(pid)
+        if (res.data.result && (!savedDigest || savedDigest === currentDigest)) {
+          simResult.value = res.data.result
+          lastSimulatedDigest.value = currentDigest
+          needFreshSim = false
+          await nextTick()
+          renderAllCharts()
+        }
+      }
+    } catch (_) {}
+
+    if (!loaded) {
+      const raw = localStorage.getItem(getStorageKey(pid))
+      if (raw) {
+        try {
+          applyConfigSnapshot(JSON.parse(raw))
+          form.projectId = pid
+          loaded = true
+        } catch (_) {}
+      }
+    }
+
+    if (!loaded && rooftopSummary.value?.exists && rooftopSummary.value?.recommendedCapacityKw != null) {
+      await applyRooftopCapacity(false)
+    }
+
+    if (needFreshSim) {
+      await runSimulation(true, false)
+    }
+  } finally {
+    hydrating.value = false
+    hasInitialized.value = true
+  }
+}
+
+watch(
+  () => projectStore.currentProjectId,
+  async (newPid, oldPid) => {
+    if (!hasInitialized.value || !newPid || newPid === oldPid) return
+    if (oldPid) {
+      const oldClean = Boolean(simResult.value) && lastSimulatedDigest.value === computeSimDigest(oldPid)
+      await saveToProject(true, oldPid, oldClean)
+    }
+    await loadSavedForProject(newPid)
+  }
+)
+
 onMounted(async () => {
   window.addEventListener('resize', handleResize)
-  await loadInitMetadata()
-  await runSimulation(true)
+  await loadSavedForProject(projectStore.currentProjectId || 1)
 })
 
 onUnmounted(() => {
+  if (hasInitialized.value) {
+    const pid = form.projectId || projectStore.currentProjectId || 1
+    const clean = Boolean(simResult.value) && lastSimulatedDigest.value === computeSimDigest(pid)
+    saveToProject(true, pid, clean)
+  }
   window.removeEventListener('resize', handleResize)
   balanceChart?.dispose()
   socTariffChart?.dispose()
@@ -876,6 +1152,32 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.linkage-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #0369a1;
+}
+.linkage-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.linkage-chip.muted {
+  color: #64748b;
+}
+.linkage-divider {
+  color: #cbd5e1;
+}
 .card-header {
   display: flex;
   justify-content: space-between;

@@ -181,6 +181,9 @@
         <el-form-item label="文件名标识">
           <el-input v-model="pasteForm.fileName" placeholder="如：2026-07-21_2号表计采样.csv" />
         </el-form-item>
+        <el-form-item label="表计编码">
+          <el-input v-model="pasteForm.meterCode" placeholder="选填，同一块表多次导入填相同编码（如 M02）可自动去重" clearable />
+        </el-form-item>
         <el-form-item label="表计名称">
           <el-input v-model="pasteForm.meterName" placeholder="如：2号配变表计" />
         </el-form-item>
@@ -205,7 +208,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, nextTick } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { rawApi } from '@/api/loadsim'
@@ -231,13 +234,15 @@ const handleManualDaySaved = async () => {
 
 const pasteDialogVisible = ref(false)
 const pasteForm = ref({
-  fileName: '2026-07-21_2号主变表计采样.csv',
+  fileName: `${projectStore.defaultProjectYear}-07-21_2号主变表计采样.csv`,
+  meterCode: '',
   meterName: '2号主变表计',
   csvText: ''
 })
 
 const rawChartRef = ref(null)
 let chartInstance = null
+const handleResize = () => chartInstance?.resize()
 
 const handleFileChange = (file, files) => {
   fileList.value = files
@@ -248,13 +253,13 @@ const handleFileRemove = (file, files) => {
 
 const fetchBatches = async () => {
   const pid = projectStore.currentProjectId || 1
+  selectedBatch.value = null
+  rawRows.value = []
   const res = await rawApi.listBatches(pid)
   batches.value = res.data || []
   if (batches.value.length > 0) {
     selectBatch(batches.value[0])
   } else {
-    selectedBatch.value = null
-    rawRows.value = []
     renderChart([])
   }
 }
@@ -341,31 +346,35 @@ const submitUpload = async () => {
 }
 
 const openPasteDialog = () => {
+  const y = projectStore.defaultProjectYear || 2026
+  if (!pasteForm.value.fileName || /^\d{4}-07-21_/.test(pasteForm.value.fileName)) {
+    pasteForm.value.fileName = `${y}-07-21_2号主变表计采样.csv`
+  }
   pasteForm.value.csvText = `数据日期,采样方式,时间,总有功功率(W),总无功功率(W)
-2026-07-21,表计采样,00:00,0.2105,0.0312
-2026-07-21,表计采样,01:00,0.1984,0.0298
-2026-07-21,表计采样,02:00,0.1850,0.0285
-2026-07-21,表计采样,03:00,0.1812,0.0279
-2026-07-21,表计采样,04:00,0.1920,0.0291
-2026-07-21,表计采样,05:00,0.2055,0.0304
-2026-07-21,表计采样,06:00,0.2340,0.0341
-2026-07-21,表计采样,07:00,0.2890,0.0412
-2026-07-21,表计采样,08:00,0.3840,0.0520
-2026-07-21,表计采样,09:00,0.4520,0.0615
-2026-07-21,表计采样,10:00,0.5120,0.0680
-2026-07-21,表计采样,11:00,0.5340,0.0710
-2026-07-21,表计采样,12:00,0.4680,0.0620
-2026-07-21,表计采样,13:00,0.3950,0.0530
-2026-07-21,表计采样,14:00,0.4120,0.0550
-2026-07-21,表计采样,15:00,0.5460,0.0725
-2026-07-21,表计采样,16:00,0.5890,0.0782
-2026-07-21,表计采样,17:00,0.5620,0.0745
-2026-07-21,表计采样,18:00,0.4430,0.0590
-2026-07-21,表计采样,19:00,0.3760,0.0498
-2026-07-21,表计采样,20:00,0.3420,0.0452
-2026-07-21,表计采样,21:00,0.3150,0.0418
-2026-07-21,表计采样,22:00,0.2680,0.0365
-2026-07-21,表计采样,23:00,0.2310,0.0320`
+${y}-07-21,表计采样,00:00,0.2105,0.0312
+${y}-07-21,表计采样,01:00,0.1984,0.0298
+${y}-07-21,表计采样,02:00,0.1850,0.0285
+${y}-07-21,表计采样,03:00,0.1812,0.0279
+${y}-07-21,表计采样,04:00,0.1920,0.0291
+${y}-07-21,表计采样,05:00,0.2055,0.0304
+${y}-07-21,表计采样,06:00,0.2340,0.0341
+${y}-07-21,表计采样,07:00,0.2890,0.0412
+${y}-07-21,表计采样,08:00,0.3840,0.0520
+${y}-07-21,表计采样,09:00,0.4520,0.0615
+${y}-07-21,表计采样,10:00,0.5120,0.0680
+${y}-07-21,表计采样,11:00,0.5340,0.0710
+${y}-07-21,表计采样,12:00,0.4680,0.0620
+${y}-07-21,表计采样,13:00,0.3950,0.0530
+${y}-07-21,表计采样,14:00,0.4120,0.0550
+${y}-07-21,表计采样,15:00,0.5460,0.0725
+${y}-07-21,表计采样,16:00,0.5890,0.0782
+${y}-07-21,表计采样,17:00,0.5620,0.0745
+${y}-07-21,表计采样,18:00,0.4430,0.0590
+${y}-07-21,表计采样,19:00,0.3760,0.0498
+${y}-07-21,表计采样,20:00,0.3420,0.0452
+${y}-07-21,表计采样,21:00,0.3150,0.0418
+${y}-07-21,表计采样,22:00,0.2680,0.0365
+${y}-07-21,表计采样,23:00,0.2310,0.0320`
   pasteDialogVisible.value = true
 }
 
@@ -464,13 +473,15 @@ const loadDemoSecondMeter = async () => {
 const handleDeleteBatch = (row) => {
   ElMessageBox.confirm(`确认删除批次 [${row.fileName}] 并重新计算当前项目总负荷吗？`, '提示', {
     type: 'warning'
-  }).then(async () => {
-    await rawApi.deleteBatch(row.batchId)
-    ElMessage.success('已删除并重新汇总')
-    selectedBatch.value = null
-    await fetchBatches()
-    await projectStore.fetchProjects()
   })
+    .then(async () => {
+      await rawApi.deleteBatch(row.batchId)
+      ElMessage.success('已删除并重新汇总')
+      selectedBatch.value = null
+      await fetchBatches()
+      await projectStore.fetchProjects()
+    })
+    .catch(() => {})
 }
 
 watch(
@@ -482,6 +493,15 @@ watch(
 
 onMounted(() => {
   fetchBatches()
+  window.addEventListener('resize', handleResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+  if (chartInstance) {
+    chartInstance.dispose()
+    chartInstance = null
+  }
 })
 </script>
 

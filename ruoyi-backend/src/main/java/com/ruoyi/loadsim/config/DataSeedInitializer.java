@@ -67,6 +67,7 @@ public class DataSeedInitializer implements CommandLineRunner {
     public void run(String... args) {
         try {
             ensureManualDayTableExists();
+            ensureModuleConfigTableExists();
             ensureSceneAndCalendarSchemaUpgrades();
             initMenusAndRolesAndUsers();
             calendarService.ensureAndGetYearCalendarMap(2026);
@@ -169,6 +170,25 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
+    private void ensureModuleConfigTableExists() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS load_project_module_config (" +
+                    "  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL DEFAULT 1," +
+                    "  module_key VARCHAR(64) NOT NULL," +
+                    "  config_json LONGTEXT NOT NULL," +
+                    "  result_json LONGTEXT DEFAULT NULL," +
+                    "  update_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  CONSTRAINT uk_proj_module_cfg UNIQUE (project_id, module_key)" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建 load_project_module_config 表时提示: {}", e.getMessage());
+        }
+    }
+
     private void ensureSceneAndCalendarSchemaUpgrades() {
         try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
             String product = conn.getMetaData().getDatabaseProductName();
@@ -227,7 +247,8 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(20061L, "异常处理", 2006L, 1, "", "", "F", "loadsim:quality:handle", "#"));
 
             seeds.add(buildMenu(4000L, "光伏测算中心", 0L, 2, "/pv-center", null, "M", "", "Sunny"));
-            seeds.add(buildMenu(2007L, "光伏情况测算", 4000L, 1, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
+            seeds.add(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
+            seeds.add(buildMenu(2007L, "光伏情况测算", 4000L, 2, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
             seeds.add(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
             seeds.add(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
 
@@ -254,15 +275,19 @@ public class DataSeedInitializer implements CommandLineRunner {
             }
             SysMenu pvMenu = menuMapper.selectById(2007L);
             if (pvMenu == null) {
-                menuMapper.insert(buildMenu(2007L, "光伏情况测算", 4000L, 1, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
+                menuMapper.insert(buildMenu(2007L, "光伏情况测算", 4000L, 2, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
                 menuMapper.insert(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
                 menuMapper.insert(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
                 grantPvStorageMenusToExistingRoles();
             } else if (!Objects.equals(pvMenu.getParentId(), 4000L)) {
                 pvMenu.setParentId(4000L);
-                pvMenu.setOrderNum(1);
+                pvMenu.setOrderNum(2);
                 menuMapper.updateById(pvMenu);
                 grantPvStorageMenusToExistingRoles();
+            }
+            if (menuMapper.selectById(2008L) == null) {
+                menuMapper.insert(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
+                grantRooftopPvMenusToExistingRoles();
             }
         }
 
@@ -287,7 +312,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     2004L, 20041L, 20042L,
                     2005L, 20051L,
                     2006L, 20061L,
-                    4000L, 2007L, 20071L, 20072L,
+                    4000L, 2007L, 20071L, 20072L, 2008L,
                     3000L
             ));
 
@@ -297,7 +322,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             viewerRole.setStatus("0");
             viewerRole.setRemark("仅可查看各项目负荷曲线与导出8760结果表");
             menuService.saveRoleWithMenus(viewerRole, Arrays.asList(
-                    2000L, 2001L, 2002L, 2003L, 2004L, 20042L, 2005L, 2006L, 4000L, 2007L, 20072L, 3000L
+                    2000L, 2001L, 2002L, 2003L, 2004L, 20042L, 2005L, 2006L, 4000L, 2007L, 20072L, 2008L, 3000L
             ));
         }
 
@@ -323,6 +348,20 @@ public class DataSeedInitializer implements CommandLineRunner {
             }
         } catch (Exception e) {
             log.warn("为已有角色补充光伏测算菜单权限时提示: {}", e.getMessage());
+        }
+    }
+
+    private void grantRooftopPvMenusToExistingRoles() {
+        try {
+            List<SysRole> roles = roleMapper.selectList(new LambdaQueryWrapper<>());
+            for (SysRole r : roles) {
+                if ("operator".equalsIgnoreCase(r.getRoleKey()) || "viewer".equalsIgnoreCase(r.getRoleKey())) {
+                    jdbcTemplate.update("INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES (?, ?), (?, ?)",
+                            r.getRoleId(), 4000L, r.getRoleId(), 2008L);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("为已有角色补充屋面光伏评估菜单权限时提示: {}", e.getMessage());
         }
     }
 

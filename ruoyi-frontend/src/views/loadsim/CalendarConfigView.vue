@@ -116,7 +116,7 @@ import { calendarApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 
 const projectStore = useProjectStore()
-const year = ref(2026)
+const year = ref(projectStore.defaultProjectYear || 2026)
 const month = ref(7)
 const calendarList = ref([])
 const vacationRange = ref([])
@@ -141,7 +141,7 @@ const toggleDay = async (row, targetType) => {
     holidayName: label
   })
   ElMessage.success(res.msg)
-  await fetchCalendar()
+  await Promise.all([fetchCalendar(), projectStore.fetchSharedContext()])
 }
 
 const handleMarkVacationRange = async (dayType) => {
@@ -158,21 +158,23 @@ const handleMarkVacationRange = async (dayType) => {
     holidayName: dayType === 'VACATION' ? (vacationLabel.value || '寒暑假放假') : '恢复为工作日'
   })
   ElMessage.success(res.msg)
-  await fetchCalendar()
+  await Promise.all([fetchCalendar(), projectStore.fetchSharedContext()])
 }
 
 const handleResetYear = async () => {
   const pid = projectStore.currentProjectId || 0
   const res = await calendarApi.reset(year.value, pid)
   ElMessage.success(res.msg)
-  await fetchCalendar()
+  await Promise.all([fetchCalendar(), projectStore.fetchSharedContext()])
 }
 
 watch(() => projectStore.currentProjectId, () => {
+  year.value = projectStore.defaultProjectYear || 2026
   fetchCalendar()
 })
 
 onMounted(() => {
+  year.value = projectStore.defaultProjectYear || 2026
   fetchCalendar()
 })
 </script>

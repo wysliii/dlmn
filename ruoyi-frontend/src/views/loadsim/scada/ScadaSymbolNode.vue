@@ -386,98 +386,6 @@
       </text>
     </svg>
 
-    <!-- ==================== 4. 2.5D 液冷集装箱储能舱 (ess_storage) ==================== -->
-    <svg
-      v-else-if="node.type === 'ess_storage'"
-      x="0"
-      y="0"
-      :width="w"
-      :height="h"
-      viewBox="0 0 195 148"
-      preserveAspectRatio="xMidYMid meet"
-    >
-      <defs>
-        <linearGradient :id="`${uid}_essTop`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#a7f3d0" />
-          <stop offset="55%" stop-color="#34d399" />
-          <stop offset="100%" stop-color="#059669" />
-        </linearGradient>
-        <linearGradient :id="`${uid}_essFront`" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#f8fafc" />
-          <stop offset="100%" stop-color="#dbe2ea" />
-        </linearGradient>
-      </defs>
-
-      <!-- 2.5D 底座 -->
-      <polygon points="98,116 182,82 98,48 14,82" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(0, 6)" />
-      <polygon points="98,114 180,81 98,48 16,81" :fill="isLight ? '#f8fafc' : '#10b981'" :fill-opacity="isLight ? 0.95 : 0.1" :stroke="strokeColor" stroke-width="1.35" />
-
-      <!-- 储能舱集装箱 3D 主体 (高对比度冷调工业珍珠白集装箱) -->
-      <polygon points="28,44 122,82 122,109 28,71" :fill="`url(#${uid}_essFront)`" stroke="#475569" stroke-width="1.1" />
-      <polygon points="122,82 164,64 164,91 122,109" fill="#cbd5e1" stroke="#475569" stroke-width="1.1" />
-      <polygon points="70,26 164,64 122,82 28,44" :fill="`url(#${uid}_essTop)`" stroke="#059669" stroke-width="1.15" />
-
-      <!-- 顶部双液冷冷机模块 + 圆形风机护网与风叶 -->
-      <polygon points="84,35 112,46 100,52 72,41" fill="#f8fafc" stroke="#10b981" stroke-width="0.9" />
-      <ellipse cx="92" cy="43.5" rx="7.5" ry="3.8" fill="#1e293b" stroke="#34d399" stroke-width="0.9" />
-      <line x1="86" y1="43.5" x2="98" y2="43.5" stroke="#6ee7b7" stroke-width="1.2" />
-      <line x1="92" y1="40.5" x2="92" y2="46.5" stroke="#6ee7b7" stroke-width="1.2" />
-      <polygon points="118,49 144,59 132,65 106,55" fill="#f8fafc" stroke="#10b981" stroke-width="0.9" />
-      <ellipse cx="125" cy="57" rx="7.5" ry="3.8" fill="#1e293b" stroke="#34d399" stroke-width="0.9" />
-      <line x1="119" y1="57" x2="131" y2="57" stroke="#6ee7b7" stroke-width="1.2" />
-      <line x1="125" y1="54" x2="125" y2="60" stroke="#6ee7b7" stroke-width="1.2" />
-
-      <!-- 集装箱侧面瓦楞门缝与锁杆纹理 -->
-      <g stroke="#cbd5e1" stroke-width="1.2">
-        <line x1="40" y1="49" x2="40" y2="76" />
-        <line x1="52" y1="54" x2="52" y2="81" />
-        <line x1="65" y1="59" x2="65" y2="86" />
-        <line x1="77" y1="64" x2="77" y2="91" />
-        <line x1="90" y1="69" x2="90" y2="96" />
-      </g>
-      <!-- 不锈钢门锁杆与锁扣 -->
-      <g stroke="#64748b" stroke-width="1.1">
-        <line x1="44" y1="51" x2="44" y2="77" />
-        <line x1="70" y1="61" x2="70" y2="87" />
-        <line x1="84" y1="67" x2="84" y2="93" />
-      </g>
-      <circle cx="44" cy="65" r="1.3" fill="#475569" />
-      <circle cx="84" cy="81" r="1.3" fill="#475569" />
-      <!-- 顶部绿色储能能源饰条 -->
-      <polygon points="30,48 96,74.5 96,78.5 30,52" fill="#10b981" fill-opacity="0.88" />
-
-      <!-- 正面动态 SOC 霓虹光柱条 + 刻度格 -->
-      <polygon points="100,74 116,80 116,103 100,97" fill="#0f172a" stroke="#10b981" stroke-width="1.2" />
-      <rect
-        x="103.5"
-        :y="79 + (18 * (100 - Math.min(100, Math.max(0, Number(node.props?.soc ?? 75))))) / 100"
-        width="9"
-        :height="(18 * Math.min(100, Math.max(0, Number(node.props?.soc ?? 75)))) / 100"
-        rx="1.5"
-        :fill="node.props?.chargeMode === 'CHARGE' ? '#38bdf8' : strokeColor"
-      />
-      <line x1="103" y1="84" x2="113" y2="84" stroke="#09111e" stroke-width="0.8" />
-      <line x1="103" y1="89" x2="113" y2="89" stroke="#09111e" stroke-width="0.8" />
-      <line x1="103" y1="94" x2="113" y2="94" stroke="#09111e" stroke-width="0.8" />
-
-      <!-- 右侧散热百叶窗 + 闪电发光标识 -->
-      <line x1="149" y1="74" x2="160" y2="69" stroke="#64748b" stroke-width="1.6" />
-      <line x1="149" y1="79" x2="160" y2="74" stroke="#64748b" stroke-width="1.6" />
-      <line x1="149" y1="84" x2="160" y2="79" stroke="#64748b" stroke-width="1.6" />
-      <path d="M 137 74 L 132 84 L 137 84 L 134 94 L 143 81 L 138 81 Z" fill="#f59e0b" />
-
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="12" y="116" width="171" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="25" cy="130.5" r="4" :fill="statusColor" />
-      <text x="34" y="129" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="173" y="130" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
-        {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
-      </text>
-      <text x="34" y="140" :fill="subTextColor" font-size="8.8">
-        SOC {{ node.props?.soc ?? 76 }}% · {{ node.props?.chargeMode === 'CHARGE' ? '充电' : node.props?.chargeMode === 'STANDBY' ? '待机' : '放电' }}
-      </text>
-    </svg>
-
     <!-- ==================== 4B. 2.5D 撬装式变流储能一体舱 (bess_skid) ==================== -->
     <svg
       v-else-if="node.type === 'bess_skid'"
@@ -2633,14 +2541,14 @@
       </text>
     </svg>
 
-    <!-- ==================== 15. 2.5D 园区智慧建筑群 (building_load) ==================== -->
+    <!-- ==================== 15. 2.5D 园区智慧建筑群 (building_load: 现代玻璃幕墙办公主楼 + 连廊 + 锯齿屋面研发厂房) ==================== -->
     <svg
       v-else-if="node.type === 'building_load'"
       x="0"
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 195 152"
+      viewBox="0 0 200 156"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -2652,55 +2560,99 @@
           <stop offset="0%" stop-color="#e2e8f0" />
           <stop offset="100%" stop-color="#cbd5e1" />
         </linearGradient>
+        <linearGradient :id="`${uid}_glassBand`" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#0284c7" />
+        </linearGradient>
+        <linearGradient :id="`${uid}_roofTop`" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#f8fafc" />
+          <stop offset="100%" stop-color="#dbeafe" />
+        </linearGradient>
       </defs>
 
-      <!-- 底座 -->
-      <polygon points="98,116 182,82 98,48 14,82" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(0, 6)" />
-      <polygon points="98,114 180,81 98,48 16,81" :fill="isLight ? '#ffffff' : '#6366f1'" :fill-opacity="isLight ? 0.92 : 0.1" :stroke="strokeColor" stroke-width="1.3" />
+      <!-- 园区广场台座阴影与台阶 -->
+      <polygon points="100,118 188,82 100,46 12,82" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(0, 6)" />
+      <polygon points="100,115 186,81 100,47 14,81" :fill="isLight ? '#f8fafc' : '#1e293b'" :stroke="strokeColor" stroke-width="1.35" />
+      <polygon points="100,111 178,80 100,49 22,80" :fill="isLight ? '#eef2ff' : '#312e81'" fill-opacity="0.45" />
 
-      <!-- 1# 主办公塔楼 (白色现代建筑 + 蓝天玻璃幕墙) -->
-      <polygon points="42,32 82,48 82,103 42,87" :fill="`url(#${uid}_bldL)`" stroke="#94a3b8" stroke-width="0.9" />
-      <polygon points="82,48 112,35 112,90 82,103" :fill="`url(#${uid}_bldR)`" stroke="#94a3b8" stroke-width="0.9" />
-      <polygon points="72,19 112,35 82,48 42,32" fill="#e0e7ff" stroke="#6366f1" stroke-width="0.9" />
-      <!-- 屋顶设备间与天线 -->
-      <polygon points="73,25 87,31 78,35 64,29" fill="#cbd5e1" stroke="#64748b" stroke-width="0.6" />
-      <line x1="78" y1="26" x2="78" y2="12" stroke="#64748b" stroke-width="1.3" />
-      <circle cx="78" cy="11" r="1.8" fill="#0284c7" />
-      <!-- 玻璃幕墙窗户 -->
-      <g fill="#38bdf8" fill-opacity="0.78">
-        <polygon points="48,42 58,46 58,52 48,48" fill="#6366f1" />
-        <polygon points="63,48 75,53 75,59 63,54" />
-        <polygon points="48,54 58,58 58,64 48,60" />
-        <polygon points="63,60 75,65 75,71 63,66" fill="#6366f1" />
-        <polygon points="48,66 58,70 58,76 48,72" fill="#6366f1" />
-        <polygon points="63,72 75,77 75,83 63,78" />
+      <!-- 前景绿化带植被点缀 -->
+      <ellipse cx="44" cy="91" rx="7" ry="3.2" fill="#22c55e" fill-opacity="0.82" stroke="#15803d" stroke-width="0.6" />
+      <ellipse cx="155" cy="94" rx="6" ry="2.8" fill="#22c55e" fill-opacity="0.82" stroke="#15803d" stroke-width="0.6" />
+
+      <!-- 2# 右侧产线研发车间（后层连廊衔接 + 真锯齿形采光天窗屋面） -->
+      <polygon points="106,56 144,71 144,104 106,89" :fill="`url(#${uid}_bldL)`" stroke="#64748b" stroke-width="0.9" />
+      <polygon points="144,71 168,61 168,94 144,104" :fill="`url(#${uid}_bldR)`" stroke="#64748b" stroke-width="0.9" />
+      <!-- 三跨锯齿坡屋面与天窗玻璃带 -->
+      <polygon points="130,45 168,61 144,71 106,56" fill="#cbd5e1" stroke="#64748b" stroke-width="0.8" />
+      <g stroke="#475569" stroke-width="0.65">
+        <polygon points="114,53 130,46 138,49.5 122,56.5" fill="#f1f5f9" />
+        <polygon points="122,56.5 138,49.5 138,53 122,60" fill="#38bdf8" />
+        <polygon points="125,58 141,51 149,54.5 133,61.5" fill="#f1f5f9" />
+        <polygon points="133,61.5 149,54.5 149,58 133,65" fill="#38bdf8" />
+        <polygon points="136,63 152,56 160,59.5 144,66.5" fill="#f1f5f9" />
       </g>
-      <!-- 右侧面窗格 -->
-      <g fill="#0284c7" fill-opacity="0.5">
-        <polygon points="88,53 96,49.5 96,55 88,58.5" />
-        <polygon points="100,48 107,45 107,50.5 100,53.5" fill="#6366f1" fill-opacity="0.65" />
-        <polygon points="88,65 96,61.5 96,67 88,70.5" />
-        <polygon points="100,60 107,57 107,62.5 100,65.5" />
+      <!-- 车间条形窗与物流卷帘大门 -->
+      <polygon points="110,67 139,79 139,84 110,72" :fill="`url(#${uid}_glassBand)`" stroke="#334155" stroke-width="0.6" />
+      <line x1="120" y1="71" x2="120" y2="76" stroke="#1e293b" stroke-width="0.9" />
+      <line x1="130" y1="75" x2="130" y2="80" stroke="#1e293b" stroke-width="0.9" />
+      <polygon points="149,82 162,76.5 162,96.5 149,102" fill="#334155" stroke="#64748b" stroke-width="0.8" />
+      <line x1="150" y1="86" x2="161" y2="81.5" stroke="#94a3b8" stroke-width="0.7" />
+      <line x1="150" y1="90" x2="161" y2="85.5" stroke="#94a3b8" stroke-width="0.7" />
+      <line x1="150" y1="94" x2="161" y2="89.5" stroke="#94a3b8" stroke-width="0.7" />
+      <polygon points="149,99 162,93.5 162,96.5 149,102" fill="#f59e0b" />
+
+      <!-- 二层空中玻璃连廊（衔接办公主楼与车间） -->
+      <polygon points="88,65 110,74 110,83 88,74" fill="#38bdf8" fill-opacity="0.82" stroke="#1e293b" stroke-width="0.7" />
+      <polygon points="94,62.5 116,71.5 110,74 88,65" fill="#f1f5f9" stroke="#64748b" stroke-width="0.65" />
+
+      <!-- 1# 现代化玻璃幕墙研发办公主楼（左中主视觉） -->
+      <polygon points="36,30 82,49 82,104 36,85" :fill="`url(#${uid}_bldL)`" stroke="#475569" stroke-width="0.95" />
+      <polygon points="82,49 114,36 114,91 82,104" :fill="`url(#${uid}_bldR)`" stroke="#475569" stroke-width="0.95" />
+      <!-- 女儿墙屋顶 + 屋顶微光伏遮阳棚与新风机组 -->
+      <polygon points="68,17 114,36 82,49 36,30" :fill="`url(#${uid}_roofTop)`" stroke="#6366f1" stroke-width="0.95" />
+      <polygon points="64,25 84,33 76,36.5 56,28.5" fill="#e2e8f0" stroke="#475569" stroke-width="0.7" />
+      <polygon points="73,20 96,29.5 87,33 64,23.5" fill="#1d4ed8" stroke="#93c5fd" stroke-width="0.6" />
+      <line x1="76" y1="22" x2="76" y2="10" stroke="#475569" stroke-width="1.3" />
+      <circle cx="76" cy="9" r="2" :fill="statusColor" />
+
+      <!-- 四层通长玻璃幕墙带 + 深灰立柱竖梃 + 暖色室内办公亮灯窗格 -->
+      <g>
+        <!-- 正立面 4F/3F/2F 横向幕墙玻璃 -->
+        <polygon points="40,37 78,52.5 78,60 40,44.5" :fill="`url(#${uid}_glassBand)`" />
+        <polygon points="40,48 78,63.5 78,71 40,55.5" :fill="`url(#${uid}_glassBand)`" />
+        <polygon points="40,59 78,74.5 78,82 40,66.5" :fill="`url(#${uid}_glassBand)`" />
+        <!-- 暖光办公窗点缀 -->
+        <polygon points="50,41 59,44.7 59,52.2 50,48.5" fill="#fef08a" fill-opacity="0.78" />
+        <polygon points="62,57 71,60.7 71,68.2 62,64.5" fill="#fef08a" fill-opacity="0.72" />
+        <!-- 幕墙竖向金属分割梃 -->
+        <g stroke="#1e293b" stroke-width="0.85">
+          <line x1="48" y1="40" x2="48" y2="70" />
+          <line x1="59" y1="45" x2="59" y2="74.5" />
+          <line x1="70" y1="49" x2="70" y2="79" />
+        </g>
+        <!-- 幕墙层间白色铝板腰线 -->
+        <polygon points="37,44.5 81,62.5 81,64.8 37,46.8" fill="#f8fafc" />
+        <polygon points="37,55.5 81,73.5 81,75.8 37,57.8" fill="#f8fafc" />
+        <!-- 右立面玻璃幕墙窗带 -->
+        <polygon points="86,52.5 110,42.5 110,49.5 86,59.5" fill="#0284c7" fill-opacity="0.78" />
+        <polygon points="86,63.5 110,53.5 110,60.5 86,70.5" fill="#0284c7" fill-opacity="0.78" />
+        <polygon points="86,74.5 110,64.5 110,71.5 86,81.5" fill="#0284c7" fill-opacity="0.78" />
+        <line x1="98" y1="47.5" x2="98" y2="76.5" stroke="#1e293b" stroke-width="0.85" />
       </g>
 
-      <!-- 2# 产线研发辅楼 (带天窗车间) -->
-      <polygon points="104,58 136,71 136,105 104,92" :fill="`url(#${uid}_bldL)`" stroke="#94a3b8" stroke-width="0.9" />
-      <polygon points="136,71 158,62 158,96 136,105" :fill="`url(#${uid}_bldR)`" stroke="#94a3b8" stroke-width="0.9" />
-      <polygon points="126,49 158,62 136,71 104,58" fill="#c7d2fe" stroke="#6366f1" stroke-width="0.8" />
-      <!-- 锯齿天窗 -->
-      <polygon points="122,55 144,64 136,68 114,59" fill="#38bdf8" fill-opacity="0.72" />
-      <polygon points="110,69 118,72 118,78 110,75" fill="#0284c7" />
-      <polygon points="122,74 130,77 130,83 122,80" fill="#6366f1" />
-      <polygon points="142,84 152,80 152,98 142,102" fill="#475569" stroke="#94a3b8" stroke-width="0.8" />
+      <!-- 首层挑高大堂与悬挑玻璃门厅雨棚 -->
+      <polygon points="48,74 72,84 72,99 48,89" fill="#0f172a" stroke="#64748b" stroke-width="0.7" />
+      <polygon points="52,78 68,84.5 68,97 52,90.5" fill="#38bdf8" fill-opacity="0.85" />
+      <polygon points="44,74 75,86.5 70,90 39,77.5" fill="#f8fafc" stroke="#334155" stroke-width="0.9" />
 
       <!-- 悬浮 HUD 铭牌 -->
-      <rect x="10" y="118" width="175" height="30" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="23" cy="133" r="4" :fill="statusColor" />
-      <text x="32" y="131" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="175" y="132" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
+      <rect x="10" y="120" width="180" height="31" rx="15" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
+      <circle cx="23" cy="135.5" r="4" :fill="statusColor" />
+      <text x="32" y="133.5" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
+      <text x="180" y="134.5" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
         电{{ formatNum(node.props?.activePower) }}kW
       </text>
-      <text x="32" y="142" :fill="isLight ? '#e11d48' : '#fb7185'" font-size="8.8">
+      <text x="32" y="145" :fill="isLight ? '#e11d48' : '#fb7185'" font-size="8.8">
         热{{ formatNum(node.props?.thermalPower ?? 320) }}kW · 室温{{ node.props?.indoorTemp ?? 22.5 }}℃
       </text>
     </svg>
@@ -2904,7 +2856,7 @@
       </text>
     </svg>
 
-    <!-- ==================== 19. 2.5D 闭式冷却塔 (cooling_tower) ==================== -->
+    <!-- ==================== 19. 2.5D 闭式冷却塔 (cooling_tower，镀铝锌方箱+盘管视窗+检修门+爬梯+外置喷淋泵+喇叭风筒护网) ==================== -->
     <svg
       v-else-if="node.type === 'cooling_tower'"
       x="0"
@@ -2914,35 +2866,104 @@
       viewBox="0 0 185 152"
       preserveAspectRatio="xMidYMid meet"
     >
-      <polygon points="92,116 170,84 92,52 14,84" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(0, 6)" />
-      <!-- 集水底盆 -->
-      <polygon points="41,79 102,104 147,85 147,93 102,112 41,87" fill="#cbd5e1" stroke="#64748b" stroke-width="1" />
-      <!-- 3D 白色 FRP 玻璃钢方形塔体 -->
-      <polygon points="44,44 102,68 102,107 44,83" fill="#ffffff" stroke="#94a3b8" stroke-width="1" />
-      <polygon points="102,68 144,50 144,89 102,107" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" />
-      <polygon points="86,26 144,50 102,68 44,44" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2" />
-      <!-- 顶部青蓝腰线 -->
-      <polygon points="44,44 102,68 102,73 44,49" fill="#06b6d4" fill-opacity="0.88" />
-      <polygon points="102,68 144,50 144,55 102,73" fill="#0891b2" fill-opacity="0.88" />
+      <defs>
+        <linearGradient :id="`${uid}_ctFront`" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#f8fafc" />
+          <stop offset="100%" stop-color="#dbe2ea" />
+        </linearGradient>
+        <linearGradient :id="`${uid}_ctSide`" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#d5dde7" />
+          <stop offset="100%" stop-color="#94a3b8" />
+        </linearGradient>
+      </defs>
 
-      <!-- 顶面 2.5D 喇叭收水风筒与 4 叶旋转风机 -->
-      <g transform="translate(94, 46) scale(1, 0.56)">
-        <circle cx="0" cy="0" r="25" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2" />
-        <circle cx="0" cy="0" r="21" fill="#1e293b" :stroke="strokeColor" stroke-width="2" />
+      <!-- 底座投影与工业槽钢底架 -->
+      <polygon points="94,117 174,85 94,53 16,85" fill="#94a3b8" opacity="0.28" transform="translate(0, 5)" />
+      <!-- 不锈钢集水底盆（右下角带外延泵台） -->
+      <polygon points="37,82 102,108 158,85 158,92.5 102,115.5 37,89.5" fill="#475569" stroke="#1e293b" stroke-width="0.9" />
+      <polygon points="37,79 102,105 147,86 147,89.5 102,108.5 37,82.5" fill="#cbd5e1" stroke="#475569" stroke-width="0.7" />
+      <!-- 底盆液位玻璃视镜 -->
+      <rect x="92" y="96" width="3" height="9" rx="1" fill="#0f172a" stroke="#94a3b8" stroke-width="0.5" />
+      <rect x="92.5" y="98.5" width="2" height="5.5" fill="#06b6d4" />
+
+      <!-- 工艺盘管内循环侧接管（左壁热进红法/冷出蓝法） -->
+      <line x1="28" y1="53" x2="39" y2="57" stroke="#64748b" stroke-width="3.4" stroke-linecap="round" />
+      <circle cx="28" cy="53" r="2.4" fill="#ef4444" stroke="#7f1d1d" stroke-width="0.6" />
+      <line x1="28" y1="62" x2="39" y2="66" stroke="#64748b" stroke-width="3.4" stroke-linecap="round" />
+      <circle cx="28" cy="62" r="2.4" fill="#0ea5e9" stroke="#0c4a6e" stroke-width="0.6" />
+
+      <!-- 镀铝锌板拼接方箱主机身（上盘管段 + 下百叶喷淋段） -->
+      <polygon points="39,40 102,65 102,105 39,80" :fill="`url(#${uid}_ctFront)`" stroke="#475569" stroke-width="1" stroke-linejoin="round" />
+      <polygon points="102,65 145,47 145,87 102,105" :fill="`url(#${uid}_ctSide)`" stroke="#475569" stroke-width="1" stroke-linejoin="round" />
+      <polygon points="82,22 145,47 102,65 39,40" fill="#eef2f6" stroke="#475569" stroke-width="1.05" stroke-linejoin="round" />
+      <!-- 顶部检修护栏框与青蓝围沿 -->
+      <polygon points="39,40 102,65 102,69.5 39,44.5" fill="#0284c7" opacity="0.9" />
+      <polygon points="102,65 145,47 145,51.5 102,69.5" fill="#0369a1" opacity="0.9" />
+      <!-- 箱体竖向模组拼缝与上下段水平分界 -->
+      <line x1="70" y1="52.5" x2="70" y2="92.5" stroke="#94a3b8" stroke-width="0.7" />
+      <line x1="39" y1="66" x2="102" y2="91" stroke="#64748b" stroke-width="0.8" />
+      <line x1="102" y1="91" x2="145" y2="73" stroke="#64748b" stroke-width="0.8" />
+
+      <!-- 左前面上部：内部紫铜换热盘管视窗 -->
+      <polygon points="46,48 66,56 66,68 46,60" fill="#0f172a" stroke="#475569" stroke-width="0.8" />
+      <g stroke="#ea580c" stroke-width="1.4" stroke-linecap="round">
+        <line x1="48" y1="52" x2="64" y2="58.5" />
+        <line x1="48" y1="55.5" x2="64" y2="62" />
+        <line x1="48" y1="59" x2="64" y2="65.5" />
+      </g>
+
+      <!-- 右前面下部：带胶封与扳手卡扣的方形检修门 -->
+      <polygon points="75,61 95,69 95,84 75,76" fill="#e2e8f0" stroke="#1e293b" stroke-width="0.9" />
+      <line x1="92" y1="71" x2="92" y2="77" stroke="#0f172a" stroke-width="1.3" />
+
+      <!-- 底部四面斜角进风防溅百叶窗 -->
+      <polygon points="43,72 98,94 98,102 43,80" fill="#1e293b" stroke="#475569" stroke-width="0.7" />
+      <g stroke="#cbd5e1" stroke-width="1">
+        <line x1="44" y1="74.5" x2="97" y2="95.8" />
+        <line x1="44" y1="77.2" x2="97" y2="98.5" />
+        <line x1="44" y1="79.8" x2="97" y2="101.2" />
+      </g>
+      <polygon points="106,94 141,79 141,87 106,102" fill="#1e293b" stroke="#475569" stroke-width="0.7" />
+      <g stroke="#cbd5e1" stroke-width="1">
+        <line x1="107" y1="96.5" x2="140" y2="82" />
+        <line x1="107" y1="99.5" x2="140" y2="85" />
+      </g>
+
+      <!-- 外部直立爬梯（前左边缘通往顶平台） -->
+      <g stroke="#334155" stroke-width="1.1">
+        <line x1="40.5" y1="42" x2="40.5" y2="83" />
+        <line x1="44.5" y1="44" x2="44.5" y2="85" />
+        <line x1="40.5" y1="49" x2="44.5" y2="51" />
+        <line x1="40.5" y1="56" x2="44.5" y2="58" />
+        <line x1="40.5" y1="63" x2="44.5" y2="65" />
+        <line x1="40.5" y1="70" x2="44.5" y2="72" />
+        <line x1="40.5" y1="77" x2="44.5" y2="79" />
+      </g>
+
+      <!-- 右侧外置喷淋水泵与垂直不锈钢喷淋循环立管 -->
+      <ellipse cx="151" cy="83" rx="5.5" ry="4" fill="#0284c7" stroke="#0f172a" stroke-width="0.8" />
+      <rect x="148" y="75" width="6" height="5" rx="1" fill="#334155" />
+      <path d="M 151 75 L 151 50 L 143 52" fill="none" stroke="#0891b2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+      <rect x="148.5" y="59" width="5" height="2.2" rx="0.6" fill="#0f172a" />
+
+      <!-- 顶部突出的流线型镀锌喇叭风筒 + 轴流风机 + 防异物安全丝网罩 -->
+      <path d="M 67,41 L 71,30 A 26 14 0 0 1 117,30 L 121,41 A 27 15 0 0 1 67,41 Z" fill="#cbd5e1" stroke="#475569" stroke-width="0.9" />
+      <g transform="translate(94, 32) scale(1, 0.56)">
+        <circle cx="0" cy="0" r="24" fill="#e2e8f0" stroke="#475569" stroke-width="1.8" />
+        <circle cx="0" cy="0" r="20" fill="#0f172a" stroke="#0284c7" stroke-width="1.5" />
         <g>
-          <animateTransform v-if="isRunning" attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="1.4s" repeatCount="indefinite" />
+          <animateTransform v-if="isRunning" attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="1.3s" repeatCount="indefinite" />
           <path d="M 0,0 Q 8,-7 18,-3 Q 14,6 0,0 Z" :fill="strokeColor" />
           <path d="M 0,0 Q 7,8 3,18 Q -6,14 0,0 Z" :fill="strokeColor" />
           <path d="M 0,0 Q -8,7 -18,3 Q -14,-6 0,0 Z" :fill="strokeColor" />
           <path d="M 0,0 Q -7,-8 -3,-18 Q 6,-14 0,0 Z" :fill="strokeColor" />
-          <circle cx="0" cy="0" r="5" fill="#e2e8f0" />
+          <circle cx="0" cy="0" r="4.8" fill="#f8fafc" />
         </g>
+        <!-- 防异物风筒丝网罩 -->
+        <circle cx="0" cy="0" r="13" fill="none" stroke="#cbd5e1" stroke-width="0.9" opacity="0.65" />
+        <line x1="-19" y1="0" x2="19" y2="0" stroke="#cbd5e1" stroke-width="0.8" opacity="0.65" />
+        <line x1="0" y1="-19" x2="0" y2="19" stroke="#cbd5e1" stroke-width="0.8" opacity="0.65" />
       </g>
-      <!-- 侧面百叶窗进风格栅 + 外置循环立管 -->
-      <line x1="51" y1="65" x2="95" y2="83" stroke="#38bdf8" stroke-width="2" />
-      <line x1="51" y1="72" x2="95" y2="90" stroke="#38bdf8" stroke-width="2" />
-      <line x1="51" y1="79" x2="95" y2="97" stroke="#38bdf8" stroke-width="2" />
-      <line x1="147" y1="54" x2="147" y2="86" stroke="#0891b2" stroke-width="3.5" stroke-linecap="round" />
 
       <rect x="10" y="118" width="165" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
       <circle cx="23" cy="132.5" r="4" :fill="statusColor" />
@@ -2951,7 +2972,7 @@
         出水 {{ node.props?.outletTemp ?? 29.5 }}℃
       </text>
       <text x="32" y="142" :fill="subTextColor" font-size="8.8">
-        风机 {{ formatNum(node.props?.activePower ?? 15) }}kW · 冷却循环
+        风机 {{ formatNum(node.props?.activePower ?? 15) }}kW · 喷淋泵 {{ isRunning ? '运行' : '停止' }}
       </text>
     </svg>
 

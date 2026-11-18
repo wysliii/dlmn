@@ -7,10 +7,13 @@ import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationResult;
 import com.ruoyi.loadsim.pvstorage.domain.TouTariffConfig;
 import com.ruoyi.loadsim.pvstorage.service.engine.PvEss8760EngineService;
 import com.ruoyi.loadsim.pvstorage.service.provider.HourlySeriesProviderRegistry;
+import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,14 +29,19 @@ import java.util.Map;
 @RequestMapping("/api/pv-storage")
 public class PvStorageSimulationController {
 
+    private static final String MODULE_KEY = "PV_STORAGE";
+
     private final PvEss8760EngineService engineService;
     private final HourlySeriesProviderRegistry providerRegistry;
+    private final LoadProjectModuleConfigService moduleConfigService;
 
     public PvStorageSimulationController(
             PvEss8760EngineService engineService,
-            HourlySeriesProviderRegistry providerRegistry) {
+            HourlySeriesProviderRegistry providerRegistry,
+            LoadProjectModuleConfigService moduleConfigService) {
         this.engineService = engineService;
         this.providerRegistry = providerRegistry;
+        this.moduleConfigService = moduleConfigService;
     }
 
     /**
@@ -144,6 +152,32 @@ public class PvStorageSimulationController {
         cfg.put("tariffConfig", TouTariffConfig.createDefault());
         cfg.put("heatPumpConfig", HeatPumpStrategyConfig.createDefault());
         return AjaxResult.success(cfg);
+    }
+
+    /**
+     * 读取指定项目已保存的光伏情况测算配置与最近仿真结果
+     */
+    @GetMapping("/saved")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
+    public AjaxResult getSaved(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
+        return AjaxResult.success(moduleConfigService.getSavedPayload(projectId, MODULE_KEY));
+    }
+
+    /**
+     * 保存指定项目的光伏情况测算配置与仿真结果
+     */
+    @PostMapping("/save")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
+    public AjaxResult save(@RequestBody Map<String, Object> body) {
+        Long projectId = body != null && body.get("projectId") != null
+                ? Long.valueOf(String.valueOf(body.get("projectId")))
+                : 1L;
+        Object config = body != null ? body.get("config") : null;
+        Object result = body != null ? body.get("result") : null;
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String username = auth != null ? auth.getName() : "admin";
+        moduleConfigService.savePayload(projectId, MODULE_KEY, config, result, username);
+        return AjaxResult.success("光伏情况测算方案已保存");
     }
 
     private ResponseEntity<byte[]> buildExcelResponse(byte[] bytes, int year) throws Exception {

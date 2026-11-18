@@ -75,22 +75,48 @@ public class BaseLoadProvider implements HourlySeriesProvider {
         return generateBuiltinOfficeBaseLoad(context, scale);
     }
 
+    /**
+     * 按项目与模拟年份解析目标 8760 负荷任务，确保严格归属当前 projectId。
+     */
+    public LoadSimTask resolveTask(Long projectId, Integer simYear, Long requestedTaskId) {
+        long pid = (projectId != null && projectId > 0) ? projectId : 1L;
+        if (requestedTaskId != null) {
+            return simTaskMapper.selectOne(
+                    new LambdaQueryWrapper<LoadSimTask>()
+                            .eq(LoadSimTask::getTaskId, requestedTaskId)
+                            .eq(LoadSimTask::getProjectId, pid)
+                            .last("LIMIT 1"));
+        }
+        if (simYear != null) {
+            LoadSimTask yearTask = simTaskMapper.selectOne(
+                    new LambdaQueryWrapper<LoadSimTask>()
+                            .eq(LoadSimTask::getProjectId, pid)
+                            .eq(LoadSimTask::getSimYear, simYear)
+                            .orderByDesc(LoadSimTask::getTaskId)
+                            .last("LIMIT 1"));
+            if (yearTask != null) {
+                return yearTask;
+            }
+        }
+        return simTaskMapper.selectOne(
+                new LambdaQueryWrapper<LoadSimTask>()
+                        .eq(LoadSimTask::getProjectId, pid)
+                        .orderByDesc(LoadSimTask::getTaskId)
+                        .last("LIMIT 1"));
+    }
+
     private double[] loadFromExistingService(
             SimulationRequestContext context,
             PvStorageSimulationRequest.SourceConfig cfg,
             double scale) {
-        Long taskId = cfg != null ? cfg.getSimTaskId() : null;
-        if (taskId == null) {
-            LoadSimTask latestTask = simTaskMapper.selectOne(
-                    new LambdaQueryWrapper<LoadSimTask>()
-                            .eq(LoadSimTask::getProjectId, context.getProjectId())
-                            .orderByDesc(LoadSimTask::getTaskId)
-                            .last("LIMIT 1"));
-            if (latestTask == null) {
-                return null;
-            }
-            taskId = latestTask.getTaskId();
+        LoadSimTask resolvedTask = resolveTask(
+                context.getProjectId(),
+                context.getSimYear(),
+                cfg != null ? cfg.getSimTaskId() : null);
+        if (resolvedTask == null) {
+            return null;
         }
+        Long taskId = resolvedTask.getTaskId();
         List<LoadSimulated8760> rows = simulated8760Mapper.selectList(
                 new LambdaQueryWrapper<LoadSimulated8760>()
                         .eq(LoadSimulated8760::getSimTaskId, taskId)
@@ -106,14 +132,21 @@ public class BaseLoadProvider implements HourlySeriesProvider {
                 map.put(dt, p * scale);
             }
         }
+        int fallbackYear = rows.get(0).getSimYear() != null
+                ? rows.get(0).getSimYear()
+                : (resolvedTask.getSimYear() != null ? resolvedTask.getSimYear() : context.getSimYear());
         List<LocalDateTime> slots = context.getTimeSlots();
         double[] out = new double[slots.size()];
         for (int i = 0; i < slots.size(); i++) {
             LocalDateTime dt = slots.get(i);
             Double val = map.get(dt);
             if (val == null) {
-                // 若年份不同，按同月同日同时刻回退查找
-                LocalDateTime fallbackDt = dt.withYear(rows.get(0).getSimYear() != null ? rows.get(0).getSimYear() : dt.getYear());
+                // 若年份不同，按同月同日同时刻回退查找（兼容闰年 2/29）
+                int day = dt.getDayOfMonth();
+                if (dt.getMonthValue() == 2 && day == 29 && !java.time.Year.isLeap(fallbackYear)) {
+                    day = 28;
+                }
+                LocalDateTime fallbackDt = LocalDateTime.of(fallbackYear, dt.getMonthValue(), day, dt.getHour(), 0);
                 val = map.getOrDefault(fallbackDt, 0.0);
             }
             out[i] = val;

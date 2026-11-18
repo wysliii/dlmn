@@ -6,11 +6,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
+
+import java.util.stream.Collectors;
 
 /**
  * 若依跨域配置与全局异常处理器
@@ -37,6 +41,18 @@ public class CorsAndExceptionConfig {
     @ExceptionHandler(AccessDeniedException.class)
     public AjaxResult handleAccessDeniedException(AccessDeniedException e) {
         return AjaxResult.error(403, "权限不足，无法执行该操作，请联系管理员授权！");
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public AjaxResult handleMethodArgumentNotValidException(MethodArgumentNotValidException e) {
+        String msg = e.getBindingResult().getFieldErrors().stream()
+                .map(FieldError::getDefaultMessage)
+                .distinct()
+                .collect(Collectors.joining("；"));
+        if (msg.isEmpty()) {
+            msg = "请求参数校验失败";
+        }
+        return AjaxResult.error(400, msg);
     }
 
     @ExceptionHandler(Exception.class)

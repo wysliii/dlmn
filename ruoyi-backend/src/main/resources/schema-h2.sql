@@ -191,3 +191,14 @@ CREATE TABLE IF NOT EXISTS manual_day_data (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_manual_proj_date ON manual_day_data (project_id, data_date);
 
+CREATE TABLE IF NOT EXISTS load_project_module_config (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL DEFAULT 1,
+  module_key VARCHAR(64) NOT NULL,
+  config_json LONGTEXT NOT NULL,
+  result_json LONGTEXT DEFAULT NULL,
+  update_by VARCHAR(64) DEFAULT 'admin',
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_proj_module_cfg ON load_project_module_config (project_id, module_key);
+

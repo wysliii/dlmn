@@ -233,14 +233,21 @@ const submitForm = async () => {
 
 const handleDelete = (row) => {
   ElMessageBox.confirm(
-    `确定要删除项目 [${row.projectName}] 及其下属的所有负荷表和 8760 模拟结果吗？`,
+    `确定要删除项目 [${row.projectName}] 及其下属的所有负荷表、质量问题与测算方案吗？`,
     '删除确认',
     { type: 'warning' }
-  ).then(async () => {
-    await projectApi.delete(row.projectId)
-    ElMessage.success('已删除项目')
-    await projectStore.fetchProjects()
-  })
+  )
+    .then(async () => {
+      await projectApi.delete(row.projectId)
+      try {
+        localStorage.removeItem(`ry_loadsim_pv_storage_${row.projectId}`)
+        localStorage.removeItem(`ry_loadsim_rooftop_pv_${row.projectId}`)
+        localStorage.removeItem(`scada_diagram_project_${row.projectId}`)
+      } catch (_) {}
+      ElMessage.success('已删除项目')
+      await projectStore.fetchProjects()
+    })
+    .catch(() => {})
 }
 
 onMounted(() => {
