@@ -39,6 +39,9 @@ public class PermissionService {
             return false;
         }
         LoginUser loginUser = (LoginUser) auth.getPrincipal();
+        if (!loginUser.isRoleEnabled()) {
+            return false;
+        }
         return "admin".equalsIgnoreCase(loginUser.getRoleKey())
                 || roleKey.trim().equalsIgnoreCase(loginUser.getRoleKey());
     }

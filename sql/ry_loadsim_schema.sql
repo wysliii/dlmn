@@ -206,7 +206,9 @@ INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`
 (1012, '用户修改', 101, 2, '', '', 'F', '0', '0', 'system:user:edit', '#', ''),
 (1013, '用户删除', 101, 3, '', '', 'F', '0', '0', 'system:user:remove', '#', ''),
 (1021, '角色新增/修改', 102, 1, '', '', 'F', '0', '0', 'system:role:edit', '#', ''),
+(1022, '角色删除', 102, 2, '', '', 'F', '0', '0', 'system:role:remove', '#', ''),
 (1031, '菜单新增/修改', 103, 1, '', '', 'F', '0', '0', 'system:menu:edit', '#', ''),
+(1032, '菜单删除', 103, 2, '', '', 'F', '0', '0', 'system:menu:remove', '#', ''),
 (1041, '登录日志删除', 104, 1, '', '', 'F', '0', '0', 'system:loginlog:remove', '#', ''),
 (1042, '登录日志导出', 104, 2, '', '', 'F', '0', '0', 'system:loginlog:export', '#', ''),
 (1043, '账号安全解锁', 104, 3, '', '', 'F', '0', '0', 'system:loginlog:unlock', '#', ''),
@@ -231,10 +233,13 @@ INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`
 (20061, '异常处理', 2006, 1, '', '', 'F', '0', '0', 'loadsim:quality:handle', '#', ''),
 (4000, '光伏测算中心', 0, 2, '/pv-center', NULL, 'M', '0', '0', '', 'Sunny', '光伏与光储荷仿真测算一级目录'),
 (2008, '混凝土屋面光伏评估', 4000, 1, '/loadsim/rooftop-pv', 'loadsim/RooftopPvEvaluationView', 'C', '0', '0', 'loadsim:rooftop:view', 'Grid', '混凝土平屋面光伏排布与消纳容量评估'),
+(20081, '屋面评估保存', 2008, 1, '', '', 'F', '0', '0', 'loadsim:rooftop:edit', '#', ''),
 (2007, '光伏情况测算', 4000, 2, '/loadsim/pv-storage', 'loadsim/PvStorageCalculation', 'C', '0', '0', 'loadsim:pvstorage:view', 'Odometer', '光储荷8760小时仿真与全年节假日收益外推'),
 (20071, '执行光储仿真测算', 2007, 1, '', '', 'F', '0', '0', 'loadsim:pvstorage:exec', '#', ''),
 (20072, '导出光储8760报表', 2007, 2, '', '', 'F', '0', '0', 'loadsim:pvstorage:export', '#', ''),
-(3000, '组态画布中心', 0, 3, '/scada-canvas', 'loadsim/ScadaCanvasView', 'C', '0', '0', 'loadsim:scada:view', 'Cpu', '源网荷储与热泵组态画布编辑、运行展示及SVG导出');
+(3000, '组态画布中心', 0, 3, '/scada-canvas', 'loadsim/ScadaCanvasView', 'C', '0', '0', 'loadsim:scada:view', 'Cpu', '源网荷储与热泵组态画布编辑、运行展示及SVG导出'),
+(3001, '组态画布编辑', 3000, 1, '', '', 'F', '0', '0', 'loadsim:scada:edit', '#', ''),
+(3002, '组态画布删除', 3000, 2, '', '', 'F', '0', '0', 'loadsim:scada:remove', '#', '');
 
 -- ----------------------------
 -- 7.1 数据质量异常问题表 (load_quality_issue)

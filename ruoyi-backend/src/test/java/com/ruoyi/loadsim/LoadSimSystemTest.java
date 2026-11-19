@@ -775,7 +775,9 @@ public class LoadSimSystemTest {
         Long pid = projectService.createProject(p).getProjectId();
 
         String importToken = buildTestJwtToken("operator", "operator",
-                new HashSet<>(java.util.Arrays.asList("loadsim:raw:list", "loadsim:raw:import", "loadsim:raw:remove")));
+                new HashSet<>(java.util.Arrays.asList("loadsim:raw:list", "loadsim:raw:import")));
+        String adminToken = buildTestJwtToken("admin", "admin",
+                Collections.singleton("*:*:*"));
         String viewerToken = buildTestJwtToken("viewer", "viewer",
                 Collections.singleton("loadsim:raw:list"));
 
@@ -821,7 +823,8 @@ public class LoadSimSystemTest {
                 .andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].id").value(recordId));
 
-        // 5. 只读用户尝试删除应返回 403，具备权限的 operator 用户删除该记录 DELETE /api/loadsim/manualDay/{id} -> 200 成功
+        // 5. 只读用户及仅具导入/模拟权限(无 loadsim:raw:remove)的 operator 尝试删除均应返回 403，
+        // 具备删除权限的 admin 删除该记录 DELETE /api/loadsim/manualDay/{id} -> 200 成功
         mockMvc.perform(delete("/api/loadsim/manualDay/" + recordId)
                         .header("Authorization", "Bearer " + viewerToken)
                         .param("projectId", String.valueOf(pid)))
@@ -830,6 +833,12 @@ public class LoadSimSystemTest {
 
         mockMvc.perform(delete("/api/loadsim/manualDay/" + recordId)
                         .header("Authorization", "Bearer " + importToken)
+                        .param("projectId", String.valueOf(pid)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(403));
+
+        mockMvc.perform(delete("/api/loadsim/manualDay/" + recordId)
+                        .header("Authorization", "Bearer " + adminToken)
                         .param("projectId", String.valueOf(pid)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));

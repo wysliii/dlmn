@@ -8,7 +8,7 @@
             仿照若依标准 RBAC 模式：创建角色后，在右侧树形权限中勾选该角色可访问的 <strong>目录、菜单与按钮权限</strong>，保存即刻生效。
           </span>
         </div>
-        <el-button type="primary" @click="openCreateDialog">
+        <el-button v-if="authStore.hasPermi('system:role:edit')" type="primary" @click="openCreateDialog">
           <el-icon><Plus /></el-icon> 新增角色
         </el-button>
       </div>
@@ -39,7 +39,7 @@
         <el-table-column label="操作" width="180" align="center" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.roleKey !== 'admin'"
+              v-if="row.roleKey !== 'admin' && authStore.hasPermi('system:role:edit')"
               type="primary"
               link
               size="small"
@@ -47,9 +47,9 @@
             >
               分配菜单权限
             </el-button>
-            <el-tag v-else type="info" size="small">超级管理员默认全部</el-tag>
+            <el-tag v-else-if="row.roleKey === 'admin'" type="info" size="small">超级管理员默认全部</el-tag>
             <el-button
-              v-if="row.roleKey !== 'admin'"
+              v-if="row.roleKey !== 'admin' && authStore.hasPermi('system:role:remove')"
               type="danger"
               link
               size="small"
@@ -63,13 +63,24 @@
     </el-card>
 
     <!-- 新增/编辑角色及菜单权限树弹窗 -->
-    <el-dialog v-model="dialogVisible" :title="form.roleId ? '编辑角色与分配菜单权限' : '新增角色'" width="540px">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="form.roleId ? '编辑角色与分配菜单权限' : '新增角色'"
+      width="540px"
+      @opened="syncTreeCheckedKeys"
+    >
       <el-form :model="form" label-width="100px">
         <el-form-item label="角色名称" required>
           <el-input v-model="form.roleName" placeholder="如：项目审核员" />
         </el-form-item>
         <el-form-item label="权限字符" required>
           <el-input v-model="form.roleKey" :disabled="Boolean(form.roleId)" placeholder="如：auditor" />
+        </el-form-item>
+        <el-form-item label="角色状态">
+          <el-radio-group v-model="form.status" :disabled="form.roleKey === 'admin'">
+            <el-radio label="0">正常</el-radio>
+            <el-radio label="1">停用</el-radio>
+          </el-radio-group>
         </el-form-item>
         <el-form-item label="菜单权限树">
           <div class="tree-box">
@@ -108,13 +119,16 @@
 <script setup>
 import { ref, onMounted, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { userApi } from '@/api/loadsim'
+import { userApi, authApi } from '@/api/loadsim'
+import { useAuthStore } from '@/store/authStore'
 
+const authStore = useAuthStore()
 const roles = ref([])
 const menuTree = ref([])
 const dialogVisible = ref(false)
 const saving = ref(false)
 const menuTreeRef = ref(null)
+const pendingCheckedKeys = ref([])
 
 const form = ref({
   roleId: null,
@@ -130,20 +144,31 @@ const fetchData = async () => {
   menuTree.value = mRes.data || []
 }
 
+const syncTreeCheckedKeys = () => {
+  nextTick(() => {
+    menuTreeRef.value?.setCheckedKeys(pendingCheckedKeys.value || [])
+  })
+}
+
 const openCreateDialog = () => {
   form.value = { roleId: null, roleName: '', roleKey: '', status: '0', remark: '' }
+  pendingCheckedKeys.value = []
   dialogVisible.value = true
-  nextTick(() => {
-    menuTreeRef.value?.setCheckedKeys([])
-  })
+  syncTreeCheckedKeys()
 }
 
 const openEditDialog = (row) => {
   form.value = { ...row }
+  pendingCheckedKeys.value = Array.isArray(row.menuIds) ? [...row.menuIds] : []
   dialogVisible.value = true
-  nextTick(() => {
-    menuTreeRef.value?.setCheckedKeys(row.menuIds || [])
-  })
+  syncTreeCheckedKeys()
+}
+
+const refreshCurrentSessionAuth = async () => {
+  try {
+    const infoRes = await authApi.getInfo()
+    authStore.setAuth(infoRes.data)
+  } catch (_) {}
 }
 
 const submitForm = async () => {
@@ -156,18 +181,20 @@ const submitForm = async () => {
     })
     ElMessage.success('角色及菜单权限保存成功！')
     dialogVisible.value = false
-    await fetchData()
+    await Promise.all([fetchData(), refreshCurrentSessionAuth()])
   } finally {
     saving.value = false
   }
 }
 
 const handleDelete = (row) => {
-  ElMessageBox.confirm(`确认删除角色 [${row.roleName}] 吗？`, '提示', { type: 'warning' }).then(async () => {
-    await userApi.deleteRole(row.roleId)
-    ElMessage.success('已删除角色')
-    await fetchData()
-  })
+  ElMessageBox.confirm(`确认删除角色 [${row.roleName}] 吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      await userApi.deleteRole(row.roleId)
+      ElMessage.success('已删除角色')
+      await fetchData()
+    })
+    .catch(() => {})
 }
 
 onMounted(() => {

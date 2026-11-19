@@ -9,8 +9,10 @@ import com.ruoyi.loadsim.service.LoadRawImportService;
 import com.ruoyi.loadsim.service.LoadSimulationService;
 import com.ruoyi.system.domain.SysMenu;
 import com.ruoyi.system.domain.SysRole;
+import com.ruoyi.system.domain.SysRoleMenu;
 import com.ruoyi.system.mapper.SysMenuMapper;
 import com.ruoyi.system.mapper.SysRoleMapper;
+import com.ruoyi.system.mapper.SysRoleMenuMapper;
 import com.ruoyi.system.service.SysMenuService;
 import com.ruoyi.system.service.SysUserService;
 import org.slf4j.Logger;
@@ -38,6 +40,7 @@ public class DataSeedInitializer implements CommandLineRunner {
     private final LoadSimulationService simulationService;
     private final SysMenuMapper menuMapper;
     private final SysRoleMapper roleMapper;
+    private final SysRoleMenuMapper roleMenuMapper;
     private final SysMenuService menuService;
     private final SysUserService userService;
     private final JdbcTemplate jdbcTemplate;
@@ -49,6 +52,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             LoadSimulationService simulationService,
             SysMenuMapper menuMapper,
             SysRoleMapper roleMapper,
+            SysRoleMenuMapper roleMenuMapper,
             SysMenuService menuService,
             SysUserService userService,
             JdbcTemplate jdbcTemplate) {
@@ -58,6 +62,7 @@ public class DataSeedInitializer implements CommandLineRunner {
         this.simulationService = simulationService;
         this.menuMapper = menuMapper;
         this.roleMapper = roleMapper;
+        this.roleMenuMapper = roleMenuMapper;
         this.menuService = menuService;
         this.userService = userService;
         this.jdbcTemplate = jdbcTemplate;
@@ -385,11 +390,14 @@ public class DataSeedInitializer implements CommandLineRunner {
 
             seeds.add(buildMenu(4000L, "光伏测算中心", 0L, 2, "/pv-center", null, "M", "", "Sunny"));
             seeds.add(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
+            seeds.add(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
             seeds.add(buildMenu(2007L, "光伏情况测算", 4000L, 2, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
             seeds.add(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
             seeds.add(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
 
             seeds.add(buildMenu(3000L, "组态画布中心", 0L, 3, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
+            seeds.add(buildMenu(3001L, "组态画布编辑", 3000L, 1, "", "", "F", "loadsim:scada:edit", "#"));
+            seeds.add(buildMenu(3002L, "组态画布删除", 3000L, 2, "", "", "F", "loadsim:scada:remove", "#"));
 
             seeds.add(buildMenu(100L, "系统管理", 0L, 4, "/system", null, "M", "", "Setting"));
             seeds.add(buildMenu(101L, "用户管理", 100L, 1, "/system/user", "system/UserManageView", "C", "system:user:list", "User"));
@@ -398,8 +406,10 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(1013L, "用户删除", 101L, 3, "", "", "F", "system:user:remove", "#"));
             seeds.add(buildMenu(102L, "角色管理", 100L, 2, "/system/role", "system/RoleManageView", "C", "system:role:list", "UserFilled"));
             seeds.add(buildMenu(1021L, "角色新增/修改", 102L, 1, "", "", "F", "system:role:edit", "#"));
+            seeds.add(buildMenu(1022L, "角色删除", 102L, 2, "", "", "F", "system:role:remove", "#"));
             seeds.add(buildMenu(103L, "菜单管理", 100L, 3, "/system/menu", "system/MenuManageView", "C", "system:menu:list", "Menu"));
             seeds.add(buildMenu(1031L, "菜单新增/修改", 103L, 1, "", "", "F", "system:menu:edit", "#"));
+            seeds.add(buildMenu(1032L, "菜单删除", 103L, 2, "", "", "F", "system:menu:remove", "#"));
             seeds.add(buildMenu(104L, "登录日志", 100L, 4, "/system/loginlog", "system/LoginLogView", "C", "system:loginlog:list", "Key"));
             seeds.add(buildMenu(1041L, "登录日志删除", 104L, 1, "", "", "F", "system:loginlog:remove", "#"));
             seeds.add(buildMenu(1042L, "登录日志导出", 104L, 2, "", "", "F", "system:loginlog:export", "#"));
@@ -413,6 +423,13 @@ public class DataSeedInitializer implements CommandLineRunner {
         } else {
             if (!menuExistsInDbIncludingDeleted(3000L)) {
                 menuMapper.insert(buildMenu(3000L, "组态画布中心", 0L, 3, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
+            }
+            if (!menuExistsInDbIncludingDeleted(3001L)) {
+                menuMapper.insert(buildMenu(3001L, "组态画布编辑", 3000L, 1, "", "", "F", "loadsim:scada:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(3000L, 3001L, "loadsim:scada:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(3002L)) {
+                menuMapper.insert(buildMenu(3002L, "组态画布删除", 3000L, 2, "", "", "F", "loadsim:scada:remove", "#"));
             }
             if (!menuExistsInDbIncludingDeleted(4000L)) {
                 menuMapper.insert(buildMenu(4000L, "光伏测算中心", 0L, 2, "/pv-center", null, "M", "", "Sunny"));
@@ -436,6 +453,16 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(2008L)) {
                 menuMapper.insert(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
                 grantRooftopPvMenusToExistingRoles();
+            }
+            if (!menuExistsInDbIncludingDeleted(20081L)) {
+                menuMapper.insert(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(2008L, 20081L, "loadsim:rooftop:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(1022L)) {
+                menuMapper.insert(buildMenu(1022L, "角色删除", 102L, 2, "", "", "F", "system:role:remove", "#"));
+            }
+            if (!menuExistsInDbIncludingDeleted(1032L)) {
+                menuMapper.insert(buildMenu(1032L, "菜单删除", 103L, 2, "", "", "F", "system:menu:remove", "#"));
             }
             if (!menuExistsInDbIncludingDeleted(104L)) {
                 menuMapper.insert(buildMenu(104L, "登录日志", 100L, 4, "/system/loginlog", "system/LoginLogView", "C", "system:loginlog:list", "Key"));
@@ -481,8 +508,8 @@ public class DataSeedInitializer implements CommandLineRunner {
                     2004L, 20041L, 20042L,
                     2005L, 20051L,
                     2006L, 20061L,
-                    4000L, 2007L, 20071L, 20072L, 2008L,
-                    3000L
+                    4000L, 2007L, 20071L, 20072L, 2008L, 20081L,
+                    3000L, 3001L
             ));
 
             SysRole viewerRole = new SysRole();
@@ -531,6 +558,39 @@ public class DataSeedInitializer implements CommandLineRunner {
             }
         } catch (Exception e) {
             log.warn("为已有角色补充屋面光伏评估菜单权限时提示: {}", e.getMessage());
+        }
+    }
+
+    private void grantEditMenuToExistingNonViewerRoles(Long requiredMenuId, Long editMenuId, String editPerm) {
+        try {
+            List<SysRole> roles = roleMapper.selectList(new LambdaQueryWrapper<>());
+            for (SysRole r : roles) {
+                if ("admin".equalsIgnoreCase(r.getRoleKey()) || !"0".equals(r.getStatus())) {
+                    continue;
+                }
+                Set<Long> menuIds = menuService.getMenuIdsByRoleId(r.getRoleId());
+                if (!menuIds.contains(requiredMenuId) || menuIds.contains(editMenuId)) {
+                    continue;
+                }
+                Set<String> perms = menuService.getPermissionsByRole(r);
+                boolean hasWriteCapability = perms.contains("loadsim:project:edit")
+                        || perms.contains("loadsim:project:add")
+                        || perms.contains("loadsim:raw:import")
+                        || perms.contains("loadsim:sim:exec")
+                        || perms.contains("loadsim:pvstorage:exec")
+                        || perms.contains("loadsim:calendar:edit");
+                if (!hasWriteCapability) {
+                    continue;
+                }
+                roleMenuMapper.insert(new SysRoleMenu(r.getRoleId(), editMenuId));
+                if (editPerm != null && !editPerm.isEmpty()) {
+                    String current = r.getPermissions() != null ? r.getPermissions().trim() : "";
+                    r.setPermissions(current.isEmpty() ? editPerm : (current + "," + editPerm));
+                    roleMapper.updateById(r);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("为已有非只读角色补充编辑菜单权限时提示: {}", e.getMessage());
         }
     }
 

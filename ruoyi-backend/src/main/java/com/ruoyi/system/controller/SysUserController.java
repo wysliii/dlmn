@@ -126,7 +126,7 @@ public class SysUserController {
     }
 
     @DeleteMapping("/role/{roleId}")
-    @PreAuthorize("@ss.hasPermi('system:role:edit')")
+    @PreAuthorize("@ss.hasPermi('system:role:remove')")
     @Log(title = "角色管理", businessType = BusinessType.DELETE)
     public AjaxResult deleteRole(@PathVariable Long roleId) {
         menuService.deleteRole(roleId);
@@ -155,7 +155,7 @@ public class SysUserController {
     }
 
     @DeleteMapping("/menu/{menuId}")
-    @PreAuthorize("@ss.hasPermi('system:menu:edit')")
+    @PreAuthorize("@ss.hasPermi('system:menu:remove')")
     @Log(title = "菜单管理", businessType = BusinessType.DELETE)
     public AjaxResult deleteMenu(@PathVariable Long menuId) {
         menuService.deleteMenu(menuId);

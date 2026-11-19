@@ -46,6 +46,7 @@ import { ElMessage } from 'element-plus'
 import { authApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
 import { useProjectStore } from '@/store/projectStore'
+import { resolveFirstPermittedPath } from '@/router'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -71,9 +72,19 @@ const handleLogin = async () => {
     try {
       const res = await authApi.login(loginForm.value)
       authStore.setAuth(res.data)
+      const targetPath = resolveFirstPermittedPath(authStore)
+      if (!targetPath) {
+        authStore.clearAuth()
+        ElMessage.error('当前账号未分配任何可用菜单权限或所属角色已停用，请联系管理员授权！')
+        return
+      }
       ElMessage.success(`欢迎回来，${res.data.user?.nickName || loginForm.value.username}！`)
-      await projectStore.fetchProjects()
-      router.push('/loadsim/project-manage')
+      if (authStore.hasPermi('loadsim:project:list')) {
+        await projectStore.fetchProjects()
+      } else {
+        projectStore.markInitializedWithoutProjects()
+      }
+      router.push(targetPath)
     } finally {
       loading.value = false
     }

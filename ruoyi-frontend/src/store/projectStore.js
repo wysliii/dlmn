@@ -73,6 +73,13 @@ export const useProjectStore = defineStore('project', () => {
     }
   }
 
+  const markInitializedWithoutProjects = () => {
+    projects.value = []
+    currentProjectId.value = null
+    sharedContext.value = null
+    initialized.value = true
+  }
+
   const resetStore = () => {
     projects.value = []
     currentProjectId.value = null
@@ -93,6 +100,7 @@ export const useProjectStore = defineStore('project', () => {
     fetchProjects,
     fetchSharedContext,
     setCurrentProjectId,
+    markInitializedWithoutProjects,
     resetStore
   }
 })

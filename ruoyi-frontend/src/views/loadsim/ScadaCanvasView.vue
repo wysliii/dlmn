@@ -3,7 +3,7 @@
     <!-- ==================== 顶部工具栏 ==================== -->
     <div class="scada-toolbar">
       <div class="toolbar-left">
-        <el-radio-group v-model="mode" size="small" @change="handleModeChange">
+        <el-radio-group v-if="canScadaEdit" v-model="mode" size="small" @change="handleModeChange">
           <el-radio-button value="edit">
             <el-icon><EditPen /></el-icon> 编辑
           </el-radio-button>
@@ -11,6 +11,7 @@
             <el-icon><Monitor /></el-icon> 展示
           </el-radio-button>
         </el-radio-group>
+        <el-tag v-else size="small" type="info" effect="plain">只读展示模式</el-tag>
 
         <el-select
           v-model="currentTemplateId"
@@ -19,7 +20,7 @@
           placeholder="选择组态图 / 模板"
           @change="handleTemplateChange"
         >
-          <el-option label="➕ 新增组态图..." :value="CREATE_NEW_OPTION_VALUE" />
+          <el-option v-if="canScadaEdit" label="➕ 新增组态图..." :value="CREATE_NEW_OPTION_VALUE" />
           <el-option-group v-if="customDiagrams.length > 0" :label="`新增组态图 (${customDiagrams.length})`">
             <el-option
               v-for="diag in customDiagrams"
@@ -38,26 +39,26 @@
           </el-option-group>
         </el-select>
 
-        <el-tooltip content="新增空白组态图或复制当前画布新建" placement="bottom">
+        <el-tooltip v-if="canScadaEdit" content="新增空白组态图或复制当前画布新建" placement="bottom">
           <el-button size="small" type="primary" plain @click="openCreateDiagramDialog">
             <el-icon><Plus /></el-icon> 新增
           </el-button>
         </el-tooltip>
 
-        <template v-if="activeCustomDiagram">
+        <template v-if="activeCustomDiagram && canScadaEdit">
           <el-tooltip content="编辑当前新增组态图名称" placement="bottom">
             <el-button size="small" plain @click="promptRenameCustomDiagram">
               <el-icon><Edit /></el-icon> 改名
             </el-button>
           </el-tooltip>
-          <el-tooltip content="删除当前新增组态图" placement="bottom">
+          <el-tooltip v-if="canScadaRemove" content="删除当前新增组态图" placement="bottom">
             <el-button size="small" type="danger" plain @click="deleteCurrentCustomDiagram">
               <el-icon><Delete /></el-icon>
             </el-button>
           </el-tooltip>
         </template>
 
-        <template v-if="mode === 'edit'">
+        <template v-if="mode === 'edit' && canScadaEdit">
           <el-radio-group v-model="pointerMode" size="small" style="margin-left: 2px">
             <el-radio-button value="pan" title="拖拽画布平移（按住 Shift 拖拽空白区也可框选）">平移/点选</el-radio-button>
             <el-radio-button value="marquee" title="左键拖拽矩形框选多个图元">框选</el-radio-button>
@@ -77,7 +78,7 @@
               <el-icon><CopyDocument /></el-icon>
             </el-button>
           </el-tooltip>
-          <el-tooltip content="删除选中元素 (Delete)" placement="bottom">
+          <el-tooltip v-if="canScadaRemove" content="删除选中元素 (Delete)" placement="bottom">
             <el-button size="small" type="danger" plain :disabled="selectedIds.length === 0 && !selectedId" @click="deleteSelected">
               <el-icon><Delete /></el-icon>
             </el-button>
@@ -144,11 +145,11 @@
           告警{{ activeAlarms.length > 0 ? ` (${unackedAlarmCount || activeAlarms.length})` : '' }}
         </el-button>
 
-        <el-button size="small" type="warning" plain @click="openRawSvgDialog">
+        <el-button v-if="canScadaEdit" size="small" type="warning" plain @click="openRawSvgDialog">
           <el-icon><Document /></el-icon> 整图SVG
         </el-button>
 
-        <el-button size="small" type="primary" plain @click="saveToCurrentProject(false)">
+        <el-button v-if="canScadaEdit" size="small" type="primary" plain @click="saveToCurrentProject(false)">
           <el-icon><FolderChecked /></el-icon> 保存
         </el-button>
 
@@ -162,15 +163,15 @@
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="importSvgSymbol">导入单个 .svg 图元</el-dropdown-item>
+              <el-dropdown-item v-if="canScadaEdit" command="importSvgSymbol">导入单个 .svg 图元</el-dropdown-item>
               <el-dropdown-item command="viewSvgCode">查看/复制 SVG 源码</el-dropdown-item>
               <el-dropdown-item v-if="is3DScene" command="export3DSvg">导出当前视角 3D SVG</el-dropdown-item>
               <el-dropdown-item v-if="is3DScene" command="export3DHtml">导出可旋转 3D 网页 (.html)</el-dropdown-item>
               <el-dropdown-item v-if="is3DScene" command="exportGlb">导出真 3D 模型 (.glb)</el-dropdown-item>
               <el-dropdown-item command="exportPng">导出高清 PNG 图片</el-dropdown-item>
               <el-dropdown-item divided command="exportJson">导出组态工程 (.json)</el-dropdown-item>
-              <el-dropdown-item command="importJson">导入组态工程 (.json)</el-dropdown-item>
-              <el-dropdown-item divided command="resetTemplate">
+              <el-dropdown-item v-if="canScadaEdit" command="importJson">导入组态工程 (.json)</el-dropdown-item>
+              <el-dropdown-item v-if="canScadaRemove" divided command="resetTemplate">
                 {{ activeCustomDiagram ? '清空当前新增组态图' : '恢复当前默认模板' }}
               </el-dropdown-item>
             </el-dropdown-menu>
@@ -365,10 +366,10 @@
             title="垂直等间距分布 (需至少3个图元)"
             @click="distributeSelected('y')"
           >纵等距</button>
-          <span class="align-sep" />
+          <span v-if="canScadaRemove" class="align-sep" />
           <button type="button" class="align-mini-btn" title="统一设为首个选中图元宽度" @click="equalizeSelected('width')">等宽</button>
           <button type="button" class="align-mini-btn" title="统一设为首个选中图元高度" @click="equalizeSelected('height')">等高</button>
-          <button type="button" class="align-mini-btn is-danger" @click="deleteSelected">批量删</button>
+          <button v-if="canScadaRemove" type="button" class="align-mini-btn is-danger" @click="deleteSelected">批量删</button>
         </div>
 
         <!-- 展示态悬浮遥测提示条 -->
@@ -1307,7 +1308,7 @@
               <div class="layer-btns">
                 <el-button size="small" @click="bringToFront(selectedNode)">置于顶层</el-button>
                 <el-button size="small" @click="sendToBack(selectedNode)">置于底层</el-button>
-                <el-button size="small" type="danger" plain @click="deleteSelected">删除图元</el-button>
+                <el-button v-if="canScadaRemove" size="small" type="danger" plain @click="deleteSelected">删除图元</el-button>
               </div>
             </el-form>
           </div>
@@ -1381,7 +1382,7 @@
               <div class="edge-medium-tip">
                 <strong>流动区分：</strong>交流电 (AC) 采用交变双脉冲与波动光球；直流电 (DC) 采用连续底轨与定向箭头粒子。
               </div>
-              <div style="margin-top: 14px">
+              <div v-if="canScadaRemove" style="margin-top: 14px">
                 <el-button type="danger" plain size="small" style="width: 100%" @click="deleteSelected">
                   删除该连线
                 </el-button>
@@ -1779,6 +1780,7 @@
 import { ref, reactive, computed, watch, nextTick, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 import { aggApi, scadaApi } from '@/api/loadsim'
 import {
   SYMBOL_CATEGORIES,
@@ -1798,9 +1800,17 @@ import ScadaMinimap from './scada/ScadaMinimap.vue'
 defineOptions({ name: 'ScadaCanvasView' })
 
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
+const canScadaEdit = computed(() => authStore.hasPermi('loadsim:scada:edit'))
+const canScadaRemove = computed(() => authStore.hasPermi('loadsim:scada:remove'))
 
 // 工作模式：edit | preview
-const mode = ref('edit')
+const mode = ref(canScadaEdit.value ? 'edit' : 'preview')
+watch(canScadaEdit, (allowed) => {
+  if (!allowed) {
+    mode.value = 'preview'
+  }
+})
 const canvasMode = ref('canvas') // 'canvas' | 'rawSvg'
 const rawSvgCode = ref('')
 const isFullscreen = ref(false)
@@ -2176,6 +2186,9 @@ const buildScadaResultSummary = (updatedAt) => ({
 })
 
 const saveToCurrentProject = async (silent = false, explicitPid = undefined) => {
+  if (!canScadaEdit.value) {
+    return
+  }
   const isSilent = silent === true
   if (autoSaveTimer) {
     clearTimeout(autoSaveTimer)
@@ -2223,7 +2236,7 @@ const saveToCurrentProject = async (silent = false, explicitPid = undefined) => 
 }
 
 const scheduleAutoSave = () => {
-  if (isHydratingSnapshot) return
+  if (isHydratingSnapshot || !canScadaEdit.value) return
   hasDirtyUserEdit = true
   if (autoSaveTimer) clearTimeout(autoSaveTimer)
   autoSaveTimer = setTimeout(() => {
@@ -2630,6 +2643,10 @@ const commitCustomDiagramNameFromInspector = (val) => {
 }
 
 const deleteCurrentCustomDiagram = () => {
+  if (!canScadaRemove.value) {
+    ElMessage.warning('当前账号没有组态删除权限！')
+    return
+  }
   const target = activeCustomDiagram.value
   if (!target) return
   ElMessageBox.confirm(`确定删除新增组态图「${target.name}」吗？删除后画布内容将不可恢复。`, '删除确认', {
@@ -3386,6 +3403,10 @@ const duplicateSelectedNode = () => {
 }
 
 const deleteSelected = () => {
+  if (!canScadaRemove.value) {
+    ElMessage.warning('当前账号没有组态删除权限！')
+    return
+  }
   if (selectedType.value === 'edge' && selectedId.value) {
     edges.value = edges.value.filter((e) => e.id !== selectedId.value)
     clearSelection()
@@ -4286,10 +4307,14 @@ const onKeyDown = (e) => {
     redo()
     return
   }
-  if (mode.value !== 'edit') return
+  if (mode.value !== 'edit' || !canScadaEdit.value) return
 
   if (e.key === 'Delete' || e.key === 'Backspace') {
-    deleteSelected()
+    if (canScadaRemove.value) {
+      deleteSelected()
+    } else {
+      ElMessage.warning('当前账号没有组态删除权限！')
+    }
   } else if (ctrl && key === 'a') {
     e.preventDefault()
     setNodeSelection(visibleNodes.value.filter((n) => n.type !== 'zone_platform').map((n) => n.id))

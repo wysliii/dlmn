@@ -44,7 +44,7 @@ public class ManualDayDataController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("@ss.hasPermi('loadsim:raw:import') or @ss.hasPermi('loadsim:raw:remove') or @ss.hasPermi('loadsim:sim:exec')")
+    @PreAuthorize("@ss.hasPermi('loadsim:raw:remove')")
     @Log(title = "手动单日负荷", businessType = BusinessType.DELETE)
     public AjaxResult deleteManualDay(
             @PathVariable Long id,

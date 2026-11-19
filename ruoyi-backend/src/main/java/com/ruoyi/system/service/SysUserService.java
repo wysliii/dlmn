@@ -135,12 +135,13 @@ public class SysUserService {
             return null;
         }
         SysRole role = getRoleByUserId(user.getUserId());
+        boolean roleEnabled = role != null && "0".equals(role.getStatus());
         String roleKey = role != null ? role.getRoleKey() : "viewer";
         Set<String> perms = menuService.getPermissionsByRole(role);
         user.setRoleKey(roleKey);
         user.setRoleName(role != null ? role.getRoleName() : "普通访客");
         user.setPermissions(new ArrayList<>(perms));
-        return new LoginUser(user, roleKey, perms);
+        return new LoginUser(user, roleKey, perms, roleEnabled);
     }
 
     public SysRole getRoleByUserId(Long userId) {

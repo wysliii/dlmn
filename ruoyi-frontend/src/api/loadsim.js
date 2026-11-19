@@ -32,6 +32,7 @@ http.interceptors.response.use(
       if (res.code === 401) {
         localStorage.removeItem(TOKEN_KEY)
         localStorage.removeItem('ry_loadsim_user')
+        localStorage.removeItem('ry_loadsim_menus')
         ElMessage.error(res.msg || '登录已过期，请重新登录！')
         router.push('/login')
       } else if (!response.config?.silentError) {
@@ -47,6 +48,7 @@ http.interceptors.response.use(
     if (status === 401) {
       localStorage.removeItem(TOKEN_KEY)
       localStorage.removeItem('ry_loadsim_user')
+      localStorage.removeItem('ry_loadsim_menus')
       ElMessage.error(error.response?.data?.msg || '未登录或登录已过期，请重新登录！')
       if (router.currentRoute.value.path !== '/login') {
         router.push('/login')

@@ -12,10 +12,10 @@
           </span>
         </div>
         <div style="display: flex; gap: 10px; align-items: center">
-          <el-button type="primary" :loading="loading" @click="handleExecuteAgg">
+          <el-button v-if="authStore.hasPermi('loadsim:agg:exec')" type="primary" :loading="loading" @click="handleExecuteAgg">
             <el-icon><Refresh /></el-icon> 重新计算当前项目同一时刻累加
           </el-button>
-          <el-button type="success" @click="$router.push('/loadsim/simulation-8760')">
+          <el-button v-if="authStore.hasPermi('loadsim:sim:list')" type="success" @click="$router.push('/loadsim/simulation-8760')">
             下一步：生成该项目 8760 小时模拟数据 <el-icon><ArrowRight /></el-icon>
           </el-button>
         </div>
@@ -123,8 +123,10 @@ import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { aggApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
 const loading = ref(false)
 const dailySummaries = ref([])
 const selectedDate = ref(null)

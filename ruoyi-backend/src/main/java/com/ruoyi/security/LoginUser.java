@@ -17,17 +17,24 @@ public class LoginUser implements UserDetails {
     private final SysUser user;
     private final Set<String> permissions;
     private final String roleKey;
+    private final boolean roleEnabled;
 
     public LoginUser(SysUser user, String roleKey, Set<String> permissions) {
+        this(user, roleKey, permissions, true);
+    }
+
+    public LoginUser(SysUser user, String roleKey, Set<String> permissions, boolean roleEnabled) {
         this.user = user;
         this.roleKey = roleKey;
         this.permissions = permissions != null ? permissions : Collections.emptySet();
+        this.roleEnabled = roleEnabled;
     }
 
     public SysUser getUser() { return user; }
     public Long getUserId() { return user.getUserId(); }
     public String getRoleKey() { return roleKey; }
     public Set<String> getPermissions() { return permissions; }
+    public boolean isRoleEnabled() { return roleEnabled; }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {

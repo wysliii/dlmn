@@ -12,7 +12,7 @@
             <el-select v-model="month" size="small" style="width: 110px" @change="fetchCalendar">
               <el-option v-for="m in 12" :key="m" :label="`${m}月`" :value="m" />
             </el-select>
-            <el-button type="warning" plain size="small" @click="handleResetYear">
+            <el-button v-if="authStore.hasPermi('loadsim:calendar:edit')" type="warning" plain size="small" @click="handleResetYear">
               {{ projectStore.currentProjectId ? `清除当前项目 ${year} 年自定义覆盖` : `恢复 ${year} 年默认国家法定节假日` }}
             </el-button>
           </div>
@@ -36,7 +36,12 @@
       />
 
       <!-- 寒暑假/集中放假区间批量设置 -->
-      <el-form :inline="true" size="small" style="margin-bottom: 12px; background: #f8fafc; padding: 10px 12px; border-radius: 6px;">
+      <el-form
+        v-if="authStore.hasPermi('loadsim:calendar:edit')"
+        :inline="true"
+        size="small"
+        style="margin-bottom: 12px; background: #f8fafc; padding: 10px 12px; border-radius: 6px;"
+      >
         <el-form-item label="寒暑假/放假区间批量设置">
           <el-date-picker
             v-model="vacationRange"
@@ -73,7 +78,7 @@
           </template>
         </el-table-column>
         <el-table-column prop="holidayName" label="节假日 / 调休说明" min-width="180" />
-        <el-table-column label="快捷切换" width="260" align="center">
+        <el-table-column v-if="authStore.hasPermi('loadsim:calendar:edit')" label="快捷切换" width="260" align="center">
           <template #default="{ row }">
             <el-button
               v-if="row.dayType !== 'WORKDAY'"
@@ -114,8 +119,10 @@ import { ref, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { calendarApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
 const year = ref(projectStore.defaultProjectYear || 2026)
 const month = ref(7)
 const calendarList = ref([])

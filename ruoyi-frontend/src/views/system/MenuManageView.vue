@@ -8,7 +8,7 @@
             维护系统左侧菜单结构（目录 M / 菜单 C）与细粒度按钮权限标识（F）。
           </span>
         </div>
-        <el-button type="primary" @click="openCreateDialog(0)">
+        <el-button v-if="authStore.hasPermi('system:menu:edit')" type="primary" @click="openCreateDialog(0)">
           <el-icon><Plus /></el-icon> 新增菜单
         </el-button>
       </div>
@@ -41,11 +41,41 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" align="center" fixed="right">
+        <el-table-column
+          v-if="authStore.hasPermi(['system:menu:edit', 'system:menu:remove'])"
+          label="操作"
+          width="180"
+          align="center"
+          fixed="right"
+        >
           <template #default="{ row }">
-            <el-button type="primary" link size="small" @click="openEditDialog(row)">编辑</el-button>
-            <el-button type="success" link size="small" @click="openCreateDialog(row.menuId)">新增子项</el-button>
-            <el-button type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
+            <el-button
+              v-if="authStore.hasPermi('system:menu:edit')"
+              type="primary"
+              link
+              size="small"
+              @click="openEditDialog(row)"
+            >
+              编辑
+            </el-button>
+            <el-button
+              v-if="authStore.hasPermi('system:menu:edit')"
+              type="success"
+              link
+              size="small"
+              @click="openCreateDialog(row.menuId)"
+            >
+              新增子项
+            </el-button>
+            <el-button
+              v-if="authStore.hasPermi('system:menu:remove')"
+              type="danger"
+              link
+              size="small"
+              @click="handleDelete(row)"
+            >
+              删除
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -79,6 +109,12 @@
         <el-form-item label="权限标识">
           <el-input v-model="form.perms" placeholder="如：loadsim:project:add" />
         </el-form-item>
+        <el-form-item label="菜单状态">
+          <el-radio-group v-model="form.status">
+            <el-radio label="0">正常</el-radio>
+            <el-radio label="1">停用</el-radio>
+          </el-radio-group>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -91,8 +127,10 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { userApi } from '@/api/loadsim'
+import { userApi, authApi } from '@/api/loadsim'
+import { useAuthStore } from '@/store/authStore'
 
+const authStore = useAuthStore()
 const menuTree = ref([])
 const dialogVisible = ref(false)
 const saving = ref(false)
@@ -136,24 +174,33 @@ const openEditDialog = (row) => {
   dialogVisible.value = true
 }
 
+const refreshCurrentSessionAuth = async () => {
+  try {
+    const infoRes = await authApi.getInfo()
+    authStore.setAuth(infoRes.data)
+  } catch (_) {}
+}
+
 const submitForm = async () => {
   saving.value = true
   try {
     await userApi.saveMenu(form.value)
     ElMessage.success('菜单保存成功！')
     dialogVisible.value = false
-    await fetchMenuTree()
+    await Promise.all([fetchMenuTree(), refreshCurrentSessionAuth()])
   } finally {
     saving.value = false
   }
 }
 
 const handleDelete = (row) => {
-  ElMessageBox.confirm(`确认删除菜单 [${row.menuName}] 吗？`, '提示', { type: 'warning' }).then(async () => {
-    await userApi.deleteMenu(row.menuId)
-    ElMessage.success('已删除菜单')
-    await fetchMenuTree()
-  })
+  ElMessageBox.confirm(`确认删除菜单 [${row.menuName}] 吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      await userApi.deleteMenu(row.menuId)
+      ElMessage.success('已删除菜单')
+      await Promise.all([fetchMenuTree(), refreshCurrentSessionAuth()])
+    })
+    .catch(() => {})
 }
 
 onMounted(() => {

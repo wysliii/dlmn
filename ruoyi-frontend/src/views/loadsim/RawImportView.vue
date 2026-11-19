@@ -17,10 +17,15 @@
             <div class="card-header">
               <span><el-icon><Upload /></el-icon> 上传 24 小时电力负荷表至当前项目</span>
               <div>
-                <el-button type="warning" link @click="openManualDayDialog()">
+                <el-button
+                  v-if="authStore.hasPermi(['loadsim:raw:import', 'loadsim:sim:exec', 'loadsim:raw:remove'])"
+                  type="warning"
+                  link
+                  @click="openManualDayDialog()"
+                >
                   <el-icon><EditPen /></el-icon> 手工录入单日24点数据
                 </el-button>
-                <el-button type="primary" link @click="openPasteDialog">
+                <el-button v-if="authStore.hasPermi('loadsim:raw:import')" type="primary" link @click="openPasteDialog">
                   <el-icon><DocumentCopy /></el-icon> 直接粘贴CSV数据
                 </el-button>
               </div>
@@ -75,7 +80,7 @@
                 </template>
               </el-upload>
             </el-form-item>
-            <el-form-item>
+            <el-form-item v-if="authStore.hasPermi('loadsim:raw:import')">
               <el-button type="primary" :loading="uploading" @click="submitUpload">
                 <el-icon><Check /></el-icon> 导入至当前项目并累加
               </el-button>
@@ -83,6 +88,13 @@
                 <el-icon><MagicStick /></el-icon> 一键向当前项目追加示例数据
               </el-button>
             </el-form-item>
+            <el-alert
+              v-else
+              title="当前账号仅具备原始负荷查看权限，无导入权限"
+              type="info"
+              :closable="false"
+              show-icon
+            />
           </el-form>
         </el-card>
       </el-col>
@@ -133,7 +145,7 @@
             </el-table-column>
             <el-table-column prop="dateRange" label="数据日期" width="115" align="center" />
             <el-table-column prop="recordCount" label="条数" width="60" align="center" />
-            <el-table-column label="操作" width="75" align="center">
+            <el-table-column v-if="authStore.hasPermi('loadsim:raw:remove')" label="操作" width="75" align="center">
               <template #default="{ row }">
                 <el-button type="danger" link size="small" @click.stop="handleDeleteBatch(row)">删除</el-button>
               </template>
@@ -213,9 +225,11 @@ import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { rawApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 import ManualDayDialog from './components/ManualDayDialog.vue'
 
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
 const batches = ref([])
 const selectedBatch = ref(null)
 const rawRows = ref([])

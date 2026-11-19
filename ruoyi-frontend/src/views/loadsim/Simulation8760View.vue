@@ -9,16 +9,21 @@
             【{{ projectStore.currentProject?.projectName || '当前项目' }}】8760 小时全年负荷模拟与标准 5 列导出
           </span>
           <div style="display: flex; gap: 10px; flex-wrap: wrap">
-            <el-button type="warning" plain @click="openManualDayDialog()">
+            <el-button
+              v-if="authStore.hasPermi(['loadsim:raw:import', 'loadsim:sim:exec', 'loadsim:raw:remove'])"
+              type="warning"
+              plain
+              @click="openManualDayDialog()"
+            >
               <el-icon><EditPen /></el-icon> 手动录入单日负荷 (模拟增强)
             </el-button>
-            <el-button type="primary" :loading="generating" @click="handleGenerate8760">
+            <el-button v-if="authStore.hasPermi('loadsim:sim:exec')" type="primary" :loading="generating" @click="handleGenerate8760">
               <el-icon><Cpu /></el-icon> 生成当前项目 8760 小时负荷表
             </el-button>
-            <el-button type="success" @click="exportStandard5ColCsv">
+            <el-button v-if="authStore.hasPermi('loadsim:sim:export')" type="success" @click="exportStandard5ColCsv">
               <el-icon><Download /></el-icon> 导出标准 5 列 CSV (数据日期,采样方式,时间,总有功,总无功)
             </el-button>
-            <el-button type="warning" plain @click="exportStandard5ColExcel">
+            <el-button v-if="authStore.hasPermi('loadsim:sim:export')" type="warning" plain @click="exportStandard5ColExcel">
               <el-icon><Download /></el-icon> 导出标准 5 列 Excel (.xlsx)
             </el-button>
           </div>
@@ -78,7 +83,7 @@
       </el-form>
 
       <!-- 按日 / 按月直接模拟快捷操作栏 -->
-      <div class="target-sim-bar">
+      <div v-if="authStore.hasPermi('loadsim:sim:exec')" class="target-sim-bar">
         <div class="target-sim-group">
           <span class="target-sim-label">
             <el-icon><Calendar /></el-icon> 按指定日期模拟 (24点)：
@@ -93,7 +98,12 @@
           <el-button type="primary" :loading="simulatingDay" @click="handleSimulateDay">
             <el-icon><Cpu /></el-icon> 按日模拟
           </el-button>
-          <el-button type="warning" link @click="openManualDayDialog(targetSimDate)">
+          <el-button
+            v-if="authStore.hasPermi(['loadsim:raw:import', 'loadsim:sim:exec'])"
+            type="warning"
+            link
+            @click="openManualDayDialog(targetSimDate)"
+          >
             <el-icon><EditPen /></el-icon> 录入该日数据
           </el-button>
         </div>
@@ -152,7 +162,7 @@
           </div>
           <div style="display: flex; gap: 8px; align-items: center">
             <el-button
-              v-if="partialSimResult.mode === 'DAY'"
+              v-if="partialSimResult.mode === 'DAY' && authStore.hasPermi(['loadsim:raw:import', 'loadsim:sim:exec', 'loadsim:raw:remove'])"
               type="warning"
               size="small"
               plain
@@ -431,9 +441,11 @@ import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { simApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 import ManualDayDialog from './components/ManualDayDialog.vue'
 
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
 const sceneNames = {
   GENERAL: '通用综合',
   OFFICE: '办公楼/政务',

@@ -175,7 +175,7 @@ public class PvStorageSimulationController {
      * 保存指定项目的光伏情况测算配置与仿真结果
      */
     @PostMapping("/save")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
     @Log(title = "光储荷测算", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
         Long projectId = body != null && body.get("projectId") != null

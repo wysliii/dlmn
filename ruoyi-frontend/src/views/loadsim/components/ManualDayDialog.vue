@@ -155,7 +155,11 @@
       <el-table-column label="操作" width="130" align="center">
         <template #default="{ row }">
           <el-button type="primary" link size="small" @click="loadRowToForm(row)">载入查看</el-button>
-          <el-popconfirm title="确定删除该日手动数据并重新聚合项目总负荷？" @confirm="handleDeleteRow(row)">
+          <el-popconfirm
+            v-if="authStore.hasPermi('loadsim:raw:remove')"
+            title="确定删除该日手动数据并重新聚合项目总负荷？"
+            @confirm="handleDeleteRow(row)"
+          >
             <template #reference>
               <el-button type="danger" link size="small">删除</el-button>
             </template>
@@ -166,7 +170,12 @@
 
     <template #footer>
       <el-button @click="visible = false">取消</el-button>
-      <el-button type="primary" :loading="saving" @click="submitSaveManualDay">
+      <el-button
+        v-if="authStore.hasPermi(['loadsim:raw:import', 'loadsim:sim:exec'])"
+        type="primary"
+        :loading="saving"
+        @click="submitSaveManualDay"
+      >
         <el-icon><Check /></el-icon> 确认保存并并入数据集
       </el-button>
     </template>
@@ -179,9 +188,11 @@ import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { manualDayApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 
 const emit = defineEmits(['saved'])
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
 
 const visible = ref(false)
 const saving = ref(false)

@@ -8,7 +8,7 @@
             支持为不同人员分配 <strong>超级管理员 (admin)</strong>、<strong>负荷分析员 (operator)</strong>、<strong>只读访客 (viewer)</strong> 角色，防止越权修改或删除。
           </span>
         </div>
-        <el-button type="primary" @click="openCreateDialog">
+        <el-button v-if="authStore.hasPermi('system:user:add')" type="primary" @click="openCreateDialog">
           <el-icon><Plus /></el-icon> 新增用户
         </el-button>
       </div>
@@ -39,12 +39,34 @@
         </el-table-column>
         <el-table-column prop="remark" label="备注说明" min-width="200" show-overflow-tooltip />
         <el-table-column prop="createTime" label="创建时间" width="175" align="center" />
-        <el-table-column label="操作" width="230" align="center" fixed="right">
+        <el-table-column
+          v-if="authStore.hasPermi(['system:user:edit', 'system:user:remove'])"
+          label="操作"
+          width="230"
+          align="center"
+          fixed="right"
+        >
           <template #default="{ row }">
-            <el-button type="primary" link size="small" @click="openEditDialog(row)">编辑/角色</el-button>
-            <el-button type="warning" link size="small" @click="handleResetPwd(row)">重置密码</el-button>
             <el-button
-              v-if="row.username !== 'admin'"
+              v-if="authStore.hasPermi('system:user:edit')"
+              type="primary"
+              link
+              size="small"
+              @click="openEditDialog(row)"
+            >
+              编辑/角色
+            </el-button>
+            <el-button
+              v-if="authStore.hasPermi('system:user:edit')"
+              type="warning"
+              link
+              size="small"
+              @click="handleResetPwd(row)"
+            >
+              重置密码
+            </el-button>
+            <el-button
+              v-if="row.username !== 'admin' && authStore.hasPermi('system:user:remove')"
               type="danger"
               link
               size="small"
@@ -96,6 +118,9 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { userApi } from '@/api/loadsim'
+import { useAuthStore } from '@/store/authStore'
+
+const authStore = useAuthStore()
 
 const users = ref([])
 const roles = ref([])
@@ -158,18 +183,22 @@ const handleResetPwd = (row) => {
     inputType: 'password',
     inputPattern: /^.{6,}$/,
     inputErrorMessage: '密码长度不能少于 6 位'
-  }).then(async ({ value }) => {
-    await userApi.resetPwd({ userId: row.userId, password: value })
-    ElMessage.success('密码重置成功！')
   })
+    .then(async ({ value }) => {
+      await userApi.resetPwd({ userId: row.userId, password: value })
+      ElMessage.success('密码重置成功！')
+    })
+    .catch(() => {})
 }
 
 const handleDelete = (row) => {
-  ElMessageBox.confirm(`确认删除用户 [${row.username}] 吗？`, '提示', { type: 'warning' }).then(async () => {
-    await userApi.deleteUser(row.userId)
-    ElMessage.success('已删除用户')
-    await fetchData()
-  })
+  ElMessageBox.confirm(`确认删除用户 [${row.username}] 吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      await userApi.deleteUser(row.userId)
+      ElMessage.success('已删除用户')
+      await fetchData()
+    })
+    .catch(() => {})
 }
 
 onMounted(() => {

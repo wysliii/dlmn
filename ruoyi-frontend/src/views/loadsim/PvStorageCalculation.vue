@@ -17,10 +17,10 @@
             <el-button type="primary" :loading="simulating" @click="runSimulation(true)">
               <el-icon><Cpu /></el-icon> 执行 8760 光储荷仿真
             </el-button>
-            <el-button type="primary" plain :loading="saving" @click="saveToProject(false)">
+            <el-button v-if="canEditPvStorage" type="primary" plain :loading="saving" @click="saveToProject(false)">
               <el-icon><FolderChecked /></el-icon> 保存测算方案
             </el-button>
-            <el-button type="success" plain :loading="exporting" @click="handleExportExcel">
+            <el-button v-if="authStore.hasPermi('loadsim:pvstorage:export')" type="success" plain :loading="exporting" @click="handleExportExcel">
               <el-icon><Download /></el-icon> 导出 25 列 8760 &amp; 365天报表 (.xlsx)
             </el-button>
           </div>
@@ -202,7 +202,7 @@
                   <span>缩放系数：</span>
                   <el-input-number v-model="form.heatPumpSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 110px" />
                   <el-button
-                    v-if="form.heatPumpSource.sourceMode === 'FILE_UPLOAD'"
+                    v-if="canEditPvStorage && form.heatPumpSource.sourceMode === 'FILE_UPLOAD'"
                     type="primary"
                     link
                     size="small"
@@ -230,7 +230,7 @@
                   <span>缩放系数：</span>
                   <el-input-number v-model="form.pvBaselineSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 110px" />
                   <el-button
-                    v-if="form.pvBaselineSource.sourceMode === 'FILE_UPLOAD'"
+                    v-if="canEditPvStorage && form.pvBaselineSource.sourceMode === 'FILE_UPLOAD'"
                     type="primary"
                     link
                     size="small"
@@ -247,7 +247,7 @@
               <div class="source-box">
                 <div class="source-title">
                   <span>F列 · 其他扩展负荷 ({{ form.otherLoadSources.length }} 项)</span>
-                  <el-button type="primary" link size="small" @click="addOtherLoadSource">
+                  <el-button v-if="canEditPvStorage" type="primary" link size="small" @click="addOtherLoadSource">
                     <el-icon><Plus /></el-icon> 挂载扩展负荷
                   </el-button>
                 </div>
@@ -268,10 +268,10 @@
                       style="width: 64px"
                       title="缩放系数"
                     />
-                    <el-button link type="primary" size="small" @click="openImportDialog('OTHER_LOAD', idx)">
+                    <el-button v-if="canEditPvStorage" link type="primary" size="small" @click="openImportDialog('OTHER_LOAD', idx)">
                       {{ ext.customSeries?.length ? `${ext.customSeries.length}点` : '导入' }}
                     </el-button>
-                    <el-button link type="danger" size="small" @click="form.otherLoadSources.splice(idx, 1)">删除</el-button>
+                    <el-button v-if="canEditPvStorage" link type="danger" size="small" @click="form.otherLoadSources.splice(idx, 1)">删除</el-button>
                   </div>
                 </div>
               </div>
@@ -577,8 +577,11 @@ import { ElMessage } from 'element-plus'
 import { Sunny, Cpu, Download, Plus, FolderChecked } from '@element-plus/icons-vue'
 import { pvStorageApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
+const canEditPvStorage = computed(() => authStore.hasPermi('loadsim:pvstorage:exec'))
 
 const configCollapsed = ref(false)
 const simulating = ref(false)
@@ -850,6 +853,9 @@ const resetToInitialFormDefaults = (pid) => {
 }
 
 const saveToProject = async (silent = false, explicitPid = undefined, includeResult = undefined) => {
+  if (!canEditPvStorage.value) {
+    return
+  }
   const pid = explicitPid || projectStore.currentProjectId || 1
   const shouldIncludeResult =
     includeResult !== undefined ? includeResult : Boolean(simResult.value) && !isResultStale.value

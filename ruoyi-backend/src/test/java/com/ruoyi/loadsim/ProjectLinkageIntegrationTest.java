@@ -100,7 +100,11 @@ public class ProjectLinkageIntegrationTest {
         Long pidB = projectService.createProject(pB).getProjectId();
 
         String token = buildJwtToken("admin", "admin",
-                new HashSet<>(Arrays.asList("loadsim:project:list", "loadsim:pvstorage:view", "loadsim:rooftop:view", "loadsim:scada:view")));
+                new HashSet<>(Arrays.asList(
+                        "loadsim:project:list",
+                        "loadsim:pvstorage:view", "loadsim:pvstorage:exec",
+                        "loadsim:rooftop:view", "loadsim:rooftop:edit",
+                        "loadsim:scada:view", "loadsim:scada:edit")));
 
         // 1. 保存项目 A 屋面光伏方案
         Map<String, Object> rooftopBody = new LinkedHashMap<>();

@@ -8,7 +8,7 @@
             每个项目的 <strong>24 小时负荷表导入、同一时刻功率相加、8760 小时全年时序模拟与导出</strong> 完全独立隔离，互不干扰。
           </span>
         </div>
-        <el-button type="primary" @click="openCreateDialog">
+        <el-button v-if="authStore.hasPermi('loadsim:project:add')" type="primary" @click="openCreateDialog">
           <el-icon><Plus /></el-icon> 新建负荷项目
         </el-button>
       </div>
@@ -78,16 +78,16 @@
         <el-table-column prop="remark" label="备注说明" min-width="160" show-overflow-tooltip />
         <el-table-column label="快捷操作" width="280" align="center" fixed="right">
           <template #default="{ row }">
-            <el-button type="primary" link size="small" @click="goToImport(row)">
+            <el-button v-if="authStore.hasPermi('loadsim:raw:list')" type="primary" link size="small" @click="goToImport(row)">
               1.导入负荷表
             </el-button>
-            <el-button type="success" link size="small" @click="goToSim8760(row)">
+            <el-button v-if="authStore.hasPermi('loadsim:sim:list')" type="success" link size="small" @click="goToSim8760(row)">
               2.模拟8760与导出
             </el-button>
-            <el-button type="info" link size="small" @click="openEditDialog(row)">
+            <el-button v-if="authStore.hasPermi('loadsim:project:edit')" type="info" link size="small" @click="openEditDialog(row)">
               编辑
             </el-button>
-            <el-button type="danger" link size="small" @click="handleDelete(row)">
+            <el-button v-if="authStore.hasPermi('loadsim:project:remove')" type="danger" link size="small" @click="handleDelete(row)">
               删除
             </el-button>
           </template>
@@ -145,10 +145,12 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 import { projectApi } from '@/api/loadsim'
 
 const router = useRouter()
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
 
 const dialogVisible = ref(false)
 const saving = ref(false)

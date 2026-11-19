@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/store/authStore'
 
 const routes = [
   {
@@ -15,85 +17,85 @@ const routes = [
     path: '/loadsim/project-manage',
     name: 'ProjectManage',
     component: () => import('@/views/loadsim/ProjectManageView.vue'),
-    meta: { title: '负荷项目管理', icon: 'FolderOpened' }
+    meta: { title: '负荷项目管理', icon: 'FolderOpened', perm: 'loadsim:project:list' }
   },
   {
     path: '/loadsim/raw-import',
     name: 'RawImport',
     component: () => import('@/views/loadsim/RawImportView.vue'),
-    meta: { title: '原始负荷导入管理', icon: 'Upload' }
+    meta: { title: '原始负荷导入管理', icon: 'Upload', perm: 'loadsim:raw:list' }
   },
   {
     path: '/loadsim/aggregation',
     name: 'Aggregation',
     component: () => import('@/views/loadsim/AggregationView.vue'),
-    meta: { title: '同一时刻负荷累加', icon: 'Histogram' }
+    meta: { title: '同一时刻负荷累加', icon: 'Histogram', perm: 'loadsim:agg:list' }
   },
   {
     path: '/loadsim/data-quality',
     name: 'DataQuality',
     component: () => import('@/views/loadsim/DataQualityView.vue'),
-    meta: { title: '数据质量检查', icon: 'WarnTriangleFilled' }
+    meta: { title: '数据质量检查', icon: 'WarnTriangleFilled', perm: 'loadsim:quality:list' }
   },
   {
     path: '/loadsim/simulation-8760',
     name: 'Simulation8760',
     component: () => import('@/views/loadsim/Simulation8760View.vue'),
-    meta: { title: '8760小时时序模拟', icon: 'TrendCharts' }
+    meta: { title: '8760小时时序模拟', icon: 'TrendCharts', perm: 'loadsim:sim:list' }
   },
   {
     path: '/loadsim/calendar-config',
     name: 'CalendarConfig',
     component: () => import('@/views/loadsim/CalendarConfigView.vue'),
-    meta: { title: '工作日历与节假日', icon: 'Calendar' }
+    meta: { title: '工作日历与节假日', icon: 'Calendar', perm: 'loadsim:calendar:list' }
   },
   {
     path: '/loadsim/rooftop-pv',
     name: 'RooftopPvEvaluation',
     component: () => import('@/views/loadsim/RooftopPvEvaluationView.vue'),
-    meta: { title: '混凝土屋面光伏评估', icon: 'Grid' }
+    meta: { title: '混凝土屋面光伏评估', icon: 'Grid', perm: ['loadsim:rooftop:view', 'loadsim:pvstorage:view'] }
   },
   {
     path: '/loadsim/pv-storage',
     name: 'PvStorageCalculation',
     component: () => import('@/views/loadsim/PvStorageCalculation.vue'),
-    meta: { title: '光伏情况测算', icon: 'Sunny' }
+    meta: { title: '光伏情况测算', icon: 'Sunny', perm: 'loadsim:pvstorage:view' }
   },
   {
     path: '/scada-canvas',
     name: 'ScadaCanvas',
     component: () => import('@/views/loadsim/ScadaCanvasView.vue'),
-    meta: { title: '组态画布编辑与展示', icon: 'Cpu' }
+    meta: { title: '组态画布编辑与展示', icon: 'Cpu', perm: 'loadsim:scada:view' }
   },
   {
     path: '/system/user',
     name: 'UserManage',
     component: () => import('@/views/system/UserManageView.vue'),
-    meta: { title: '用户管理', icon: 'User' }
+    meta: { title: '用户管理', icon: 'User', perm: 'system:user:list' }
   },
   {
     path: '/system/role',
     name: 'RoleManage',
     component: () => import('@/views/system/RoleManageView.vue'),
-    meta: { title: '角色管理', icon: 'UserFilled' }
+    meta: { title: '角色管理', icon: 'UserFilled', perm: 'system:role:list' }
   },
   {
     path: '/system/menu',
     name: 'MenuManage',
     component: () => import('@/views/system/MenuManageView.vue'),
-    meta: { title: '菜单管理', icon: 'Menu' }
+    meta: { title: '菜单管理', icon: 'Menu', perm: 'system:menu:list' }
   },
   {
     path: '/system/loginlog',
     name: 'LoginLog',
     component: () => import('@/views/system/LoginLogView.vue'),
-    meta: { title: '登录日志', icon: 'Key' }
+    meta: { title: '登录日志', icon: 'Key', perm: 'system:loginlog:list' }
   },
   {
     path: '/system/operlog',
     name: 'OperLog',
     component: () => import('@/views/system/OperLogView.vue'),
-    meta: { title: '操作日志', icon: 'Tickets' }
+    meta: { title: '操作日志', icon: 'Tickets', perm: 'system:operlog:list' }
   }
 ]
 
@@ -102,16 +104,48 @@ const router = createRouter({
   routes
 })
 
-// 全局路由鉴权守卫：未登录自动拦截跳转至 /login
+export function resolveFirstPermittedPath(authStore) {
+  for (const r of routes) {
+    if (!r.meta?.public && r.path !== '/' && (!r.meta?.perm || authStore.hasPermi(r.meta.perm))) {
+      return r.path
+    }
+  }
+  return null
+}
+
+// 全局路由鉴权守卫：校验登录态与页面菜单权限
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('ry_loadsim_token')
   if (!to.meta?.public && !token) {
     next('/login')
-  } else if (to.path === '/login' && token) {
-    next('/loadsim/project-manage')
-  } else {
-    next()
+    return
   }
+  const authStore = useAuthStore()
+  if (to.path === '/login' && token) {
+    const fallback = resolveFirstPermittedPath(authStore)
+    if (fallback) {
+      next(fallback)
+    } else {
+      authStore.clearAuth()
+      next()
+    }
+    return
+  }
+  if (!to.meta?.public && to.meta?.perm && !authStore.hasPermi(to.meta.perm)) {
+    const fallback = resolveFirstPermittedPath(authStore)
+    if (fallback && fallback !== to.path) {
+      if (from.path && from.path !== '/login' && from.path !== '/') {
+        ElMessage.error('当前账号权限不足，无法访问该菜单页面！')
+      }
+      next(fallback)
+    } else {
+      ElMessage.error('当前账号未分配任何可用菜单权限，请联系管理员授权！')
+      authStore.clearAuth()
+      next('/login')
+    }
+    return
+  }
+  next()
 })
 
 export default router

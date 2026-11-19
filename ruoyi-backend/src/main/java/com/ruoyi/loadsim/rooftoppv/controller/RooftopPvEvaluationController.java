@@ -105,7 +105,7 @@ public class RooftopPvEvaluationController {
      * 保存指定项目的混凝土屋面光伏评估配置与最近评估结果
      */
     @PostMapping("/save")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view') or @ss.hasPermi('loadsim:rooftop:view')")
+    @PreAuthorize("@ss.hasPermi('loadsim:rooftop:edit') or @ss.hasPermi('loadsim:pvstorage:exec')")
     @Log(title = "屋面光伏评估", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
         Long projectId = body != null && body.get("projectId") != null

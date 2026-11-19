@@ -20,10 +20,10 @@
             <el-button type="primary" size="small" :loading="evaluating" @click="runEvaluation()">
               <el-icon><Cpu /></el-icon> 立即评估计算
             </el-button>
-            <el-button type="primary" size="small" plain :loading="saving" @click="saveToProject(false)">
+            <el-button v-if="canEditRooftop" type="primary" size="small" plain :loading="saving" @click="saveToProject(false)">
               <el-icon><FolderChecked /></el-icon> 保存评估方案
             </el-button>
-            <el-button size="small" plain :disabled="form.disabledSlots.length === 0" @click="clearObstacles">
+            <el-button v-if="canEditRooftop" size="small" plain :disabled="form.disabledSlots.length === 0" @click="clearObstacles">
               <el-icon><Delete /></el-icon> 清空避障 ({{ form.disabledSlots.length }})
             </el-button>
             <el-button type="success" size="small" plain @click="exportCadSvg">
@@ -912,6 +912,10 @@ import { ElMessage } from 'element-plus'
 import { Grid, Cpu, Delete, Download, FolderChecked, ArrowRight } from '@element-plus/icons-vue'
 import { rooftopPvApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
+
+const authStore = useAuthStore()
+const canEditRooftop = computed(() => authStore.hasPermi(['loadsim:rooftop:edit', 'loadsim:pvstorage:exec']))
 
 type BuildingConsumptionType = 'NONE' | 'GOV_HOSPITAL' | 'SCHOOL_WITH_VACATION'
 type LoadDataMode = 'MANUAL' | 'SERIES_8760'
@@ -1129,6 +1133,9 @@ const applyConfigSnapshot = (cfg: any) => {
 }
 
 const saveToProject = async (silent = false, explicitPid?: number, includeResult = true) => {
+  if (!canEditRooftop.value) {
+    return
+  }
   const pid = explicitPid || projectStore.currentProjectId || 1
   const snapshot = buildSaveSnapshot()
   const resultToSave = includeResult ? evalResult.value : null

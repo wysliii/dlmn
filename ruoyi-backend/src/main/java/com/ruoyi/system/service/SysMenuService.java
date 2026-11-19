@@ -49,11 +49,15 @@ public class SysMenuService {
      * 获取指定角色已分配的菜单树（用于前端左侧动态菜单渲染，不含按钮 F）
      */
     public List<SysMenu> getDynamicRoutersForRole(SysRole role) {
-        if (role == null) {
+        if (role == null || !"0".equals(role.getStatus())) {
             return Collections.emptyList();
         }
-        List<SysMenu> allNavMenus = listAllMenus().stream()
-                .filter(m -> "0".equals(m.getStatus()) && "0".equals(m.getVisible()) && !"F".equals(m.getMenuType()))
+        List<SysMenu> allMenus = listAllMenus();
+        Set<Long> enabledIds = buildEnabledMenuIdSet(allMenus);
+        List<SysMenu> allNavMenus = allMenus.stream()
+                .filter(m -> enabledIds.contains(m.getMenuId())
+                        && "0".equals(m.getVisible())
+                        && !"F".equals(m.getMenuType()))
                 .collect(Collectors.toList());
 
         if ("admin".equalsIgnoreCase(role.getRoleKey())) {
@@ -86,30 +90,63 @@ public class SysMenuService {
     }
 
     public Set<String> getPermissionsByRole(SysRole role) {
-        if (role == null) {
+        if (role == null || !"0".equals(role.getStatus())) {
             return Collections.emptySet();
         }
         if ("admin".equalsIgnoreCase(role.getRoleKey())) {
             return Collections.singleton("*:*:*");
         }
         Set<Long> menuIds = getMenuIdsByRoleId(role.getRoleId());
-        if (!menuIds.isEmpty()) {
-            List<SysMenu> menus = menuMapper.selectBatchIds(menuIds);
-            return menus.stream()
-                    .map(SysMenu::getPerms)
-                    .filter(p -> p != null && !p.trim().isEmpty())
-                    .map(String::trim)
-                    .collect(Collectors.toSet());
+        if (menuIds.isEmpty()) {
+            return Collections.emptySet();
         }
-        Set<String> fallback = new LinkedHashSet<>();
-        if (role.getPermissions() != null) {
-            for (String p : role.getPermissions().split(",")) {
-                if (!p.trim().isEmpty()) {
-                    fallback.add(p.trim());
-                }
+        Set<Long> enabledIds = buildEnabledMenuIdSet(listAllMenus());
+        List<SysMenu> menus = menuMapper.selectBatchIds(menuIds);
+        return menus.stream()
+                .filter(m -> enabledIds.contains(m.getMenuId()))
+                .map(SysMenu::getPerms)
+                .filter(p -> p != null && !p.trim().isEmpty())
+                .map(String::trim)
+                .collect(Collectors.toSet());
+    }
+
+    private Set<Long> buildEnabledMenuIdSet(List<SysMenu> allMenus) {
+        Map<Long, SysMenu> byId = new HashMap<>();
+        for (SysMenu m : allMenus) {
+            if (m.getMenuId() != null) {
+                byId.put(m.getMenuId(), m);
             }
         }
-        return fallback;
+        Set<Long> enabled = new HashSet<>();
+        for (SysMenu m : allMenus) {
+            if (isMenuChainEnabled(m, byId)) {
+                enabled.add(m.getMenuId());
+            }
+        }
+        return enabled;
+    }
+
+    private boolean isMenuChainEnabled(SysMenu menu, Map<Long, SysMenu> byId) {
+        Set<Long> visited = new HashSet<>();
+        SysMenu current = menu;
+        while (current != null) {
+            if (!"0".equals(current.getStatus())) {
+                return false;
+            }
+            Long mid = current.getMenuId();
+            if (mid == null || !visited.add(mid)) {
+                return false;
+            }
+            Long pid = current.getParentId();
+            if (pid == null || pid <= 0L) {
+                return true;
+            }
+            current = byId.get(pid);
+            if (current == null) {
+                return false;
+            }
+        }
+        return false;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -122,7 +159,7 @@ public class SysMenuService {
         }
         role.setRoleKey(role.getRoleKey().trim());
         role.setRoleName(role.getRoleName().trim());
-        if (role.getStatus() == null) {
+        if (role.getStatus() == null || role.getStatus().trim().isEmpty()) {
             role.setStatus("0");
         }
 
@@ -133,6 +170,7 @@ public class SysMenuService {
         } else if (menuIds != null && !menuIds.isEmpty()) {
             List<SysMenu> menus = menuMapper.selectBatchIds(menuIds);
             permsSummary = menus.stream()
+                    .filter(m -> "0".equals(m.getStatus()))
                     .map(SysMenu::getPerms)
                     .filter(p -> p != null && !p.trim().isEmpty())
                     .distinct()
@@ -150,8 +188,17 @@ public class SysMenuService {
             role.setDelToken(0L);
             roleMapper.insert(role);
         } else {
-            if (roleMapper.selectById(role.getRoleId()) == null) {
+            SysRole existing = roleMapper.selectById(role.getRoleId());
+            if (existing == null) {
                 throw new IllegalArgumentException("角色不存在或已被删除！");
+            }
+            if ("admin".equalsIgnoreCase(existing.getRoleKey())) {
+                if (!"admin".equalsIgnoreCase(role.getRoleKey())) {
+                    throw new IllegalArgumentException("超级管理员角色权限字符不允许修改！");
+                }
+                if ("1".equals(role.getStatus())) {
+                    throw new IllegalArgumentException("超级管理员角色不允许停用！");
+                }
             }
             long dupExists = roleMapper.selectCount(
                     new LambdaQueryWrapper<SysRole>()

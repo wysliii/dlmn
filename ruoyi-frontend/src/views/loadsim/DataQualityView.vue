@@ -14,7 +14,7 @@
       <template #header>
         <div class="card-header">
           <span><el-icon><WarnTriangleFilled /></el-icon> 数据质量检查与异常日处置中心</span>
-          <div style="display: flex; gap: 10px; align-items: center">
+          <div v-if="authStore.hasPermi('loadsim:quality:handle')" style="display: flex; gap: 10px; align-items: center">
             <el-switch v-model="autoExcludeHigh" active-text="高危异常自动剔除" />
             <el-button type="primary" :loading="scanning" @click="runScan">
               <el-icon><Search /></el-icon> 一键质量扫描
@@ -100,7 +100,7 @@
               </template>
             </el-table-column>
             <el-table-column prop="summary" label="异常说明" min-width="200" show-overflow-tooltip />
-            <el-table-column label="人工处置" width="215" align="center" fixed="right">
+            <el-table-column v-if="authStore.hasPermi('loadsim:quality:handle')" label="人工处置" width="215" align="center" fixed="right">
               <template #default="{ row }">
                 <el-button v-if="row.dataDate" type="danger" link size="small" @click.stop="handleSingle(row, 'EXCLUDE')">剔除</el-button>
                 <el-button v-if="row.dataDate" type="warning" link size="small" @click.stop="handleSingle(row, 'MARK_VACATION')">寒暑假</el-button>
@@ -138,8 +138,10 @@ import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { qualityApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
 const overview = ref({})
 const issues = ref([])
 const selectedIds = ref([])

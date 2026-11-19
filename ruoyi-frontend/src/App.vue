@@ -63,7 +63,7 @@
 
         <!-- 顶部全局当前项目切换器 + 用户菜单 -->
         <div class="header-right">
-          <div class="project-switcher">
+          <div v-if="authStore.hasPermi('loadsim:project:list')" class="project-switcher">
             <el-icon color="#409EFF"><FolderOpened /></el-icon>
             <span class="switcher-label">当前项目：</span>
             <el-select
@@ -190,6 +190,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { projectApi, authApi } from '@/api/loadsim'
+import { resolveFirstPermittedPath } from '@/router'
 
 const route = useRoute()
 const router = useRouter()
@@ -271,22 +272,43 @@ const submitUpdatePwd = async () => {
   pwdDialogVisible.value = false
 }
 
-let sessionSynced = false
+let syncInFlight = null
 
 const ensureSessionAndProjects = async () => {
   if (authStore.isLoggedIn && route.path !== '/login') {
-    if (!authStore.user || !sessionSynced) {
-      sessionSynced = true
-      try {
-        const infoRes = await authApi.getInfo()
-        authStore.setAuth(infoRes.data)
-      } catch (e) {
-        sessionSynced = false
-        // 401 handled by interceptor
+    const needSync = !authStore.user || Date.now() - (authStore.lastSyncedAt || 0) > 15000
+    if (needSync) {
+      if (!syncInFlight) {
+        syncInFlight = authApi
+          .getInfo()
+          .then((infoRes) => {
+            authStore.setAuth(infoRes.data)
+          })
+          .catch(() => {
+            // 401 handled by interceptor
+          })
+          .finally(() => {
+            syncInFlight = null
+          })
       }
+      await syncInFlight
+    }
+    if (route.meta?.perm && !authStore.hasPermi(route.meta.perm)) {
+      const fallback = resolveFirstPermittedPath(authStore)
+      if (fallback) {
+        router.replace(fallback)
+      } else {
+        authStore.clearAuth()
+        router.replace('/login')
+      }
+      return
     }
     if (!projectStore.initialized) {
-      await projectStore.fetchProjects()
+      if (authStore.hasPermi('loadsim:project:list')) {
+        await projectStore.fetchProjects()
+      } else {
+        projectStore.markInitializedWithoutProjects()
+      }
     }
   }
 }
