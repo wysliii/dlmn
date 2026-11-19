@@ -84,6 +84,32 @@ export const userApi = {
   deleteUser: (userId) => http.delete(`/system/user/${userId}`)
 }
 
+export const auditLogApi = {
+  listLoginLogs: (params) => http.get('/system/loginlog/list', { params }),
+  exportLoginLogs: async (params) => {
+    const res = await http.get('/system/loginlog/export', {
+      params,
+      responseType: 'blob'
+    })
+    triggerBlobDownload(res, '系统登录审计日志.xlsx')
+  },
+  deleteLoginLogs: (infoIds) => http.delete(`/system/loginlog/${infoIds}`),
+  cleanLoginLogs: () => http.delete('/system/loginlog/clean'),
+  unlockUser: (userName) => http.post('/system/loginlog/unlock', { userName }),
+
+  listOperLogs: (params) => http.get('/system/operlog/list', { params }),
+  getOperLogDetail: (operId) => http.get(`/system/operlog/${operId}`),
+  exportOperLogs: async (params) => {
+    const res = await http.get('/system/operlog/export', {
+      params,
+      responseType: 'blob'
+    })
+    triggerBlobDownload(res, '系统操作审计日志.xlsx')
+  },
+  deleteOperLogs: (operIds) => http.delete(`/system/operlog/${operIds}`),
+  cleanOperLogs: () => http.delete('/system/operlog/clean')
+}
+
 export const projectApi = {
   list: () => http.get('/loadsim/project/list'),
   get: (projectId) => http.get(`/loadsim/project/${projectId}`),

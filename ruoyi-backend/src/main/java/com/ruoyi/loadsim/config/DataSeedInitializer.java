@@ -68,6 +68,7 @@ public class DataSeedInitializer implements CommandLineRunner {
         try {
             ensureManualDayTableExists();
             ensureModuleConfigTableExists();
+            ensureAuditLogTablesExist();
             ensureSceneAndCalendarSchemaUpgrades();
             ensureLogicalDeleteSchemaUpgrades();
             initMenusAndRolesAndUsers();
@@ -194,6 +195,57 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
+    private void ensureAuditLogTablesExist() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_logininfor (" +
+                    "  info_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  user_name VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  nick_name VARCHAR(64) DEFAULT ''," +
+                    "  role_key VARCHAR(64) DEFAULT ''," +
+                    "  ipaddr VARCHAR(128) DEFAULT ''," +
+                    "  login_location VARCHAR(255) DEFAULT ''," +
+                    "  browser VARCHAR(128) DEFAULT ''," +
+                    "  os VARCHAR(128) DEFAULT ''," +
+                    "  user_agent VARCHAR(512) DEFAULT ''," +
+                    "  login_type VARCHAR(32) NOT NULL DEFAULT 'LOGIN'," +
+                    "  status CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  msg VARCHAR(500) DEFAULT ''," +
+                    "  login_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_oper_log (" +
+                    "  oper_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  title VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  business_type INT NOT NULL DEFAULT 0," +
+                    "  method VARCHAR(200) DEFAULT ''," +
+                    "  request_method VARCHAR(16) DEFAULT ''," +
+                    "  operator_type INT NOT NULL DEFAULT 1," +
+                    "  oper_name VARCHAR(64) DEFAULT ''," +
+                    "  oper_nick_name VARCHAR(64) DEFAULT ''," +
+                    "  role_key VARCHAR(64) DEFAULT ''," +
+                    "  project_id BIGINT DEFAULT NULL," +
+                    "  oper_url VARCHAR(255) DEFAULT ''," +
+                    "  oper_ip VARCHAR(128) DEFAULT ''," +
+                    "  oper_location VARCHAR(255) DEFAULT ''," +
+                    "  browser VARCHAR(128) DEFAULT ''," +
+                    "  os VARCHAR(128) DEFAULT ''," +
+                    "  oper_param LONGTEXT DEFAULT NULL," +
+                    "  json_result LONGTEXT DEFAULT NULL," +
+                    "  status INT NOT NULL DEFAULT 0," +
+                    "  error_msg VARCHAR(2000) DEFAULT ''," +
+                    "  oper_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  cost_time BIGINT NOT NULL DEFAULT 0," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建审计日志表时提示: {}", e.getMessage());
+        }
+    }
+
     private void ensureSceneAndCalendarSchemaUpgrades() {
         try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
             String product = conn.getMetaData().getDatabaseProductName();
@@ -239,7 +291,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "load_project", "load_import_batch", "load_raw_data", "load_aggregated_data",
                     "load_sim_task", "load_simulated_8760", "sys_load_calendar", "sys_menu",
                     "load_quality_issue", "sys_user", "sys_role", "manual_day_data",
-                    "load_project_module_config"
+                    "load_project_module_config", "sys_logininfor", "sys_oper_log"
             );
             for (String table : allTables) {
                 ensureColumnExists(table, "del_flag",
@@ -348,6 +400,13 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(1021L, "角色新增/修改", 102L, 1, "", "", "F", "system:role:edit", "#"));
             seeds.add(buildMenu(103L, "菜单管理", 100L, 3, "/system/menu", "system/MenuManageView", "C", "system:menu:list", "Menu"));
             seeds.add(buildMenu(1031L, "菜单新增/修改", 103L, 1, "", "", "F", "system:menu:edit", "#"));
+            seeds.add(buildMenu(104L, "登录日志", 100L, 4, "/system/loginlog", "system/LoginLogView", "C", "system:loginlog:list", "Key"));
+            seeds.add(buildMenu(1041L, "登录日志删除", 104L, 1, "", "", "F", "system:loginlog:remove", "#"));
+            seeds.add(buildMenu(1042L, "登录日志导出", 104L, 2, "", "", "F", "system:loginlog:export", "#"));
+            seeds.add(buildMenu(1043L, "账号安全解锁", 104L, 3, "", "", "F", "system:loginlog:unlock", "#"));
+            seeds.add(buildMenu(105L, "操作日志", 100L, 5, "/system/operlog", "system/OperLogView", "C", "system:operlog:list", "Tickets"));
+            seeds.add(buildMenu(1051L, "操作日志删除", 105L, 1, "", "", "F", "system:operlog:remove", "#"));
+            seeds.add(buildMenu(1052L, "操作日志导出", 105L, 2, "", "", "F", "system:operlog:export", "#"));
             for (SysMenu m : seeds) {
                 menuMapper.insert(m);
             }
@@ -377,6 +436,27 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(2008L)) {
                 menuMapper.insert(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
                 grantRooftopPvMenusToExistingRoles();
+            }
+            if (!menuExistsInDbIncludingDeleted(104L)) {
+                menuMapper.insert(buildMenu(104L, "登录日志", 100L, 4, "/system/loginlog", "system/LoginLogView", "C", "system:loginlog:list", "Key"));
+            }
+            if (!menuExistsInDbIncludingDeleted(1041L)) {
+                menuMapper.insert(buildMenu(1041L, "登录日志删除", 104L, 1, "", "", "F", "system:loginlog:remove", "#"));
+            }
+            if (!menuExistsInDbIncludingDeleted(1042L)) {
+                menuMapper.insert(buildMenu(1042L, "登录日志导出", 104L, 2, "", "", "F", "system:loginlog:export", "#"));
+            }
+            if (!menuExistsInDbIncludingDeleted(1043L)) {
+                menuMapper.insert(buildMenu(1043L, "账号安全解锁", 104L, 3, "", "", "F", "system:loginlog:unlock", "#"));
+            }
+            if (!menuExistsInDbIncludingDeleted(105L)) {
+                menuMapper.insert(buildMenu(105L, "操作日志", 100L, 5, "/system/operlog", "system/OperLogView", "C", "system:operlog:list", "Tickets"));
+            }
+            if (!menuExistsInDbIncludingDeleted(1051L)) {
+                menuMapper.insert(buildMenu(1051L, "操作日志删除", 105L, 1, "", "", "F", "system:operlog:remove", "#"));
+            }
+            if (!menuExistsInDbIncludingDeleted(1052L)) {
+                menuMapper.insert(buildMenu(1052L, "操作日志导出", 105L, 2, "", "", "F", "system:operlog:export", "#"));
             }
         }
 

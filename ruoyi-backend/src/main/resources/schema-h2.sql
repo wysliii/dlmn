@@ -222,3 +222,52 @@ CREATE TABLE IF NOT EXISTS load_project_module_config (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_proj_module_cfg ON load_project_module_config (project_id, module_key, del_token);
 
+CREATE TABLE IF NOT EXISTS sys_logininfor (
+  info_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_name VARCHAR(64) NOT NULL DEFAULT '',
+  nick_name VARCHAR(64) DEFAULT '',
+  role_key VARCHAR(64) DEFAULT '',
+  ipaddr VARCHAR(128) DEFAULT '',
+  login_location VARCHAR(255) DEFAULT '',
+  browser VARCHAR(128) DEFAULT '',
+  os VARCHAR(128) DEFAULT '',
+  user_agent VARCHAR(512) DEFAULT '',
+  login_type VARCHAR(32) NOT NULL DEFAULT 'LOGIN',
+  status CHAR(1) NOT NULL DEFAULT '0',
+  msg VARCHAR(500) DEFAULT '',
+  login_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
+);
+CREATE INDEX IF NOT EXISTS idx_login_user_time ON sys_logininfor (user_name, login_time);
+CREATE INDEX IF NOT EXISTS idx_login_status_time ON sys_logininfor (status, login_time);
+CREATE INDEX IF NOT EXISTS idx_login_time ON sys_logininfor (login_time);
+
+CREATE TABLE IF NOT EXISTS sys_oper_log (
+  oper_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(64) NOT NULL DEFAULT '',
+  business_type INT NOT NULL DEFAULT 0,
+  method VARCHAR(200) DEFAULT '',
+  request_method VARCHAR(16) DEFAULT '',
+  operator_type INT NOT NULL DEFAULT 1,
+  oper_name VARCHAR(64) DEFAULT '',
+  oper_nick_name VARCHAR(64) DEFAULT '',
+  role_key VARCHAR(64) DEFAULT '',
+  project_id BIGINT DEFAULT NULL,
+  oper_url VARCHAR(255) DEFAULT '',
+  oper_ip VARCHAR(128) DEFAULT '',
+  oper_location VARCHAR(255) DEFAULT '',
+  browser VARCHAR(128) DEFAULT '',
+  os VARCHAR(128) DEFAULT '',
+  oper_param LONGTEXT DEFAULT NULL,
+  json_result LONGTEXT DEFAULT NULL,
+  status INT NOT NULL DEFAULT 0,
+  error_msg VARCHAR(2000) DEFAULT '',
+  oper_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  cost_time BIGINT NOT NULL DEFAULT 0,
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
+);
+CREATE INDEX IF NOT EXISTS idx_oper_name_time ON sys_oper_log (oper_name, oper_time);
+CREATE INDEX IF NOT EXISTS idx_oper_proj_time ON sys_oper_log (project_id, oper_time);
+CREATE INDEX IF NOT EXISTS idx_oper_btype_time ON sys_oper_log (business_type, oper_time);
+CREATE INDEX IF NOT EXISTS idx_oper_time ON sys_oper_log (oper_time);
+

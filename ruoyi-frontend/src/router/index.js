@@ -82,6 +82,18 @@ const routes = [
     name: 'MenuManage',
     component: () => import('@/views/system/MenuManageView.vue'),
     meta: { title: '菜单管理', icon: 'Menu' }
+  },
+  {
+    path: '/system/loginlog',
+    name: 'LoginLog',
+    component: () => import('@/views/system/LoginLogView.vue'),
+    meta: { title: '登录日志', icon: 'Key' }
+  },
+  {
+    path: '/system/operlog',
+    name: 'OperLog',
+    component: () => import('@/views/system/OperLogView.vue'),
+    meta: { title: '操作日志', icon: 'Tickets' }
   }
 ]
 

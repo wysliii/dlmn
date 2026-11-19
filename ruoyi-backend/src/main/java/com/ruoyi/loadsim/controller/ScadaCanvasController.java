@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -32,6 +34,7 @@ public class ScadaCanvasController {
 
     @PostMapping("/save")
     @PreAuthorize("@ss.hasPermi('loadsim:scada:view')")
+    @Log(title = "组态画布中心", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
         Long projectId = body != null && body.get("projectId") != null
                 ? Long.valueOf(String.valueOf(body.get("projectId")))

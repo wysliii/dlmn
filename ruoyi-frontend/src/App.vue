@@ -271,13 +271,17 @@ const submitUpdatePwd = async () => {
   pwdDialogVisible.value = false
 }
 
+let sessionSynced = false
+
 const ensureSessionAndProjects = async () => {
   if (authStore.isLoggedIn && route.path !== '/login') {
-    if (!authStore.user) {
+    if (!authStore.user || !sessionSynced) {
+      sessionSynced = true
       try {
         const infoRes = await authApi.getInfo()
         authStore.setAuth(infoRes.data)
       } catch (e) {
+        sessionSynced = false
         // 401 handled by interceptor
       }
     }

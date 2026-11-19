@@ -1,6 +1,7 @@
 package com.ruoyi.common.config;
 
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.system.service.SysAuditLogService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -14,6 +15,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
 
+import javax.servlet.http.HttpServletRequest;
 import java.util.stream.Collectors;
 
 /**
@@ -24,6 +26,12 @@ import java.util.stream.Collectors;
 public class CorsAndExceptionConfig {
 
     private static final Logger log = LoggerFactory.getLogger(CorsAndExceptionConfig.class);
+
+    private final SysAuditLogService auditLogService;
+
+    public CorsAndExceptionConfig(SysAuditLogService auditLogService) {
+        this.auditLogService = auditLogService;
+    }
 
     @Bean
     public CorsFilter corsFilter() {
@@ -39,7 +47,8 @@ public class CorsAndExceptionConfig {
     }
 
     @ExceptionHandler(AccessDeniedException.class)
-    public AjaxResult handleAccessDeniedException(AccessDeniedException e) {
+    public AjaxResult handleAccessDeniedException(AccessDeniedException e, HttpServletRequest request) {
+        auditLogService.recordAccessDenied(request, e != null ? e.getMessage() : "权限不足");
         return AjaxResult.error(403, "权限不足，无法执行该操作，请联系管理员授权！");
     }
 

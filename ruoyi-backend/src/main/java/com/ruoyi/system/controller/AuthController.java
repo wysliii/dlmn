@@ -1,15 +1,21 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.security.JwtTokenService;
 import com.ruoyi.security.LoginUser;
 import com.ruoyi.system.domain.SysRole;
+import com.ruoyi.system.service.SysAuditLogService;
 import com.ruoyi.system.service.SysMenuService;
 import com.ruoyi.system.service.SysUserService;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
+import javax.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -23,31 +29,55 @@ public class AuthController {
     private final SysUserService userService;
     private final SysMenuService menuService;
     private final JwtTokenService tokenService;
+    private final SysAuditLogService auditLogService;
 
     public AuthController(
             SysUserService userService,
             SysMenuService menuService,
-            JwtTokenService tokenService) {
+            JwtTokenService tokenService,
+            SysAuditLogService auditLogService) {
         this.userService = userService;
         this.menuService = menuService;
         this.tokenService = tokenService;
+        this.auditLogService = auditLogService;
     }
 
     @PostMapping("/login")
-    public AjaxResult login(@RequestBody Map<String, String> body) {
-        String username = body.get("username");
-        String password = body.get("password");
-        LoginUser loginUser = userService.authenticate(username, password);
-        String token = tokenService.createToken(loginUser);
-        SysRole role = userService.getRoleByUserId(loginUser.getUserId());
+    public AjaxResult login(@RequestBody Map<String, String> body, HttpServletRequest request) {
+        String username = body != null ? body.get("username") : null;
+        String password = body != null ? body.get("password") : null;
+        try {
+            LoginUser loginUser = userService.authenticate(username, password);
+            String token = tokenService.createToken(loginUser);
+            SysRole role = userService.getRoleByUserId(loginUser.getUserId());
 
-        Map<String, Object> res = new LinkedHashMap<>();
-        res.put("token", token);
-        res.put("user", loginUser.getUser());
-        res.put("roleKey", loginUser.getRoleKey());
-        res.put("permissions", loginUser.getPermissions());
-        res.put("menus", menuService.getDynamicRoutersForRole(role));
-        return AjaxResult.success("登录成功！", res);
+            Map<String, Object> res = new LinkedHashMap<>();
+            res.put("token", token);
+            res.put("user", loginUser.getUser());
+            res.put("roleKey", loginUser.getRoleKey());
+            res.put("permissions", loginUser.getPermissions());
+            res.put("menus", menuService.getDynamicRoutersForRole(role));
+
+            auditLogService.recordLoginEvent(
+                    loginUser.getUsername(),
+                    loginUser.getUser() != null ? loginUser.getUser().getNickName() : "",
+                    loginUser.getRoleKey(),
+                    "LOGIN",
+                    "0",
+                    "登录成功",
+                    request);
+            return AjaxResult.success("登录成功！", res);
+        } catch (Exception e) {
+            auditLogService.recordLoginEvent(
+                    username,
+                    "",
+                    "",
+                    "LOGIN",
+                    "1",
+                    e.getMessage(),
+                    request);
+            throw e;
+        }
     }
 
     @GetMapping("/getInfo")
@@ -65,6 +95,7 @@ public class AuthController {
     }
 
     @PutMapping("/updatePwd")
+    @Log(title = "个人中心", businessType = BusinessType.UPDATE)
     public AjaxResult updatePwd(@RequestBody Map<String, String> body) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         LoginUser loginUser = (LoginUser) auth.getPrincipal();
@@ -73,7 +104,40 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public AjaxResult logout() {
+    public AjaxResult logout(HttpServletRequest request) {
+        String userName = "";
+        String nickName = "";
+        String roleKey = "";
+
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof LoginUser) {
+            LoginUser lu = (LoginUser) auth.getPrincipal();
+            userName = lu.getUsername();
+            nickName = lu.getUser() != null ? lu.getUser().getNickName() : "";
+            roleKey = lu.getRoleKey();
+        } else {
+            String token = tokenService.extractToken(request);
+            if (token != null && !token.isEmpty()) {
+                try {
+                    Claims claims = tokenService.parseToken(token);
+                    userName = claims.getSubject();
+                    Object rk = claims.get("roleKey");
+                    roleKey = rk != null ? String.valueOf(rk) : "";
+                } catch (ExpiredJwtException ex) {
+                    Claims claims = ex.getClaims();
+                    if (claims != null) {
+                        userName = claims.getSubject();
+                        Object rk = claims.get("roleKey");
+                        roleKey = rk != null ? String.valueOf(rk) : "";
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (userName == null || userName.trim().isEmpty()) {
+            userName = "anonymous";
+        }
+        auditLogService.recordLoginEvent(userName, nickName, roleKey, "LOGOUT", "0", "安全退出登录", request);
         return AjaxResult.success("已安全退出登录");
     }
 }

@@ -1,6 +1,8 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.system.domain.SysMenu;
 import com.ruoyi.system.domain.SysRole;
 import com.ruoyi.system.service.SysMenuService;
@@ -35,6 +37,7 @@ public class SysUserController {
 
     @PostMapping("/user/create")
     @PreAuthorize("@ss.hasPermi('system:user:add')")
+    @Log(title = "用户管理", businessType = BusinessType.INSERT)
     public AjaxResult createUser(@RequestBody Map<String, String> body) {
         return AjaxResult.success("新增用户成功！", userService.createUser(
                 body.get("username"),
@@ -46,6 +49,7 @@ public class SysUserController {
 
     @PutMapping("/user/update")
     @PreAuthorize("@ss.hasPermi('system:user:edit')")
+    @Log(title = "用户管理", businessType = BusinessType.UPDATE)
     public AjaxResult updateUser(@RequestBody Map<String, Object> body) {
         Long userId = Long.valueOf(body.get("userId").toString());
         userService.updateUser(
@@ -59,6 +63,7 @@ public class SysUserController {
 
     @PutMapping("/user/resetPwd")
     @PreAuthorize("@ss.hasPermi('system:user:edit')")
+    @Log(title = "用户管理", businessType = BusinessType.UPDATE)
     public AjaxResult resetPwd(@RequestBody Map<String, Object> body) {
         Long userId = Long.valueOf(body.get("userId").toString());
         String newPassword = (String) body.get("password");
@@ -68,6 +73,7 @@ public class SysUserController {
 
     @DeleteMapping("/user/{userId}")
     @PreAuthorize("@ss.hasPermi('system:user:remove')")
+    @Log(title = "用户管理", businessType = BusinessType.DELETE)
     public AjaxResult deleteUser(@PathVariable Long userId) {
         userService.deleteUser(userId);
         return AjaxResult.success("已删除该用户！");
@@ -96,6 +102,7 @@ public class SysUserController {
 
     @PostMapping("/role/save")
     @PreAuthorize("@ss.hasPermi('system:role:edit')")
+    @Log(title = "角色管理", businessType = BusinessType.GRANT)
     public AjaxResult saveRole(@RequestBody Map<String, Object> body) {
         SysRole role = new SysRole();
         if (body.get("roleId") != null) {
@@ -120,6 +127,7 @@ public class SysUserController {
 
     @DeleteMapping("/role/{roleId}")
     @PreAuthorize("@ss.hasPermi('system:role:edit')")
+    @Log(title = "角色管理", businessType = BusinessType.DELETE)
     public AjaxResult deleteRole(@PathVariable Long roleId) {
         menuService.deleteRole(roleId);
         return AjaxResult.success("已删除该角色！");
@@ -141,12 +149,14 @@ public class SysUserController {
 
     @PostMapping("/menu/save")
     @PreAuthorize("@ss.hasPermi('system:menu:edit')")
+    @Log(title = "菜单管理", businessType = BusinessType.UPDATE)
     public AjaxResult saveMenu(@RequestBody SysMenu menu) {
         return AjaxResult.success("菜单保存成功！", menuService.saveMenu(menu));
     }
 
     @DeleteMapping("/menu/{menuId}")
     @PreAuthorize("@ss.hasPermi('system:menu:edit')")
+    @Log(title = "菜单管理", businessType = BusinessType.DELETE)
     public AjaxResult deleteMenu(@PathVariable Long menuId) {
         menuService.deleteMenu(menuId);
         return AjaxResult.success("已删除菜单！");

@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.service.LoadProjectService;
 import com.ruoyi.loadsim.service.ProjectSharedContextService;
@@ -48,6 +50,7 @@ public class LoadProjectController {
 
     @PostMapping("/create")
     @PreAuthorize("@ss.hasPermi('loadsim:project:add')")
+    @Log(title = "负荷项目管理", businessType = BusinessType.INSERT)
     public AjaxResult createProject(@RequestBody LoadProject project) {
         LoadProject created = projectService.createProject(project);
         return AjaxResult.success("项目 [" + created.getProjectName() + "] 创建成功！", created);
@@ -55,6 +58,7 @@ public class LoadProjectController {
 
     @PutMapping("/update")
     @PreAuthorize("@ss.hasPermi('loadsim:project:edit')")
+    @Log(title = "负荷项目管理", businessType = BusinessType.UPDATE)
     public AjaxResult updateProject(@RequestBody LoadProject project) {
         LoadProject updated = projectService.updateProject(project);
         return AjaxResult.success("项目信息更新成功！", updated);
@@ -62,6 +66,7 @@ public class LoadProjectController {
 
     @DeleteMapping("/{projectId}")
     @PreAuthorize("@ss.hasPermi('loadsim:project:remove')")
+    @Log(title = "负荷项目管理", businessType = BusinessType.DELETE)
     public AjaxResult deleteProject(@PathVariable Long projectId) {
         projectService.deleteProject(projectId);
         return AjaxResult.success("已删除该项目及其关联负荷数据！");

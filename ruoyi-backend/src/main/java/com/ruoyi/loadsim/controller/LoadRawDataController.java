@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.service.LoadRawImportService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -38,6 +40,7 @@ public class LoadRawDataController {
 
     @PostMapping("/import")
     @PreAuthorize("@ss.hasPermi('loadsim:raw:import')")
+    @Log(title = "原始负荷导入", businessType = BusinessType.IMPORT)
     public AjaxResult importFiles(
             @RequestParam(value = "projectId", defaultValue = "1") Long projectId,
             @RequestParam("files") MultipartFile[] files,
@@ -52,6 +55,7 @@ public class LoadRawDataController {
 
     @PostMapping("/import-text")
     @PreAuthorize("@ss.hasPermi('loadsim:raw:import')")
+    @Log(title = "原始负荷导入", businessType = BusinessType.IMPORT)
     public AjaxResult importCsvText(@RequestBody Map<String, Object> body) {
         Long projectId = body.get("projectId") != null ? Long.valueOf(body.get("projectId").toString()) : 1L;
         String csvText = (String) body.get("csvText");
@@ -65,6 +69,7 @@ public class LoadRawDataController {
 
     @DeleteMapping("/batch/{batchId}")
     @PreAuthorize("@ss.hasPermi('loadsim:raw:remove')")
+    @Log(title = "原始负荷导入", businessType = BusinessType.DELETE)
     public AjaxResult deleteBatch(@PathVariable Long batchId) {
         Map<String, Object> res = rawImportService.deleteBatch(batchId);
         return AjaxResult.success("已删除批次并重新计算该项目同一时刻总负荷", res);

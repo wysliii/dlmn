@@ -2,6 +2,7 @@ package com.ruoyi.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.system.service.SysAuditLogService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -36,7 +37,10 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtFilter) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtAuthenticationFilter jwtFilter,
+            SysAuditLogService auditLogService) throws Exception {
         http
             .cors().and()
             .csrf().disable()
@@ -55,6 +59,7 @@ public class SecurityConfig {
                     response.getWriter().write(objectMapper.writeValueAsString(body));
                 })
                 .accessDeniedHandler((request, response, accessDeniedException) -> {
+                    auditLogService.recordAccessDenied(request, accessDeniedException != null ? accessDeniedException.getMessage() : "权限不足");
                     response.setStatus(403);
                     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                     response.setCharacterEncoding(StandardCharsets.UTF_8.name());

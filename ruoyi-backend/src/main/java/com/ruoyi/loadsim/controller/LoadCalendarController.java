@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.domain.SysLoadCalendar;
 import com.ruoyi.loadsim.service.CalendarService;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -33,6 +35,7 @@ public class LoadCalendarController {
 
     @PostMapping("/update")
     @PreAuthorize("@ss.hasPermi('loadsim:calendar:edit')")
+    @Log(title = "工作日历配置", businessType = BusinessType.UPDATE)
     public AjaxResult updateDayType(@RequestBody Map<String, Object> body) {
         Long projectId = parseLongObj(body.get("projectId"));
         LocalDate date = LocalDate.parse(String.valueOf(body.get("calDate")));
@@ -46,6 +49,7 @@ public class LoadCalendarController {
 
     @PostMapping("/vacation-range")
     @PreAuthorize("@ss.hasPermi('loadsim:calendar:edit')")
+    @Log(title = "工作日历配置", businessType = BusinessType.UPDATE)
     public AjaxResult markVacationRange(@RequestBody Map<String, Object> body) {
         Long projectId = parseLongObj(body.get("projectId"));
         LocalDate startDate = LocalDate.parse(String.valueOf(body.get("startDate")));
@@ -58,6 +62,7 @@ public class LoadCalendarController {
 
     @PostMapping("/reset")
     @PreAuthorize("@ss.hasPermi('loadsim:calendar:edit')")
+    @Log(title = "工作日历配置", businessType = BusinessType.CLEAN)
     public AjaxResult resetYearCalendar(
             @RequestParam(defaultValue = "2026") int year,
             @RequestParam(required = false) Long projectId) {

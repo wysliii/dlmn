@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.rooftoppv.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.rooftoppv.domain.BuildingConsumptionType;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalRequest;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalResponse;
@@ -43,6 +45,7 @@ public class RooftopPvEvaluationController {
      */
     @PostMapping("/evaluate")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view') or @ss.hasPermi('loadsim:rooftop:view')")
+    @Log(title = "屋面光伏评估", businessType = BusinessType.EXECUTE)
     public AjaxResult evaluate(@Valid @RequestBody(required = false) RooftopPvEvalRequest request) {
         RooftopPvEvalResponse response = evaluatorService.evaluate(request);
         return AjaxResult.success("屋面光伏容量评估完成", response);
@@ -103,6 +106,7 @@ public class RooftopPvEvaluationController {
      */
     @PostMapping("/save")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view') or @ss.hasPermi('loadsim:rooftop:view')")
+    @Log(title = "屋面光伏评估", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
         Long projectId = body != null && body.get("projectId") != null
                 ? Long.valueOf(String.valueOf(body.get("projectId")))

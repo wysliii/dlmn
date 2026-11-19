@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.domain.LoadSimTask;
 import com.ruoyi.loadsim.domain.SimulationRequestDto;
@@ -33,6 +35,7 @@ public class LoadSimulationController {
 
     @PostMapping("/generate8760")
     @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    @Log(title = "8760时序模拟", businessType = BusinessType.EXECUTE)
     public AjaxResult generate8760(@RequestBody SimulationRequestDto request) {
         LoadSimTask task = simulationService.generate8760Simulation(request);
         return AjaxResult.success("已为当前项目成功生成 " + task.getSimYear() + " 年 " + task.getTotalHours() + " 小时负荷数据！", task);
@@ -42,6 +45,7 @@ public class LoadSimulationController {
      * 按日模拟（支持直接 Java 调用）
      */
     @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    @Log(title = "8760时序模拟", businessType = BusinessType.EXECUTE)
     public AjaxResult simulateDay(Long projectId, String date) {
         return simulateDay(projectId, date, null, null, null, null, null, null);
     }
@@ -52,6 +56,7 @@ public class LoadSimulationController {
      */
     @PostMapping("/day")
     @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    @Log(title = "8760时序模拟", businessType = BusinessType.EXECUTE)
     public AjaxResult simulateDay(
             @RequestParam(value = "projectId", required = false) Long projectId,
             @RequestParam(value = "date", required = false) String date,
@@ -95,6 +100,7 @@ public class LoadSimulationController {
      * 按月模拟（支持直接 Java 调用）
      */
     @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    @Log(title = "8760时序模拟", businessType = BusinessType.EXECUTE)
     public AjaxResult simulateMonth(Long projectId, String month) {
         return simulateMonth(projectId, month, null, null, null, null, null, null);
     }
@@ -105,6 +111,7 @@ public class LoadSimulationController {
      */
     @PostMapping("/month")
     @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    @Log(title = "8760时序模拟", businessType = BusinessType.EXECUTE)
     public AjaxResult simulateMonth(
             @RequestParam(value = "projectId", required = false) Long projectId,
             @RequestParam(value = "month", required = false) String month,
@@ -285,6 +292,7 @@ public class LoadSimulationController {
 
     @GetMapping("/export/csv")
     @PreAuthorize("@ss.hasPermi('loadsim:sim:export')")
+    @Log(title = "8760时序模拟", businessType = BusinessType.EXPORT, isSaveResponseData = false)
     public ResponseEntity<byte[]> exportCsv(
             @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) Long taskId,
@@ -301,6 +309,7 @@ public class LoadSimulationController {
 
     @GetMapping("/export/excel")
     @PreAuthorize("@ss.hasPermi('loadsim:sim:export')")
+    @Log(title = "8760时序模拟", businessType = BusinessType.EXPORT, isSaveResponseData = false)
     public ResponseEntity<byte[]> exportExcel(
             @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) Long taskId,

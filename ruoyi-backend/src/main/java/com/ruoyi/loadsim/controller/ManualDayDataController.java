@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.domain.ManualDayData;
 import com.ruoyi.loadsim.domain.ManualDayDataDto;
 import com.ruoyi.loadsim.service.ManualDayDataService;
@@ -28,6 +30,7 @@ public class ManualDayDataController {
 
     @PostMapping({"", "/"})
     @PreAuthorize("@ss.hasPermi('loadsim:raw:import') or @ss.hasPermi('loadsim:sim:exec')")
+    @Log(title = "手动单日负荷", businessType = BusinessType.INSERT)
     public AjaxResult saveManualDay(@RequestBody ManualDayDataDto dto) {
         ManualDayData data = manualDayDataService.saveManualDay(dto);
         return AjaxResult.success("单日负荷数据录入成功，已转换为24点记录并成功并入聚合数据集！", data);
@@ -42,6 +45,7 @@ public class ManualDayDataController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("@ss.hasPermi('loadsim:raw:import') or @ss.hasPermi('loadsim:raw:remove') or @ss.hasPermi('loadsim:sim:exec')")
+    @Log(title = "手动单日负荷", businessType = BusinessType.DELETE)
     public AjaxResult deleteManualDay(
             @PathVariable Long id,
             @RequestParam(value = "projectId", required = false) Long projectId) {

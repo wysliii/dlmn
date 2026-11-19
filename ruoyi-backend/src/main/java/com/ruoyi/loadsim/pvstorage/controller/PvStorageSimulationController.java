@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.pvstorage.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.pvstorage.domain.HeatPumpStrategyConfig;
 import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationRequest;
 import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationResult;
@@ -49,6 +51,7 @@ public class PvStorageSimulationController {
      */
     @PostMapping("/simulate-8760")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
+    @Log(title = "光储荷测算", businessType = BusinessType.EXECUTE)
     public AjaxResult simulate8760(@RequestBody(required = false) PvStorageSimulationRequest request) {
         PvStorageSimulationResult result = engineService.simulate(request);
         return AjaxResult.success("8760 光储荷仿真计算完成", result);
@@ -59,6 +62,7 @@ public class PvStorageSimulationController {
      */
     @PostMapping("/extrapolate-365")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
+    @Log(title = "光储荷测算", businessType = BusinessType.EXECUTE)
     public AjaxResult extrapolate365(@RequestBody(required = false) PvStorageSimulationRequest request) {
         PvStorageSimulationResult result = engineService.simulate(request);
         Map<String, Object> data = new LinkedHashMap<>();
@@ -73,6 +77,7 @@ public class PvStorageSimulationController {
      */
     @PostMapping("/import-series")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
+    @Log(title = "光储荷测算", businessType = BusinessType.IMPORT)
     public AjaxResult importSeries(
             @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "textContent", required = false) String textContent) throws Exception {
@@ -85,6 +90,7 @@ public class PvStorageSimulationController {
      */
     @PostMapping("/import-series-text")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
+    @Log(title = "光储荷测算", businessType = BusinessType.IMPORT)
     public AjaxResult importSeriesText(@RequestBody Map<String, Object> body) throws Exception {
         String textContent = body != null && body.get("textContent") != null ? body.get("textContent").toString() : "";
         Map<String, Object> parsed = engineService.parseImportedSeries(null, textContent);
@@ -96,6 +102,7 @@ public class PvStorageSimulationController {
      */
     @GetMapping("/export-excel")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:export')")
+    @Log(title = "光储荷测算", businessType = BusinessType.EXPORT, isSaveResponseData = false)
     public ResponseEntity<byte[]> exportExcelGet(
             @RequestParam(value = "projectId", defaultValue = "1") Long projectId,
             @RequestParam(value = "simYear", defaultValue = "2026") Integer simYear,
@@ -128,6 +135,7 @@ public class PvStorageSimulationController {
      */
     @PostMapping("/export-excel")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:export')")
+    @Log(title = "光储荷测算", businessType = BusinessType.EXPORT, isSaveResponseData = false)
     public ResponseEntity<byte[]> exportExcelPost(@RequestBody(required = false) PvStorageSimulationRequest request) throws Exception {
         int year = (request != null && request.getSimYear() != null) ? request.getSimYear() : 2026;
         return buildExcelResponse(engineService.exportExcel(request), year);
@@ -168,6 +176,7 @@ public class PvStorageSimulationController {
      */
     @PostMapping("/save")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
+    @Log(title = "光储荷测算", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
         Long projectId = body != null && body.get("projectId") != null
                 ? Long.valueOf(String.valueOf(body.get("projectId")))

@@ -98,6 +98,36 @@ public class SysUserService {
         return maxRetryCount - count;
     }
 
+    /**
+     * 获取当前处于防爆破临时锁定状态的账号及剩余解锁秒数
+     */
+    public Map<String, Long> getLockedUsersRemainingSeconds() {
+        long now = System.currentTimeMillis();
+        Map<String, Long> result = new LinkedHashMap<>();
+        Iterator<Map.Entry<String, Long>> it = lockUntilMap.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Long> entry = it.next();
+            if (entry.getValue() == null || entry.getValue() <= now) {
+                it.remove();
+            } else {
+                result.put(entry.getKey(), (entry.getValue() - now) / 1000 + 1);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 管理员手动解除指定账号的登录失败临时锁定
+     */
+    public boolean unlockUser(String username) {
+        if (username == null || username.trim().isEmpty()) {
+            throw new IllegalArgumentException("待解锁账号不能为空！");
+        }
+        String uname = username.trim();
+        retryCountMap.remove(uname);
+        return lockUntilMap.remove(uname) != null;
+    }
+
     public LoginUser loadLoginUserByUsername(String username) {
         SysUser user = userMapper.selectOne(
                 new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, username));

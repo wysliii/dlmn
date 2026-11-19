@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.service.DataQualityService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -32,6 +34,7 @@ public class LoadQualityController {
 
     @PostMapping("/scan")
     @PreAuthorize("@ss.hasPermi('loadsim:quality:handle')")
+    @Log(title = "数据质量检查", businessType = BusinessType.EXECUTE)
     public AjaxResult scanProject(
             @RequestParam(defaultValue = "1") Long projectId,
             @RequestParam(defaultValue = "true") boolean autoExcludeHighSeverity) {
@@ -40,6 +43,7 @@ public class LoadQualityController {
 
     @PostMapping("/handle")
     @PreAuthorize("@ss.hasPermi('loadsim:quality:handle')")
+    @Log(title = "数据质量检查", businessType = BusinessType.UPDATE)
     public AjaxResult handleIssues(@RequestBody Map<String, Object> body) {
         Long projectId = body.get("projectId") != null ? Long.valueOf(body.get("projectId").toString()) : 1L;
         @SuppressWarnings("unchecked")
@@ -57,6 +61,7 @@ public class LoadQualityController {
 
     @PostMapping("/handle-date")
     @PreAuthorize("@ss.hasPermi('loadsim:quality:handle')")
+    @Log(title = "数据质量检查", businessType = BusinessType.UPDATE)
     public AjaxResult handleDate(@RequestBody Map<String, Object> body) {
         Long projectId = body.get("projectId") != null ? Long.valueOf(body.get("projectId").toString()) : 1L;
         LocalDate date = LocalDate.parse(body.get("dataDate").toString());
