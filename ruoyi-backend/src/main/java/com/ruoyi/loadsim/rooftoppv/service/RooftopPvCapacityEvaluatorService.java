@@ -1,7 +1,9 @@
 package com.ruoyi.loadsim.rooftoppv.service;
 
 import com.ruoyi.loadsim.rooftoppv.domain.*;
+import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalRequest.BuildingRoofItem;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalRequest.ModuleSlot;
+import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalResponse.BuildingEvalDetail;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalResponse.CadLayoutData;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalResponse.CadModulePlacement;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalResponse.CalculationStep;
@@ -36,9 +38,20 @@ public class RooftopPvCapacityEvaluatorService {
     }
 
     /**
-     * 执行混凝土屋面光伏容量 6 步评估
+     * 执行混凝土屋面光伏容量 6 步评估（若传入 buildings 列表则执行多栋楼分批计算与合并汇总）
      */
     public RooftopPvEvalResponse evaluate(RooftopPvEvalRequest input) {
+        RooftopPvEvalRequest req = (input != null) ? input : new RooftopPvEvalRequest();
+        if (req.getBuildings() != null && !req.getBuildings().isEmpty()) {
+            return evaluateMultiBuildings(req);
+        }
+        return evaluateSingleBuilding(req);
+    }
+
+    /**
+     * 单栋建筑屋面光伏容量 6 步标准评估
+     */
+    public RooftopPvEvalResponse evaluateSingleBuilding(RooftopPvEvalRequest input) {
         RooftopPvEvalRequest req = (input != null) ? input : new RooftopPvEvalRequest();
 
         // ==================== Step 1: 参数归一化与工程安全校验 ====================
@@ -57,7 +70,10 @@ public class RooftopPvCapacityEvaluatorService {
         BigDecimal moduleWidthEw = requirePositive(req.getModuleWidthEw(), "组件宽度 moduleWidthEw");
         BigDecimal moduleGapEw = requireNonNegative(req.getModuleGapEw(), "东西向组件间距 moduleGapEw");
         BigDecimal rowSpacingNs = requireNonNegative(req.getRowSpacingNs(), "南北向前后排净行间距 rowSpacingNs");
-        BigDecimal moduleRatedPowerW = requirePositive(req.getModuleRatedPowerW(), "单块组件额定功率 moduleRatedPowerW");
+        BigDecimal rawModPower = requirePositive(req.getModuleRatedPowerW(), "单块组件额定功率 moduleRatedPowerW");
+        BigDecimal moduleRatedPowerW = rawModPower.compareTo(new BigDecimal("15")) <= 0
+                ? rawModPower.multiply(THOUSAND)
+                : rawModPower;
 
         ProjResult projResult = resolveModuleProjection(req, moduleActualLength);
         BigDecimal moduleProjLengthNs = projResult.projLengthM;
@@ -224,6 +240,438 @@ public class RooftopPvCapacityEvaluatorService {
         return resp;
     }
 
+    /**
+     * 多栋楼分批评估与合并计算：
+     * 支持 UNIFIED_LOAD（多栋楼物理容量汇总后按全项目总负荷统一校核并按比例分配）
+     * 与 INDEPENDENT_LOAD（各栋楼按各自消纳上限独立校核后直接相加合并）
+     */
+    private RooftopPvEvalResponse evaluateMultiBuildings(RooftopPvEvalRequest req) {
+        List<BuildingRoofItem> buildings = req.getBuildings();
+        String mergeMode = (req.getMultiMergeMode() != null && "INDEPENDENT_LOAD".equalsIgnoreCase(req.getMultiMergeMode().trim()))
+                ? "INDEPENDENT_LOAD"
+                : "UNIFIED_LOAD";
+        BuildingConsumptionType projectConsumptionType = req.getBuildingConsumptionType() != null
+                ? req.getBuildingConsumptionType()
+                : BuildingConsumptionType.NONE;
+
+        List<BuildingEvalDetail> details = new ArrayList<>(buildings.size());
+        List<RooftopPvEvalResponse> rawResponses = new ArrayList<>(buildings.size());
+
+        int enabledBuildingCount = 0;
+        int totalTheoretical = 0;
+        int totalManualDeduct = 0;
+        int totalSlotDeduct = 0;
+        int totalObstacleDeduct = 0;
+        int totalPhysicalModules = 0;
+        BigDecimal totalPhysicalCapKw = BigDecimal.ZERO;
+
+        for (int idx = 0; idx < buildings.size(); idx++) {
+            BuildingRoofItem item = buildings.get(idx);
+            if (item == null) {
+                continue;
+            }
+            String bId = (item.getBuildingId() != null && !item.getBuildingId().trim().isEmpty())
+                    ? item.getBuildingId().trim()
+                    : ("b_" + (idx + 1));
+            String bName = (item.getBuildingName() != null && !item.getBuildingName().trim().isEmpty())
+                    ? item.getBuildingName().trim()
+                    : ((idx + 1) + "号楼屋面");
+            boolean enabled = !Boolean.FALSE.equals(item.getEnabled());
+
+            RooftopPvEvalRequest singleReq = buildSingleRequestFromBuildingItem(req, item, mergeMode);
+            RooftopPvEvalResponse singleRes = evaluateSingleBuilding(singleReq);
+            rawResponses.add(singleRes);
+
+            BuildingEvalDetail d = toBuildingDetail(bId, bName, enabled, singleRes);
+            details.add(d);
+
+            if (enabled) {
+                enabledBuildingCount++;
+                totalTheoretical += singleRes.getTheoreticalModuleCount();
+                totalManualDeduct += singleRes.getManualObstacleDeductionCount();
+                totalSlotDeduct += singleRes.getDisabledSlotCount();
+                totalObstacleDeduct += singleRes.getObstacleDeductionCount();
+                totalPhysicalModules += singleRes.getPhysicalModuleCount();
+                totalPhysicalCapKw = totalPhysicalCapKw.add(
+                        singleRes.getPhysicalCapacityKw() != null ? singleRes.getPhysicalCapacityKw() : BigDecimal.ZERO);
+            }
+        }
+
+        if (details.isEmpty()) {
+            return evaluateSingleBuilding(new RooftopPvEvalRequest());
+        }
+
+        LoadConsumptionCalculator.LoadCalculationOutcome projectLoadOutcome =
+                "UNIFIED_LOAD".equals(mergeMode)
+                        ? loadConsumptionCalculator.calculateLimitFromRequest(req)
+                        : new LoadConsumptionCalculator.LoadCalculationOutcome(null, null);
+
+        BigDecimal mergedConsumptionLimitKw = null;
+        BigDecimal mergedAllowedCapKw;
+        Integer mergedMaxModulesByConsumption = null;
+        int totalRecommendedModules = 0;
+        BigDecimal totalRecommendedCapKw = BigDecimal.ZERO;
+        LimitingFactor mergedLimitingFactor;
+
+        if ("INDEPENDENT_LOAD".equals(mergeMode)) {
+            boolean anyLoadLimited = false;
+            BigDecimal limitSum = BigDecimal.ZERO;
+            boolean hasAnyLimit = false;
+            for (BuildingEvalDetail d : details) {
+                if (!d.isEnabled()) {
+                    continue;
+                }
+                totalRecommendedModules += d.getRecommendedModuleCount();
+                totalRecommendedCapKw = totalRecommendedCapKw.add(
+                        d.getRecommendedCapacityKw() != null ? d.getRecommendedCapacityKw() : BigDecimal.ZERO);
+                if (d.getLimitingFactor() == LimitingFactor.LOAD_CONSUMPTION_LIMITED) {
+                    anyLoadLimited = true;
+                }
+            }
+            for (int i = 0; i < buildings.size() && i < rawResponses.size(); i++) {
+                BuildingRoofItem item = buildings.get(i);
+                RooftopPvEvalResponse r = rawResponses.get(i);
+                if (item != null && !Boolean.FALSE.equals(item.getEnabled()) && r.getConsumptionLimitKw() != null) {
+                    limitSum = limitSum.add(r.getConsumptionLimitKw());
+                    hasAnyLimit = true;
+                }
+            }
+            mergedConsumptionLimitKw = hasAnyLimit ? normalizeKw(limitSum) : null;
+            mergedAllowedCapKw = normalizeKw(totalRecommendedCapKw);
+            mergedLimitingFactor = anyLoadLimited ? LimitingFactor.LOAD_CONSUMPTION_LIMITED : LimitingFactor.ROOF_AREA_LIMITED;
+        } else {
+            // UNIFIED_LOAD：同场所多栋合表统一消纳校核，并按各楼物理装机比例分配推荐块数
+            BigDecimal projectLimitKw = projectLoadOutcome.getLimitKw();
+            mergedConsumptionLimitKw = projectLimitKw != null ? normalizeKw(projectLimitKw) : null;
+
+            if (projectConsumptionType == BuildingConsumptionType.NONE
+                    || projectLimitKw == null
+                    || projectLimitKw.compareTo(totalPhysicalCapKw) >= 0
+                    || totalPhysicalCapKw.compareTo(BigDecimal.ZERO) <= 0) {
+                mergedAllowedCapKw = normalizeKw(totalPhysicalCapKw);
+                mergedLimitingFactor = LimitingFactor.ROOF_AREA_LIMITED;
+                for (BuildingEvalDetail d : details) {
+                    if (!d.isEnabled()) {
+                        d.setRecommendedModuleCount(0);
+                        d.setRecommendedCapacityKw(BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP));
+                        continue;
+                    }
+                    d.setRecommendedModuleCount(d.getPhysicalModuleCount());
+                    d.setRecommendedCapacityKw(d.getPhysicalCapacityKw());
+                    d.setLimitingFactor(LimitingFactor.ROOF_AREA_LIMITED);
+                    d.setLimitingFactorLabel(LimitingFactor.ROOF_AREA_LIMITED.getDisplayName());
+                    if (projectConsumptionType != BuildingConsumptionType.NONE && projectLimitKw != null) {
+                        d.setBuildingConsumptionType(projectConsumptionType);
+                        d.setConsumptionConstraintLabel(projectConsumptionType.getDisplayName());
+                        updateStep6ForAllocatedBuilding(d, projectConsumptionType, projectLimitKw, totalPhysicalCapKw);
+                    }
+                    updateCadSelectedForInstall(d.getCadLayout(), d.getRecommendedModuleCount());
+                    totalRecommendedModules += d.getRecommendedModuleCount();
+                    totalRecommendedCapKw = totalRecommendedCapKw.add(d.getRecommendedCapacityKw());
+                }
+                if (projectConsumptionType != BuildingConsumptionType.NONE && projectLimitKw != null) {
+                    BigDecimal refWatt = details.get(0).getModuleRatedPowerW() != null
+                            ? details.get(0).getModuleRatedPowerW() : new BigDecimal("650.0");
+                    mergedMaxModulesByConsumption = projectLimitKw.multiply(THOUSAND)
+                            .divideToIntegralValue(refWatt).intValueExact();
+                }
+            } else {
+                // 总消纳上限 < 总物理装机：按各楼物理容量比例分配 + 余量贪心微调
+                mergedAllowedCapKw = normalizeKw(projectLimitKw);
+                mergedLimitingFactor = LimitingFactor.LOAD_CONSUMPTION_LIMITED;
+                double ratio = projectLimitKw.doubleValue() / totalPhysicalCapKw.doubleValue();
+                int[] allocated = new int[details.size()];
+                double[] remainders = new double[details.size()];
+                BigDecimal usedCapKw = BigDecimal.ZERO;
+
+                for (int i = 0; i < details.size(); i++) {
+                    BuildingEvalDetail d = details.get(i);
+                    if (!d.isEnabled() || d.getPhysicalModuleCount() <= 0) {
+                        allocated[i] = 0;
+                        remainders[i] = -1.0;
+                        continue;
+                    }
+                    double exact = d.getPhysicalModuleCount() * ratio;
+                    int floorCnt = Math.min(d.getPhysicalModuleCount(), Math.max(0, (int) Math.floor(exact)));
+                    allocated[i] = floorCnt;
+                    remainders[i] = exact - floorCnt;
+                    BigDecimal modKw = d.getModuleRatedPowerW().divide(THOUSAND, 6, RoundingMode.HALF_UP);
+                    usedCapKw = usedCapKw.add(modKw.multiply(BigDecimal.valueOf(floorCnt)));
+                }
+
+                // 将剩余消纳裕量按小数余量从大到小依次分配给尚有物理余量的楼栋
+                List<Integer> order = new ArrayList<>();
+                for (int i = 0; i < details.size(); i++) {
+                    if (details.get(i).isEnabled() && allocated[i] < details.get(i).getPhysicalModuleCount()) {
+                        order.add(i);
+                    }
+                }
+                order.sort((a, b) -> Double.compare(remainders[b], remainders[a]));
+
+                boolean addedAny = true;
+                while (addedAny) {
+                    addedAny = false;
+                    for (int idx : order) {
+                        BuildingEvalDetail d = details.get(idx);
+                        if (allocated[idx] >= d.getPhysicalModuleCount()) {
+                            continue;
+                        }
+                        BigDecimal modKw = d.getModuleRatedPowerW().divide(THOUSAND, 6, RoundingMode.HALF_UP);
+                        if (usedCapKw.add(modKw).compareTo(projectLimitKw.add(new BigDecimal("0.0001"))) <= 0) {
+                            allocated[idx]++;
+                            usedCapKw = usedCapKw.add(modKw);
+                            addedAny = true;
+                        }
+                    }
+                }
+
+                for (int i = 0; i < details.size(); i++) {
+                    BuildingEvalDetail d = details.get(i);
+                    int recCnt = d.isEnabled() ? allocated[i] : 0;
+                    BigDecimal recKw = normalizeKw(BigDecimal.valueOf(recCnt)
+                            .multiply(d.getModuleRatedPowerW())
+                            .divide(THOUSAND, KW_SCALE, RoundingMode.HALF_UP));
+                    d.setRecommendedModuleCount(recCnt);
+                    d.setRecommendedCapacityKw(recKw);
+                    LimitingFactor bFactor = recCnt < d.getPhysicalModuleCount()
+                            ? LimitingFactor.LOAD_CONSUMPTION_LIMITED
+                            : LimitingFactor.ROOF_AREA_LIMITED;
+                    d.setLimitingFactor(bFactor);
+                    d.setLimitingFactorLabel(bFactor.getDisplayName());
+                    d.setBuildingConsumptionType(projectConsumptionType);
+                    d.setConsumptionConstraintLabel(projectConsumptionType.getDisplayName());
+                    updateCadSelectedForInstall(d.getCadLayout(), recCnt);
+                    updateStep6ForAllocatedBuilding(d, projectConsumptionType, projectLimitKw, totalPhysicalCapKw);
+
+                    if (d.isEnabled()) {
+                        totalRecommendedModules += recCnt;
+                        totalRecommendedCapKw = totalRecommendedCapKw.add(recKw);
+                    }
+                }
+                mergedMaxModulesByConsumption = totalRecommendedModules;
+            }
+        }
+
+        // 选取当前激活楼栋（若未匹配则取第一栋启用楼栋）用于顶层 CAD 图纸与几何尺寸展示
+        BuildingEvalDetail activeDetail = details.get(0);
+        if (req.getActiveBuildingId() != null && !req.getActiveBuildingId().trim().isEmpty()) {
+            for (BuildingEvalDetail d : details) {
+                if (req.getActiveBuildingId().trim().equals(d.getBuildingId())) {
+                    activeDetail = d;
+                    break;
+                }
+            }
+        } else {
+            for (BuildingEvalDetail d : details) {
+                if (d.isEnabled()) {
+                    activeDetail = d;
+                    break;
+                }
+            }
+        }
+
+        RooftopPvEvalResponse merged = new RooftopPvEvalResponse();
+        merged.setMultiBuilding(true);
+        merged.setMultiMergeMode(mergeMode);
+        merged.setBuildingCount(enabledBuildingCount);
+        merged.setActiveBuildingId(activeDetail.getBuildingId());
+        merged.setActiveBuildingName(activeDetail.getBuildingName());
+        merged.setBuildingResults(details);
+
+        // 几何尺寸与 CAD 图纸展示当前聚焦的楼栋
+        merged.setRoofLengthEwM(activeDetail.getRoofLengthEwM());
+        merged.setRoofWidthNsM(activeDetail.getRoofWidthNsM());
+        merged.setParapetDistanceEwM(activeDetail.getParapetDistanceEwM());
+        merged.setParapetDistanceNsM(activeDetail.getParapetDistanceNsM());
+        merged.setModuleProjLengthNsM(activeDetail.getModuleProjLengthNsM());
+        merged.setModuleRatedPowerW(activeDetail.getModuleRatedPowerW());
+        merged.setColsPerRow(activeDetail.getColsPerRow());
+        merged.setRowCount(activeDetail.getRowCount());
+        merged.setNorthRemainDistanceM(activeDetail.getNorthRemainDistanceM());
+        merged.setEastWestRemainDistanceM(activeDetail.getEastWestRemainDistanceM());
+        merged.setCadLayout(activeDetail.getCadLayout());
+
+        // 核心装机与块数指标返回多栋楼合并后的全项目总计
+        merged.setTheoreticalModuleCount(totalTheoretical);
+        merged.setManualObstacleDeductionCount(totalManualDeduct);
+        merged.setDisabledSlotCount(totalSlotDeduct);
+        merged.setObstacleDeductionCount(totalObstacleDeduct);
+        merged.setPhysicalModuleCount(totalPhysicalModules);
+        merged.setPhysicalCapacityKw(normalizeKw(totalPhysicalCapKw));
+
+        merged.setBuildingConsumptionType(projectConsumptionType);
+        merged.setConsumptionConstraintLabel(projectConsumptionType.getDisplayName());
+        merged.setLoadDataMode(req.getLoadDataMode() != null ? req.getLoadDataMode().name() : "MANUAL");
+        merged.setConsumptionLimitKw(mergedConsumptionLimitKw);
+        merged.setAllowedCapacityKw(mergedAllowedCapKw);
+        merged.setMaxModulesByConsumption(mergedMaxModulesByConsumption);
+        merged.setRecommendedModuleCount(totalRecommendedModules);
+        merged.setRecommendedCapacityKw(normalizeKw(totalRecommendedCapKw));
+        merged.setLimitingFactor(mergedLimitingFactor);
+        merged.setLimitingFactorLabel(mergedLimitingFactor.getDisplayName());
+        merged.setLoadConsumptionStats(projectLoadOutcome.getStats());
+
+        List<CalculationStep> steps = new ArrayList<>(activeDetail.getCalculationSteps());
+        StringBuilder mergeSub = new StringBuilder();
+        for (int i = 0; i < details.size(); i++) {
+            BuildingEvalDetail b = details.get(i);
+            if (!b.isEnabled()) continue;
+            if (mergeSub.length() > 0) mergeSub.append(" + ");
+            mergeSub.append(String.format("%s[物理%d块/%skW→推荐%d块/%skW]",
+                    b.getBuildingName(),
+                    b.getPhysicalModuleCount(), fmt(b.getPhysicalCapacityKw()),
+                    b.getRecommendedModuleCount(), fmt(b.getRecommendedCapacityKw())));
+        }
+        steps.add(new CalculationStep(
+                7,
+                "多栋楼分批评估合并汇总 (" + enabledBuildingCount + "栋)",
+                "P_total_rec = Σ P_rec_i ≤ min(Σ P_phys_i, P_limit_total)",
+                mergeSub.toString(),
+                totalRecommendedModules + " 块 / " + fmt(merged.getRecommendedCapacityKw()) + " kW",
+                "已完成 " + enabledBuildingCount + " 栋建筑屋面分批计算与合并汇总。"
+        ));
+        merged.setCalculationSteps(steps);
+        List<String> stepTexts = new ArrayList<>(steps.size());
+        for (CalculationStep st : steps) {
+            stepTexts.add("步骤" + st.getStepNo() + "【" + st.getTitle() + "】" + st.getSubstitution() + " => " + st.getResultText());
+        }
+        merged.setCalculationStepTexts(stepTexts);
+
+        return merged;
+    }
+
+    private RooftopPvEvalRequest buildSingleRequestFromBuildingItem(
+            RooftopPvEvalRequest parent, BuildingRoofItem b, String mergeMode) {
+        RooftopPvEvalRequest r = new RooftopPvEvalRequest();
+        r.setProjectId(parent.getProjectId());
+        r.setSimYear(parent.getSimYear());
+        r.setSimTaskId(parent.getSimTaskId());
+        r.setRoofLengthEw(b.getRoofLengthEw() != null ? b.getRoofLengthEw() : parent.getRoofLengthEw());
+        r.setRoofWidthNs(b.getRoofWidthNs() != null ? b.getRoofWidthNs() : parent.getRoofWidthNs());
+        r.setParapetDistance(b.getParapetDistance() != null ? b.getParapetDistance() : parent.getParapetDistance());
+        r.setParapetDistanceEw(b.getParapetDistanceEw());
+        r.setParapetDistanceNs(b.getParapetDistanceNs());
+        r.setModuleActualLength(b.getModuleActualLength() != null ? b.getModuleActualLength() : parent.getModuleActualLength());
+        if (b.getModuleProjLengthNs() != null) {
+            r.setModuleProjLengthNs(b.getModuleProjLengthNs());
+        } else {
+            r.setModuleProjLengthNs(parent.getModuleProjLengthNs());
+        }
+        r.setTiltAngleDeg(b.getTiltAngleDeg() != null ? b.getTiltAngleDeg() : parent.getTiltAngleDeg());
+        r.setCalcProjByTilt(b.getCalcProjByTilt() != null ? b.getCalcProjByTilt() : parent.getCalcProjByTilt());
+        r.setModuleWidthEw(b.getModuleWidthEw() != null ? b.getModuleWidthEw() : parent.getModuleWidthEw());
+        r.setModuleGapEw(b.getModuleGapEw() != null ? b.getModuleGapEw() : parent.getModuleGapEw());
+        r.setRowSpacingNs(b.getRowSpacingNs() != null ? b.getRowSpacingNs() : parent.getRowSpacingNs());
+        r.setModuleRatedPowerW(b.getModuleRatedPowerW() != null ? b.getModuleRatedPowerW() : parent.getModuleRatedPowerW());
+        r.setObstacleDeductionCount(b.getObstacleDeductionCount() != null ? b.getObstacleDeductionCount() : 0);
+        r.setDisabledSlots(b.getDisabledSlots() != null ? b.getDisabledSlots() : Collections.emptyList());
+
+        if ("INDEPENDENT_LOAD".equals(mergeMode)) {
+            BuildingConsumptionType bType = b.getBuildingConsumptionType() != null
+                    ? b.getBuildingConsumptionType()
+                    : parent.getBuildingConsumptionType();
+            r.setBuildingConsumptionType(bType != null ? bType : BuildingConsumptionType.NONE);
+            BigDecimal independentLimit = b.getManualAvgLoadKw() != null ? b.getManualAvgLoadKw() : parent.getManualAvgLoadKw();
+            if (independentLimit == null && parent.getLoadDataMode() == RooftopPvEvalRequest.LoadDataMode.SERIES_8760) {
+                r.setLoadDataMode(RooftopPvEvalRequest.LoadDataMode.SERIES_8760);
+                r.setHourlySeriesSource(parent.getHourlySeriesSource());
+                r.setTimeWindowMode(parent.getTimeWindowMode());
+                r.setLoadScaleFactor(parent.getLoadScaleFactor());
+                r.setIncludeHeatPumpLoad(parent.getIncludeHeatPumpLoad());
+                r.setIncludeOtherLoad(parent.getIncludeOtherLoad());
+                r.setHourlyLoadsKw(parent.getHourlyLoadsKw());
+                r.setDayTypes(parent.getDayTypes());
+                r.setTimestamps(parent.getTimestamps());
+                r.setWindowStartHour(parent.getWindowStartHour());
+                r.setWindowEndHour(parent.getWindowEndHour());
+            } else {
+                r.setLoadDataMode(RooftopPvEvalRequest.LoadDataMode.MANUAL);
+                r.setManualAvgLoadKw(independentLimit);
+            }
+        } else {
+            // UNIFIED_LOAD 模式下单栋楼先计算纯物理装机，再在汇总层按同场所共用负荷统一校核分配
+            r.setBuildingConsumptionType(BuildingConsumptionType.NONE);
+        }
+        return r;
+    }
+
+    private BuildingEvalDetail toBuildingDetail(
+            String buildingId, String buildingName, boolean enabled, RooftopPvEvalResponse res) {
+        BuildingEvalDetail d = new BuildingEvalDetail();
+        d.setBuildingId(buildingId);
+        d.setBuildingName(buildingName);
+        d.setEnabled(enabled);
+        d.setRoofLengthEwM(res.getRoofLengthEwM());
+        d.setRoofWidthNsM(res.getRoofWidthNsM());
+        if (res.getRoofLengthEwM() != null && res.getRoofWidthNsM() != null) {
+            d.setRoofAreaM2(scaleMeter(res.getRoofLengthEwM().multiply(res.getRoofWidthNsM())));
+        }
+        d.setModuleRatedPowerW(res.getModuleRatedPowerW());
+        d.setColsPerRow(res.getColsPerRow());
+        d.setRowCount(res.getRowCount());
+        d.setTheoreticalModuleCount(res.getTheoreticalModuleCount());
+        d.setManualObstacleDeductionCount(res.getManualObstacleDeductionCount());
+        d.setDisabledSlotCount(res.getDisabledSlotCount());
+        d.setObstacleDeductionCount(res.getObstacleDeductionCount());
+        d.setPhysicalModuleCount(res.getPhysicalModuleCount());
+        d.setPhysicalCapacityKw(res.getPhysicalCapacityKw());
+        d.setRecommendedModuleCount(res.getRecommendedModuleCount());
+        d.setRecommendedCapacityKw(res.getRecommendedCapacityKw());
+        d.setBuildingConsumptionType(res.getBuildingConsumptionType());
+        d.setConsumptionConstraintLabel(res.getConsumptionConstraintLabel());
+        d.setConsumptionLimitKw(res.getConsumptionLimitKw());
+        d.setLimitingFactor(res.getLimitingFactor());
+        d.setLimitingFactorLabel(res.getLimitingFactorLabel());
+        d.setNorthRemainDistanceM(res.getNorthRemainDistanceM());
+        d.setEastWestRemainDistanceM(res.getEastWestRemainDistanceM());
+        d.setParapetDistanceEwM(res.getParapetDistanceEwM());
+        d.setParapetDistanceNsM(res.getParapetDistanceNsM());
+        d.setModuleProjLengthNsM(res.getModuleProjLengthNsM());
+        d.setCalculationSteps(new ArrayList<>(res.getCalculationSteps()));
+        d.setCadLayout(res.getCadLayout());
+        return d;
+    }
+
+    private void updateCadSelectedForInstall(CadLayoutData cad, int recommendedCount) {
+        if (cad == null || cad.getModules() == null) {
+            return;
+        }
+        int active = 0;
+        for (CadModulePlacement mod : cad.getModules()) {
+            if (!mod.isDisabled() && active < recommendedCount) {
+                mod.setSelectedForInstall(true);
+                active++;
+            } else {
+                mod.setSelectedForInstall(false);
+            }
+        }
+    }
+
+    private void updateStep6ForAllocatedBuilding(
+            BuildingEvalDetail d,
+            BuildingConsumptionType type,
+            BigDecimal projectLimitKw,
+            BigDecimal totalPhysicalCapKw) {
+        if (d.getCalculationSteps() == null || d.getCalculationSteps().size() < 6) {
+            return;
+        }
+        String sub = String.format(
+                "[%s · 同场所多栋合表消纳] 同场所共用消纳上限 %s kW / 启用楼栋物理总容量 %s kW ⇒ 本栋物理 %d 块(%s kW) 推荐 %d 块(%s kW)",
+                type.getDisplayName(),
+                fmt(projectLimitKw), fmt(totalPhysicalCapKw),
+                d.getPhysicalModuleCount(), fmt(d.getPhysicalCapacityKw()),
+                d.getRecommendedModuleCount(), fmt(d.getRecommendedCapacityKw())
+        );
+        d.getCalculationSteps().set(5, new CalculationStep(
+                6,
+                "同场所多栋合表消纳分配",
+                "N_rec_i ≈ N_phys_i × min(1, P_limit_shared / Σ P_phys)",
+                sub,
+                d.getRecommendedModuleCount() + " 块 / " + fmt(d.getRecommendedCapacityKw()) + " kW (" + d.getLimitingFactorLabel() + ")",
+                "瓶颈约束因素：" + d.getLimitingFactorLabel() + "。"
+        ));
+    }
+
     private ProjResult resolveModuleProjection(RooftopPvEvalRequest req, BigDecimal moduleActualLength) {
         boolean useTilt = Boolean.TRUE.equals(req.getCalcProjByTilt())
                 || (req.getTiltAngleDeg() != null && !req.isModuleProjLengthExplicitlySet());
@@ -265,10 +713,15 @@ public class RooftopPvCapacityEvaluatorService {
             int manualDeduct) {
 
         List<CalculationStep> steps = new ArrayList<>(6);
+        BigDecimal modKw = resp.getModuleRatedPowerW() != null
+                ? (resp.getModuleRatedPowerW().compareTo(new BigDecimal("15")) > 0
+                        ? resp.getModuleRatedPowerW().divide(THOUSAND, 4, RoundingMode.HALF_UP)
+                        : resp.getModuleRatedPowerW())
+                : new BigDecimal("0.65");
 
         // Step 1
         String step1Sub = String.format(
-                "屋面 %s m × %s m，女儿墙边距 EW=%s m / NS=%s m，组件 %s m × %s m，%s，东西间距 %s m，行间距 %s m，单块功率 %s W",
+                "屋面 %s m × %s m，女儿墙边距 EW=%s m / NS=%s m，组件 %s m × %s m，%s，东西间距 %s m，行间距 %s m，单块功率 %s kW",
                 fmt(resp.getRoofLengthEwM()), fmt(resp.getRoofWidthNsM()),
                 fmt(resp.getParapetDistanceEwM()), fmt(resp.getParapetDistanceNsM()),
                 fmt(resp.getModuleActualLengthM()), fmt(resp.getModuleWidthEwM()),
@@ -277,7 +730,7 @@ public class RooftopPvCapacityEvaluatorService {
                                 fmt(resp.getEffectiveTiltAngleDeg()), fmt(resp.getModuleActualLengthM()),
                                 fmt(resp.getEffectiveTiltAngleDeg()), fmt(resp.getModuleProjLengthNsM()))
                         : String.format("水平投影 L_proj = %s m", fmt(resp.getModuleProjLengthNsM())),
-                fmt(resp.getModuleGapEwM()), fmt(resp.getRowSpacingNsM()), fmt(resp.getModuleRatedPowerW())
+                fmt(resp.getModuleGapEwM()), fmt(resp.getRowSpacingNsM()), fmt(modKw)
         );
         steps.add(new CalculationStep(
                 1,
@@ -344,13 +797,13 @@ public class RooftopPvCapacityEvaluatorService {
 
         // Step 5
         String step5Sub = String.format(
-                "%d 块 × %s W / 1000 = %s kW",
-                resp.getPhysicalModuleCount(), fmt(resp.getModuleRatedPowerW()), fmt(resp.getPhysicalCapacityKw())
+                "%d 块 × %s kW = %s kW",
+                resp.getPhysicalModuleCount(), fmt(modKw), fmt(resp.getPhysicalCapacityKw())
         );
         steps.add(new CalculationStep(
                 5,
                 "屋面物理最大装机容量计算",
-                "P_physical_kW = (N_physical × P_mod) / 1000",
+                "P_physical_kW = N_physical × P_mod_kW",
                 step5Sub,
                 fmt(resp.getPhysicalCapacityKw()) + " kW",
                 "屋面物理空间可承载的最大光伏装机规模。"
@@ -363,18 +816,18 @@ public class RooftopPvCapacityEvaluatorService {
                     resp.getRecommendedModuleCount(), fmt(resp.getRecommendedCapacityKw()));
         } else {
             step6Sub = String.format(
-                    "[%s] 消纳上限 = %s kW ⇒ 允许上限 min(%s, %s) = %s kW；折算最大块数 floor(%s×1000/%s) = %d 块 ⇒ 最终推荐 %d 块（%s kW）",
+                    "[%s] 消纳上限 = %s kW ⇒ 允许上限 min(%s, %s) = %s kW；折算最大块数 floor(%s/%s) = %d 块 ⇒ 最终推荐 %d 块（%s kW）",
                     resp.getBuildingConsumptionType().getDisplayName(),
                     fmt(resp.getConsumptionLimitKw()),
                     fmt(resp.getPhysicalCapacityKw()), fmt(resp.getConsumptionLimitKw()), fmt(resp.getAllowedCapacityKw()),
-                    fmt(resp.getConsumptionLimitKw()), fmt(resp.getModuleRatedPowerW()), resp.getMaxModulesByConsumption(),
+                    fmt(resp.getConsumptionLimitKw()), fmt(modKw), resp.getMaxModulesByConsumption(),
                     resp.getRecommendedModuleCount(), fmt(resp.getRecommendedCapacityKw())
             );
         }
         steps.add(new CalculationStep(
                 6,
                 "消纳角度约束校核与最终推荐方案",
-                "N_recommend = min(N_physical, floor(P_limit_kW × 1000 / P_mod))",
+                "N_recommend = min(N_physical, floor(P_limit_kW / P_mod_kW))",
                 step6Sub,
                 resp.getRecommendedModuleCount() + " 块 / " + fmt(resp.getRecommendedCapacityKw()) + " kW (" + resp.getLimitingFactorLabel() + ")",
                 "瓶颈约束因素：" + resp.getLimitingFactorLabel() + "。"

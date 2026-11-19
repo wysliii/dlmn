@@ -1,17 +1,26 @@
 package com.ruoyi.loadsim.pvstorage.service.provider;
 
+import com.ruoyi.loadsim.domain.LoadCategorizedDataset;
 import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationRequest;
+import com.ruoyi.loadsim.service.CategorizedDatasetService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * AE列（光伏 187kWp 基准出力曲线）提供者：
- * 支持 FILE_UPLOAD（上传/粘贴实测光伏基准曲线）、BUILTIN_STRATEGY（内置 187kWp 全年太阳辐照典型曲线）、PENDING_ZERO。
+ * 支持 EXISTING_SERVICE（对接【光伏测算中心 -> 光伏出力数据管理】已保存的光伏曲线）、
+ * FILE_UPLOAD（上传/粘贴实测光伏基准曲线并自动归档）、
+ * BUILTIN_STRATEGY（内置 187kWp 全年太阳辐照典型曲线）、PENDING_ZERO。
  */
 @Component
 public class PvBaselineProvider implements HourlySeriesProvider {
+
+    @Autowired(required = false)
+    private CategorizedDatasetService datasetService;
 
     @Override
     public String getCategory() {
@@ -25,7 +34,7 @@ public class PvBaselineProvider implements HourlySeriesProvider {
 
     @Override
     public String getDescription() {
-        return "187kWp 光伏基准出力曲线 (支持实测导入与内置典型辐照曲线)";
+        return "187kWp 光伏基准出力曲线 (支持光伏出力数据管理模块对接、实测导入与内置典型辐照曲线)";
     }
 
     @Override
@@ -38,8 +47,20 @@ public class PvBaselineProvider implements HourlySeriesProvider {
         if ("PENDING_ZERO".equalsIgnoreCase(mode)) {
             return new double[len];
         }
-        if ("FILE_UPLOAD".equalsIgnoreCase(mode) && cfg != null && cfg.getCustomSeries() != null && !cfg.getCustomSeries().isEmpty()) {
-            return SimulationRequestContext.alignSeries(cfg.getCustomSeries(), len, scale);
+        if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
+            if (cfg != null && cfg.getCustomSeries() != null && !cfg.getCustomSeries().isEmpty()) {
+                return SimulationRequestContext.alignSeries(cfg.getCustomSeries(), len, scale);
+            }
+            double[] fromDs = loadFromCategorizedDataset(context, cfg != null ? cfg.getDatasetId() : null, len, scale);
+            if (fromDs != null) {
+                return fromDs;
+            }
+        }
+        if ("EXISTING_SERVICE".equalsIgnoreCase(mode)) {
+            double[] fromDs = loadFromCategorizedDataset(context, cfg != null ? cfg.getDatasetId() : null, len, scale);
+            if (fromDs != null) {
+                return fromDs;
+            }
         }
         // BUILTIN_STRATEGY: 生成基于太阳高度角与季节因子的 187kWp 典型全年光伏发电曲线 (全年约 22.7 万 kWh)
         double baseCap = context.getRequest().getPvBaseCapRef() != null
@@ -65,5 +86,23 @@ public class PvBaselineProvider implements HourlySeriesProvider {
             }
         }
         return out;
+    }
+
+    private double[] loadFromCategorizedDataset(SimulationRequestContext context, Long datasetId, int targetLen, double userScale) {
+        if (datasetService == null) {
+            return null;
+        }
+        Long projectId = context.getProjectId();
+        LoadCategorizedDataset ds = (datasetId != null && datasetId > 0)
+                ? datasetService.getDatasetDetail(datasetId)
+                : datasetService.getActiveDataset(projectId, LoadCategorizedDataset.CAT_PV_BASELINE);
+        if (ds == null || !Objects.equals(ds.getProjectId(), projectId)) {
+            return null;
+        }
+        List<Double> kwSeries = datasetService.extractNormalizedKwSeries(ds);
+        if (kwSeries.isEmpty()) {
+            return null;
+        }
+        return SimulationRequestContext.alignSeries(kwSeries, targetLen, userScale);
     }
 }

@@ -61,31 +61,44 @@
           </el-breadcrumb>
         </div>
 
-        <!-- 顶部全局当前项目切换器 + 用户菜单 -->
+        <!-- 顶部全局当前项目树形切换器 + 用户菜单 -->
         <div class="header-right">
           <div v-if="authStore.hasPermi('loadsim:project:list')" class="project-switcher">
             <el-icon color="#409EFF"><FolderOpened /></el-icon>
             <span class="switcher-label">当前项目：</span>
-            <el-select
+            <el-tree-select
               :model-value="projectStore.currentProjectId"
-              placeholder="选择当前项目"
+              :data="headerTreeOptions"
+              node-key="projectId"
+              :props="treeSelectProps"
+              default-expand-all
+              filterable
+              :filter-node-method="filterProjectTreeNode"
+              placeholder="搜索或选择当前工作项目"
               size="default"
-              style="width: 240px"
+              style="width: 280px"
               @change="handleProjectChange"
             >
-              <el-option
-                v-for="p in projectStore.projects"
-                :key="p.projectId"
-                :label="`${p.projectName} (${p.voltageLevel || '10kV'})`"
-                :value="p.projectId"
-              />
-            </el-select>
+              <template #default="{ data }">
+                <span class="tree-opt-node">
+                  <el-tag
+                    size="small"
+                    :type="data.nodeType === 'GROUP' ? 'warning' : 'primary'"
+                    effect="plain"
+                    style="margin-right: 6px"
+                  >
+                    {{ data.nodeType === 'GROUP' ? '目录' : (data.voltageLevel || '10kV') }}
+                  </el-tag>
+                  <span>{{ data.projectName }}</span>
+                </span>
+              </template>
+            </el-tree-select>
             <el-button
               v-if="authStore.hasPermi('loadsim:project:add')"
               type="primary"
               plain
               size="small"
-              @click="quickCreateDialogVisible = true"
+              @click="openQuickCreateDialog"
             >
               <el-icon><Plus /></el-icon> 新建项目
             </el-button>
@@ -122,46 +135,68 @@
       </el-main>
     </el-container>
 
-    <!-- 顶部快捷新建项目弹窗 -->
-    <el-dialog v-model="quickCreateDialogVisible" title="新建电力负荷模拟项目" width="520px">
-      <el-form :model="newProjForm" label-width="100px">
-        <el-form-item label="项目名称" required>
-          <el-input v-model="newProjForm.projectName" placeholder="如：某某园区10kV配电负荷项目" />
+    <!-- 顶部快捷新建项目/分组弹窗 -->
+    <el-dialog v-model="quickCreateDialogVisible" title="新建树形项目 / 分组节点" width="540px">
+      <el-form :model="newProjForm" label-width="105px">
+        <el-form-item label="节点类型">
+          <el-radio-group v-model="newProjForm.nodeType">
+            <el-radio-button label="PROJECT">具体测算项目</el-radio-button>
+            <el-radio-button label="GROUP">区域/分组目录</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="上级分组">
+          <el-tree-select
+            v-model="newProjForm.parentId"
+            :data="parentSelectOptions"
+            node-key="projectId"
+            :props="{ label: 'projectName', children: 'children', value: 'projectId' }"
+            check-strictly
+            default-expand-all
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item :label="newProjForm.nodeType === 'GROUP' ? '分组名称' : '项目名称'" required>
+          <el-input v-model="newProjForm.projectName" placeholder="如：乌拉特后旗教育系统 / 第一中学" />
         </el-form-item>
         <el-form-item label="项目编码">
           <el-input v-model="newProjForm.projectCode" placeholder="选填，不填自动生成" />
         </el-form-item>
-        <el-form-item label="所属园区/台区">
-          <el-input v-model="newProjForm.regionName" placeholder="如：高新工业园A区" />
+        <el-form-item label="所属区域/台区">
+          <el-input v-model="newProjForm.regionName" placeholder="如：乌拉特后旗" />
         </el-form-item>
-        <el-form-item label="电压等级">
-          <el-select v-model="newProjForm.voltageLevel" style="width: 100%">
-            <el-option label="0.4kV 低压台区" value="0.4kV" />
-            <el-option label="10kV 配电线路/专变" value="10kV" />
-            <el-option label="35kV 变电站" value="35kV" />
-            <el-option label="110kV 变电站" value="110kV" />
-            <el-option label="220kV 区域电网" value="220kV" />
-          </el-select>
+        <template v-if="newProjForm.nodeType !== 'GROUP'">
+          <el-form-item label="电压等级">
+            <el-select v-model="newProjForm.voltageLevel" style="width: 100%">
+              <el-option label="0.4kV 低压台区" value="0.4kV" />
+              <el-option label="10kV 配电线路/专变" value="10kV" />
+              <el-option label="35kV 变电站" value="35kV" />
+              <el-option label="110kV 变电站" value="110kV" />
+              <el-option label="220kV 区域电网" value="220kV" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="负荷场景画像">
+            <el-select v-model="newProjForm.sceneType" style="width: 100%">
+              <el-option label="通用综合负荷 (GENERAL)" value="GENERAL" />
+              <el-option label="办公楼/政务建筑 (OFFICE)" value="OFFICE" />
+              <el-option label="学校/高校园区 (SCHOOL)" value="SCHOOL" />
+              <el-option label="医院/24小时连续 (HOSPITAL_24H)" value="HOSPITAL_24H" />
+              <el-option label="北方电采暖建筑 (NORTH_HEATING)" value="NORTH_HEATING" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="默认模拟年份">
+            <el-input-number v-model="newProjForm.defaultYear" :min="2020" :max="2035" />
+          </el-form-item>
+        </template>
+        <el-form-item label="同级排序">
+          <el-input-number v-model="newProjForm.orderNum" :min="0" :max="9999" />
         </el-form-item>
-        <el-form-item label="负荷场景画像">
-          <el-select v-model="newProjForm.sceneType" style="width: 100%">
-            <el-option label="通用综合负荷 (GENERAL)" value="GENERAL" />
-            <el-option label="办公楼/政务建筑 (OFFICE)" value="OFFICE" />
-            <el-option label="学校/高校园区 (SCHOOL)" value="SCHOOL" />
-            <el-option label="医院/24小时连续 (HOSPITAL_24H)" value="HOSPITAL_24H" />
-            <el-option label="北方电采暖建筑 (NORTH_HEATING)" value="NORTH_HEATING" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="默认模拟年份">
-          <el-input-number v-model="newProjForm.defaultYear" :min="2020" :max="2035" />
-        </el-form-item>
-        <el-form-item label="项目备注">
+        <el-form-item label="备注说明">
           <el-input v-model="newProjForm.remark" type="textarea" :rows="2" placeholder="备注说明" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="quickCreateDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="submitQuickCreate">创建并切换到该项目</el-button>
+        <el-button type="primary" :loading="creating" @click="submitQuickCreate">创建</el-button>
       </template>
     </el-dialog>
 
@@ -201,12 +236,47 @@ const isCollapse = ref(false)
 const activeMenu = computed(() => route.path)
 const currentTitle = computed(() => route.meta?.title || '负荷项目管理')
 
+const treeSelectProps = {
+  label: 'projectName',
+  children: 'children',
+  value: 'projectId',
+  disabled: (data) => data.nodeType === 'GROUP'
+}
+
+const headerTreeOptions = computed(() => {
+  if (projectStore.projectTree && projectStore.projectTree.length > 0) {
+    return projectStore.projectTree
+  }
+  return projectStore.projects || []
+})
+
+const parentSelectOptions = computed(() => [
+  {
+    projectId: 0,
+    projectName: '顶级根节点 (0)',
+    children: projectStore.projectTree || []
+  }
+])
+
+const filterProjectTreeNode = (value, data) => {
+  if (!value) return true
+  const kw = String(value).toLowerCase()
+  return (
+    String(data.projectName || '').toLowerCase().includes(kw) ||
+    String(data.projectCode || '').toLowerCase().includes(kw) ||
+    String(data.regionName || '').toLowerCase().includes(kw)
+  )
+}
+
 const quickCreateDialogVisible = ref(false)
 const creating = ref(false)
 const createEmptyProjForm = () => ({
+  parentId: projectStore.rootGroupNode?.projectId || 0,
+  nodeType: 'PROJECT',
+  orderNum: 0,
   projectName: '',
   projectCode: '',
-  regionName: '',
+  regionName: projectStore.rootGroupNode?.regionName || '乌拉特后旗',
   voltageLevel: '10kV',
   sceneType: 'GENERAL',
   defaultYear: 2026,
@@ -214,10 +284,18 @@ const createEmptyProjForm = () => ({
 })
 const newProjForm = ref(createEmptyProjForm())
 
+const openQuickCreateDialog = () => {
+  newProjForm.value = createEmptyProjForm()
+  quickCreateDialogVisible.value = true
+}
+
 const pwdDialogVisible = ref(false)
 const pwdForm = ref({ oldPassword: '', newPassword: '' })
 
 const handleProjectChange = (pid) => {
+  if (!pid) return
+  const target = projectStore.projects.find((p) => p.projectId === Number(pid))
+  if (target && target.nodeType === 'GROUP') return
   projectStore.setCurrentProjectId(pid)
   const proj = projectStore.currentProject
   if (proj) {
@@ -227,7 +305,7 @@ const handleProjectChange = (pid) => {
 
 const submitQuickCreate = async () => {
   if (!newProjForm.value.projectName.trim()) {
-    ElMessage.warning('请输入项目名称！')
+    ElMessage.warning('请输入名称！')
     return
   }
   creating.value = true
@@ -235,11 +313,12 @@ const submitQuickCreate = async () => {
     const res = await projectApi.create(newProjForm.value)
     ElMessage.success(res.msg)
     quickCreateDialogVisible.value = false
+    const created = res.data
     newProjForm.value = createEmptyProjForm()
-    if (res.data?.projectId) {
-      projectStore.setCurrentProjectId(res.data.projectId)
-    }
     await projectStore.fetchProjects()
+    if (created?.projectId && created.nodeType !== 'GROUP') {
+      projectStore.setCurrentProjectId(created.projectId)
+    }
   } finally {
     creating.value = false
   }
@@ -389,6 +468,10 @@ html, body, #app {
 .switcher-label {
   font-weight: 600;
   color: #303133;
+}
+.tree-opt-node {
+  display: inline-flex;
+  align-items: center;
 }
 .user-dropdown {
   display: flex;

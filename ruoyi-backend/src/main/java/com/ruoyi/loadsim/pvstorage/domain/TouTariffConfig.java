@@ -4,10 +4,18 @@ import java.io.Serializable;
 import java.util.*;
 
 /**
- * 分时电价可配置规则（默认内置单一 10kV 电价：大风季/小风季 24 小时时段标志 + 1~12 月分时电价表）
+ * 电价可配置规则：
+ * - TOU：分时电价（默认内置单一 10kV 电价：大风季/小风季 24 小时时段标志 + 1~12 月分时电价表）
+ * - FIXED：固定电价（适用于学校等不执行分时电价的场景，全天统一固定电价，不触发峰谷套利充放电）
  */
 public class TouTariffConfig implements Serializable {
     private static final long serialVersionUID = 1L;
+
+    /** 电价计费模式：TOU（分时电价） / FIXED（固定电价） */
+    private String pricingMode = "TOU";
+
+    /** 固定电价 (元/kWh)，当 pricingMode = FIXED 时生效（默认 0.55 元/kWh，可配置） */
+    private Double fixedPrice = 0.55;
 
     /** 所属小风季月份列表（默认 6, 7, 8 月） */
     private List<Integer> lowWindMonths = Arrays.asList(6, 7, 8);
@@ -35,13 +43,27 @@ public class TouTariffConfig implements Serializable {
         return lowWindMonths != null && lowWindMonths.contains(month);
     }
 
+    public boolean isFixedMode() {
+        return "FIXED".equalsIgnoreCase(pricingMode);
+    }
+
     public int getPeakFlag(int month, int hourIndex) {
+        if (isFixedMode()) {
+            return 0;
+        }
         int h = Math.max(0, Math.min(23, hourIndex));
         int[] flags = isLowWindMonth(month) ? lowWindHourFlags : highWindHourFlags;
         if (flags == null || flags.length < 24) {
             return 0;
         }
         return flags[h];
+    }
+
+    public String getPeriodLabel(int peakFlag) {
+        if (isFixedMode()) {
+            return "固定";
+        }
+        return getPeriodName(peakFlag);
     }
 
     public static String getPeriodName(int peakFlag) {
@@ -62,6 +84,9 @@ public class TouTariffConfig implements Serializable {
     }
 
     public double getTariff(int month, int peakFlag) {
+        if (isFixedMode()) {
+            return fixedPrice != null ? fixedPrice : 0.55;
+        }
         MonthTariffItem item = findMonthItem(month);
         if (item == null) {
             return 0.5;
@@ -109,6 +134,10 @@ public class TouTariffConfig implements Serializable {
         return list;
     }
 
+    public String getPricingMode() { return pricingMode; }
+    public void setPricingMode(String pricingMode) { this.pricingMode = pricingMode; }
+    public Double getFixedPrice() { return fixedPrice; }
+    public void setFixedPrice(Double fixedPrice) { this.fixedPrice = fixedPrice; }
     public List<Integer> getLowWindMonths() { return lowWindMonths; }
     public void setLowWindMonths(List<Integer> lowWindMonths) { this.lowWindMonths = lowWindMonths; }
     public int[] getHighWindHourFlags() { return highWindHourFlags; }

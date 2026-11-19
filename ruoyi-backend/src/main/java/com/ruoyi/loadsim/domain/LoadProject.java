@@ -11,17 +11,35 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 /**
- * 电力负荷模拟项目主表 load_project
+ * 电力负荷模拟项目主表 load_project（支持多级树形组织架构）
  */
 @TableName("load_project")
 public class LoadProject implements Serializable {
     private static final long serialVersionUID = 1L;
 
+    public static final String NODE_TYPE_GROUP = "GROUP";
+    public static final String NODE_TYPE_PROJECT = "PROJECT";
+
     @TableId(value = "project_id", type = IdType.AUTO)
     private Long projectId;
+
+    /** 父节点项目ID（0代表顶级根节点） */
+    private Long parentId;
+
+    /** 祖级列表（如 0,1,5） */
+    private String ancestors;
+
+    /** 节点类型：GROUP-区域/分组目录，PROJECT-独立测算项目 */
+    private String nodeType;
+
+    /** 同级显示排序 */
+    private Integer orderNum;
+
     private String projectCode;
     private String projectName;
     private String regionName;
@@ -56,8 +74,44 @@ public class LoadProject implements Serializable {
     @TableField(exist = false)
     private Long simTaskCount;
 
+    /** 树形扩展字段 */
+    @TableField(exist = false)
+    private String parentName;
+    @TableField(exist = false)
+    private Integer level;
+    @TableField(exist = false)
+    private String treePath;
+    @TableField(exist = false)
+    private Integer childCount;
+    @TableField(exist = false)
+    private Integer descendantProjectCount;
+    @TableField(exist = false)
+    private Boolean hasPvStorage;
+    @TableField(exist = false)
+    private Boolean hasRooftopPv;
+    @TableField(exist = false)
+    private Long rollupBatchCount;
+    @TableField(exist = false)
+    private Long rollupAggregatedDayCount;
+    @TableField(exist = false)
+    private Long rollupSimTaskCount;
+    @TableField(exist = false)
+    private Integer rollupPvStorageCount;
+    @TableField(exist = false)
+    private Integer rollupRooftopPvCount;
+    @TableField(exist = false)
+    private List<LoadProject> children = new ArrayList<>();
+
     public Long getProjectId() { return projectId; }
     public void setProjectId(Long projectId) { this.projectId = projectId; }
+    public Long getParentId() { return parentId; }
+    public void setParentId(Long parentId) { this.parentId = parentId; }
+    public String getAncestors() { return ancestors; }
+    public void setAncestors(String ancestors) { this.ancestors = ancestors; }
+    public String getNodeType() { return nodeType; }
+    public void setNodeType(String nodeType) { this.nodeType = nodeType; }
+    public Integer getOrderNum() { return orderNum; }
+    public void setOrderNum(Integer orderNum) { this.orderNum = orderNum; }
     public String getProjectCode() { return projectCode; }
     public void setProjectCode(String projectCode) { this.projectCode = projectCode; }
     public String getProjectName() { return projectName; }
@@ -86,4 +140,35 @@ public class LoadProject implements Serializable {
     public void setAggregatedDayCount(Long aggregatedDayCount) { this.aggregatedDayCount = aggregatedDayCount; }
     public Long getSimTaskCount() { return simTaskCount; }
     public void setSimTaskCount(Long simTaskCount) { this.simTaskCount = simTaskCount; }
+    public String getParentName() { return parentName; }
+    public void setParentName(String parentName) { this.parentName = parentName; }
+    public Integer getLevel() { return level; }
+    public void setLevel(Integer level) { this.level = level; }
+    public String getTreePath() { return treePath; }
+    public void setTreePath(String treePath) { this.treePath = treePath; }
+    public Integer getChildCount() { return childCount; }
+    public void setChildCount(Integer childCount) { this.childCount = childCount; }
+    public Integer getDescendantProjectCount() { return descendantProjectCount; }
+    public void setDescendantProjectCount(Integer descendantProjectCount) { this.descendantProjectCount = descendantProjectCount; }
+    public Boolean getHasPvStorage() { return hasPvStorage; }
+    public void setHasPvStorage(Boolean hasPvStorage) { this.hasPvStorage = hasPvStorage; }
+    public Boolean getHasRooftopPv() { return hasRooftopPv; }
+    public void setHasRooftopPv(Boolean hasRooftopPv) { this.hasRooftopPv = hasRooftopPv; }
+    public Long getRollupBatchCount() { return rollupBatchCount; }
+    public void setRollupBatchCount(Long rollupBatchCount) { this.rollupBatchCount = rollupBatchCount; }
+    public Long getRollupAggregatedDayCount() { return rollupAggregatedDayCount; }
+    public void setRollupAggregatedDayCount(Long rollupAggregatedDayCount) { this.rollupAggregatedDayCount = rollupAggregatedDayCount; }
+    public Long getRollupSimTaskCount() { return rollupSimTaskCount; }
+    public void setRollupSimTaskCount(Long rollupSimTaskCount) { this.rollupSimTaskCount = rollupSimTaskCount; }
+    public Integer getRollupPvStorageCount() { return rollupPvStorageCount; }
+    public void setRollupPvStorageCount(Integer rollupPvStorageCount) { this.rollupPvStorageCount = rollupPvStorageCount; }
+    public Integer getRollupRooftopPvCount() { return rollupRooftopPvCount; }
+    public void setRollupRooftopPvCount(Integer rollupRooftopPvCount) { this.rollupRooftopPvCount = rollupRooftopPvCount; }
+    public List<LoadProject> getChildren() { return children; }
+    public void setChildren(List<LoadProject> children) { this.children = children; }
+
+    @JsonIgnore
+    public boolean isGroupNode() {
+        return NODE_TYPE_GROUP.equalsIgnoreCase(this.nodeType);
+    }
 }

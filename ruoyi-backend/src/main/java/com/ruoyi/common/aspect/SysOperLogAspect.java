@@ -135,6 +135,9 @@ public class SysOperLogAspect {
             }
 
             operLog.setProjectId(extractProjectIdFromArgs(args, paramNames, request));
+            if (request != null && operLog.getProjectId() != null) {
+                request.setAttribute("audit.projectId", operLog.getProjectId());
+            }
 
             if (controllerLog.isSaveRequestData()) {
                 operLog.setOperParam(serializeRequestParams(args, paramNames, request, excludedKeys));
@@ -374,7 +377,11 @@ public class SysOperLogAspect {
         }
         if (obj instanceof Map<?, ?>) {
             Object pidObj = ((Map<?, ?>) obj).get("projectId");
-            return parseLong(pidObj);
+            Long parsed = parseLong(pidObj);
+            if (parsed != null) {
+                return parsed;
+            }
+            return parseLong(((Map<?, ?>) obj).get("targetParentId"));
         }
         try {
             Method m = obj.getClass().getMethod("getProjectId");

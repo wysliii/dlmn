@@ -83,6 +83,112 @@ public class RooftopPvEvalResponse implements Serializable {
     /** CAD 图纸渲染坐标系与标注参数 (单位: mm) */
     private CadLayoutData cadLayout;
 
+    // ==================== 6. 多栋楼分批计算与合并结果 ====================
+    /** 是否启用了多栋楼分批评估合并模式 */
+    private Boolean multiBuilding = false;
+    /** 多栋楼消纳合并模式: UNIFIED_LOAD / INDEPENDENT_LOAD */
+    private String multiMergeMode;
+    /** 参与合并的有效楼栋数量 */
+    private Integer buildingCount = 1;
+    /** 当前展示 CAD 图纸对应的楼栋 ID */
+    private String activeBuildingId;
+    /** 当前展示 CAD 图纸对应的楼栋名称 */
+    private String activeBuildingName;
+    /** 各栋楼分批评估明细结果列表 */
+    private List<BuildingEvalDetail> buildingResults = new ArrayList<>();
+
+    public static class BuildingEvalDetail implements Serializable {
+        private static final long serialVersionUID = 1L;
+        private String buildingId;
+        private String buildingName;
+        private boolean enabled = true;
+        private BigDecimal roofLengthEwM;
+        private BigDecimal roofWidthNsM;
+        private BigDecimal roofAreaM2;
+        private BigDecimal moduleRatedPowerW;
+        private int colsPerRow;
+        private int rowCount;
+        private int theoreticalModuleCount;
+        private int manualObstacleDeductionCount;
+        private int disabledSlotCount;
+        private int obstacleDeductionCount;
+        private int physicalModuleCount;
+        private BigDecimal physicalCapacityKw;
+        private int recommendedModuleCount;
+        private BigDecimal recommendedCapacityKw;
+        private BuildingConsumptionType buildingConsumptionType;
+        private String consumptionConstraintLabel;
+        private BigDecimal consumptionLimitKw;
+        private LimitingFactor limitingFactor;
+        private String limitingFactorLabel;
+        private BigDecimal northRemainDistanceM;
+        private BigDecimal eastWestRemainDistanceM;
+        private BigDecimal parapetDistanceEwM;
+        private BigDecimal parapetDistanceNsM;
+        private BigDecimal moduleProjLengthNsM;
+        private List<CalculationStep> calculationSteps = new ArrayList<>();
+        private CadLayoutData cadLayout;
+
+        public String getBuildingId() { return buildingId; }
+        public void setBuildingId(String buildingId) { this.buildingId = buildingId; }
+        public String getBuildingName() { return buildingName; }
+        public void setBuildingName(String buildingName) { this.buildingName = buildingName; }
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public BigDecimal getRoofLengthEwM() { return roofLengthEwM; }
+        public void setRoofLengthEwM(BigDecimal roofLengthEwM) { this.roofLengthEwM = roofLengthEwM; }
+        public BigDecimal getRoofWidthNsM() { return roofWidthNsM; }
+        public void setRoofWidthNsM(BigDecimal roofWidthNsM) { this.roofWidthNsM = roofWidthNsM; }
+        public BigDecimal getRoofAreaM2() { return roofAreaM2; }
+        public void setRoofAreaM2(BigDecimal roofAreaM2) { this.roofAreaM2 = roofAreaM2; }
+        public BigDecimal getModuleRatedPowerW() { return moduleRatedPowerW; }
+        public void setModuleRatedPowerW(BigDecimal moduleRatedPowerW) { this.moduleRatedPowerW = moduleRatedPowerW; }
+        public int getColsPerRow() { return colsPerRow; }
+        public void setColsPerRow(int colsPerRow) { this.colsPerRow = colsPerRow; }
+        public int getRowCount() { return rowCount; }
+        public void setRowCount(int rowCount) { this.rowCount = rowCount; }
+        public int getTheoreticalModuleCount() { return theoreticalModuleCount; }
+        public void setTheoreticalModuleCount(int theoreticalModuleCount) { this.theoreticalModuleCount = theoreticalModuleCount; }
+        public int getManualObstacleDeductionCount() { return manualObstacleDeductionCount; }
+        public void setManualObstacleDeductionCount(int manualObstacleDeductionCount) { this.manualObstacleDeductionCount = manualObstacleDeductionCount; }
+        public int getDisabledSlotCount() { return disabledSlotCount; }
+        public void setDisabledSlotCount(int disabledSlotCount) { this.disabledSlotCount = disabledSlotCount; }
+        public int getObstacleDeductionCount() { return obstacleDeductionCount; }
+        public void setObstacleDeductionCount(int obstacleDeductionCount) { this.obstacleDeductionCount = obstacleDeductionCount; }
+        public int getPhysicalModuleCount() { return physicalModuleCount; }
+        public void setPhysicalModuleCount(int physicalModuleCount) { this.physicalModuleCount = physicalModuleCount; }
+        public BigDecimal getPhysicalCapacityKw() { return physicalCapacityKw; }
+        public void setPhysicalCapacityKw(BigDecimal physicalCapacityKw) { this.physicalCapacityKw = physicalCapacityKw; }
+        public int getRecommendedModuleCount() { return recommendedModuleCount; }
+        public void setRecommendedModuleCount(int recommendedModuleCount) { this.recommendedModuleCount = recommendedModuleCount; }
+        public BigDecimal getRecommendedCapacityKw() { return recommendedCapacityKw; }
+        public void setRecommendedCapacityKw(BigDecimal recommendedCapacityKw) { this.recommendedCapacityKw = recommendedCapacityKw; }
+        public BuildingConsumptionType getBuildingConsumptionType() { return buildingConsumptionType; }
+        public void setBuildingConsumptionType(BuildingConsumptionType buildingConsumptionType) { this.buildingConsumptionType = buildingConsumptionType; }
+        public String getConsumptionConstraintLabel() { return consumptionConstraintLabel; }
+        public void setConsumptionConstraintLabel(String consumptionConstraintLabel) { this.consumptionConstraintLabel = consumptionConstraintLabel; }
+        public BigDecimal getConsumptionLimitKw() { return consumptionLimitKw; }
+        public void setConsumptionLimitKw(BigDecimal consumptionLimitKw) { this.consumptionLimitKw = consumptionLimitKw; }
+        public LimitingFactor getLimitingFactor() { return limitingFactor; }
+        public void setLimitingFactor(LimitingFactor limitingFactor) { this.limitingFactor = limitingFactor; }
+        public String getLimitingFactorLabel() { return limitingFactorLabel; }
+        public void setLimitingFactorLabel(String limitingFactorLabel) { this.limitingFactorLabel = limitingFactorLabel; }
+        public BigDecimal getNorthRemainDistanceM() { return northRemainDistanceM; }
+        public void setNorthRemainDistanceM(BigDecimal northRemainDistanceM) { this.northRemainDistanceM = northRemainDistanceM; }
+        public BigDecimal getEastWestRemainDistanceM() { return eastWestRemainDistanceM; }
+        public void setEastWestRemainDistanceM(BigDecimal eastWestRemainDistanceM) { this.eastWestRemainDistanceM = eastWestRemainDistanceM; }
+        public BigDecimal getParapetDistanceEwM() { return parapetDistanceEwM; }
+        public void setParapetDistanceEwM(BigDecimal parapetDistanceEwM) { this.parapetDistanceEwM = parapetDistanceEwM; }
+        public BigDecimal getParapetDistanceNsM() { return parapetDistanceNsM; }
+        public void setParapetDistanceNsM(BigDecimal parapetDistanceNsM) { this.parapetDistanceNsM = parapetDistanceNsM; }
+        public BigDecimal getModuleProjLengthNsM() { return moduleProjLengthNsM; }
+        public void setModuleProjLengthNsM(BigDecimal moduleProjLengthNsM) { this.moduleProjLengthNsM = moduleProjLengthNsM; }
+        public List<CalculationStep> getCalculationSteps() { return calculationSteps; }
+        public void setCalculationSteps(List<CalculationStep> calculationSteps) { this.calculationSteps = calculationSteps; }
+        public CadLayoutData getCadLayout() { return cadLayout; }
+        public void setCadLayout(CadLayoutData cadLayout) { this.cadLayout = cadLayout; }
+    }
+
     public static class LoadConsumptionStats implements Serializable {
         private static final long serialVersionUID = 1L;
         private String dataSourceUsed;
@@ -326,4 +432,16 @@ public class RooftopPvEvalResponse implements Serializable {
     public void setCalculationStepTexts(List<String> calculationStepTexts) { this.calculationStepTexts = calculationStepTexts; }
     public CadLayoutData getCadLayout() { return cadLayout; }
     public void setCadLayout(CadLayoutData cadLayout) { this.cadLayout = cadLayout; }
+    public Boolean getMultiBuilding() { return multiBuilding; }
+    public void setMultiBuilding(Boolean multiBuilding) { this.multiBuilding = multiBuilding; }
+    public String getMultiMergeMode() { return multiMergeMode; }
+    public void setMultiMergeMode(String multiMergeMode) { this.multiMergeMode = multiMergeMode; }
+    public Integer getBuildingCount() { return buildingCount; }
+    public void setBuildingCount(Integer buildingCount) { this.buildingCount = buildingCount; }
+    public String getActiveBuildingId() { return activeBuildingId; }
+    public void setActiveBuildingId(String activeBuildingId) { this.activeBuildingId = activeBuildingId; }
+    public String getActiveBuildingName() { return activeBuildingName; }
+    public void setActiveBuildingName(String activeBuildingName) { this.activeBuildingName = activeBuildingName; }
+    public List<BuildingEvalDetail> getBuildingResults() { return buildingResults; }
+    public void setBuildingResults(List<BuildingEvalDetail> buildingResults) { this.buildingResults = buildingResults; }
 }

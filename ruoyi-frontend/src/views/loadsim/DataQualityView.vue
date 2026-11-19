@@ -46,14 +46,14 @@
           <el-statistic title="待核查天数" :value="overview.suspectDays || 0" suffix="天" />
         </el-col>
         <el-col :span="4">
-          <el-statistic title="干净工作日 vs 休息日均值(Wh)" :value="fmtVal(overview.cleanWorkdayAvgWh)">
+          <el-statistic title="干净工作日 vs 休息日均值(kWh)" :value="fmtVal(overview.cleanWorkdayAvgWh)">
             <template #suffix>
               <span style="font-size: 12px; color: #909399"> / {{ fmtVal(overview.cleanNonWorkdayAvgWh) }}</span>
             </template>
           </el-statistic>
         </el-col>
         <el-col :span="4">
-          <el-statistic title="干净白天 vs 夜间均值(W)" :value="fmtVal(overview.cleanDayAvgW)">
+          <el-statistic title="干净白天 vs 夜间均值(kW)" :value="fmtVal(overview.cleanDayAvgW)">
             <template #suffix>
               <span style="font-size: 12px; color: #909399"> / {{ fmtVal(overview.cleanNightAvgW) }}</span>
             </template>
@@ -273,20 +273,20 @@ const renderCurve = (points) => {
     }
     chartInstance.setOption({
       tooltip: { trigger: 'axis' },
-      legend: { data: ['当日实测曲线(W)', '同月同类型典型日(W)'] },
+      legend: { data: ['当日实测曲线(kW)', '同月同类型典型日(kW)'] },
       grid: { left: '55px', right: '25px', top: '40px', bottom: '30px' },
       xAxis: { type: 'category', data: points.map((p) => p.timePoint), boundaryGap: false },
-      yAxis: { type: 'value', name: '功率(W)', splitLine: { lineStyle: { type: 'dashed' } } },
+      yAxis: { type: 'value', name: '功率(kW)', splitLine: { lineStyle: { type: 'dashed' } } },
       series: [
         {
-          name: '当日实测曲线(W)',
+          name: '当日实测曲线(kW)',
           type: 'line',
           smooth: true,
           data: points.map((p) => p.actualActivePower),
           itemStyle: { color: '#F56C6C' }
         },
         {
-          name: '同月同类型典型日(W)',
+          name: '同月同类型典型日(kW)',
           type: 'line',
           smooth: true,
           lineStyle: { type: 'dashed' },

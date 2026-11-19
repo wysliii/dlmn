@@ -8,7 +8,7 @@
             【{{ projectStore.currentProject?.projectName || '当前项目' }}】同一时刻多表电力负荷累加总览
           </h3>
           <span style="color: #606266; font-size: 13px">
-            仅针对当前项目内上传的所有 24 小时表，按 <code>数据日期 + 时间点 (00:00 ~ 23:00)</code> 将 <strong>总有功功率(W)</strong> 与 <strong>总无功功率(W)</strong> 精确相加。
+            仅针对当前项目内上传的所有 24 小时表，按 <code>数据日期 + 时间点 (00:00 ~ 23:00)</code> 将 <strong>总有功功率(kW)</strong> 与 <strong>总无功功率(kW)</strong> 精确相加。
           </span>
         </div>
         <div style="display: flex; gap: 10px; align-items: center">
@@ -57,8 +57,8 @@
                 <el-tag type="info" size="small">{{ row.sourceTableCount }} 表</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="dailyActiveEnergy" label="日累计有功(Wh)" min-width="115" align="right" />
-            <el-table-column prop="peakActivePower" label="最大有功(W)" width="95" align="right" />
+            <el-table-column prop="dailyActiveEnergy" label="日累计有功(kWh)" min-width="115" align="right" />
+            <el-table-column prop="peakActivePower" label="最大有功(kW)" width="95" align="right" />
           </el-table>
         </el-card>
       </el-col>
@@ -93,12 +93,12 @@
         <el-table-column prop="dataDate" label="数据日期" width="130" align="center" />
         <el-table-column prop="sampleMode" label="采样方式" width="130" align="center" />
         <el-table-column prop="timePoint" label="时间" width="110" align="center" />
-        <el-table-column prop="totalActivePower" label="总有功功率(W)" min-width="180" align="right">
+        <el-table-column prop="totalActivePower" label="总有功功率(kW)" min-width="180" align="right">
           <template #default="{ row }">
             <span style="font-weight: 700; color: #409EFF">{{ Number(row.totalActivePower).toFixed(4) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="totalReactivePower" label="总无功功率(W)" min-width="180" align="right">
+        <el-table-column prop="totalReactivePower" label="总无功功率(kW)" min-width="180" align="right">
           <template #default="{ row }">
             <span :style="{ fontWeight: 700, color: Number(row.totalReactivePower) < 0 ? '#F56C6C' : '#67C23A' }">
               {{ Number(row.totalReactivePower).toFixed(4) }}
@@ -186,7 +186,7 @@ const renderComparisonChart = () => {
 
     const series = [
       {
-        name: '累加总有功功率(W)',
+        name: '累加总有功功率(kW)',
         type: 'line',
         smooth: true,
         lineStyle: { width: 3, color: '#409EFF' },
@@ -195,7 +195,7 @@ const renderComparisonChart = () => {
         data: totalActive
       },
       {
-        name: '累加总无功功率(W)',
+        name: '累加总无功功率(kW)',
         type: 'line',
         smooth: true,
         lineStyle: { width: 2, type: 'dashed', color: '#67C23A' },
@@ -225,7 +225,7 @@ const renderComparisonChart = () => {
         legend: { top: 0 },
         grid: { left: '55px', right: '35px', top: '42px', bottom: '30px' },
         xAxis: { type: 'category', data: hours },
-        yAxis: { type: 'value', name: '功率 (W)' },
+        yAxis: { type: 'value', name: '功率 (kW)' },
         series
       },
       true

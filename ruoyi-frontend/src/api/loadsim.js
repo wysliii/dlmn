@@ -114,12 +114,23 @@ export const auditLogApi = {
 
 export const projectApi = {
   list: () => http.get('/loadsim/project/list'),
+  tree: () => http.get('/loadsim/project/tree'),
   get: (projectId) => http.get(`/loadsim/project/${projectId}`),
   getSharedContext: (projectId, config = {}) =>
     http.get('/loadsim/project/shared-context', { params: { projectId }, ...config }),
   create: (data) => http.post('/loadsim/project/create', data),
   update: (data) => http.put('/loadsim/project/update', data),
-  delete: (projectId) => http.delete(`/loadsim/project/${projectId}`)
+  move: (data) => http.put('/loadsim/project/move', data),
+  batchMove: (data) => http.put('/loadsim/project/batch-move', data),
+  delete: (projectId) => http.delete(`/loadsim/project/${projectId}`),
+  treeSummary: (params) => http.get('/loadsim/project/tree-summary', { params }),
+  executeTreeSummary: (data) => http.post('/loadsim/project/tree-summary/execute', data),
+  exportTreeSummary: async (data = {}, fallbackName = '项目树级汇总总表.xlsx') => {
+    const res = await http.post('/loadsim/project/tree-summary/export', data, {
+      responseType: 'blob'
+    })
+    triggerBlobDownload(res, fallbackName)
+  }
 }
 
 export const rawApi = {
@@ -231,8 +242,13 @@ export const pvStorageApi = {
     http.post('/pv-storage/import-series', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
     }),
-  importSeriesText: (textContent) =>
-    http.post('/pv-storage/import-series-text', { textContent }),
+  importSeriesText: (payloadOrText) => {
+    const body =
+      typeof payloadOrText === 'object' && payloadOrText !== null
+        ? payloadOrText
+        : { textContent: payloadOrText }
+    return http.post('/pv-storage/import-series-text', body)
+  },
   exportExcel: async (data) => {
     const res = await http.post('/pv-storage/export-excel', data, {
       responseType: 'blob'
@@ -260,4 +276,29 @@ export const scadaApi = {
   getSaved: (projectId, config = {}) =>
     http.get('/loadsim/scada/saved', { params: { projectId }, ...config }),
   save: (data, config = {}) => http.post('/loadsim/scada/save', data, config)
+}
+
+export const datasetApi = {
+  list: (params) => http.get('/loadsim/dataset/list', { params }),
+  getDetail: (datasetId) => http.get(`/loadsim/dataset/${datasetId}`),
+  getActive: (projectId, category) =>
+    http.get('/loadsim/dataset/active', { params: { projectId, category } }),
+  upload: (formData) =>
+    http.post('/loadsim/dataset/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }),
+  saveText: (data) => http.post('/loadsim/dataset/save-text', data),
+  setDefault: (datasetId, projectId) =>
+    http.put(`/loadsim/dataset/set-default/${datasetId}`, null, { params: { projectId } }),
+  syncToRawBatch: (datasetId, targetDate) =>
+    http.post(`/loadsim/dataset/sync-to-raw-batch/${datasetId}`, null, {
+      params: targetDate ? { targetDate } : {}
+    }),
+  delete: (datasetId) => http.delete(`/loadsim/dataset/${datasetId}`),
+  getSavedHeatPumpStrategy: (projectId) =>
+    http.get('/loadsim/dataset/heatpump-strategy/saved', { params: { projectId } }),
+  calculateHeatPumpStrategy: (data) =>
+    http.post('/loadsim/dataset/heatpump-strategy/calculate', data),
+  saveHeatPumpStrategy: (data) =>
+    http.post('/loadsim/dataset/heatpump-strategy/save', data)
 }

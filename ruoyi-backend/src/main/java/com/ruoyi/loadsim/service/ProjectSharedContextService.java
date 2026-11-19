@@ -3,6 +3,7 @@ package com.ruoyi.loadsim.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ruoyi.loadsim.domain.*;
 import com.ruoyi.loadsim.mapper.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -25,6 +26,9 @@ public class ProjectSharedContextService {
     private final LoadSimTaskMapper simTaskMapper;
     private final LoadSimulated8760Mapper simulated8760Mapper;
     private final LoadProjectModuleConfigService moduleConfigService;
+
+    @Autowired(required = false)
+    private CategorizedDatasetService categorizedDatasetService;
 
     public ProjectSharedContextService(
             LoadProjectService projectService,
@@ -156,6 +160,7 @@ public class ProjectSharedContextService {
         Map<String, Object> rooftopSummary = buildRooftopSummary(pid);
         Map<String, Object> pvStorageSummary = buildPvStorageSummary(pid);
         Map<String, Object> scadaSummary = buildScadaSummary(pid);
+        Map<String, Object> datasetSummary = buildCategorizedDatasetSummary(pid);
 
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("projectId", pid);
@@ -170,7 +175,24 @@ public class ProjectSharedContextService {
         context.put("rooftopPv", rooftopSummary);
         context.put("pvStorage", pvStorageSummary);
         context.put("scadaCanvas", scadaSummary);
+        context.put("categorizedDatasets", datasetSummary);
         return context;
+    }
+
+    private Map<String, Object> buildCategorizedDatasetSummary(Long pid) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (categorizedDatasetService == null) {
+            return out;
+        }
+        List<LoadCategorizedDataset> all = categorizedDatasetService.listDatasets(pid, null, false);
+        Map<String, List<LoadCategorizedDataset>> byCat = all.stream()
+                .collect(Collectors.groupingBy(LoadCategorizedDataset::getCategory, LinkedHashMap::new, Collectors.toList()));
+        out.put("totalCount", all.size());
+        out.put("electricBaseList", byCat.getOrDefault(LoadCategorizedDataset.CAT_ELECTRIC_BASE, Collections.emptyList()));
+        out.put("electricExtList", byCat.getOrDefault(LoadCategorizedDataset.CAT_ELECTRIC_EXT, Collections.emptyList()));
+        out.put("heatPumpList", byCat.getOrDefault(LoadCategorizedDataset.CAT_HEAT_PUMP, Collections.emptyList()));
+        out.put("pvBaselineList", byCat.getOrDefault(LoadCategorizedDataset.CAT_PV_BASELINE, Collections.emptyList()));
+        return out;
     }
 
     @SuppressWarnings("unchecked")
@@ -204,6 +226,9 @@ public class ProjectSharedContextService {
         out.put("consumptionLimitKw", res.get("consumptionLimitKw"));
         out.put("limitingFactor", res.get("limitingFactor"));
         out.put("limitingFactorLabel", res.get("limitingFactorLabel"));
+        out.put("multiBuilding", res.get("multiBuilding"));
+        out.put("buildingCount", res.get("buildingCount"));
+        out.put("buildingResults", res.get("buildingResults"));
         return out;
     }
 

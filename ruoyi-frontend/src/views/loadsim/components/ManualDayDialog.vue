@@ -111,10 +111,10 @@
           <el-icon><DataLine /></el-icon> 单日 24 小时负荷曲线实时预览 ({{ formData.date || '未选日期' }})
         </span>
         <div style="display: flex; gap: 14px; font-size: 13px; color: #606266">
-          <span>日总电量：<strong style="color: #409EFF">{{ calcStats.energy.toFixed(4) }} Wh</strong></span>
-          <span>最高峰值：<strong style="color: #F56C6C">{{ calcStats.peak.toFixed(4) }} W</strong></span>
-          <span>最低谷值：<strong style="color: #67C23A">{{ calcStats.valley.toFixed(4) }} W</strong></span>
-          <span>峰谷差：<strong>{{ calcStats.diff.toFixed(4) }} W</strong></span>
+          <span>日总电量：<strong style="color: #409EFF">{{ calcStats.energy.toFixed(4) }} kWh</strong></span>
+          <span>最高峰值：<strong style="color: #F56C6C">{{ calcStats.peak.toFixed(4) }} kW</strong></span>
+          <span>最低谷值：<strong style="color: #67C23A">{{ calcStats.valley.toFixed(4) }} kW</strong></span>
+          <span>峰谷差：<strong>{{ calcStats.diff.toFixed(4) }} kW</strong></span>
         </div>
       </div>
       <div ref="previewChartRef" style="width: 100%; height: 210px"></div>
@@ -141,12 +141,12 @@
           <el-tag type="success" size="small">完整 24 点</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="日总电量 (Wh)" width="125" align="right">
+      <el-table-column label="日总电量 (kWh)" width="125" align="right">
         <template #default="{ row }">
           <span style="font-weight: 600; color: #409EFF">{{ calcRowEnergy(row.hourlyValues) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="峰值功率 (W)" width="115" align="right">
+      <el-table-column label="峰值功率 (kW)" width="115" align="right">
         <template #default="{ row }">
           <span style="font-weight: 600; color: #F56C6C">{{ calcRowPeak(row.hourlyValues) }}</span>
         </template>
@@ -413,7 +413,7 @@ const updateChartData = () => {
       trigger: 'axis',
       formatter: (params) => {
         const p = params[0]
-        return `${formData.date || '指定日期'} ${p.name}<br/>有功负荷: <strong>${Number(p.value).toFixed(4)} W</strong>`
+        return `${formData.date || '指定日期'} ${p.name}<br/>有功负荷: <strong>${Number(p.value).toFixed(4)} kW</strong>`
       }
     },
     grid: { top: 25, right: 25, bottom: 25, left: 55 },
@@ -424,7 +424,7 @@ const updateChartData = () => {
     },
     yAxis: {
       type: 'value',
-      name: '负荷(W)',
+      name: '负荷(kW)',
       nameTextStyle: { fontSize: 11 },
       axisLabel: { fontSize: 11 }
     },

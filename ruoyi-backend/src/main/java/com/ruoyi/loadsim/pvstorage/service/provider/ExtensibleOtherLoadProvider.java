@@ -1,11 +1,14 @@
 package com.ruoyi.loadsim.pvstorage.service.provider;
 
+import com.ruoyi.loadsim.domain.LoadCategorizedDataset;
 import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationRequest;
+import com.ruoyi.loadsim.service.CategorizedDatasetService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * F列（其他扩展负荷，如充电桩、空调冷站、二期设备等）组合提供者：
@@ -17,6 +20,9 @@ import java.util.List;
 public class ExtensibleOtherLoadProvider implements HourlySeriesProvider {
 
     private final List<ExtensionLoadProvider> extensionProviders;
+
+    @Autowired(required = false)
+    private CategorizedDatasetService datasetService;
 
     @Autowired
     public ExtensibleOtherLoadProvider(
@@ -61,15 +67,35 @@ public class ExtensibleOtherLoadProvider implements HourlySeriesProvider {
                 continue;
             }
             double scale = ext.getScaleFactor() != null ? ext.getScaleFactor() : 1.0;
-            if ("FILE_UPLOAD".equalsIgnoreCase(mode) && ext.getCustomSeries() != null) {
-                double[] part = SimulationRequestContext.alignSeries(ext.getCustomSeries(), len, scale);
-                addInPlace(totalOther, part);
-            } else if ("EXISTING_SERVICE".equalsIgnoreCase(mode) && ext.getProviderCode() != null) {
-                for (ExtensionLoadProvider spi : extensionProviders) {
-                    if (ext.getProviderCode().equalsIgnoreCase(spi.getProviderCode())) {
-                        double[] part = spi.resolveHourlySeries(context);
-                        addInPlace(totalOther, part, scale);
-                        break;
+            if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
+                if (ext.getCustomSeries() != null && !ext.getCustomSeries().isEmpty()) {
+                    double[] part = SimulationRequestContext.alignSeries(ext.getCustomSeries(), len, scale);
+                    addInPlace(totalOther, part);
+                } else if (datasetService != null && ext.getDatasetId() != null) {
+                    LoadCategorizedDataset ds = datasetService.getDatasetDetail(ext.getDatasetId());
+                    if (ds != null && Objects.equals(ds.getProjectId(), context.getProjectId())) {
+                        List<Double> kwSeries = datasetService.extractNormalizedKwSeries(ds);
+                        double[] part = SimulationRequestContext.alignSeries(kwSeries, len, scale);
+                        addInPlace(totalOther, part);
+                    }
+                }
+            } else if ("EXISTING_SERVICE".equalsIgnoreCase(mode)) {
+                if (datasetService != null && ext.getDatasetId() != null) {
+                    LoadCategorizedDataset ds = datasetService.getDatasetDetail(ext.getDatasetId());
+                    if (ds != null && Objects.equals(ds.getProjectId(), context.getProjectId())) {
+                        List<Double> kwSeries = datasetService.extractNormalizedKwSeries(ds);
+                        double[] part = SimulationRequestContext.alignSeries(kwSeries, len, scale);
+                        addInPlace(totalOther, part);
+                        continue;
+                    }
+                }
+                if (ext.getProviderCode() != null) {
+                    for (ExtensionLoadProvider spi : extensionProviders) {
+                        if (ext.getProviderCode().equalsIgnoreCase(spi.getProviderCode())) {
+                            double[] part = spi.resolveHourlySeries(context);
+                            addInPlace(totalOther, part, scale);
+                            break;
+                        }
                     }
                 }
             }

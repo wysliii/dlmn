@@ -17,13 +17,25 @@ const routes = [
     path: '/loadsim/project-manage',
     name: 'ProjectManage',
     component: () => import('@/views/loadsim/ProjectManageView.vue'),
-    meta: { title: '负荷项目管理', icon: 'FolderOpened', perm: 'loadsim:project:list' }
+    meta: { title: '项目树形管理', icon: 'FolderOpened', perm: 'loadsim:project:list' }
+  },
+  {
+    path: '/loadsim/tree-summary',
+    name: 'ProjectTreeSummary',
+    component: () => import('@/views/loadsim/ProjectTreeSummaryView.vue'),
+    meta: { title: '项目树级统计与总表', icon: 'DataAnalysis', perm: 'loadsim:project:summary' }
+  },
+  {
+    path: '/loadsim/calendar-config',
+    name: 'CalendarConfig',
+    component: () => import('@/views/loadsim/CalendarConfigView.vue'),
+    meta: { title: '工作日历与节假日', icon: 'Calendar', perm: 'loadsim:calendar:list' }
   },
   {
     path: '/loadsim/raw-import',
     name: 'RawImport',
     component: () => import('@/views/loadsim/RawImportView.vue'),
-    meta: { title: '原始负荷导入管理', icon: 'Upload', perm: 'loadsim:raw:list' }
+    meta: { title: '电力负荷数据管理', icon: 'Upload', perm: 'loadsim:raw:list' }
   },
   {
     path: '/loadsim/aggregation',
@@ -44,10 +56,22 @@ const routes = [
     meta: { title: '8760小时时序模拟', icon: 'TrendCharts', perm: 'loadsim:sim:list' }
   },
   {
-    path: '/loadsim/calendar-config',
-    name: 'CalendarConfig',
-    component: () => import('@/views/loadsim/CalendarConfigView.vue'),
-    meta: { title: '工作日历与节假日', icon: 'Calendar', perm: 'loadsim:calendar:list' }
+    path: '/heatpump/data-manage',
+    name: 'HeatPumpDataManage',
+    component: () => import('@/views/loadsim/HeatPumpDataManageView.vue'),
+    meta: { title: '热泵负荷数据管理', icon: 'Upload', perm: ['loadsim:heatpump:view', 'loadsim:pvstorage:view'] }
+  },
+  {
+    path: '/heatpump/strategy-calc',
+    name: 'HeatPumpStrategy',
+    component: () => import('@/views/loadsim/HeatPumpStrategyView.vue'),
+    meta: { title: '热泵策略与电费测算', icon: 'SetUp', perm: ['loadsim:heatpump:view', 'loadsim:pvstorage:view'] }
+  },
+  {
+    path: '/pv/baseline-data',
+    name: 'PvBaselineDataManage',
+    component: () => import('@/views/loadsim/PvBaselineDataManageView.vue'),
+    meta: { title: '光伏出力数据管理', icon: 'Upload', perm: ['loadsim:pvdata:view', 'loadsim:pvstorage:view'] }
   },
   {
     path: '/loadsim/rooftop-pv',
@@ -59,7 +83,7 @@ const routes = [
     path: '/loadsim/pv-storage',
     name: 'PvStorageCalculation',
     component: () => import('@/views/loadsim/PvStorageCalculation.vue'),
-    meta: { title: '光伏情况测算', icon: 'Sunny', perm: 'loadsim:pvstorage:view' }
+    meta: { title: '光储荷情况测算', icon: 'Sunny', perm: 'loadsim:pvstorage:view' }
   },
   {
     path: '/scada-canvas',

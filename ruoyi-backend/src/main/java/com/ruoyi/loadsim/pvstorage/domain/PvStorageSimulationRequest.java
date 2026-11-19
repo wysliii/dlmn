@@ -49,6 +49,13 @@ public class PvStorageSimulationRequest implements Serializable {
     // ==================== 收益计费模式 ====================
     /** X列公式开关：false=8760模式 ((P+Q)-S)*C；true=计算表模式 ((P+Q)-(S+M))*C */
     private Boolean essRevenueIncludePvCharge = false;
+    /**
+     * 光伏/储能分账计费口径：
+     * MARGINAL（默认推荐：光伏记直供 K*C，储能记 ((P+Q)-S)*C，两者相加严格等于实省电费 (G-V)*C）
+     * EXCEL_TRANSFER（计算表内部转结：光伏记 (K+M)*C，储能记 ((P+Q)-(S+M))*C，两者相加等于实省电费）
+     * EXCEL_8760_GROSS（原8760表对照：光伏记 (K+M)*C，储能记 ((P+Q)-S)*C，合计数含 M*C 重复项）
+     */
+    private String accountingMode;
 
     // ==================== 样本日模式与可配置规则 ====================
     /** 样本日模式时间戳列表（如 ["2026-01-01 00:00:00", ...]），为空则按全年 8760 小时运行 */
@@ -71,6 +78,8 @@ public class PvStorageSimulationRequest implements Serializable {
         private String sourceMode;
         /** 若关联现有模拟任务，可指定 taskId（为空则取项目最新任务） */
         private Long simTaskId;
+        /** 若关联分类保存的时序数据集 (load_categorized_dataset)，可指定 datasetId */
+        private Long datasetId;
         /** 单位缩放系数（如现有表计为 W 而测算为 kW 时可设 0.001，默认 1.0） */
         private Double scaleFactor = 1.0;
         /** FILE_UPLOAD 模式下上传或粘贴的逐时数值序列 */
@@ -83,6 +92,8 @@ public class PvStorageSimulationRequest implements Serializable {
         public void setSourceMode(String sourceMode) { this.sourceMode = sourceMode; }
         public Long getSimTaskId() { return simTaskId; }
         public void setSimTaskId(Long simTaskId) { this.simTaskId = simTaskId; }
+        public Long getDatasetId() { return datasetId; }
+        public void setDatasetId(Long datasetId) { this.datasetId = datasetId; }
         public Double getScaleFactor() { return scaleFactor; }
         public void setScaleFactor(Double scaleFactor) { this.scaleFactor = scaleFactor; }
         public List<Double> getCustomSeries() { return customSeries; }
@@ -137,6 +148,24 @@ public class PvStorageSimulationRequest implements Serializable {
     public void setPvBaselineSource(SourceConfig pvBaselineSource) { this.pvBaselineSource = pvBaselineSource; }
     public Boolean getEssRevenueIncludePvCharge() { return essRevenueIncludePvCharge; }
     public void setEssRevenueIncludePvCharge(Boolean essRevenueIncludePvCharge) { this.essRevenueIncludePvCharge = essRevenueIncludePvCharge; }
+    public String getAccountingMode() { return accountingMode; }
+    public void setAccountingMode(String accountingMode) { this.accountingMode = accountingMode; }
+
+    /**
+     * 解析实际生效的分账口径（默认 MARGINAL；未显式传 accountingMode 时按 essRevenueIncludePvCharge 向后兼容映射）
+     */
+    public String resolveEffectiveAccountingMode() {
+        if (accountingMode != null && !accountingMode.trim().isEmpty()) {
+            String m = accountingMode.trim().toUpperCase();
+            if ("MARGINAL".equals(m) || "EXCEL_TRANSFER".equals(m) || "EXCEL_8760_GROSS".equals(m)) {
+                return m;
+            }
+        }
+        if (Boolean.TRUE.equals(essRevenueIncludePvCharge)) {
+            return "EXCEL_TRANSFER";
+        }
+        return "MARGINAL";
+    }
     public List<String> getTimestamps() { return timestamps; }
     public void setTimestamps(List<String> timestamps) { this.timestamps = timestamps; }
     public TouTariffConfig getTariffConfig() { return tariffConfig; }

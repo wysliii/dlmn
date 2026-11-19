@@ -75,7 +75,7 @@
                 </div>
                 <template #tip>
                   <div class="el-upload__tip">
-                    标准5列表头：<code>数据日期,采样方式,时间,总有功功率(W),总无功功率(W)</code>，上传后自动将当前项目同一时刻负荷相加。
+                    标准5列表头：<code>数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)</code>，上传后自动将当前项目同一时刻负荷相加。
                   </div>
                 </template>
               </el-upload>
@@ -158,7 +158,7 @@
         <el-card class="box-card" shadow="never">
           <template #header>
             <div class="card-header">
-              <span>原始采样明细 (数据日期, 采样方式, 时间, 总有功功率(W), 总无功功率(W))</span>
+              <span>原始采样明细 (数据日期, 采样方式, 时间, 总有功功率(kW), 总无功功率(kW))</span>
               <el-tag type="primary" size="small">共 {{ rawRows.length }} 条</el-tag>
             </div>
           </template>
@@ -166,12 +166,12 @@
             <el-table-column prop="dataDate" label="数据日期" width="110" align="center" />
             <el-table-column prop="sampleMode" label="采样方式" width="100" align="center" />
             <el-table-column prop="timePoint" label="时间" width="80" align="center" />
-            <el-table-column prop="activePower" label="总有功功率(W)" min-width="130" align="right">
+            <el-table-column prop="activePower" label="总有功功率(kW)" min-width="130" align="right">
               <template #default="{ row }">
                 <span style="font-weight: 600; color: #409EFF">{{ Number(row.activePower).toFixed(4) }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="reactivePower" label="总无功功率(W)" min-width="130" align="right">
+            <el-table-column prop="reactivePower" label="总无功功率(kW)" min-width="130" align="right">
               <template #default="{ row }">
                 <span :style="{ color: Number(row.reactivePower) < 0 ? '#F56C6C' : '#67C23A', fontWeight: 600 }">
                   {{ Number(row.reactivePower).toFixed(4) }}
@@ -204,7 +204,7 @@
             v-model="pasteForm.csvText"
             type="textarea"
             :rows="12"
-            placeholder="数据日期,采样方式,时间,总有功功率(W),总无功功率(W)&#10;2026-07-21,表计采样,00:00,0.3507,0.0504..."
+            placeholder="数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)&#10;2026-07-21,表计采样,00:00,0.3507,0.0504..."
           />
         </el-form-item>
       </el-form>
@@ -213,6 +213,90 @@
         <el-button type="primary" :loading="uploading" @click="submitPasteCsv">确认导入并累加</el-button>
       </template>
     </el-dialog>
+
+    <!-- 分类保存的电力负荷序列库（含光储测算中心手动上传的 D列日常负荷 / F列扩展负荷） -->
+    <el-card class="box-card" shadow="never" style="margin-top: 16px">
+      <template #header>
+        <div class="card-header">
+          <span>
+            ⚡ 分类归档的电力负荷时序库（含光储测算中心手动上传的 D列日常电力负荷 / F列其他扩展负荷）
+            <el-tag type="primary" size="small" style="margin-left: 8px">共 {{ electricDatasets.length }} 条</el-tag>
+          </span>
+          <div>
+            <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
+              前往光储荷情况测算
+            </el-button>
+            <el-button size="small" @click="fetchElectricDatasets">刷新序列库</el-button>
+          </div>
+        </div>
+      </template>
+
+      <el-table :data="electricDatasets" border stripe size="small" max-height="320">
+        <el-table-column prop="datasetId" label="ID" width="60" align="center" />
+        <el-table-column label="负荷分类" width="175" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.category === 'ELECTRIC_BASE' ? 'primary' : 'warning'" size="small">
+              {{ row.category === 'ELECTRIC_BASE' ? '电力基础负荷(D列)' : '其他扩展电力负荷(F列)' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="数据集名称" min-width="180">
+          <template #default="{ row }">
+            <el-tag v-if="row.isDefault === 1" type="success" effect="dark" size="small" style="margin-right: 6px">
+              默认
+            </el-tag>
+            <b>{{ row.datasetName }}</b>
+          </template>
+        </el-table-column>
+        <el-table-column prop="fileName" label="来源文件名" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="pointCount" label="时序点数" width="90" align="center">
+          <template #default="{ row }">{{ row.pointCount }} 点</template>
+        </el-table-column>
+        <el-table-column label="峰值负荷(kW)" width="115" align="right">
+          <template #default="{ row }">{{ Number(row.maxValueKw || 0).toFixed(2) }}</template>
+        </el-table-column>
+        <el-table-column label="平均负荷(kW)" width="115" align="right">
+          <template #default="{ row }">{{ Number(row.avgValueKw || 0).toFixed(2) }}</template>
+        </el-table-column>
+        <el-table-column label="累计电量(kWh)" width="130" align="right">
+          <template #default="{ row }">{{ Number(row.totalEnergyKwh || 0).toFixed(1) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="265" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button size="small" link type="primary" @click="previewElectricDataset(row)">
+              曲线预览
+            </el-button>
+            <el-button
+              v-if="authStore.hasPermi('loadsim:raw:import') && row.isDefault !== 1"
+              size="small"
+              link
+              type="success"
+              @click="setDefaultElectricDataset(row)"
+            >
+              设为默认
+            </el-button>
+            <el-button
+              v-if="authStore.hasPermi('loadsim:raw:import') && row.category === 'ELECTRIC_BASE'"
+              size="small"
+              link
+              type="warning"
+              @click="syncElectricDatasetToBatch(row)"
+            >
+              同步至表计批次
+            </el-button>
+            <el-button
+              v-if="authStore.hasPermi('loadsim:raw:remove')"
+              size="small"
+              link
+              type="danger"
+              @click="deleteElectricDataset(row)"
+            >
+              删除
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
 
     <!-- 手工录入单日 24 点负荷数据弹窗 -->
     <ManualDayDialog ref="manualDayDialogRef" @saved="handleManualDaySaved" />
@@ -223,7 +307,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { rawApi } from '@/api/loadsim'
+import { rawApi, datasetApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import ManualDayDialog from './components/ManualDayDialog.vue'
@@ -231,6 +315,7 @@ import ManualDayDialog from './components/ManualDayDialog.vue'
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
 const batches = ref([])
+const electricDatasets = ref([])
 const selectedBatch = ref(null)
 const rawRows = ref([])
 const fileList = ref([])
@@ -300,7 +385,7 @@ const renderChart = (rows) => {
 
     chartInstance.setOption({
       tooltip: { trigger: 'axis' },
-      legend: { data: ['总有功功率(W)', '总无功功率(W)'] },
+      legend: { data: ['总有功功率(kW)', '总无功功率(kW)'] },
       grid: { left: '55px', right: '55px', top: '40px', bottom: '35px' },
       xAxis: {
         type: 'category',
@@ -308,12 +393,12 @@ const renderChart = (rows) => {
         boundaryGap: false
       },
       yAxis: [
-        { type: 'value', name: '有功功率(W)', splitLine: { lineStyle: { type: 'dashed' } } },
-        { type: 'value', name: '无功功率(W)', splitLine: { show: false } }
+        { type: 'value', name: '有功功率(kW)', splitLine: { lineStyle: { type: 'dashed' } } },
+        { type: 'value', name: '无功功率(kW)', splitLine: { show: false } }
       ],
       series: [
         {
-          name: '总有功功率(W)',
+          name: '总有功功率(kW)',
           type: 'line',
           smooth: true,
           data: pData,
@@ -321,7 +406,7 @@ const renderChart = (rows) => {
           areaStyle: { color: 'rgba(64,158,255,0.15)' }
         },
         {
-          name: '总无功功率(W)',
+          name: '总无功功率(kW)',
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
@@ -364,7 +449,7 @@ const openPasteDialog = () => {
   if (!pasteForm.value.fileName || /^\d{4}-07-21_/.test(pasteForm.value.fileName)) {
     pasteForm.value.fileName = `${y}-07-21_2号主变表计采样.csv`
   }
-  pasteForm.value.csvText = `数据日期,采样方式,时间,总有功功率(W),总无功功率(W)
+  pasteForm.value.csvText = `数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)
 ${y}-07-21,表计采样,00:00,0.2105,0.0312
 ${y}-07-21,表计采样,01:00,0.1984,0.0298
 ${y}-07-21,表计采样,02:00,0.1850,0.0285
@@ -418,7 +503,7 @@ const loadDemoSecondMeter = async () => {
       fileName: '2026-07-21_2号配变表计采样.csv',
       meterName: '2号配变表计',
       remark: '演示与1号表计在同一时刻(2026-07-21 00:00~23:00)相加',
-      csvText: `数据日期,采样方式,时间,总有功功率(W),总无功功率(W)
+      csvText: `数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)
 2026-07-21,表计采样,00:00,0.2105,0.0312
 2026-07-21,表计采样,01:00,0.1984,0.0298
 2026-07-21,表计采样,02:00,0.1850,0.0285
@@ -449,7 +534,7 @@ const loadDemoSecondMeter = async () => {
       fileName: '2026-07-25_周末非工作日采样.csv',
       meterName: '台区总表',
       remark: '7月非工作日典型负荷样本',
-      csvText: `数据日期,采样方式,时间,总有功功率(W),总无功功率(W)
+      csvText: `数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)
 2026-07-25,表计采样,00:00,0.4620,0.0680
 2026-07-25,表计采样,01:00,0.4350,0.0640
 2026-07-25,表计采样,02:00,0.3980,0.0610
@@ -498,15 +583,76 @@ const handleDeleteBatch = (row) => {
     .catch(() => {})
 }
 
+const fetchElectricDatasets = async () => {
+  const pid = projectStore.currentProjectId || 1
+  const res = await datasetApi.list({
+    projectId: pid,
+    category: 'ELECTRIC_ALL',
+    includeSeries: false
+  })
+  electricDatasets.value = Array.isArray(res.data) ? res.data : []
+}
+
+const previewElectricDataset = async (row) => {
+  if (!row?.datasetId) return
+  const res = await datasetApi.getDetail(row.datasetId)
+  const ds = res.data || row
+  const series = Array.isArray(ds.series) ? ds.series : []
+  const previewRows = Array.from({ length: Math.min(24, series.length) }, (_, idx) => {
+    const val = Number(series[idx] || 0)
+    return {
+      dataDate: '典型日',
+      sampleMode: ds.category === 'ELECTRIC_BASE' ? '电力基础(D列)' : '扩展负荷(F列)',
+      timePoint: `${String(idx).padStart(2, '0')}:00`,
+      activePower: val.toFixed(4),
+      reactivePower: (val * 0.15).toFixed(4),
+      sourceFile: ds.fileName || ds.datasetName
+    }
+  })
+  selectedBatch.value = {
+    fileName: ds.datasetName,
+    dateRange: `${ds.pointCount}点 (${ds.unit})`
+  }
+  rawRows.value = previewRows
+  renderChart(previewRows)
+  ElMessage.info(`已在上方图表中预览【${ds.datasetName}】的前 24 小时有功/无功曲线`)
+}
+
+const setDefaultElectricDataset = async (row) => {
+  const pid = projectStore.currentProjectId || 1
+  await datasetApi.setDefault(row.datasetId, pid)
+  ElMessage.success(`已将【${row.datasetName}】设为该项目默认数据集`)
+  await fetchElectricDatasets()
+  projectStore.fetchSharedContext()
+}
+
+const syncElectricDatasetToBatch = async (row) => {
+  await datasetApi.syncToRawBatch(row.datasetId)
+  ElMessage.success(`已将【${row.datasetName}】同步生成为原始电力表计采样批次并完成同一时刻累加！`)
+  await Promise.all([fetchBatches(), fetchElectricDatasets(), projectStore.fetchProjects()])
+}
+
+const deleteElectricDataset = async (row) => {
+  await ElMessageBox.confirm(`确认删除分类电力负荷数据集【${row.datasetName}】吗？`, '删除确认', {
+    type: 'warning'
+  })
+  await datasetApi.delete(row.datasetId)
+  ElMessage.success('已删除该分类电力负荷数据集')
+  await fetchElectricDatasets()
+  projectStore.fetchSharedContext()
+}
+
 watch(
   () => projectStore.currentProjectId,
   () => {
     fetchBatches()
+    fetchElectricDatasets()
   }
 )
 
 onMounted(() => {
   fetchBatches()
+  fetchElectricDatasets()
   window.addEventListener('resize', handleResize)
 })
 

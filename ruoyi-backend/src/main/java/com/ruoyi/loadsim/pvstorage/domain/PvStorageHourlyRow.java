@@ -36,7 +36,10 @@ public class PvStorageHourlyRow implements Serializable {
     private double evChargerAvailablePower;   // Y: 最后可供充电桩负荷 (kW)
     private int peakFlag;                     // Z: 时段标志 (2/1/0/-1/-2)
     private double pvRawBaseline;             // AE: 187kWp 原始基准出力 (kW)
-    private double pvHourlyRevenue;           // 光伏单小时有效消纳收益 (元) = (I - N) * C
+    private double pvHourlyRevenue;           // 光伏单小时分账收益 (元)
+    private double baselineGridCostYuan;      // 无光储基准电网电费 (元) = G * C
+    private double actualGridCostYuan;        // 有光储实付电网电费 (元) = V * C
+    private double actualBillSavedYuan;       // 实省电费总账 (元) = (G - V) * C
 
     public int getHourOfYear() { return hourOfYear; }
     public void setHourOfYear(int hourOfYear) { this.hourOfYear = hourOfYear; }
@@ -96,4 +99,10 @@ public class PvStorageHourlyRow implements Serializable {
     public void setPvRawBaseline(double pvRawBaseline) { this.pvRawBaseline = pvRawBaseline; }
     public double getPvHourlyRevenue() { return pvHourlyRevenue; }
     public void setPvHourlyRevenue(double pvHourlyRevenue) { this.pvHourlyRevenue = pvHourlyRevenue; }
+    public double getBaselineGridCostYuan() { return baselineGridCostYuan; }
+    public void setBaselineGridCostYuan(double baselineGridCostYuan) { this.baselineGridCostYuan = baselineGridCostYuan; }
+    public double getActualGridCostYuan() { return actualGridCostYuan; }
+    public void setActualGridCostYuan(double actualGridCostYuan) { this.actualGridCostYuan = actualGridCostYuan; }
+    public double getActualBillSavedYuan() { return actualBillSavedYuan; }
+    public void setActualBillSavedYuan(double actualBillSavedYuan) { this.actualBillSavedYuan = actualBillSavedYuan; }
 }

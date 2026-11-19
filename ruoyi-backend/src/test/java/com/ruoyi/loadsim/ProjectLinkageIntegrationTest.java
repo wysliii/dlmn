@@ -7,6 +7,7 @@ import com.ruoyi.loadsim.mapper.LoadImportBatchMapper;
 import com.ruoyi.loadsim.mapper.LoadProjectModuleConfigMapper;
 import com.ruoyi.loadsim.mapper.LoadQualityIssueMapper;
 import com.ruoyi.loadsim.pvstorage.service.provider.BaseLoadProvider;
+import com.ruoyi.loadsim.pvstorage.service.provider.SimulationRequestContext;
 import com.ruoyi.loadsim.rooftoppv.domain.BuildingConsumptionType;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalRequest;
 import com.ruoyi.loadsim.rooftoppv.service.LoadConsumptionCalculator;
@@ -314,6 +315,93 @@ public class ProjectLinkageIntegrationTest {
         long issueCountAfter = qualityIssueMapper.selectCount(
                 new LambdaQueryWrapper<LoadQualityIssue>().eq(LoadQualityIssue::getProjectId, pid));
         Assertions.assertEquals(0L, issueCountAfter);
+    }
+
+    @Test
+    public void testCategorizedDatasetPersistenceCyclicTilingAndStaleResultClearing() throws Exception {
+        LoadProject proj = new LoadProject();
+        proj.setProjectCode("PROJ-CAT-DS-" + System.currentTimeMillis());
+        proj.setProjectName("分类数据归档与漏洞修复验证项目");
+        proj.setDefaultYear(2026);
+        Long pid = projectService.createProject(proj).getProjectId();
+
+        String token = buildJwtToken("admin", "admin",
+                new HashSet<>(Arrays.asList(
+                        "loadsim:raw:list", "loadsim:raw:import", "loadsim:raw:remove",
+                        "loadsim:pvstorage:view", "loadsim:pvstorage:exec",
+                        "loadsim:heatpump:view", "loadsim:heatpump:edit",
+                        "loadsim:pvdata:view", "loadsim:pvdata:edit")));
+
+        // 1. 模拟在光储测算中心手动粘贴上传 24 点电力负荷、热泵负荷、光伏基准出力
+        StringBuilder text24 = new StringBuilder();
+        for (int h = 0; h < 24; h++) {
+            text24.append(100 + h).append("\n");
+        }
+
+        for (String cat : Arrays.asList("BASE_LOAD", "HEAT_PUMP_LOAD", "PV_BASELINE")) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("projectId", pid);
+            body.put("category", cat);
+            body.put("datasetName", "测试_" + cat);
+            body.put("textContent", text24.toString());
+            body.put("autoSave", true);
+            mockMvc.perform(post("/api/pv-storage/import-series-text")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.count").value(24))
+                    .andExpect(jsonPath("$.data.dataset.pointCount").value(24));
+        }
+
+        // 2. 验证已分别保存至 ELECTRIC_BASE、HEAT_PUMP_LOAD、PV_BASELINE 三个分类下
+        mockMvc.perform(get("/api/loadsim/dataset/list")
+                        .header("Authorization", "Bearer " + token)
+                        .param("projectId", String.valueOf(pid))
+                        .param("category", "ELECTRIC_ALL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].category").value("ELECTRIC_BASE"));
+
+        mockMvc.perform(get("/api/loadsim/dataset/list")
+                        .header("Authorization", "Bearer " + token)
+                        .param("projectId", String.valueOf(pid))
+                        .param("category", "HEAT_PUMP_LOAD"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].category").value("HEAT_PUMP_LOAD"));
+
+        mockMvc.perform(get("/api/loadsim/dataset/list")
+                        .header("Authorization", "Bearer " + token)
+                        .param("projectId", String.valueOf(pid))
+                        .param("category", "PV_BASELINE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].category").value("PV_BASELINE"));
+
+        // 3. 验证 24 小时样本曲线对齐至 8760 小时采用整日循环平铺而非补 0
+        List<Double> sample24 = new ArrayList<>();
+        for (int h = 0; h < 24; h++) {
+            sample24.add(50.0);
+        }
+        double[] aligned8760 = SimulationRequestContext.alignSeries(sample24, 8760, 1.0);
+        Assertions.assertEquals(8760, aligned8760.length);
+        Assertions.assertEquals(50.0, aligned8760[25], 1e-6);
+        Assertions.assertEquals(50.0, aligned8760[8759], 1e-6);
+
+        // 4. 验证保存参数且 result=null 时能彻底清空旧的过期 resultJson
+        moduleConfigService.savePayload(pid, "PV_STORAGE",
+                Collections.singletonMap("ver", 1),
+                Collections.singletonMap("oldKpi", 999),
+                "tester");
+        Assertions.assertNotNull(moduleConfigService.getSavedPayload(pid, "PV_STORAGE").get("result"));
+
+        moduleConfigService.savePayload(pid, "PV_STORAGE",
+                Collections.singletonMap("ver", 2),
+                null,
+                "tester");
+        Assertions.assertNull(moduleConfigService.getSavedPayload(pid, "PV_STORAGE").get("result"));
     }
 
     private String buildJwtToken(String username, String roleKey, Set<String> perms) {

@@ -4,13 +4,33 @@ import { projectApi } from '@/api/loadsim'
 
 export const useProjectStore = defineStore('project', () => {
   const projects = ref([])
+  const projectTree = ref([])
   const currentProjectId = ref(Number(localStorage.getItem('ry_loadsim_project_id')) || null)
   const initialized = ref(false)
   const sharedContext = ref(null)
   const loadingContext = ref(false)
 
+  const leafProjects = computed(() => {
+    return projects.value.filter((p) => p.nodeType !== 'GROUP')
+  })
+
+  const rootGroupNode = computed(() => {
+    return (
+      projectTree.value.find((n) => n.nodeType === 'GROUP') ||
+      projects.value.find((p) => p.nodeType === 'GROUP') ||
+      projectTree.value[0] ||
+      projects.value[0] ||
+      null
+    )
+  })
+
   const currentProject = computed(() => {
-    return projects.value.find((p) => p.projectId === currentProjectId.value) || projects.value[0] || null
+    return (
+      projects.value.find((p) => p.projectId === currentProjectId.value) ||
+      leafProjects.value[0] ||
+      projects.value[0] ||
+      null
+    )
   })
 
   const defaultProjectYear = computed(() => {
@@ -53,12 +73,18 @@ export const useProjectStore = defineStore('project', () => {
 
   const fetchProjects = async () => {
     try {
-      const res = await projectApi.list()
-      projects.value = res.data || []
+      const [listRes, treeRes] = await Promise.all([
+        projectApi.list(),
+        projectApi.tree().catch(() => ({ data: [] }))
+      ])
+      projects.value = listRes.data || []
+      projectTree.value = treeRes.data || []
       if (projects.value.length > 0) {
-        const exists = projects.value.some((p) => p.projectId === currentProjectId.value)
-        if (!exists) {
-          currentProjectId.value = projects.value[0].projectId
+        const current = projects.value.find((p) => p.projectId === currentProjectId.value)
+        const selectable = leafProjects.value
+        if (!current || (current.nodeType === 'GROUP' && selectable.length > 0)) {
+          const fallback = selectable[0] || projects.value[0]
+          currentProjectId.value = fallback.projectId
           localStorage.setItem('ry_loadsim_project_id', String(currentProjectId.value))
         }
         await fetchSharedContext(currentProjectId.value)
@@ -75,6 +101,7 @@ export const useProjectStore = defineStore('project', () => {
 
   const markInitializedWithoutProjects = () => {
     projects.value = []
+    projectTree.value = []
     currentProjectId.value = null
     sharedContext.value = null
     initialized.value = true
@@ -82,6 +109,7 @@ export const useProjectStore = defineStore('project', () => {
 
   const resetStore = () => {
     projects.value = []
+    projectTree.value = []
     currentProjectId.value = null
     sharedContext.value = null
     initialized.value = false
@@ -91,6 +119,9 @@ export const useProjectStore = defineStore('project', () => {
 
   return {
     projects,
+    projectTree,
+    leafProjects,
+    rootGroupNode,
     currentProjectId,
     currentProject,
     defaultProjectYear,

@@ -149,12 +149,24 @@ public class LoadConsumptionCalculator {
         PvStorageSimulationRequest.SourceConfig baseCfg = new PvStorageSimulationRequest.SourceConfig(sourceMode);
         baseCfg.setSimTaskId(req.getSimTaskId());
         baseCfg.setScaleFactor(scale);
-        simReq.setBaseLoadSource(baseCfg);
 
         Map<String, Object> pvStorageCfg = (moduleConfigService != null)
                 ? moduleConfigService.getSavedConfigMap(projectId, "PV_STORAGE")
                 : Collections.emptyMap();
         Map<String, Object> pvForm = extractMap(pvStorageCfg, "form");
+        if ("EXISTING_SERVICE".equalsIgnoreCase(sourceMode) && baseLoadProvider != null) {
+            boolean hasTaskOrDataset = baseLoadProvider.resolveTask(projectId, simYear, req.getSimTaskId()) != null
+                    || baseLoadProvider.isReady(projectId);
+            if (!hasTaskOrDataset) {
+                PvStorageSimulationRequest.SourceConfig savedBase = resolveSavedSourceConfig(pvForm, pvStorageCfg, "baseLoadSource");
+                if (savedBase != null && "FILE_UPLOAD".equalsIgnoreCase(savedBase.getSourceMode())
+                        && savedBase.getCustomSeries() != null && !savedBase.getCustomSeries().isEmpty()) {
+                    baseCfg = savedBase;
+                    baseCfg.setScaleFactor(scale * (savedBase.getScaleFactor() != null ? savedBase.getScaleFactor() : 1.0));
+                }
+            }
+        }
+        simReq.setBaseLoadSource(baseCfg);
         HeatPumpStrategyConfig hpStrategy = resolveSavedHeatPumpConfig(pvStorageCfg, pvForm);
 
         boolean includeHp = Boolean.TRUE.equals(req.getIncludeHeatPumpLoad());
@@ -217,11 +229,14 @@ public class LoadConsumptionCalculator {
         if ("EXISTING_SERVICE".equalsIgnoreCase(sourceMode)) {
             if (baseLoadProvider != null) {
                 LoadSimTask resolvedTask = baseLoadProvider.resolveTask(projectId, simYear, requestedTaskId);
-                if (resolvedTask == null) {
-                    return "BUILTIN_FALLBACK";
+                if (resolvedTask != null) {
+                    return "EXISTING_SERVICE#task" + resolvedTask.getTaskId()
+                            + (resolvedTask.getSimYear() != null ? "(" + resolvedTask.getSimYear() + ")" : "");
                 }
-                return "EXISTING_SERVICE#task" + resolvedTask.getTaskId()
-                        + (resolvedTask.getSimYear() != null ? "(" + resolvedTask.getSimYear() + ")" : "");
+                if (baseLoadProvider.isReady(projectId)) {
+                    return "CATEGORIZED_ELECTRIC_DATASET";
+                }
+                return "BUILTIN_FALLBACK";
             }
             return "EXISTING_SERVICE";
         }

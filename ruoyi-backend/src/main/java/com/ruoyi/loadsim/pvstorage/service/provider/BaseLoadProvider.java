@@ -1,17 +1,21 @@
 package com.ruoyi.loadsim.pvstorage.service.provider;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.ruoyi.loadsim.domain.LoadCategorizedDataset;
 import com.ruoyi.loadsim.domain.LoadSimTask;
 import com.ruoyi.loadsim.domain.LoadSimulated8760;
 import com.ruoyi.loadsim.mapper.LoadSimTaskMapper;
 import com.ruoyi.loadsim.mapper.LoadSimulated8760Mapper;
 import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationRequest;
+import com.ruoyi.loadsim.service.CategorizedDatasetService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * D列（建筑日常基础负荷有功）提供者：
@@ -23,6 +27,9 @@ public class BaseLoadProvider implements HourlySeriesProvider {
 
     private final LoadSimTaskMapper simTaskMapper;
     private final LoadSimulated8760Mapper simulated8760Mapper;
+
+    @Autowired(required = false)
+    private CategorizedDatasetService datasetService;
 
     public BaseLoadProvider(LoadSimTaskMapper simTaskMapper, LoadSimulated8760Mapper simulated8760Mapper) {
         this.simTaskMapper = simTaskMapper;
@@ -44,12 +51,16 @@ public class BaseLoadProvider implements HourlySeriesProvider {
         Long pid = projectId != null ? projectId : 1L;
         Long count = simTaskMapper.selectCount(
                 new LambdaQueryWrapper<LoadSimTask>().eq(LoadSimTask::getProjectId, pid));
-        return count != null && count > 0;
+        if (count != null && count > 0) {
+            return true;
+        }
+        return datasetService != null
+                && datasetService.getActiveDataset(pid, LoadCategorizedDataset.CAT_ELECTRIC_BASE) != null;
     }
 
     @Override
     public String getDescription() {
-        return "系统已有建筑8760负荷模拟模块 (load_simulated_8760)";
+        return "系统已有建筑8760负荷模拟模块 (load_simulated_8760) 与电力分类数据集";
     }
 
     @Override
@@ -63,16 +74,50 @@ public class BaseLoadProvider implements HourlySeriesProvider {
             return new double[len];
         }
         if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
-            return SimulationRequestContext.alignSeries(cfg != null ? cfg.getCustomSeries() : null, len, scale);
+            if (cfg != null && cfg.getCustomSeries() != null && !cfg.getCustomSeries().isEmpty()) {
+                return SimulationRequestContext.alignSeries(cfg.getCustomSeries(), len, scale);
+            }
+            double[] fromDataset = loadFromCategorizedDataset(context.getProjectId(), cfg != null ? cfg.getDatasetId() : null, len, scale);
+            if (fromDataset != null) {
+                return fromDataset;
+            }
+            return new double[len];
         }
         if ("EXISTING_SERVICE".equalsIgnoreCase(mode)) {
+            if (cfg != null && cfg.getDatasetId() != null) {
+                double[] fromDataset = loadFromCategorizedDataset(context.getProjectId(), cfg.getDatasetId(), len, scale);
+                if (fromDataset != null) {
+                    return fromDataset;
+                }
+            }
             double[] fromDb = loadFromExistingService(context, cfg, scale);
             if (fromDb != null) {
                 return fromDb;
             }
+            double[] fromDataset = loadFromCategorizedDataset(context.getProjectId(), null, len, scale);
+            if (fromDataset != null) {
+                return fromDataset;
+            }
         }
         // BUILTIN_STRATEGY 或现有项目尚无模拟任务时的典型办公楼日负荷曲线兜底 (kW)
         return generateBuiltinOfficeBaseLoad(context, scale);
+    }
+
+    private double[] loadFromCategorizedDataset(Long projectId, Long datasetId, int targetLen, double userScale) {
+        if (datasetService == null) {
+            return null;
+        }
+        LoadCategorizedDataset ds = (datasetId != null && datasetId > 0)
+                ? datasetService.getDatasetDetail(datasetId)
+                : datasetService.getActiveDataset(projectId, LoadCategorizedDataset.CAT_ELECTRIC_BASE);
+        if (ds == null || !Objects.equals(ds.getProjectId(), projectId)) {
+            return null;
+        }
+        List<Double> kwSeries = datasetService.extractNormalizedKwSeries(ds);
+        if (kwSeries.isEmpty()) {
+            return null;
+        }
+        return SimulationRequestContext.alignSeries(kwSeries, targetLen, userScale);
     }
 
     /**

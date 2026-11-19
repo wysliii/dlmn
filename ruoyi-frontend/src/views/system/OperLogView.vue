@@ -54,11 +54,11 @@
           </el-select>
         </el-form-item>
         <el-form-item label="关联项目">
-          <el-select v-model="queryForm.projectId" placeholder="全部项目" clearable filterable style="width: 190px">
+          <el-select v-model="queryForm.projectId" placeholder="全部项目" clearable filterable style="width: 210px">
             <el-option
               v-for="p in projectStore.projects"
               :key="p.projectId"
-              :label="`${p.projectName} (#${p.projectId})`"
+              :label="`${p.nodeType === 'GROUP' ? '[目录] ' : ''}${p.projectName} (#${p.projectId})`"
               :value="p.projectId"
             />
           </el-select>

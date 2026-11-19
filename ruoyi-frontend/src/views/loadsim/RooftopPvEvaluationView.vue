@@ -1,6 +1,6 @@
 <template>
   <div class="rooftop-pv-page">
-    <!-- 顶部标题栏与快捷算例预设 -->
+    <!-- 顶部标题栏与快捷操作 -->
     <el-card class="box-card" shadow="never">
       <template #header>
         <div class="page-header">
@@ -12,15 +12,10 @@
             <el-tag size="small" type="info" effect="plain">CAD 1:1 工程排布图</el-tag>
           </div>
           <div class="header-actions">
-            <el-button-group>
-              <el-button size="small" @click="applyPreset('BENCHMARK')">标准算例 (25m×10m)</el-button>
-              <el-button size="small" type="warning" plain @click="applyPreset('GOV_20KW')">机关/医院 (20kW上限)</el-button>
-              <el-button size="small" type="danger" plain @click="applyPreset('SCHOOL_15KW')">寒暑假学校 (15kW上限)</el-button>
-            </el-button-group>
-            <el-button type="primary" size="small" :loading="evaluating" @click="runEvaluation()">
+            <el-button type="primary" size="small" :loading="evaluating" @click="handleEvaluateClick">
               <el-icon><Cpu /></el-icon> 立即评估计算
             </el-button>
-            <el-button v-if="canEditRooftop" type="primary" size="small" plain :loading="saving" @click="saveToProject(false)">
+            <el-button v-if="canEditRooftop" type="primary" size="small" plain :loading="saving" @click="handleSaveClick">
               <el-icon><FolderChecked /></el-icon> 保存评估方案
             </el-button>
             <el-button v-if="canEditRooftop" size="small" plain :disabled="form.disabledSlots.length === 0" @click="clearObstacles">
@@ -64,11 +59,18 @@
       <el-row :gutter="12">
         <el-col :xs="12" :sm="8" :md="4">
           <div class="kpi-tile">
-            <div class="kpi-label">阵列排布矩阵</div>
+            <div class="kpi-label">{{ form.buildings.length > 1 ? '当前楼栋排布矩阵' : '阵列排布矩阵' }}</div>
             <div class="kpi-val text-blue">
               {{ evalResult?.rowCount ?? 0 }} 行 × {{ evalResult?.colsPerRow ?? 0 }} 列
             </div>
-            <div class="kpi-sub">理论可排 {{ evalResult?.theoreticalModuleCount ?? 0 }} 块</div>
+            <div class="kpi-sub">
+              <template v-if="form.buildings.length > 1">
+                本栋 {{ activeBuildingEval?.theoreticalModuleCount ?? 0 }} 块 · 多栋共 {{ evalResult?.theoreticalModuleCount ?? 0 }} 块
+              </template>
+              <template v-else>
+                理论可排 {{ evalResult?.theoreticalModuleCount ?? 0 }} 块
+              </template>
+            </div>
           </div>
         </el-col>
         <el-col :xs="12" :sm="8" :md="4">
@@ -110,13 +112,21 @@
               <template v-else>未开启限制</template>
             </div>
             <div class="kpi-sub">
-              {{ evalResult?.maxModulesByConsumption != null ? `折算上限 ${evalResult.maxModulesByConsumption} 块` : '按物理容量全额装机' }}
+              {{
+                evalResult?.maxModulesByConsumption != null
+                  ? `折算上限 ${evalResult.maxModulesByConsumption} 块`
+                  : form.buildings.length > 1 && form.multiMergeMode === 'INDEPENDENT_LOAD' && evalResult?.consumptionLimitKw != null
+                    ? '各栋独立消纳上限之和'
+                    : '按物理容量全额装机'
+              }}
             </div>
           </div>
         </el-col>
         <el-col :xs="12" :sm="8" :md="4">
           <div class="kpi-tile kpi-highlight" :class="isLoadLimited ? 'is-load-limited' : 'is-area-limited'">
-            <div class="kpi-label">最终推荐装机方案</div>
+            <div class="kpi-label">
+              {{ form.buildings.length > 1 ? `同场所合并推荐总装机 (${enabledBuildingCount}栋)` : '最终推荐装机方案' }}
+            </div>
             <div class="kpi-val">
               {{ fmtKw(evalResult?.recommendedCapacityKw) }} <small>kW</small>
             </div>
@@ -129,6 +139,180 @@
           </div>
         </el-col>
       </el-row>
+
+      <!-- 多栋楼分批计算与合并管理面板 -->
+      <div class="multi-building-panel">
+        <div class="multi-building-bar">
+          <div class="mb-left">
+            <span class="mb-title">🏢 多栋楼屋面分批计算与合并总表</span>
+            <el-tag size="small" type="primary" effect="plain">
+              共 {{ form.buildings.length }} 栋楼（已启用 {{ enabledBuildingCount }} 栋）
+            </el-tag>
+            <el-radio-group
+              v-if="form.buildings.length > 1"
+              v-model="form.multiMergeMode"
+              size="small"
+              style="margin-left: 8px"
+              @change="handleMergeModeChange"
+            >
+              <el-radio-button label="UNIFIED_LOAD">同场所合表统一消纳（共用负荷）</el-radio-button>
+              <el-radio-button label="INDEPENDENT_LOAD">分楼独立消纳累加（各算各的）</el-radio-button>
+            </el-radio-group>
+          </div>
+          <div class="mb-actions">
+            <el-button v-if="canEditRooftop" size="small" type="primary" plain @click="addNewBuilding">
+              + 新增楼栋屋面
+            </el-button>
+            <el-button v-if="canEditRooftop" size="small" plain @click="duplicateCurrentBuilding">
+              复制当前楼栋
+            </el-button>
+          </div>
+        </div>
+
+        <el-table
+          :data="buildingTableRows"
+          border
+          stripe
+          size="small"
+          style="width: 100%; margin-top: 8px"
+          :row-class-name="({ row }) => (row.buildingId === form.activeBuildingId ? 'active-building-row' : '')"
+          @row-click="handleSelectBuildingRow"
+        >
+          <el-table-column label="合并" width="62" align="center">
+            <template #default="{ row }">
+              <el-switch
+                v-model="row.configRef.enabled"
+                size="small"
+                :disabled="!canEditRooftop || (form.buildings.length === 1 && row.configRef.enabled)"
+                @change="onBuildingEnabledChange"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="楼栋屋面名称" min-width="155">
+            <template #default="{ row }">
+              <div style="display: flex; align-items: center; gap: 6px" @click.stop>
+                <el-tag v-if="row.buildingId === form.activeBuildingId" size="small" type="primary" effect="dark">
+                  当前CAD
+                </el-tag>
+                <el-input
+                  v-if="canEditRooftop"
+                  v-model="row.configRef.buildingName"
+                  size="small"
+                  @change="scheduleEval"
+                />
+                <b v-else>{{ row.buildingName }}</b>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="屋面长×宽 (m)" width="125" align="center">
+            <template #default="{ row }">
+              {{ fmtM(row.roofLengthEwM) }} × {{ fmtM(row.roofWidthNsM) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="排布矩阵" width="115" align="center">
+            <template #default="{ row }">
+              {{ row.rowCount }}行 × {{ row.colsPerRow }}列
+            </template>
+          </el-table-column>
+          <el-table-column label="理论可排(块)" width="100" align="right">
+            <template #default="{ row }">{{ row.theoreticalModuleCount }}</template>
+          </el-table-column>
+          <el-table-column label="避障扣减(块)" width="100" align="right">
+            <template #default="{ row }">{{ row.obstacleDeductionCount }}</template>
+          </el-table-column>
+          <el-table-column label="物理装机上限" width="145" align="right">
+            <template #default="{ row }">
+              {{ row.physicalModuleCount }} 块 / <b>{{ fmtKw(row.physicalCapacityKw) }} kW</b>
+            </template>
+          </el-table-column>
+          <el-table-column
+            v-if="form.buildings.length > 1 && form.multiMergeMode === 'INDEPENDENT_LOAD'"
+            label="本栋独立消纳设置"
+            width="255"
+          >
+            <template #default="{ row }">
+              <div style="display: flex; align-items: center; gap: 4px" @click.stop>
+                <el-select
+                  v-model="row.configRef.buildingConsumptionType"
+                  size="small"
+                  style="width: 112px"
+                  @change="onBuildingConsumptionChange(row.configRef)"
+                >
+                  <el-option label="仅物理" value="NONE" />
+                  <el-option label="机关/医院" value="GOV_HOSPITAL" />
+                  <el-option label="学校含假期" value="SCHOOL_WITH_VACATION" />
+                </el-select>
+                <el-input-number
+                  v-if="row.configRef.buildingConsumptionType && row.configRef.buildingConsumptionType !== 'NONE'"
+                  v-model="row.configRef.manualAvgLoadKw"
+                  :min="0"
+                  :max="100000"
+                  :step="1"
+                  :precision="1"
+                  size="small"
+                  controls-position="right"
+                  style="width: 98px"
+                  @change="scheduleEval"
+                />
+                <span
+                  v-if="row.configRef.buildingConsumptionType && row.configRef.buildingConsumptionType !== 'NONE'"
+                  style="font-size: 12px; color: #64748b"
+                >kW</span>
+                <span v-else style="font-size: 12px; color: #94a3b8">不限</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="分栋推荐装机" width="155" align="right">
+            <template #default="{ row }">
+              <span style="color: #2563eb; font-weight: 700">
+                {{ row.recommendedModuleCount }} 块 / {{ fmtKw(row.recommendedCapacityKw) }} kW
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="受限因素" width="125" align="center">
+            <template #default="{ row }">
+              <el-tag
+                size="small"
+                :type="row.limitingFactor === 'LOAD_CONSUMPTION_LIMITED' ? 'warning' : 'success'"
+              >
+                {{ row.limitingFactorLabel || '屋面面积受限' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="135" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button
+                size="small"
+                link
+                type="primary"
+                @click.stop="switchActiveBuilding(row.buildingId)"
+              >
+                编辑排布图
+              </el-button>
+              <el-button
+                v-if="canEditRooftop && form.buildings.length > 1"
+                size="small"
+                link
+                type="danger"
+                @click.stop="removeBuilding(row.buildingId)"
+              >
+                删除
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <!-- 多栋合并汇总底栏 -->
+        <div v-if="form.buildings.length > 1" class="multi-building-summary-footer">
+          <span>
+            📊 <b>多栋楼合并汇总 ({{ enabledBuildingCount }} 栋)：</b>
+            理论总计 <b>{{ evalResult?.theoreticalModuleCount ?? 0 }}</b> 块 ｜
+            避障总核减 <b>{{ evalResult?.obstacleDeductionCount ?? 0 }}</b> 块 ｜
+            物理总上限 <b>{{ evalResult?.physicalModuleCount ?? 0 }}</b> 块 (<b>{{ fmtKw(evalResult?.physicalCapacityKw) }} kW</b>) ｜
+            最终合并推荐总装机：<b style="color: #16a34a; font-size: 14px">{{ evalResult?.recommendedModuleCount ?? 0 }} 块 / {{ fmtKw(evalResult?.recommendedCapacityKw) }} kW</b>
+          </span>
+        </div>
+      </div>
     </el-card>
 
     <!-- 主工作区：左侧参数配置 + 右侧 CAD 1:1 SVG 排布图与推导 -->
@@ -138,8 +322,10 @@
         <el-card shadow="never" class="box-card">
           <template #header>
             <div class="card-title-row">
-              <span>工程参数配置（实时联动重算）</span>
-              <el-button link type="primary" size="small" @click="applyPreset('BENCHMARK')">恢复默认值</el-button>
+              <span>
+                工程参数配置 — <b style="color: #2563eb">{{ currentActiveBuildingName }}</b>
+              </span>
+              <el-button link type="primary" size="small" @click="resetBuildingDefaults">恢复默认值</el-button>
             </div>
           </template>
 
@@ -242,10 +428,10 @@
               </div>
             </el-form-item>
 
-            <el-form-item label="单块额定功率 (W)">
+            <el-form-item label="单块额定功率 (kW)">
               <div class="input-with-unit">
-                <el-input-number v-model="form.moduleRatedPowerW" :min="50" :max="1500" :step="10" :precision="1" @change="scheduleEval" />
-                <span class="unit-hint">W/块</span>
+                <el-input-number v-model="form.moduleRatedPowerW" :min="0.05" :max="5" :step="0.01" :precision="3" @change="scheduleEval" />
+                <span class="unit-hint">kW/块</span>
               </div>
             </el-form-item>
 
@@ -267,89 +453,107 @@
               </div>
             </el-form-item>
 
-            <el-form-item label="建筑消纳类型">
-              <el-select v-model="form.buildingConsumptionType" style="width: 100%" @change="handleConsumptionTypeChange">
-                <el-option label="仅物理评估（不开启消纳截断）" value="NONE" />
-                <el-option label="机关/医院（工作日 9:00~16:00 均荷）" value="GOV_HOSPITAL" />
-                <el-option label="有寒暑假学校（含寒暑假 9:00~16:00 均荷）" value="SCHOOL_WITH_VACATION" />
-              </el-select>
-            </el-form-item>
+            <div v-if="form.buildings.length > 1" style="margin-bottom: 10px">
+              <el-alert
+                v-if="form.multiMergeMode === 'UNIFIED_LOAD'"
+                type="info"
+                :closable="false"
+                show-icon
+                title="同场所合表模式：以下消纳上限作用于当前启用的多栋楼物理装机之和。"
+              />
+              <el-alert
+                v-else
+                type="warning"
+                :closable="false"
+                show-icon
+                title="分楼独立模式：各栋独立消纳类型与均荷上限请直接在上方多栋表格的「本栋独立消纳设置」列调整。"
+              />
+            </div>
 
-            <template v-if="form.buildingConsumptionType !== 'NONE'">
-              <el-form-item label="平均负荷来源">
-                <el-radio-group v-model="form.loadDataMode" @change="runEvaluation">
-                  <el-radio-button label="MANUAL">模式A · 直接输入</el-radio-button>
-                  <el-radio-button label="SERIES_8760">模式B · 8760曲线</el-radio-button>
-                </el-radio-group>
+            <template v-if="form.buildings.length <= 1 || form.multiMergeMode === 'UNIFIED_LOAD'">
+              <el-form-item label="建筑消纳类型">
+                <el-select v-model="form.buildingConsumptionType" style="width: 100%" @change="handleConsumptionTypeChange">
+                  <el-option label="仅物理评估（不开启消纳截断）" value="NONE" />
+                  <el-option label="机关/医院（工作日 9:00~16:00 均荷）" value="GOV_HOSPITAL" />
+                  <el-option label="有寒暑假学校（含寒暑假 9:00~16:00 均荷）" value="SCHOOL_WITH_VACATION" />
+                </el-select>
               </el-form-item>
 
-              <el-form-item v-if="form.loadDataMode === 'MANUAL'" label="9~16点均荷 (kW)">
-                <div class="input-with-unit">
-                  <el-input-number v-model="form.manualAvgLoadKw" :min="0" :max="100000" :step="1" :precision="2" @change="scheduleEval" />
-                  <span class="unit-hint">kW 上限</span>
-                </div>
-              </el-form-item>
-
-              <template v-else>
-                <el-form-item label="模拟年份 (simYear)">
-                  <el-input-number v-model="form.simYear" :min="2020" :max="2035" :step="1" @change="runEvaluation()" />
+              <template v-if="form.buildingConsumptionType !== 'NONE'">
+                <el-form-item label="平均负荷来源">
+                  <el-radio-group v-model="form.loadDataMode" @change="runEvaluation">
+                    <el-radio-button label="MANUAL">模式A · 直接输入</el-radio-button>
+                    <el-radio-button label="SERIES_8760">模式B · 8760曲线</el-radio-button>
+                  </el-radio-group>
                 </el-form-item>
 
-                <el-form-item label="关联 8760 任务">
-                  <el-select
-                    v-model="form.simTaskId"
-                    clearable
-                    placeholder="自动匹配当前年份最新任务"
-                    style="width: 100%"
-                    @change="runEvaluation()"
-                  >
-                    <el-option
-                      v-for="t in projectSimTasks"
-                      :key="t.taskId"
-                      :label="`#${t.taskId} | ${t.simYear}年 (${t.algorithmCode})`"
-                      :value="t.taskId"
-                    />
-                  </el-select>
-                </el-form-item>
-
-                <el-form-item label="8760 负荷数据源">
-                  <el-select v-model="form.hourlySeriesSource" style="width: 100%" @change="runEvaluation()">
-                    <el-option label="当前项目实测/8760模拟曲线 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
-                    <el-option label="内置典型公共建筑负荷曲线 (BUILTIN_STRATEGY)" value="BUILTIN_STRATEGY" />
-                  </el-select>
-                </el-form-item>
-
-                <el-form-item label="计算时段口径">
-                  <el-select v-model="form.timeWindowMode" style="width: 100%" @change="runEvaluation()">
-                    <el-option label="9:00~16:00 整点小时段 [9, 15] (7小时)" value="HOURLY_SLOTS_9_TO_15" />
-                    <el-option label="9:00~16:00 整点采样点 [9, 16] (8点)" value="SAMPLE_POINTS_9_TO_16" />
-                  </el-select>
-                </el-form-item>
-
-                <el-form-item label="单位缩放系数">
+                <el-form-item v-if="form.loadDataMode === 'MANUAL'" label="9~16点均荷 (kW)">
                   <div class="input-with-unit">
-                    <el-input-number v-model="form.loadScaleFactor" :min="0.0001" :max="1000" :step="0.1" :precision="4" @change="scheduleEval" />
-                    <el-button link type="primary" size="small" @click="setScaleFactor(0.001)">W→kW(0.001)</el-button>
+                    <el-input-number v-model="form.manualAvgLoadKw" :min="0" :max="100000" :step="1" :precision="2" @change="scheduleEval" />
+                    <span class="unit-hint">kW 上限</span>
                   </div>
-                  <div class="field-sub-hint">原始电表数据为 W、需换算为 kW 时请点 W→kW(0.001)</div>
                 </el-form-item>
 
-                <el-form-item label="叠加分项负荷">
-                  <el-checkbox v-model="form.includeHeatPumpLoad" @change="runEvaluation()">E列热泵(复用光储)</el-checkbox>
-                  <el-checkbox v-model="form.includeOtherLoad" @change="runEvaluation()">F列扩展(复用光储)</el-checkbox>
-                </el-form-item>
+                <template v-else>
+                  <el-form-item label="模拟年份 (simYear)">
+                    <el-input-number v-model="form.simYear" :min="2020" :max="2035" :step="1" @change="runEvaluation()" />
+                  </el-form-item>
 
-                <el-form-item label="项目口径对比">
-                  <el-button size="small" type="info" plain :loading="previewLoading" @click="fetchLoadPreview">
-                    预览当前项目 8760 消纳均值
-                  </el-button>
-                </el-form-item>
+                  <el-form-item label="关联 8760 任务">
+                    <el-select
+                      v-model="form.simTaskId"
+                      clearable
+                      placeholder="自动匹配当前年份最新任务"
+                      style="width: 100%"
+                      @change="runEvaluation()"
+                    >
+                      <el-option
+                        v-for="t in projectSimTasks"
+                        :key="t.taskId"
+                        :label="`#${t.taskId} | ${t.simYear}年 (${t.algorithmCode})`"
+                        :value="t.taskId"
+                      />
+                    </el-select>
+                  </el-form-item>
+
+                  <el-form-item label="8760 负荷数据源">
+                    <el-select v-model="form.hourlySeriesSource" style="width: 100%" @change="runEvaluation()">
+                      <el-option label="当前项目实测/8760模拟曲线 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
+                      <el-option label="内置典型公共建筑负荷曲线 (BUILTIN_STRATEGY)" value="BUILTIN_STRATEGY" />
+                    </el-select>
+                  </el-form-item>
+
+                  <el-form-item label="计算时段口径">
+                    <el-select v-model="form.timeWindowMode" style="width: 100%" @change="runEvaluation()">
+                      <el-option label="9:00~16:00 整点小时段 [9, 15] (7小时)" value="HOURLY_SLOTS_9_TO_15" />
+                      <el-option label="9:00~16:00 整点采样点 [9, 16] (8点)" value="SAMPLE_POINTS_9_TO_16" />
+                    </el-select>
+                  </el-form-item>
+
+                  <el-form-item label="负荷缩放系数">
+                    <div class="input-with-unit">
+                      <el-input-number v-model="form.loadScaleFactor" :min="0.0001" :max="1000" :step="0.1" :precision="4" @change="scheduleEval" />
+                      <span class="unit-hint">默认 1.0 (kW)</span>
+                    </div>
+                  </el-form-item>
+
+                  <el-form-item label="叠加分项负荷">
+                    <el-checkbox v-model="form.includeHeatPumpLoad" @change="runEvaluation()">E列热泵(复用光储)</el-checkbox>
+                    <el-checkbox v-model="form.includeOtherLoad" @change="runEvaluation()">F列扩展(复用光储)</el-checkbox>
+                  </el-form-item>
+
+                  <el-form-item label="项目口径对比">
+                    <el-button size="small" type="info" plain :loading="previewLoading" @click="fetchLoadPreview">
+                      预览当前项目 8760 消纳均值
+                    </el-button>
+                  </el-form-item>
+                </template>
               </template>
             </template>
           </el-form>
 
           <!-- 8760 负荷口径对比预览小卡片 -->
-          <div v-if="loadPreviewData" class="preview-box">
+          <div v-if="loadPreviewData && (form.buildings.length <= 1 || form.multiMergeMode === 'UNIFIED_LOAD')" class="preview-box">
             <div class="preview-title">当前项目 8760 日间负荷口径预览 ({{ form.simYear }} 年)</div>
             <div class="preview-row">
               <span>机关/医院（仅工作日 {{ loadPreviewData.govHospital?.matchedDayCount }} 天）：</span>
@@ -370,6 +574,9 @@
             <div class="card-title-row" style="flex-wrap: wrap; gap: 8px">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
                 <span>CAD 屋面排布平面图（1:1 真实几何比例 · 单位 mm）</span>
+                <el-tag v-if="form.buildings.length > 1" size="small" type="primary" effect="light">
+                  {{ evalResult?.activeBuildingName || currentActiveBuildingName }}
+                </el-tag>
                 <el-tag size="small" type="success" effect="plain">点击蓝色组件可切换「{{ activeObstacleBrush }}」避障占用</el-tag>
               </div>
               <div style="display: flex; align-items: center; gap: 8px">
@@ -386,11 +593,11 @@
           <!-- CAD 图例 -->
           <div class="cad-legend">
             <span class="legend-item"><i class="swatch swatch-roof"></i>屋顶外框 / 女儿墙安全边界 ({{ Math.round((evalResult?.parapetDistanceEwM || 0.8) * 1000) }}mm)</span>
-            <span class="legend-item"><i class="swatch swatch-pv"></i>推荐安装光伏组件 ({{ evalResult?.recommendedModuleCount ?? 0 }}块)</span>
-            <span v-if="isLoadLimited && curtailedCount > 0" class="legend-item">
-              <i class="swatch swatch-curtailed"></i>消纳受限削减区 ({{ curtailedCount }}块)
+            <span class="legend-item"><i class="swatch swatch-pv"></i>推荐安装光伏组件 ({{ cadRecommendedCount }}块)</span>
+            <span v-if="cadIsLoadLimited && cadCurtailedCount > 0" class="legend-item">
+              <i class="swatch swatch-curtailed"></i>消纳受限削减区 ({{ cadCurtailedCount }}块)
             </span>
-            <span class="legend-item"><i class="swatch swatch-obstacle"></i>排风扇/空调外机障碍区 ({{ evalResult?.disabledSlotCount ?? 0 }}块)</span>
+            <span class="legend-item"><i class="swatch swatch-obstacle"></i>排风扇/空调外机障碍区 ({{ cadDisabledSlotCount }}块)</span>
             <span class="legend-item"><i class="swatch swatch-dim"></i>CAD 工程尺寸标注 (mm)</span>
           </div>
 
@@ -854,7 +1061,7 @@
                   :font-size="340 * u"
                   font-weight="600"
                 >
-                  排布方案：{{ evalResult?.rowCount ?? 0 }}行×{{ evalResult?.colsPerRow ?? 0 }}列 · 实装 {{ evalResult?.recommendedModuleCount ?? 0 }}块（{{ fmtKw(evalResult?.recommendedCapacityKw) }} kW）· 单块 {{ form.moduleRatedPowerW }}W · {{ evalResult?.limitingFactorLabel || '' }}
+                  {{ form.buildings.length > 1 ? `${evalResult?.activeBuildingName || currentActiveBuildingName}：` : '排布方案：' }}{{ evalResult?.rowCount ?? 0 }}行×{{ evalResult?.colsPerRow ?? 0 }}列 · 本栋实装 {{ cadRecommendedCount }}块（{{ fmtKw(cadRecommendedCapacityKw) }} kW）· 单块 {{ form.moduleRatedPowerW }} kW · {{ cadLimitingFactorLabel }}
                 </text>
               </svg>
             </div>
@@ -865,7 +1072,13 @@
         <el-card shadow="never" class="box-card">
           <template #header>
             <div class="card-title-row">
-              <span>分步工程计算公式推导明细（Step 1 ~ Step 6）</span>
+              <span>
+                {{
+                  form.buildings.length > 1
+                    ? `分步工程计算公式推导明细（${evalResult?.activeBuildingName || currentActiveBuildingName} S1~S6 + 多栋合并 S7）`
+                    : '分步工程计算公式推导明细（Step 1 ~ Step 6）'
+                }}
+              </span>
               <el-tag v-if="evalResult?.loadConsumptionStats" size="small" type="warning">
                 数据源: {{ evalResult.loadConsumptionStats.dataSourceUsed }} · 口径 {{ evalResult.loadConsumptionStats.timeWindowLabel }}
               </el-tag>
@@ -1007,6 +1220,60 @@ interface RooftopPvEvalResponse {
     summary: string
   }>
   cadLayout: CadLayoutData
+  multiBuildingMode?: boolean
+  multiMergeMode?: string
+  activeBuildingId?: string
+  activeBuildingName?: string
+  buildingCount?: number
+  buildingResults?: BuildingEvalItem[]
+}
+
+interface BuildingRoofConfig {
+  buildingId: string
+  buildingName: string
+  enabled: boolean
+  roofLengthEw: number
+  roofWidthNs: number
+  parapetDistance: number
+  parapetDistanceEw: number | null
+  parapetDistanceNs: number | null
+  moduleActualLength: number
+  moduleProjLengthNs: number | null
+  tiltAngleDeg: number | null
+  calcProjByTilt: boolean
+  moduleWidthEw: number
+  moduleGapEw: number
+  rowSpacingNs: number
+  moduleRatedPowerW: number
+  obstacleDeductionCount: number
+  disabledSlots: ModuleSlot[]
+  buildingConsumptionType?: BuildingConsumptionType
+  manualAvgLoadKw?: number | null
+}
+
+interface BuildingEvalItem {
+  buildingId: string
+  buildingName: string
+  enabled: boolean
+  roofLengthEwM: number
+  roofWidthNsM: number
+  colsPerRow: number
+  rowCount: number
+  theoreticalModuleCount: number
+  manualObstacleDeductionCount: number
+  disabledSlotCount: number
+  obstacleDeductionCount: number
+  physicalModuleCount: number
+  physicalCapacityKw: number
+  moduleRatedPowerW: number
+  recommendedModuleCount: number
+  recommendedCapacityKw: number
+  buildingConsumptionType?: BuildingConsumptionType
+  consumptionConstraintLabel?: string
+  consumptionLimitKw?: number | null
+  limitingFactor: string
+  limitingFactorLabel: string
+  cadLayout?: CadLayoutData
 }
 
 const router = useRouter()
@@ -1030,6 +1297,33 @@ const cadSvgRef = ref<SVGSVGElement | null>(null)
 const evalResult = ref<RooftopPvEvalResponse | null>(null)
 const loadPreviewData = ref<{ govHospital?: any; schoolWithVacation?: any } | null>(null)
 
+const normalizeModPowerKw = (val: number | null | undefined) => {
+  const n = Number(val)
+  if (!Number.isFinite(n) || n <= 0) return 0.65
+  return n > 15 ? Number((n / 1000).toFixed(3)) : Number(n.toFixed(3))
+}
+
+const createDefaultBuilding = (id = 'B1', name = '1号主楼屋面', len = 25.0, wid = 10.0): BuildingRoofConfig => ({
+  buildingId: id,
+  buildingName: name,
+  enabled: true,
+  roofLengthEw: len,
+  roofWidthNs: wid,
+  parapetDistance: 0.8,
+  parapetDistanceEw: 0.8,
+  parapetDistanceNs: 0.8,
+  moduleActualLength: 2.382,
+  moduleProjLengthNs: 2.24,
+  tiltAngleDeg: 19.88,
+  calcProjByTilt: false,
+  moduleWidthEw: 1.134,
+  moduleGapEw: 0.02,
+  rowSpacingNs: 2.46,
+  moduleRatedPowerW: 0.65,
+  obstacleDeductionCount: 0,
+  disabledSlots: []
+})
+
 const form = reactive({
   projectId: 1,
   simYear: 2026,
@@ -1046,7 +1340,7 @@ const form = reactive({
   moduleWidthEw: 1.134,
   moduleGapEw: 0.02,
   rowSpacingNs: 2.46,
-  moduleRatedPowerW: 650.0,
+  moduleRatedPowerW: 0.65,
   obstacleDeductionCount: 0,
   disabledSlots: [] as ModuleSlot[],
   buildingConsumptionType: 'NONE' as BuildingConsumptionType,
@@ -1056,8 +1350,228 @@ const form = reactive({
   timeWindowMode: 'HOURLY_SLOTS_9_TO_15' as TimeWindowMode,
   loadScaleFactor: 1.0,
   includeHeatPumpLoad: false,
-  includeOtherLoad: false
+  includeOtherLoad: false,
+  buildings: [createDefaultBuilding('B1', '1号主楼屋面', 25.0, 10.0)] as BuildingRoofConfig[],
+  activeBuildingId: 'B1',
+  multiMergeMode: 'UNIFIED_LOAD' as 'UNIFIED_LOAD' | 'INDEPENDENT_LOAD'
 })
+
+const ensureBuildingsList = () => {
+  if (!Array.isArray(form.buildings) || form.buildings.length === 0) {
+    form.buildings = [
+      {
+        buildingId: 'B1',
+        buildingName: '1号主楼屋面',
+        enabled: true,
+        roofLengthEw: form.roofLengthEw,
+        roofWidthNs: form.roofWidthNs,
+        parapetDistance: form.parapetDistance,
+        parapetDistanceEw: independentParapet.value ? form.parapetDistanceEw : form.parapetDistance,
+        parapetDistanceNs: independentParapet.value ? form.parapetDistanceNs : form.parapetDistance,
+        moduleActualLength: form.moduleActualLength,
+        moduleProjLengthNs: form.moduleProjLengthNs,
+        tiltAngleDeg: form.tiltAngleDeg,
+        calcProjByTilt: form.calcProjByTilt,
+        moduleWidthEw: form.moduleWidthEw,
+        moduleGapEw: form.moduleGapEw,
+        rowSpacingNs: form.rowSpacingNs,
+        moduleRatedPowerW: form.moduleRatedPowerW,
+        obstacleDeductionCount: form.obstacleDeductionCount,
+        disabledSlots: JSON.parse(JSON.stringify(form.disabledSlots || []))
+      }
+    ]
+    form.activeBuildingId = 'B1'
+  }
+  if (!form.buildings.some((b) => b.buildingId === form.activeBuildingId)) {
+    form.activeBuildingId = form.buildings[0].buildingId
+  }
+}
+
+const syncFormToActiveBuilding = () => {
+  ensureBuildingsList()
+  const target = form.buildings.find((b) => b.buildingId === form.activeBuildingId)
+  if (!target) return
+  target.roofLengthEw = form.roofLengthEw
+  target.roofWidthNs = form.roofWidthNs
+  target.parapetDistance = form.parapetDistance
+  target.parapetDistanceEw = independentParapet.value ? form.parapetDistanceEw : null
+  target.parapetDistanceNs = independentParapet.value ? form.parapetDistanceNs : null
+  target.moduleActualLength = form.moduleActualLength
+  target.moduleProjLengthNs = form.calcProjByTilt ? null : form.moduleProjLengthNs
+  target.tiltAngleDeg = form.calcProjByTilt ? form.tiltAngleDeg : null
+  target.calcProjByTilt = form.calcProjByTilt
+  target.moduleWidthEw = form.moduleWidthEw
+  target.moduleGapEw = form.moduleGapEw
+  target.rowSpacingNs = form.rowSpacingNs
+  target.moduleRatedPowerW = form.moduleRatedPowerW
+  target.obstacleDeductionCount = form.obstacleDeductionCount
+  target.disabledSlots = JSON.parse(JSON.stringify(form.disabledSlots || []))
+}
+
+const loadActiveBuildingToForm = () => {
+  ensureBuildingsList()
+  const active = form.buildings.find((b) => b.buildingId === form.activeBuildingId) || form.buildings[0]
+  if (!active) return
+  form.roofLengthEw = active.roofLengthEw ?? 25.0
+  form.roofWidthNs = active.roofWidthNs ?? 10.0
+  form.parapetDistance = active.parapetDistance ?? 0.8
+  form.parapetDistanceEw = active.parapetDistanceEw ?? active.parapetDistance ?? 0.8
+  form.parapetDistanceNs = active.parapetDistanceNs ?? active.parapetDistance ?? 0.8
+  form.moduleActualLength = active.moduleActualLength ?? 2.382
+  form.moduleProjLengthNs = active.moduleProjLengthNs ?? 2.24
+  form.tiltAngleDeg = active.tiltAngleDeg ?? 19.88
+  form.calcProjByTilt = Boolean(active.calcProjByTilt)
+  form.moduleWidthEw = active.moduleWidthEw ?? 1.134
+  form.moduleGapEw = active.moduleGapEw ?? 0.02
+  form.rowSpacingNs = active.rowSpacingNs ?? 2.46
+  form.moduleRatedPowerW = normalizeModPowerKw(active.moduleRatedPowerW ?? 0.65)
+  active.moduleRatedPowerW = form.moduleRatedPowerW
+  form.obstacleDeductionCount = active.obstacleDeductionCount ?? 0
+  form.disabledSlots = Array.isArray(active.disabledSlots) ? JSON.parse(JSON.stringify(active.disabledSlots)) : []
+}
+
+const currentActiveBuildingName = computed(() => {
+  const b = (form.buildings || []).find((x) => x.buildingId === form.activeBuildingId)
+  return b?.buildingName || '1号主楼屋面'
+})
+
+const enabledBuildingCount = computed(() => {
+  return (form.buildings || []).filter((b) => b.enabled !== false).length || 1
+})
+
+const buildingTableRows = computed(() => {
+  const resMap = new Map<string, BuildingEvalItem>()
+  for (const item of evalResult.value?.buildingResults || []) {
+    resMap.set(item.buildingId, item)
+  }
+  return (form.buildings || []).map((b) => {
+    const r = resMap.get(b.buildingId)
+    return {
+      buildingId: b.buildingId,
+      buildingName: b.buildingName,
+      configRef: b,
+      roofLengthEwM: r?.roofLengthEwM ?? b.roofLengthEw,
+      roofWidthNsM: r?.roofWidthNsM ?? b.roofWidthNs,
+      rowCount: r?.rowCount ?? 0,
+      colsPerRow: r?.colsPerRow ?? 0,
+      theoreticalModuleCount: r?.theoreticalModuleCount ?? 0,
+      obstacleDeductionCount: r?.obstacleDeductionCount ?? 0,
+      physicalModuleCount: r?.physicalModuleCount ?? 0,
+      physicalCapacityKw: r?.physicalCapacityKw ?? 0,
+      recommendedModuleCount: r?.recommendedModuleCount ?? 0,
+      recommendedCapacityKw: r?.recommendedCapacityKw ?? 0,
+      limitingFactor: r?.limitingFactor ?? 'ROOF_AREA_LIMITED',
+      limitingFactorLabel: r?.limitingFactorLabel ?? '屋面面积受限'
+    }
+  })
+})
+
+const switchActiveBuilding = (buildingId: string) => {
+  if (!buildingId || buildingId === form.activeBuildingId) return
+  syncFormToActiveBuilding()
+  form.activeBuildingId = buildingId
+  loadActiveBuildingToForm()
+  runEvaluation()
+}
+
+const handleSelectBuildingRow = (row: any) => {
+  if (row?.buildingId && row.buildingId !== form.activeBuildingId) {
+    switchActiveBuilding(row.buildingId)
+  }
+}
+
+const onBuildingEnabledChange = () => {
+  if (!form.buildings.some((b) => b.enabled)) {
+    form.buildings[0].enabled = true
+  }
+  runEvaluation()
+}
+
+const ensureIndependentBuildingDefaults = () => {
+  for (const b of form.buildings || []) {
+    if (!b.buildingConsumptionType) {
+      b.buildingConsumptionType = form.buildingConsumptionType || 'NONE'
+    }
+    if (b.manualAvgLoadKw === undefined || b.manualAvgLoadKw === null) {
+      b.manualAvgLoadKw = form.manualAvgLoadKw ?? 20.0
+    }
+  }
+}
+
+const handleMergeModeChange = () => {
+  if (form.multiMergeMode === 'INDEPENDENT_LOAD') {
+    ensureIndependentBuildingDefaults()
+  }
+  runEvaluation()
+}
+
+const onBuildingConsumptionChange = (b: BuildingRoofConfig) => {
+  if (b.buildingConsumptionType === 'GOV_HOSPITAL' && (!b.manualAvgLoadKw || b.manualAvgLoadKw === 15)) {
+    b.manualAvgLoadKw = 20.0
+  } else if (b.buildingConsumptionType === 'SCHOOL_WITH_VACATION' && (!b.manualAvgLoadKw || b.manualAvgLoadKw === 20)) {
+    b.manualAvgLoadKw = 15.0
+  }
+  runEvaluation()
+}
+
+const addNewBuilding = () => {
+  syncFormToActiveBuilding()
+  const nextIdx = form.buildings.length + 1
+  const newId = `B${Date.now().toString().slice(-4)}_${nextIdx}`
+  const nb = createDefaultBuilding(newId, `${nextIdx}号楼屋面`, 25.0, 10.0)
+  nb.moduleRatedPowerW = normalizeModPowerKw(form.moduleRatedPowerW || 0.65)
+  if (form.multiMergeMode === 'INDEPENDENT_LOAD') {
+    nb.buildingConsumptionType = 'NONE'
+    nb.manualAvgLoadKw = 20.0
+  }
+  form.buildings.push(nb)
+  form.activeBuildingId = newId
+  loadActiveBuildingToForm()
+  ElMessage.success(`已新增【${nb.buildingName}】并切换至该楼栋 CAD 排布图`)
+  runEvaluation()
+}
+
+const duplicateCurrentBuilding = () => {
+  syncFormToActiveBuilding()
+  const cur = form.buildings.find((b) => b.buildingId === form.activeBuildingId) || form.buildings[0]
+  const nextIdx = form.buildings.length + 1
+  const newId = `B${Date.now().toString().slice(-4)}_${nextIdx}`
+  const copy: BuildingRoofConfig = JSON.parse(JSON.stringify(cur))
+  copy.buildingId = newId
+  copy.buildingName = `${cur.buildingName}_副本`
+  copy.enabled = true
+  form.buildings.push(copy)
+  form.activeBuildingId = newId
+  loadActiveBuildingToForm()
+  ElMessage.success(`已复制【${copy.buildingName}】`)
+  runEvaluation()
+}
+
+const removeBuilding = (buildingId: string) => {
+  if (form.buildings.length <= 1) return
+  const idx = form.buildings.findIndex((b) => b.buildingId === buildingId)
+  if (idx < 0) return
+  const removedName = form.buildings[idx].buildingName
+  form.buildings.splice(idx, 1)
+  if (!form.buildings.some((b) => b.enabled)) {
+    form.buildings[0].enabled = true
+  }
+  if (form.activeBuildingId === buildingId) {
+    form.activeBuildingId = form.buildings[0].buildingId
+    loadActiveBuildingToForm()
+  }
+  if (form.buildings.length === 1 && form.multiMergeMode === 'INDEPENDENT_LOAD') {
+    const onlyB = form.buildings[0]
+    if (onlyB.buildingConsumptionType) {
+      form.buildingConsumptionType = onlyB.buildingConsumptionType
+    }
+    if (onlyB.manualAvgLoadKw !== undefined && onlyB.manualAvgLoadKw !== null) {
+      form.manualAvgLoadKw = onlyB.manualAvgLoadKw
+    }
+  }
+  ElMessage.info(`已移除【${removedName}】并重新合并汇总`)
+  runEvaluation()
+}
 
 let evalTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -1077,44 +1591,53 @@ const scheduleEval = () => {
   }, 180)
 }
 
-const buildRequestPayload = (explicitPid?: number) => ({
-  projectId: explicitPid || projectStore.currentProjectId || 1,
-  simYear: form.simYear,
-  simTaskId: form.simTaskId || null,
-  roofLengthEw: form.roofLengthEw,
-  roofWidthNs: form.roofWidthNs,
-  parapetDistance: form.parapetDistance,
-  parapetDistanceEw: independentParapet.value ? form.parapetDistanceEw : null,
-  parapetDistanceNs: independentParapet.value ? form.parapetDistanceNs : null,
-  moduleActualLength: form.moduleActualLength,
-  moduleProjLengthNs: form.calcProjByTilt ? null : form.moduleProjLengthNs,
-  tiltAngleDeg: form.calcProjByTilt ? form.tiltAngleDeg : null,
-  calcProjByTilt: form.calcProjByTilt,
-  moduleWidthEw: form.moduleWidthEw,
-  moduleGapEw: form.moduleGapEw,
-  rowSpacingNs: form.rowSpacingNs,
-  moduleRatedPowerW: form.moduleRatedPowerW,
-  obstacleDeductionCount: form.obstacleDeductionCount,
-  disabledSlots: form.disabledSlots,
-  buildingConsumptionType: form.buildingConsumptionType,
-  loadDataMode: form.loadDataMode,
-  manualAvgLoadKw: form.manualAvgLoadKw,
-  hourlySeriesSource: form.hourlySeriesSource,
-  timeWindowMode: form.timeWindowMode,
-  loadScaleFactor: form.loadScaleFactor,
-  includeHeatPumpLoad: form.includeHeatPumpLoad,
-  includeOtherLoad: form.includeOtherLoad
-})
+const buildRequestPayload = (explicitPid?: number) => {
+  syncFormToActiveBuilding()
+  return {
+    projectId: explicitPid || projectStore.currentProjectId || 1,
+    simYear: form.simYear,
+    simTaskId: form.simTaskId || null,
+    roofLengthEw: form.roofLengthEw,
+    roofWidthNs: form.roofWidthNs,
+    parapetDistance: form.parapetDistance,
+    parapetDistanceEw: independentParapet.value ? form.parapetDistanceEw : null,
+    parapetDistanceNs: independentParapet.value ? form.parapetDistanceNs : null,
+    moduleActualLength: form.moduleActualLength,
+    moduleProjLengthNs: form.calcProjByTilt ? null : form.moduleProjLengthNs,
+    tiltAngleDeg: form.calcProjByTilt ? form.tiltAngleDeg : null,
+    calcProjByTilt: form.calcProjByTilt,
+    moduleWidthEw: form.moduleWidthEw,
+    moduleGapEw: form.moduleGapEw,
+    rowSpacingNs: form.rowSpacingNs,
+    moduleRatedPowerW: form.moduleRatedPowerW,
+    obstacleDeductionCount: form.obstacleDeductionCount,
+    disabledSlots: form.disabledSlots,
+    buildingConsumptionType: form.buildingConsumptionType,
+    loadDataMode: form.loadDataMode,
+    manualAvgLoadKw: form.manualAvgLoadKw,
+    hourlySeriesSource: form.hourlySeriesSource,
+    timeWindowMode: form.timeWindowMode,
+    loadScaleFactor: form.loadScaleFactor,
+    includeHeatPumpLoad: form.includeHeatPumpLoad,
+    includeOtherLoad: form.includeOtherLoad,
+    buildings: form.buildings.length > 1 ? JSON.parse(JSON.stringify(form.buildings)) : undefined,
+    activeBuildingId: form.activeBuildingId,
+    multiMergeMode: form.multiMergeMode
+  }
+}
 
 const getStorageKey = (pid: number) => `ry_loadsim_rooftop_pv_${pid || 1}`
 
-const buildSaveSnapshot = () => ({
-  independentParapet: independentParapet.value,
-  showDetailCallouts: showDetailCallouts.value,
-  activeObstacleBrush: activeObstacleBrush.value,
-  cadZoom: cadZoom.value,
-  form: JSON.parse(JSON.stringify(form))
-})
+const buildSaveSnapshot = () => {
+  syncFormToActiveBuilding()
+  return {
+    independentParapet: independentParapet.value,
+    showDetailCallouts: showDetailCallouts.value,
+    activeObstacleBrush: activeObstacleBrush.value,
+    cadZoom: cadZoom.value,
+    form: JSON.parse(JSON.stringify(form))
+  }
+}
 
 const applyConfigSnapshot = (cfg: any) => {
   if (!cfg || typeof cfg !== 'object') return
@@ -1125,16 +1648,27 @@ const applyConfigSnapshot = (cfg: any) => {
   const f = cfg.form && typeof cfg.form === 'object' ? cfg.form : cfg
   Object.keys(form).forEach((k) => {
     if (f[k] !== undefined) {
-      ;(form as any)[k] = k === 'disabledSlots' && Array.isArray(f[k])
-        ? JSON.parse(JSON.stringify(f[k]))
-        : f[k]
+      ;(form as any)[k] =
+        (k === 'disabledSlots' || k === 'buildings') && Array.isArray(f[k])
+          ? JSON.parse(JSON.stringify(f[k]))
+          : f[k]
     }
   })
+  ensureBuildingsList()
+  if (form.multiMergeMode === 'INDEPENDENT_LOAD') {
+    ensureIndependentBuildingDefaults()
+  }
+  loadActiveBuildingToForm()
 }
 
-const saveToProject = async (silent = false, explicitPid?: number, includeResult = true) => {
+const saveToProject = async (
+  silent = false,
+  explicitPid?: number,
+  includeResult = true,
+  successMsg = '混凝土屋面光伏评估方案已保存！'
+): Promise<boolean> => {
   if (!canEditRooftop.value) {
-    return
+    return false
   }
   const pid = explicitPid || projectStore.currentProjectId || 1
   const snapshot = buildSaveSnapshot()
@@ -1142,7 +1676,8 @@ const saveToProject = async (silent = false, explicitPid?: number, includeResult
   try {
     localStorage.setItem(getStorageKey(pid), JSON.stringify({ config: snapshot, result: resultToSave }))
   } catch (_) {}
-  if (!silent) saving.value = true
+  const manageSaving = !silent && !saving.value
+  if (manageSaving) saving.value = true
   try {
     await rooftopPvApi.save(
       {
@@ -1156,45 +1691,81 @@ const saveToProject = async (silent = false, explicitPid?: number, includeResult
       await projectStore.fetchSharedContext(pid)
     }
     if (!silent) {
-      ElMessage.success('混凝土屋面光伏评估方案已保存！')
+      ElMessage.success(successMsg)
     }
+    return true
   } catch (err) {
     if (!silent) {
       ElMessage.error('保存评估方案失败，请检查网络连接')
     }
+    return false
   } finally {
-    if (!silent) saving.value = false
+    if (manageSaving) saving.value = false
   }
 }
 
-const runEvaluation = async (autoSave = true, explicitPid?: number) => {
+const runEvaluation = async (autoSave = true, explicitPid?: number): Promise<boolean> => {
   if ((form.parapetDistance ?? 0) < 0.8) {
     ElMessage.warning('组件距女儿墙最小边距不得小于 0.8 m (800 mm)')
-    return
+    return false
   }
   if (independentParapet.value && ((form.parapetDistanceEw ?? 0) < 0.8 || (form.parapetDistanceNs ?? 0) < 0.8)) {
     ElMessage.warning('东西向与南北向女儿墙边距均不得小于 0.8 m (800 mm)')
-    return
+    return false
   }
   const targetPid = explicitPid || projectStore.currentProjectId || 1
   evaluating.value = true
   try {
     const res = await rooftopPvApi.evaluate(buildRequestPayload(targetPid))
-    if (explicitPid && Number(explicitPid) !== Number(targetPid)) return
+    if (explicitPid && Number(explicitPid) !== Number(targetPid)) return false
     evalResult.value = res.data
     hasPendingEval.value = false
     if (autoSave && hasInitialized.value && !hydrating.value && Number(targetPid) === Number(projectStore.currentProjectId || 1)) {
       await saveToProject(true, targetPid, true)
     }
+    return true
+  } catch (_) {
+    return false
   } finally {
     evaluating.value = false
   }
 }
 
+const handleEvaluateClick = async () => {
+  cancelEvalTimer()
+  const targetPid = projectStore.currentProjectId || 1
+  const evalOk = await runEvaluation(false, targetPid)
+  if (!evalOk) return
+  if (canEditRooftop.value && hasInitialized.value && !hydrating.value) {
+    const saved = await saveToProject(true, targetPid, true)
+    if (saved) {
+      ElMessage.success('已完成评估计算并自动保存方案！')
+    } else {
+      ElMessage.warning('评估计算完成，但自动保存失败，请检查网络后重试')
+    }
+  } else {
+    ElMessage.success('已完成评估计算！')
+  }
+}
+
+const handleSaveClick = async () => {
+  if (!canEditRooftop.value) return
+  cancelEvalTimer()
+  saving.value = true
+  try {
+    const evalOk = await runEvaluation(false)
+    if (!evalOk) return
+    await saveToProject(false, undefined, true, '已完成评估并保存屋面光伏方案！')
+  } finally {
+    saving.value = false
+  }
+}
+
 const goToPvStorage = async () => {
   cancelEvalTimer()
-  if (hasPendingEval.value) {
-    await runEvaluation(false)
+  if (hasPendingEval.value || !evalResult.value) {
+    const evalOk = await runEvaluation(false)
+    if (!evalOk) return
   }
   await saveToProject(true)
   router.push('/loadsim/pv-storage')
@@ -1229,7 +1800,7 @@ const setScaleFactor = (factor: number) => {
   runEvaluation()
 }
 
-const applyPreset = (preset: 'BENCHMARK' | 'GOV_20KW' | 'SCHOOL_15KW') => {
+const resetBuildingDefaults = () => {
   independentParapet.value = false
   form.roofLengthEw = 25.0
   form.roofWidthNs = 10.0
@@ -1242,22 +1813,18 @@ const applyPreset = (preset: 'BENCHMARK' | 'GOV_20KW' | 'SCHOOL_15KW') => {
   form.moduleWidthEw = 1.134
   form.moduleGapEw = 0.02
   form.rowSpacingNs = 2.46
-  form.moduleRatedPowerW = 650.0
+  form.moduleRatedPowerW = 0.65
   form.obstacleDeductionCount = 0
   form.disabledSlots = []
-
-  if (preset === 'BENCHMARK') {
-    form.buildingConsumptionType = 'NONE'
-    form.loadDataMode = 'MANUAL'
-    form.manualAvgLoadKw = 20.0
-  } else if (preset === 'GOV_20KW') {
-    form.buildingConsumptionType = 'GOV_HOSPITAL'
-    form.loadDataMode = 'MANUAL'
-    form.manualAvgLoadKw = 20.0
-  } else {
-    form.buildingConsumptionType = 'SCHOOL_WITH_VACATION'
-    form.loadDataMode = 'MANUAL'
-    form.manualAvgLoadKw = 15.0
+  form.buildingConsumptionType = 'NONE'
+  form.loadDataMode = 'MANUAL'
+  form.manualAvgLoadKw = 20.0
+  if (form.buildings.length > 1 && form.multiMergeMode === 'INDEPENDENT_LOAD') {
+    const activeB = form.buildings.find((b) => b.buildingId === form.activeBuildingId)
+    if (activeB) {
+      activeB.buildingConsumptionType = 'NONE'
+      activeB.manualAvgLoadKw = 20.0
+    }
   }
   runEvaluation()
 }
@@ -1401,12 +1968,34 @@ const rightVerticalSegments = computed(() => {
   return segs
 })
 
+const activeBuildingEval = computed<BuildingEvalItem | null>(() => {
+  const list = evalResult.value?.buildingResults
+  if (!Array.isArray(list) || list.length === 0) return null
+  const aid = evalResult.value?.activeBuildingId || form.activeBuildingId
+  return list.find((b) => b.buildingId === aid) || list[0]
+})
+
 const isLoadLimited = computed(() => evalResult.value?.limitingFactor === 'LOAD_CONSUMPTION_LIMITED')
 
-const curtailedCount = computed(() => {
-  if (!evalResult.value) return 0
-  return Math.max(0, evalResult.value.physicalModuleCount - evalResult.value.recommendedModuleCount)
-})
+const cadRecommendedCount = computed(
+  () => activeBuildingEval.value?.recommendedModuleCount ?? evalResult.value?.recommendedModuleCount ?? 0
+)
+const cadRecommendedCapacityKw = computed(
+  () => activeBuildingEval.value?.recommendedCapacityKw ?? evalResult.value?.recommendedCapacityKw ?? 0
+)
+const cadPhysicalCount = computed(
+  () => activeBuildingEval.value?.physicalModuleCount ?? evalResult.value?.physicalModuleCount ?? 0
+)
+const cadDisabledSlotCount = computed(
+  () => activeBuildingEval.value?.disabledSlotCount ?? evalResult.value?.disabledSlotCount ?? 0
+)
+const cadLimitingFactorLabel = computed(
+  () => activeBuildingEval.value?.limitingFactorLabel ?? evalResult.value?.limitingFactorLabel ?? ''
+)
+const cadIsLoadLimited = computed(
+  () => (activeBuildingEval.value?.limitingFactor ?? evalResult.value?.limitingFactor) === 'LOAD_CONSUMPTION_LIMITED'
+)
+const cadCurtailedCount = computed(() => Math.max(0, cadPhysicalCount.value - cadRecommendedCount.value))
 
 const buildModuleTooltip = (mod: CadModulePlacement) => {
   const pos = `第 ${mod.rowIndex + 1} 排（自南向北）· 第 ${mod.colIndex + 1} 列（自西向东）`
@@ -1414,7 +2003,7 @@ const buildModuleTooltip = (mod: CadModulePlacement) => {
     return `${pos}｜已标记为障碍物【${mod.obstacleType || '障碍物'}】（点击取消避让）`
   }
   const status = mod.selectedForInstall ? '推荐安装' : '受消纳上限限制削减'
-  return `${pos}｜${form.moduleRatedPowerW} W｜状态：${status}（点击标记为「${activeObstacleBrush.value}」占用）`
+  return `${pos}｜${form.moduleRatedPowerW} kW｜状态：${status}（点击标记为「${activeObstacleBrush.value}」占用）`
 }
 
 const shortenObstacleLabel = (label: string | null) => {
@@ -1433,7 +2022,8 @@ const exportCadSvg = () => {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `屋面光伏排布CAD_${form.roofLengthEw}x${form.roofWidthNs}m.svg`
+  const namePrefix = form.buildings.length > 1 ? `${evalResult.value?.activeBuildingName || currentActiveBuildingName.value}_` : ''
+  a.download = `${namePrefix}屋面光伏排布CAD_${form.roofLengthEw}x${form.roofWidthNs}m.svg`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
@@ -1475,7 +2065,7 @@ const resetToProjectDefaults = (pid: number) => {
     moduleWidthEw: 1.134,
     moduleGapEw: 0.02,
     rowSpacingNs: 2.46,
-    moduleRatedPowerW: 650.0,
+    moduleRatedPowerW: 0.65,
     obstacleDeductionCount: 0,
     disabledSlots: [],
     buildingConsumptionType: 'NONE',
@@ -1485,7 +2075,10 @@ const resetToProjectDefaults = (pid: number) => {
     timeWindowMode: 'HOURLY_SLOTS_9_TO_15',
     loadScaleFactor: 1.0,
     includeHeatPumpLoad: false,
-    includeOtherLoad: false
+    includeOtherLoad: false,
+    buildings: [createDefaultBuilding('B1', '1号主楼屋面', 25.0, 10.0)],
+    activeBuildingId: 'B1',
+    multiMergeMode: 'UNIFIED_LOAD'
   })
 }
 
@@ -1529,6 +2122,9 @@ const loadSavedForProject = async (pid: number) => {
 
     if (needFreshEval) {
       await runEvaluation(false, pid)
+      if (loaded && form.loadDataMode === 'SERIES_8760' && canEditRooftop.value) {
+        await saveToProject(true, pid, true)
+      }
     }
   } finally {
     hydrating.value = false
@@ -1781,5 +2377,47 @@ onUnmounted(() => {
   gap: 18px;
   font-size: 12px;
   color: #78350f;
+}
+.multi-building-panel {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+.multi-building-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.mb-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mb-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1e293b;
+}
+.mb-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+:deep(.active-building-row) {
+  background-color: #eff6ff !important;
+}
+.multi-building-summary-footer {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #166534;
 }
 </style>

@@ -65,8 +65,23 @@ public class SysMenuService {
         }
 
         Set<Long> allowedMenuIds = getMenuIdsByRoleId(role.getRoleId());
+        Set<Long> effectiveNavIds = new HashSet<>(allowedMenuIds);
+        Map<Long, SysMenu> navById = new HashMap<>();
+        for (SysMenu m : allNavMenus) {
+            navById.put(m.getMenuId(), m);
+        }
+        for (SysMenu m : allNavMenus) {
+            if (allowedMenuIds.contains(m.getMenuId())) {
+                Long pid = m.getParentId();
+                while (pid != null && pid > 0L) {
+                    effectiveNavIds.add(pid);
+                    SysMenu parent = navById.get(pid);
+                    pid = parent != null ? parent.getParentId() : null;
+                }
+            }
+        }
         List<SysMenu> filtered = allNavMenus.stream()
-                .filter(m -> allowedMenuIds.contains(m.getMenuId()))
+                .filter(m -> effectiveNavIds.contains(m.getMenuId()))
                 .collect(Collectors.toList());
         return assembleTree(filtered, 0L);
     }

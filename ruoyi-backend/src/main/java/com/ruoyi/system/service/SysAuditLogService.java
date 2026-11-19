@@ -160,6 +160,7 @@ public class SysAuditLogService {
 
             String ip = ClientInfoUtils.getClientIp(request);
             String ua = ClientInfoUtils.getUserAgent(request);
+            op.setProjectId(extractProjectIdFromDeniedRequest(request));
             op.setOperIp(ip);
             op.setOperLocation(ClientInfoUtils.resolveLocation(ip));
             op.setBrowser(ClientInfoUtils.parseBrowser(ua));
@@ -371,7 +372,7 @@ public class SysAuditLogService {
         }
 
         Set<String> moduleSet = new LinkedHashSet<>(Arrays.asList(
-                "负荷项目管理", "原始负荷导入", "手动单日负荷", "同一时刻负荷累加",
+                "负荷项目管理", "项目树级统计", "原始负荷导入", "手动单日负荷", "同一时刻负荷累加",
                 "数据质量检查", "8760时序模拟", "工作日历配置", "屋面光伏评估",
                 "光储荷测算", "组态画布中心", "用户管理", "角色管理", "菜单管理",
                 "个人中心", "登录日志", "操作日志", "权限拦截"
@@ -606,6 +607,45 @@ public class SysAuditLogService {
 
     private boolean hasText(String s) {
         return s != null && !s.trim().isEmpty();
+    }
+
+    private Long extractProjectIdFromDeniedRequest(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        Object attrPid = request.getAttribute("audit.projectId");
+        if (attrPid instanceof Number) {
+            long pid = ((Number) attrPid).longValue();
+            if (pid > 0L) {
+                return pid;
+            }
+        }
+        String raw = request.getParameter("projectId");
+        if (raw != null && !raw.trim().isEmpty()) {
+            try {
+                long pid = Long.parseLong(raw.trim());
+                if (pid > 0L) {
+                    return pid;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        String uri = request.getRequestURI();
+        if (uri != null && uri.startsWith("/api/loadsim/project/")) {
+            String rest = uri.substring("/api/loadsim/project/".length());
+            int slash = rest.indexOf('/');
+            String seg = slash >= 0 ? rest.substring(0, slash) : rest;
+            if (!seg.isEmpty() && seg.chars().allMatch(Character::isDigit)) {
+                try {
+                    long pid = Long.parseLong(seg);
+                    if (pid > 0L) {
+                        return pid;
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return null;
     }
 
     private String nonNull(String s) {

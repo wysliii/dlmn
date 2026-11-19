@@ -613,9 +613,9 @@ public class LoadSimulationService {
         StringBuilder sb = new StringBuilder(rows.size() * 64);
         sb.append('\uFEFF');
         if (includeMeta) {
-            sb.append("数据日期,采样方式,时间,总有功功率(W),总无功功率(W),全年小时序数,日类型,填充方式,相近参考日期及权重\r\n");
+            sb.append("数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW),全年小时序数,日类型,填充方式,相近参考日期及权重\r\n");
         } else {
-            sb.append("数据日期,采样方式,时间,总有功功率(W),总无功功率(W)\r\n");
+            sb.append("数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)\r\n");
         }
 
         for (LoadSimulated8760 r : rows) {
@@ -665,8 +665,8 @@ public class LoadSimulationService {
             Sheet sheet = workbook.createSheet("8760小时电力负荷表");
 
             String[] headers = includeMeta
-                    ? new String[]{"数据日期", "采样方式", "时间", "总有功功率(W)", "总无功功率(W)", "全年小时序数", "日类型", "填充方式", "参考相近日期"}
-                    : new String[]{"数据日期", "采样方式", "时间", "总有功功率(W)", "总无功功率(W)"};
+                    ? new String[]{"数据日期", "采样方式", "时间", "总有功功率(kW)", "总无功功率(kW)", "全年小时序数", "日类型", "填充方式", "参考相近日期"}
+                    : new String[]{"数据日期", "采样方式", "时间", "总有功功率(kW)", "总无功功率(kW)"};
 
             Row headerRow = sheet.createRow(0);
             for (int c = 0; c < headers.length; c++) {

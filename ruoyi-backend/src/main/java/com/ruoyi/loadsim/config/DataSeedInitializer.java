@@ -73,8 +73,10 @@ public class DataSeedInitializer implements CommandLineRunner {
         try {
             ensureManualDayTableExists();
             ensureModuleConfigTableExists();
+            ensureCategorizedDatasetTableExists();
             ensureAuditLogTablesExist();
             ensureSceneAndCalendarSchemaUpgrades();
+            ensureProjectTreeSchemaUpgrades();
             ensureLogicalDeleteSchemaUpgrades();
             initMenusAndRolesAndUsers();
             calendarService.ensureAndGetYearCalendarMap(2026);
@@ -88,6 +90,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                 p1.setRegionName("中心城区配网");
                 p1.setVoltageLevel("10kV");
                 p1.setDefaultYear(2026);
+                p1.setOrderNum(1);
                 p1.setRemark("预置2026-07-21真实表计采样数据与8760小时模拟");
                 proj1Id = projectService.createProject(p1).getProjectId();
 
@@ -97,8 +100,22 @@ public class DataSeedInitializer implements CommandLineRunner {
                 p2.setRegionName("东部高新园区");
                 p2.setVoltageLevel("35kV");
                 p2.setDefaultYear(2026);
+                p2.setOrderNum(2);
                 p2.setRemark("独立项目示例，可单独上传该项目的多份24小时负荷表并模拟8760数据");
-                projectService.createProject(p2);
+                Long proj2Id = projectService.createProject(p2).getProjectId();
+
+                LoadProject rootGroup = new LoadProject();
+                rootGroup.setProjectCode("AREA-WLTHQ");
+                rootGroup.setProjectName("乌拉特后旗");
+                rootGroup.setNodeType(LoadProject.NODE_TYPE_GROUP);
+                rootGroup.setParentId(0L);
+                rootGroup.setOrderNum(1);
+                rootGroup.setRegionName("乌拉特后旗");
+                rootGroup.setVoltageLevel("全旗汇总");
+                rootGroup.setDefaultYear(2026);
+                rootGroup.setRemark("乌拉特后旗全域负荷与光伏测算项目汇总根节点");
+                Long rootGroupId = projectService.createProject(rootGroup).getProjectId();
+                projectService.batchMoveProjects(Arrays.asList(proj1Id, proj2Id), rootGroupId);
             } else {
                 proj1Id = projects.get(0).getProjectId();
             }
@@ -107,7 +124,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                 log.info("正在为项目 [{}] 导入用户提供的 2026-07-21 标准表计采样数据...", proj1Id);
 
                 String userJuly21Csv =
-                        "数据日期,采样方式,时间,总有功功率(W),总无功功率(W)\n" +
+                        "数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)\n" +
                         "2026-07-21,表计采样,00:00,0.3507,0.0504\n" +
                         "2026-07-21,表计采样,01:00,0.3623,0.0536\n" +
                         "2026-07-21,表计采样,02:00,0.2761,0.0537\n" +
@@ -200,6 +217,36 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
+    private void ensureCategorizedDatasetTableExists() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS load_categorized_dataset (" +
+                    "  dataset_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL DEFAULT 1," +
+                    "  category VARCHAR(32) NOT NULL," +
+                    "  dataset_name VARCHAR(128) NOT NULL," +
+                    "  file_name VARCHAR(255) DEFAULT NULL," +
+                    "  unit VARCHAR(16) NOT NULL DEFAULT 'kW'," +
+                    "  scale_factor DECIMAL(12, 6) NOT NULL DEFAULT 1.000000," +
+                    "  reference_cap_kw DECIMAL(12, 2) DEFAULT NULL," +
+                    "  point_count INT NOT NULL DEFAULT 0," +
+                    "  series_mode VARCHAR(32) NOT NULL DEFAULT 'FULL_8760'," +
+                    "  total_energy_kwh DECIMAL(20, 4) DEFAULT 0," +
+                    "  peak_power_kw DECIMAL(16, 4) DEFAULT 0," +
+                    "  timestamps_json LONGTEXT DEFAULT NULL," +
+                    "  series_json LONGTEXT NOT NULL," +
+                    "  is_default INT NOT NULL DEFAULT 1," +
+                    "  remark VARCHAR(500) DEFAULT NULL," +
+                    "  create_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建 load_categorized_dataset 表时提示: {}", e.getMessage());
+        }
+    }
+
     private void ensureAuditLogTablesExist() {
         try {
             jdbcTemplate.execute(
@@ -286,6 +333,67 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
+    private void ensureProjectTreeSchemaUpgrades() {
+        try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            if (product == null || !product.toLowerCase().contains("mysql")) {
+                return;
+            }
+            Integer parentCol = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS " +
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'load_project' AND COLUMN_NAME = 'parent_id'",
+                    Integer.class);
+            boolean parentColNewlyAdded = (parentCol != null && parentCol == 0);
+            if (parentColNewlyAdded) {
+                jdbcTemplate.execute(
+                        "ALTER TABLE load_project " +
+                        "ADD COLUMN parent_id BIGINT NOT NULL DEFAULT 0 COMMENT '父节点项目ID(0代表顶级根节点)' AFTER project_id");
+                log.info("已自动为 load_project 表新增 parent_id 字段");
+            }
+            ensureColumnExists("load_project", "ancestors",
+                    "VARCHAR(500) NOT NULL DEFAULT '0' COMMENT '祖级列表(如 0,1,5)'");
+            ensureColumnExists("load_project", "node_type",
+                    "VARCHAR(16) NOT NULL DEFAULT 'PROJECT' COMMENT '节点类型: GROUP-区域/分组目录, PROJECT-独立测算项目'");
+            ensureColumnExists("load_project", "order_num",
+                    "INT NOT NULL DEFAULT 0 COMMENT '同级显示排序'");
+
+            Integer idxCnt = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS " +
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'load_project' AND INDEX_NAME = 'idx_proj_parent'",
+                    Integer.class);
+            if (idxCnt != null && idxCnt == 0) {
+                jdbcTemplate.execute("ALTER TABLE load_project ADD INDEX idx_proj_parent (parent_id, order_num)");
+            }
+
+            if (parentColNewlyAdded) {
+                Integer activeCnt = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM load_project WHERE del_flag = '0'", Integer.class);
+                if (activeCnt != null && activeCnt > 0) {
+                    List<Long> existingRootIds = jdbcTemplate.queryForList(
+                            "SELECT project_id FROM load_project WHERE del_flag = '0' AND parent_id = 0 ORDER BY project_id ASC",
+                            Long.class);
+                    LoadProject rootGroup = new LoadProject();
+                    rootGroup.setProjectCode("AREA-WLTHQ");
+                    rootGroup.setProjectName("乌拉特后旗");
+                    rootGroup.setNodeType(LoadProject.NODE_TYPE_GROUP);
+                    rootGroup.setParentId(0L);
+                    rootGroup.setOrderNum(1);
+                    rootGroup.setRegionName("乌拉特后旗");
+                    rootGroup.setVoltageLevel("全旗汇总");
+                    rootGroup.setDefaultYear(2026);
+                    rootGroup.setRemark("乌拉特后旗全域负荷与光伏测算项目汇总根节点");
+                    Long rootGroupId = projectService.createProject(rootGroup).getProjectId();
+                    if (!existingRootIds.isEmpty()) {
+                        projectService.batchMoveProjects(existingRootIds, rootGroupId);
+                    }
+                    log.info("已自动建立「乌拉特后旗」树形根节点(#{}) 并归集 {} 个存量项目", rootGroupId, existingRootIds.size());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("检查项目树形结构升级时提示: {}", e.getMessage());
+        }
+    }
+
     private void ensureLogicalDeleteSchemaUpgrades() {
         try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
             String product = conn.getMetaData().getDatabaseProductName();
@@ -296,7 +404,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "load_project", "load_import_batch", "load_raw_data", "load_aggregated_data",
                     "load_sim_task", "load_simulated_8760", "sys_load_calendar", "sys_menu",
                     "load_quality_issue", "sys_user", "sys_role", "manual_day_data",
-                    "load_project_module_config", "sys_logininfor", "sys_oper_log"
+                    "load_project_module_config", "load_categorized_dataset", "sys_logininfor", "sys_oper_log"
             );
             for (String table : allTables) {
                 ensureColumnExists(table, "del_flag",
@@ -370,36 +478,56 @@ public class DataSeedInitializer implements CommandLineRunner {
         // 1. 确保标准菜单树存在 (H2 测试或空库时插入)
         if (isMenuTablePhysicallyEmpty()) {
             List<SysMenu> seeds = new ArrayList<>();
-            seeds.add(buildMenu(2000L, "电力负荷模拟中心", 0L, 1, "/loadsim", null, "M", "", "DataLine"));
-            seeds.add(buildMenu(2001L, "负荷项目管理", 2000L, 1, "/loadsim/project-manage", "loadsim/ProjectManageView", "C", "loadsim:project:list", "FolderOpened"));
+            // 一级菜单 1：项目管理中心
+            seeds.add(buildMenu(1000L, "项目管理中心", 0L, 1, "/project-center", null, "M", "", "FolderOpened"));
+            seeds.add(buildMenu(2001L, "项目树形管理", 1000L, 1, "/loadsim/project-manage", "loadsim/ProjectManageView", "C", "loadsim:project:list", "FolderOpened"));
             seeds.add(buildMenu(20011L, "项目新增", 2001L, 1, "", "", "F", "loadsim:project:add", "#"));
             seeds.add(buildMenu(20012L, "项目修改", 2001L, 2, "", "", "F", "loadsim:project:edit", "#"));
             seeds.add(buildMenu(20013L, "项目删除", 2001L, 3, "", "", "F", "loadsim:project:remove", "#"));
-            seeds.add(buildMenu(2002L, "原始负荷导入管理", 2000L, 2, "/loadsim/raw-import", "loadsim/RawImportView", "C", "loadsim:raw:list", "Upload"));
+            seeds.add(buildMenu(2009L, "项目树级统计与总表", 1000L, 2, "/loadsim/tree-summary", "loadsim/ProjectTreeSummaryView", "C", "loadsim:project:summary", "DataAnalysis"));
+            seeds.add(buildMenu(20091L, "导出树级统计总表", 2009L, 1, "", "", "F", "loadsim:project:export", "#"));
+            seeds.add(buildMenu(2005L, "工作日历与节假日", 1000L, 3, "/loadsim/calendar-config", "loadsim/CalendarConfigView", "C", "loadsim:calendar:list", "Calendar"));
+            seeds.add(buildMenu(20051L, "修改工作日历", 2005L, 1, "", "", "F", "loadsim:calendar:edit", "#"));
+
+            // 一级菜单 2：电力负荷中心
+            seeds.add(buildMenu(2000L, "电力负荷中心", 0L, 2, "/loadsim", null, "M", "", "DataLine"));
+            seeds.add(buildMenu(2002L, "电力负荷数据管理", 2000L, 1, "/loadsim/raw-import", "loadsim/RawImportView", "C", "loadsim:raw:list", "Upload"));
             seeds.add(buildMenu(20021L, "原始负荷导入", 2002L, 1, "", "", "F", "loadsim:raw:import", "#"));
             seeds.add(buildMenu(20022L, "原始批次删除", 2002L, 2, "", "", "F", "loadsim:raw:remove", "#"));
-            seeds.add(buildMenu(2003L, "同一时刻负荷累加", 2000L, 3, "/loadsim/aggregation", "loadsim/AggregationView", "C", "loadsim:agg:list", "Histogram"));
+            seeds.add(buildMenu(2003L, "同一时刻负荷累加", 2000L, 2, "/loadsim/aggregation", "loadsim/AggregationView", "C", "loadsim:agg:list", "Histogram"));
             seeds.add(buildMenu(20031L, "执行同一时刻累加", 2003L, 1, "", "", "F", "loadsim:agg:exec", "#"));
-            seeds.add(buildMenu(2004L, "8760小时时序模拟", 2000L, 5, "/loadsim/simulation-8760", "loadsim/Simulation8760View", "C", "loadsim:sim:list", "TrendCharts"));
+            seeds.add(buildMenu(2006L, "数据质量检查", 2000L, 3, "/loadsim/data-quality", "loadsim/DataQualityView", "C", "loadsim:quality:list", "WarnTriangleFilled"));
+            seeds.add(buildMenu(20061L, "异常处理", 2006L, 1, "", "", "F", "loadsim:quality:handle", "#"));
+            seeds.add(buildMenu(2004L, "8760小时时序模拟", 2000L, 4, "/loadsim/simulation-8760", "loadsim/Simulation8760View", "C", "loadsim:sim:list", "TrendCharts"));
             seeds.add(buildMenu(20041L, "执行8760模拟", 2004L, 1, "", "", "F", "loadsim:sim:exec", "#"));
             seeds.add(buildMenu(20042L, "导出8760负荷表", 2004L, 2, "", "", "F", "loadsim:sim:export", "#"));
-            seeds.add(buildMenu(2005L, "工作日历与节假日", 2000L, 6, "/loadsim/calendar-config", "loadsim/CalendarConfigView", "C", "loadsim:calendar:list", "Calendar"));
-            seeds.add(buildMenu(20051L, "修改工作日历", 2005L, 1, "", "", "F", "loadsim:calendar:edit", "#"));
-            seeds.add(buildMenu(2006L, "数据质量检查", 2000L, 4, "/loadsim/data-quality", "loadsim/DataQualityView", "C", "loadsim:quality:list", "WarnTriangleFilled"));
-            seeds.add(buildMenu(20061L, "异常处理", 2006L, 1, "", "", "F", "loadsim:quality:handle", "#"));
 
-            seeds.add(buildMenu(4000L, "光伏测算中心", 0L, 2, "/pv-center", null, "M", "", "Sunny"));
-            seeds.add(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
+            // 一级菜单 3：热泵管理中心
+            seeds.add(buildMenu(5000L, "热泵管理中心", 0L, 3, "/heatpump-center", null, "M", "", "Odometer"));
+            seeds.add(buildMenu(5001L, "热泵负荷数据管理", 5000L, 1, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
+            seeds.add(buildMenu(50011L, "热泵数据导入与维护", 5001L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
+            seeds.add(buildMenu(50012L, "热泵数据删除", 5001L, 2, "", "", "F", "loadsim:heatpump:remove", "#"));
+            seeds.add(buildMenu(5002L, "热泵策略与电费测算", 5000L, 2, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
+            seeds.add(buildMenu(50021L, "热泵策略保存与测算", 5002L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
+
+            // 一级菜单 4：光伏测算中心
+            seeds.add(buildMenu(4000L, "光伏测算中心", 0L, 4, "/pv-center", null, "M", "", "Sunny"));
+            seeds.add(buildMenu(4001L, "光伏出力数据管理", 4000L, 1, "/pv/baseline-data", "loadsim/PvBaselineDataManageView", "C", "loadsim:pvdata:view", "Upload"));
+            seeds.add(buildMenu(40011L, "光伏数据导入与维护", 4001L, 1, "", "", "F", "loadsim:pvdata:edit", "#"));
+            seeds.add(buildMenu(40012L, "光伏数据删除", 4001L, 2, "", "", "F", "loadsim:pvdata:remove", "#"));
+            seeds.add(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 2, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
             seeds.add(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
-            seeds.add(buildMenu(2007L, "光伏情况测算", 4000L, 2, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
+            seeds.add(buildMenu(2007L, "光储荷情况测算", 4000L, 3, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
             seeds.add(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
             seeds.add(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
 
-            seeds.add(buildMenu(3000L, "组态画布中心", 0L, 3, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
+            // 一级菜单 5：组态画布中心
+            seeds.add(buildMenu(3000L, "组态画布中心", 0L, 5, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
             seeds.add(buildMenu(3001L, "组态画布编辑", 3000L, 1, "", "", "F", "loadsim:scada:edit", "#"));
             seeds.add(buildMenu(3002L, "组态画布删除", 3000L, 2, "", "", "F", "loadsim:scada:remove", "#"));
 
-            seeds.add(buildMenu(100L, "系统管理", 0L, 4, "/system", null, "M", "", "Setting"));
+            // 一级菜单 6：系统管理
+            seeds.add(buildMenu(100L, "系统管理", 0L, 6, "/system", null, "M", "", "Setting"));
             seeds.add(buildMenu(101L, "用户管理", 100L, 1, "/system/user", "system/UserManageView", "C", "system:user:list", "User"));
             seeds.add(buildMenu(1011L, "用户新增", 101L, 1, "", "", "F", "system:user:add", "#"));
             seeds.add(buildMenu(1012L, "用户修改", 101L, 2, "", "", "F", "system:user:edit", "#"));
@@ -421,8 +549,23 @@ public class DataSeedInitializer implements CommandLineRunner {
                 menuMapper.insert(m);
             }
         } else {
+            // 增量升级：1. 项目管理中心 (1000L) 独立一级菜单，将 2001/2009/2005 迁入
+            if (!menuExistsInDbIncludingDeleted(1000L)) {
+                menuMapper.insert(buildMenu(1000L, "项目管理中心", 0L, 1, "/project-center", null, "M", "", "FolderOpened"));
+                grantMenuIfRoleHasAnyRequired(1000L, "", Arrays.asList(2000L, 2001L, 2009L, 2005L));
+            }
+            updateMenuParentAndOrderIfPresent(2000L, 0L, 2, "电力负荷中心");
+            updateMenuParentAndOrderIfPresent(2001L, 1000L, 1, "项目树形管理");
+            updateMenuParentAndOrderIfPresent(2002L, 2000L, 1, "电力负荷数据管理");
+            updateMenuParentAndOrderIfPresent(2003L, 2000L, 2, null);
+            updateMenuParentAndOrderIfPresent(2006L, 2000L, 3, null);
+            updateMenuParentAndOrderIfPresent(2004L, 2000L, 4, null);
+            updateMenuParentAndOrderIfPresent(2005L, 1000L, 3, null);
+
             if (!menuExistsInDbIncludingDeleted(3000L)) {
-                menuMapper.insert(buildMenu(3000L, "组态画布中心", 0L, 3, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
+                menuMapper.insert(buildMenu(3000L, "组态画布中心", 0L, 5, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
+            } else {
+                updateMenuParentAndOrderIfPresent(3000L, 0L, 5, null);
             }
             if (!menuExistsInDbIncludingDeleted(3001L)) {
                 menuMapper.insert(buildMenu(3001L, "组态画布编辑", 3000L, 1, "", "", "F", "loadsim:scada:edit", "#"));
@@ -431,12 +574,53 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(3002L)) {
                 menuMapper.insert(buildMenu(3002L, "组态画布删除", 3000L, 2, "", "", "F", "loadsim:scada:remove", "#"));
             }
+            // 热泵管理中心 (5000L) 及二级菜单 (5001L, 5002L)
+            if (!menuExistsInDbIncludingDeleted(5000L)) {
+                menuMapper.insert(buildMenu(5000L, "热泵管理中心", 0L, 3, "/heatpump-center", null, "M", "", "Odometer"));
+                grantMenuIfRoleHasAnyRequired(5000L, "", Arrays.asList(2000L, 4000L, 2007L));
+            }
+            if (!menuExistsInDbIncludingDeleted(5001L)) {
+                menuMapper.insert(buildMenu(5001L, "热泵负荷数据管理", 5000L, 1, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
+                grantMenuIfRoleHasAnyRequired(5001L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
+            }
+            if (!menuExistsInDbIncludingDeleted(50011L)) {
+                menuMapper.insert(buildMenu(50011L, "热泵数据导入与维护", 5001L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(5001L, 50011L, "loadsim:heatpump:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(50012L)) {
+                menuMapper.insert(buildMenu(50012L, "热泵数据删除", 5001L, 2, "", "", "F", "loadsim:heatpump:remove", "#"));
+                grantMenuIfRoleHasAnyRequired(50012L, "loadsim:heatpump:remove", Arrays.asList(20022L, 20013L));
+            }
+            if (!menuExistsInDbIncludingDeleted(5002L)) {
+                menuMapper.insert(buildMenu(5002L, "热泵策略与电费测算", 5000L, 2, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
+                grantMenuIfRoleHasAnyRequired(5002L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
+            }
+            if (!menuExistsInDbIncludingDeleted(50021L)) {
+                menuMapper.insert(buildMenu(50021L, "热泵策略保存与测算", 5002L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(5002L, 50021L, "loadsim:heatpump:edit");
+            }
+
+            // 光伏测算中心 (4000L) 及二级菜单 (4001L, 2008L, 2007L)
             if (!menuExistsInDbIncludingDeleted(4000L)) {
-                menuMapper.insert(buildMenu(4000L, "光伏测算中心", 0L, 2, "/pv-center", null, "M", "", "Sunny"));
+                menuMapper.insert(buildMenu(4000L, "光伏测算中心", 0L, 4, "/pv-center", null, "M", "", "Sunny"));
+            } else {
+                updateMenuParentAndOrderIfPresent(4000L, 0L, 4, null);
+            }
+            if (!menuExistsInDbIncludingDeleted(4001L)) {
+                menuMapper.insert(buildMenu(4001L, "光伏出力数据管理", 4000L, 1, "/pv/baseline-data", "loadsim/PvBaselineDataManageView", "C", "loadsim:pvdata:view", "Upload"));
+                grantMenuIfRoleHasAnyRequired(4001L, "loadsim:pvdata:view", Arrays.asList(2007L, 2008L));
+            }
+            if (!menuExistsInDbIncludingDeleted(40011L)) {
+                menuMapper.insert(buildMenu(40011L, "光伏数据导入与维护", 4001L, 1, "", "", "F", "loadsim:pvdata:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(4001L, 40011L, "loadsim:pvdata:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(40012L)) {
+                menuMapper.insert(buildMenu(40012L, "光伏数据删除", 4001L, 2, "", "", "F", "loadsim:pvdata:remove", "#"));
+                grantMenuIfRoleHasAnyRequired(40012L, "loadsim:pvdata:remove", Arrays.asList(20022L, 20013L));
             }
             SysMenu pvMenu = menuMapper.selectById(2007L);
             if (pvMenu == null && !menuExistsInDbIncludingDeleted(2007L)) {
-                menuMapper.insert(buildMenu(2007L, "光伏情况测算", 4000L, 2, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
+                menuMapper.insert(buildMenu(2007L, "光储荷情况测算", 4000L, 3, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
                 if (!menuExistsInDbIncludingDeleted(20071L)) {
                     menuMapper.insert(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
                 }
@@ -444,20 +628,23 @@ public class DataSeedInitializer implements CommandLineRunner {
                     menuMapper.insert(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
                 }
                 grantPvStorageMenusToExistingRoles();
-            } else if (pvMenu != null && !Objects.equals(pvMenu.getParentId(), 4000L)) {
+            } else if (pvMenu != null) {
                 pvMenu.setParentId(4000L);
-                pvMenu.setOrderNum(2);
+                pvMenu.setOrderNum(3);
                 menuMapper.updateById(pvMenu);
                 grantPvStorageMenusToExistingRoles();
             }
             if (!menuExistsInDbIncludingDeleted(2008L)) {
-                menuMapper.insert(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
+                menuMapper.insert(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 2, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
                 grantRooftopPvMenusToExistingRoles();
+            } else {
+                updateMenuParentAndOrderIfPresent(2008L, 4000L, 2, null);
             }
             if (!menuExistsInDbIncludingDeleted(20081L)) {
                 menuMapper.insert(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
                 grantEditMenuToExistingNonViewerRoles(2008L, 20081L, "loadsim:rooftop:edit");
             }
+            updateMenuParentAndOrderIfPresent(100L, 0L, 6, null);
             if (!menuExistsInDbIncludingDeleted(1022L)) {
                 menuMapper.insert(buildMenu(1022L, "角色删除", 102L, 2, "", "", "F", "system:role:remove", "#"));
             }
@@ -485,6 +672,16 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(1052L)) {
                 menuMapper.insert(buildMenu(1052L, "操作日志导出", 105L, 2, "", "", "F", "system:operlog:export", "#"));
             }
+            if (!menuExistsInDbIncludingDeleted(2009L)) {
+                menuMapper.insert(buildMenu(2009L, "项目树级统计与总表", 1000L, 2, "/loadsim/tree-summary", "loadsim/ProjectTreeSummaryView", "C", "loadsim:project:summary", "DataAnalysis"));
+                grantMenuIfRoleHasAnyRequired(2009L, "loadsim:project:summary", Arrays.asList(2001L, 2007L));
+            } else {
+                updateMenuParentAndOrderIfPresent(2009L, 1000L, 2, null);
+            }
+            if (!menuExistsInDbIncludingDeleted(20091L)) {
+                menuMapper.insert(buildMenu(20091L, "导出树级统计总表", 2009L, 1, "", "", "F", "loadsim:project:export", "#"));
+                grantMenuIfRoleHasAnyRequired(20091L, "loadsim:project:export", Arrays.asList(20042L, 20072L));
+            }
         }
 
         // 2. 初始化角色并绑定默认菜单权限树
@@ -500,15 +697,12 @@ public class DataSeedInitializer implements CommandLineRunner {
             operatorRole.setRoleKey("operator");
             operatorRole.setRoleName("负荷分析员");
             operatorRole.setStatus("0");
-            operatorRole.setRemark("拥有电力负荷模拟中心全部业务权限（不含删除项目及系统管理）");
+            operatorRole.setRemark("拥有项目管理、电力负荷、热泵与光伏测算全部业务权限（不含删除项目及系统管理）");
             menuService.saveRoleWithMenus(operatorRole, Arrays.asList(
-                    2000L, 2001L, 20011L, 20012L,
-                    2002L, 20021L,
-                    2003L, 20031L,
-                    2004L, 20041L, 20042L,
-                    2005L, 20051L,
-                    2006L, 20061L,
-                    4000L, 2007L, 20071L, 20072L, 2008L, 20081L,
+                    1000L, 2001L, 20011L, 20012L, 2009L, 20091L, 2005L, 20051L,
+                    2000L, 2002L, 20021L, 2003L, 20031L, 2004L, 20041L, 20042L, 2006L, 20061L,
+                    5000L, 5001L, 50011L, 5002L, 50021L,
+                    4000L, 4001L, 40011L, 2007L, 20071L, 20072L, 2008L, 20081L,
                     3000L, 3001L
             ));
 
@@ -518,7 +712,11 @@ public class DataSeedInitializer implements CommandLineRunner {
             viewerRole.setStatus("0");
             viewerRole.setRemark("仅可查看各项目负荷曲线与导出8760结果表");
             menuService.saveRoleWithMenus(viewerRole, Arrays.asList(
-                    2000L, 2001L, 2002L, 2003L, 2004L, 20042L, 2005L, 2006L, 4000L, 2007L, 20072L, 2008L, 3000L
+                    1000L, 2001L, 2009L, 20091L, 2005L,
+                    2000L, 2002L, 2003L, 2004L, 20042L, 2006L,
+                    5000L, 5001L, 5002L,
+                    4000L, 4001L, 2007L, 20072L, 2008L,
+                    3000L
             ));
         }
 
@@ -591,6 +789,68 @@ public class DataSeedInitializer implements CommandLineRunner {
             }
         } catch (Exception e) {
             log.warn("为已有非只读角色补充编辑菜单权限时提示: {}", e.getMessage());
+        }
+    }
+
+    private void grantMenuIfRoleHasAnyRequired(Long newMenuId, String newPerm, List<Long> anyRequiredMenuIds) {
+        try {
+            List<SysRole> roles = roleMapper.selectList(new LambdaQueryWrapper<>());
+            for (SysRole r : roles) {
+                if ("admin".equalsIgnoreCase(r.getRoleKey()) || !"0".equals(r.getStatus())) {
+                    continue;
+                }
+                Set<Long> menuIds = menuService.getMenuIdsByRoleId(r.getRoleId());
+                if (menuIds.contains(newMenuId)) {
+                    continue;
+                }
+                boolean matches = false;
+                for (Long reqId : anyRequiredMenuIds) {
+                    if (menuIds.contains(reqId)) {
+                        matches = true;
+                        break;
+                    }
+                }
+                if (!matches) {
+                    continue;
+                }
+                roleMenuMapper.insert(new SysRoleMenu(r.getRoleId(), newMenuId));
+                if (newPerm != null && !newPerm.isEmpty()) {
+                    String current = r.getPermissions() != null ? r.getPermissions().trim() : "";
+                    if (!Arrays.asList(current.split(",")).contains(newPerm)) {
+                        r.setPermissions(current.isEmpty() ? newPerm : (current + "," + newPerm));
+                        roleMapper.updateById(r);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("为已有角色补充树级统计权限时提示: {}", e.getMessage());
+        }
+    }
+
+    private void updateMenuParentAndOrderIfPresent(Long menuId, Long newParentId, int newOrderNum, String newName) {
+        try {
+            SysMenu menu = menuMapper.selectById(menuId);
+            if (menu == null) {
+                return;
+            }
+            boolean changed = false;
+            if (!Objects.equals(menu.getParentId(), newParentId)) {
+                menu.setParentId(newParentId);
+                changed = true;
+            }
+            if (!Objects.equals(menu.getOrderNum(), newOrderNum)) {
+                menu.setOrderNum(newOrderNum);
+                changed = true;
+            }
+            if (newName != null && !newName.isEmpty() && !Objects.equals(menu.getMenuName(), newName)) {
+                menu.setMenuName(newName);
+                changed = true;
+            }
+            if (changed) {
+                menuMapper.updateById(menu);
+            }
+        } catch (Exception e) {
+            log.warn("更新已有菜单 #{} 层级时提示: {}", menuId, e.getMessage());
         }
     }
 

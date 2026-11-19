@@ -154,4 +154,201 @@ public class PvEss8760EngineTest {
         Assertions.assertEquals(304.0, cols.get("热泵负荷(kW)").get(0), 1e-6);
         Assertions.assertEquals(58.5, cols.get("日常负荷(kW)").get(0), 1e-6);
     }
+
+    @Test
+    public void testFixedTariffModeForSchool() {
+        PvStorageSimulationRequest req = new PvStorageSimulationRequest();
+        req.setProjectId(1L);
+        req.setSimYear(2026);
+        req.setEssMaxCapacity(800.0);
+        req.setEssMaxChargePower(400.0);
+        req.setEssMaxDischargePower(400.0);
+        req.setReturnAllHourly(true);
+
+        TouTariffConfig fixedTariff = TouTariffConfig.createDefault();
+        fixedTariff.setPricingMode("FIXED");
+        fixedTariff.setFixedPrice(0.52);
+        req.setTariffConfig(fixedTariff);
+
+        req.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        req.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        req.setPvBaselineSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+
+        PvStorageSimulationResult res = engineService.simulate(req);
+        Assertions.assertEquals("FIXED", res.getAppliedTariffConfig().getPricingMode());
+        for (PvStorageHourlyRow row : res.getHourlyRows()) {
+            Assertions.assertEquals(0.52, row.getTariff(), 1e-6);
+            Assertions.assertEquals(0, row.getPeakFlag());
+            Assertions.assertEquals("固定", row.getPeriodType());
+            Assertions.assertEquals(0.0, row.getGridToEssCharge(), 1e-6);
+            Assertions.assertEquals(0.0, row.getPeakArbitrageEssDischarge(), 1e-6);
+        }
+        Assertions.assertEquals(0.52, res.getHeatPump365().getAvgPriceYuanPerKwh(), 1e-6);
+    }
+
+    @Test
+    public void testPvEssBillingAccountingModesAndArbitrageSpreadGuard() {
+        // Construct a 24-hour day (2026-01-05) with daytime PV surplus and evening peak load
+        List<String> ts = new ArrayList<>();
+        List<Double> baseLoad = new ArrayList<>();
+        List<Double> hpLoad = new ArrayList<>();
+        List<Double> pvSeries = new ArrayList<>();
+        for (int h = 0; h < 24; h++) {
+            ts.add(String.format("2026-01-05 %02d:00:00", h));
+            hpLoad.add(0.0);
+            if (h >= 10 && h <= 14) {
+                baseLoad.add(50.0);
+                pvSeries.add(350.0); // creates surplus PV to charge ESS
+            } else if (h >= 17 && h <= 21) {
+                baseLoad.add(320.0); // evening peak triggers ESS discharge
+                pvSeries.add(0.0);
+            } else {
+                baseLoad.add(40.0);
+                pvSeries.add(0.0);
+            }
+        }
+
+        PvStorageSimulationRequest req = new PvStorageSimulationRequest();
+        req.setProjectId(1L);
+        req.setSimYear(2026);
+        req.setTimestamps(ts);
+        req.setEssMaxCapacity(1600.0);
+        req.setEssMinReserve(0.0);
+        req.setEssInitSocKwh(0.0);
+        req.setEssMaxChargePower(150.0);
+        req.setEssMaxDischargePower(400.0);
+        req.setEssChargeEff(0.95);
+        req.setEssDischargeEff(0.92);
+        req.setPvInstalledCap(187.0);
+        req.setPvBaseCapRef(187.0);
+        req.setReturnAllHourly(true);
+
+        PvStorageSimulationRequest.SourceConfig baseSrc = new PvStorageSimulationRequest.SourceConfig("FILE_UPLOAD");
+        baseSrc.setCustomSeries(baseLoad);
+        req.setBaseLoadSource(baseSrc);
+
+        PvStorageSimulationRequest.SourceConfig hpSrc = new PvStorageSimulationRequest.SourceConfig("FILE_UPLOAD");
+        hpSrc.setCustomSeries(hpLoad);
+        req.setHeatPumpSource(hpSrc);
+
+        PvStorageSimulationRequest.SourceConfig pvSrc = new PvStorageSimulationRequest.SourceConfig("FILE_UPLOAD");
+        pvSrc.setCustomSeries(pvSeries);
+        req.setPvBaselineSource(pvSrc);
+
+        // 1. MARGINAL mode (default)
+        req.setAccountingMode("MARGINAL");
+        PvStorageSimulationResult marginalRes = engineService.simulate(req);
+        PvStorageSimulationResult.KpiSummary mKpi = marginalRes.getKpi();
+        Assertions.assertEquals("MARGINAL", mKpi.getAccountingMode());
+        Assertions.assertTrue(mKpi.getTotalPvToEssKwh() > 100.0);
+        Assertions.assertTrue(mKpi.getTotalEssDischargeKwh() > 0.0);
+        Assertions.assertEquals(0.0, mKpi.getAccountingOverlapDeltaYuan(), 1e-4);
+        Assertions.assertEquals(mKpi.getActualTotalSavingsYuan(), mKpi.getCombinedAccountedRevenueYuan(), 1e-4);
+        Assertions.assertEquals(mKpi.getActualTotalSavingsYuan(),
+                mKpi.getTotalPvRevenueYuan() + mKpi.getTotalEssRevenueYuan(), 1e-4);
+        Assertions.assertEquals(mKpi.getActualTotalSavingsYuan(),
+                mKpi.getBaselineGridCostYuan() - mKpi.getActualGridCostYuan(), 1e-4);
+        for (PvStorageHourlyRow row : marginalRes.getHourlyRows()) {
+            Assertions.assertEquals(row.getActualBillSavedYuan(),
+                    row.getBaselineGridCostYuan() - row.getActualGridCostYuan(), 1e-6);
+        }
+        Assertions.assertNotNull(marginalRes.getBillingBreakdown());
+        Assertions.assertFalse(marginalRes.getBillingBreakdown().getSampleSteps().isEmpty());
+        Assertions.assertFalse(marginalRes.getBillingBreakdown().getAccountingNotes().isEmpty());
+
+        // 2. EXCEL_TRANSFER mode
+        req.setAccountingMode("EXCEL_TRANSFER");
+        PvStorageSimulationResult transferRes = engineService.simulate(req);
+        PvStorageSimulationResult.KpiSummary tKpi = transferRes.getKpi();
+        Assertions.assertEquals("EXCEL_TRANSFER", tKpi.getAccountingMode());
+        Assertions.assertEquals(0.0, tKpi.getAccountingOverlapDeltaYuan(), 1e-4);
+        Assertions.assertEquals(tKpi.getActualTotalSavingsYuan(),
+                tKpi.getTotalPvRevenueYuan() + tKpi.getTotalEssRevenueYuan(), 1e-4);
+        Assertions.assertTrue(tKpi.getTotalPvRevenueYuan() > mKpi.getTotalPvRevenueYuan());
+        Assertions.assertEquals(mKpi.getTotalPvRevenueYuan() + tKpi.getPvTransferToEssValueYuan(),
+                tKpi.getTotalPvRevenueYuan(), 1e-4);
+
+        // 3. EXCEL_8760_GROSS mode (surplus PV M*C double-counted by both PV and ESS)
+        req.setAccountingMode("EXCEL_8760_GROSS");
+        PvStorageSimulationResult grossRes = engineService.simulate(req);
+        PvStorageSimulationResult.KpiSummary gKpi = grossRes.getKpi();
+        Assertions.assertEquals("EXCEL_8760_GROSS", gKpi.getAccountingMode());
+        Assertions.assertTrue(gKpi.getAccountingOverlapDeltaYuan() > 0.0);
+        Assertions.assertEquals(gKpi.getPvTransferToEssValueYuan(), gKpi.getAccountingOverlapDeltaYuan(), 1e-4);
+        Assertions.assertEquals(gKpi.getCombinedAccountedRevenueYuan() - gKpi.getActualTotalSavingsYuan(),
+                gKpi.getAccountingOverlapDeltaYuan(), 1e-4);
+
+        // 4. FIXED tariff: MARGINAL gives positive ESS value when discharging stored curtailed PV;
+        // EXCEL_TRANSFER shows round-trip efficiency loss as negative ESS revenue
+        // Lower transformer limit to 200 kW so evening 320 kW load triggers overload discharge P even without TOU arbitrage Q
+        req.setTransformerPower(200.0);
+        TouTariffConfig fixedTariff = TouTariffConfig.createDefault();
+        fixedTariff.setPricingMode("FIXED");
+        fixedTariff.setFixedPrice(0.55);
+        req.setTariffConfig(fixedTariff);
+
+        req.setAccountingMode("MARGINAL");
+        PvStorageSimulationResult fixedMarginal = engineService.simulate(req);
+        Assertions.assertTrue(fixedMarginal.getKpi().getTotalEssRevenueYuan() > 0.0);
+        Assertions.assertEquals(fixedMarginal.getKpi().getActualTotalSavingsYuan(),
+                fixedMarginal.getKpi().getCombinedAccountedRevenueYuan(), 1e-4);
+
+        req.setAccountingMode("EXCEL_TRANSFER");
+        PvStorageSimulationResult fixedTransfer = engineService.simulate(req);
+        Assertions.assertTrue(fixedTransfer.getKpi().getTotalEssRevenueYuan() < 0.0);
+        Assertions.assertEquals(fixedTransfer.getKpi().getActualTotalSavingsYuan(),
+                fixedTransfer.getKpi().getCombinedAccountedRevenueYuan(), 1e-4);
+
+        // 5. Arbitrage profitability guard under TOU when round-trip efficiency cannot beat peak/valley spread
+        req.setTransformerPower(1152.0);
+        req.setTariffConfig(TouTariffConfig.createDefault());
+        req.setAccountingMode("MARGINAL");
+        req.setEssChargeEff(0.1);
+        req.setEssDischargeEff(0.1); // 1% RTE requires 100x peak/valley spread, so grid valley charge must block
+        PvStorageSimulationResult blockedRes = engineService.simulate(req);
+        Assertions.assertEquals(0.0, blockedRes.getKpi().getTotalGridToEssKwh(), 1e-6);
+        Assertions.assertTrue(blockedRes.getBillingBreakdown().getArbitrageBlockedHours() > 0);
+
+        // 6. Non-contiguous sample days reset SOC to initialBoundedSoc instead of leaking across months
+        List<String> nonContigTs = new ArrayList<>();
+        List<Double> nonContigLoad = new ArrayList<>();
+        List<Double> nonContigHp = new ArrayList<>();
+        List<Double> nonContigPv = new ArrayList<>();
+        for (int h = 0; h < 24; h++) {
+            nonContigTs.add(String.format("2026-01-01 %02d:00:00", h));
+            nonContigLoad.add(0.0);
+            nonContigHp.add(0.0);
+            nonContigPv.add(h >= 11 && h <= 13 ? 200.0 : 0.0); // charges SOC well above 123 kWh on Jan 1
+        }
+        for (int h = 0; h < 24; h++) {
+            nonContigTs.add(String.format("2026-07-15 %02d:00:00", h)); // non-contiguous jump (+195 days)
+            nonContigLoad.add(0.0);
+            nonContigHp.add(0.0);
+            nonContigPv.add(0.0);
+        }
+        PvStorageSimulationRequest socResetReq = new PvStorageSimulationRequest();
+        socResetReq.setProjectId(1L);
+        socResetReq.setSimYear(2026);
+        socResetReq.setTimestamps(nonContigTs);
+        socResetReq.setEssMaxCapacity(800.0);
+        socResetReq.setEssMinReserve(0.0);
+        socResetReq.setEssInitSocKwh(123.0);
+        socResetReq.setEssChargeEff(0.95);
+        socResetReq.setEssDischargeEff(0.92);
+        socResetReq.setTariffConfig(fixedTariff);
+        socResetReq.setReturnAllHourly(true);
+        PvStorageSimulationRequest.SourceConfig ncBase = new PvStorageSimulationRequest.SourceConfig("FILE_UPLOAD");
+        ncBase.setCustomSeries(nonContigLoad);
+        socResetReq.setBaseLoadSource(ncBase);
+        PvStorageSimulationRequest.SourceConfig ncHp = new PvStorageSimulationRequest.SourceConfig("FILE_UPLOAD");
+        ncHp.setCustomSeries(nonContigHp);
+        socResetReq.setHeatPumpSource(ncHp);
+        PvStorageSimulationRequest.SourceConfig ncPv = new PvStorageSimulationRequest.SourceConfig("FILE_UPLOAD");
+        ncPv.setCustomSeries(nonContigPv);
+        socResetReq.setPvBaselineSource(ncPv);
+
+        PvStorageSimulationResult socResetRes = engineService.simulate(socResetReq);
+        Assertions.assertTrue(socResetRes.getHourlyRows().get(23).getCurrentSocKwh() > 123.0);
+        Assertions.assertEquals(123.0, socResetRes.getHourlyRows().get(24).getCurrentSocKwh(), 1e-6);
+    }
 }

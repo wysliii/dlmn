@@ -48,10 +48,10 @@ public class LoadProjectModuleConfigService {
         out.put("updateBy", entity.getUpdateBy());
         out.put("updateTime", entity.getUpdateTime());
         try {
-            if (entity.getConfigJson() != null && !entity.getConfigJson().isEmpty()) {
+            if (entity.getConfigJson() != null && !entity.getConfigJson().trim().isEmpty()) {
                 out.put("config", objectMapper.readValue(entity.getConfigJson(), Object.class));
             }
-            if (entity.getResultJson() != null && !entity.getResultJson().isEmpty()) {
+            if (entity.getResultJson() != null && !entity.getResultJson().trim().isEmpty()) {
                 out.put("result", objectMapper.readValue(entity.getResultJson(), Object.class));
             }
         } catch (Exception e) {
@@ -91,9 +91,7 @@ public class LoadProjectModuleConfigService {
         LoadProjectModuleConfig existing = getEntity(pid, cleanKey);
         if (existing != null) {
             existing.setConfigJson(cfgStr);
-            if (resStr != null) {
-                existing.setResultJson(resStr);
-            }
+            existing.setResultJson(resStr != null ? resStr : "");
             existing.setUpdateBy(operator);
             existing.setUpdateTime(now);
             mapper.updateById(existing);
@@ -104,7 +102,7 @@ public class LoadProjectModuleConfigService {
         entity.setProjectId(pid);
         entity.setModuleKey(cleanKey);
         entity.setConfigJson(cfgStr);
-        entity.setResultJson(resStr);
+        entity.setResultJson(resStr != null ? resStr : "");
         entity.setUpdateBy(operator);
         entity.setUpdateTime(now);
         entity.setDelFlag("0");
@@ -118,9 +116,7 @@ public class LoadProjectModuleConfigService {
                 throw ex;
             }
             retry.setConfigJson(cfgStr);
-            if (resStr != null) {
-                retry.setResultJson(resStr);
-            }
+            retry.setResultJson(resStr != null ? resStr : "");
             retry.setUpdateBy(operator);
             retry.setUpdateTime(now);
             mapper.updateById(retry);

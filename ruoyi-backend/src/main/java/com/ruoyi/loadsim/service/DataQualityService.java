@@ -270,7 +270,7 @@ public class DataQualityService {
             projIssue.setSeverity("MEDIUM");
             projIssue.setStatus("PENDING");
             projIssue.setSummary(String.format(
-                    "项目级提示：%s，非工作日平均日电量(%s Wh)仍高于工作日(%s Wh)，建议检查是否有未标记的调休/寒暑假或个别高耗能异常日",
+                    "项目级提示：%s，非工作日平均日电量(%s kWh)仍高于工作日(%s kWh)，建议检查是否有未标记的调休/寒暑假或个别高耗能异常日",
                     hasAligned ? "在同月样本对齐对比下" : "剔除已排除异常日后",
                     formatPower(avgNonWork), formatPower(avgWork)));
             projIssue.setCreateTime(now);

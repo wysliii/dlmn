@@ -97,7 +97,7 @@ public class LoadRawImportService {
             }
 
             if (parsedRows.isEmpty()) {
-                throw new IllegalArgumentException("文件 [" + originalName + "] 未解析到有效负荷记录，请检查表头格式是否为：数据日期,采样方式,时间,总有功功率(W),总无功功率(W)");
+                throw new IllegalArgumentException("文件 [" + originalName + "] 未解析到有效负荷记录，请检查表头格式是否为：数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)");
             }
 
             LoadImportBatch batch = saveBatchAndRows(pid, originalName, resolvedMeterCode, meterName, remark, parsedRows);
@@ -137,7 +137,7 @@ public class LoadRawImportService {
 
         List<LoadRawData> parsedRows = parseCsvLines(Arrays.asList(csvText.split("\\r?\\n")), name);
         if (parsedRows.isEmpty()) {
-            throw new IllegalArgumentException("未从文本中解析到有效负荷数据，请确认格式为：数据日期,采样方式,时间,总有功功率(W),总无功功率(W)");
+            throw new IllegalArgumentException("未从文本中解析到有效负荷数据，请确认格式为：数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)");
         }
 
         LoadImportBatch batch = saveBatchAndRows(pid, name, resolvedMeterCode, meter, remark, parsedRows);

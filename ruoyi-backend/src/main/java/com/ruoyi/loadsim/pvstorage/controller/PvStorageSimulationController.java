@@ -3,12 +3,14 @@ package com.ruoyi.loadsim.pvstorage.controller;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
+import com.ruoyi.loadsim.domain.LoadCategorizedDataset;
 import com.ruoyi.loadsim.pvstorage.domain.HeatPumpStrategyConfig;
 import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationRequest;
 import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationResult;
 import com.ruoyi.loadsim.pvstorage.domain.TouTariffConfig;
 import com.ruoyi.loadsim.pvstorage.service.engine.PvEss8760EngineService;
 import com.ruoyi.loadsim.pvstorage.service.provider.HourlySeriesProviderRegistry;
+import com.ruoyi.loadsim.service.CategorizedDatasetService;
 import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -22,6 +24,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -36,14 +39,17 @@ public class PvStorageSimulationController {
     private final PvEss8760EngineService engineService;
     private final HourlySeriesProviderRegistry providerRegistry;
     private final LoadProjectModuleConfigService moduleConfigService;
+    private final CategorizedDatasetService datasetService;
 
     public PvStorageSimulationController(
             PvEss8760EngineService engineService,
             HourlySeriesProviderRegistry providerRegistry,
-            LoadProjectModuleConfigService moduleConfigService) {
+            LoadProjectModuleConfigService moduleConfigService,
+            CategorizedDatasetService datasetService) {
         this.engineService = engineService;
         this.providerRegistry = providerRegistry;
         this.moduleConfigService = moduleConfigService;
+        this.datasetService = datasetService;
     }
 
     /**
@@ -73,27 +79,87 @@ public class PvStorageSimulationController {
     }
 
     /**
-     * 上传 Excel/CSV 或粘贴文本解析 D/E/F/AE 逐时序列
+     * 上传 Excel/CSV 或粘贴文本解析 D/E/F/AE 逐时序列，并按分类自动持久化至对应模块（电力/热泵/光伏）
      */
     @PostMapping("/import-series")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec') or @ss.hasPermi('loadsim:raw:import') or @ss.hasPermi('loadsim:heatpump:edit') or @ss.hasPermi('loadsim:pvdata:edit')")
     @Log(title = "光储荷测算", businessType = BusinessType.IMPORT)
+    @SuppressWarnings("unchecked")
     public AjaxResult importSeries(
             @RequestParam(value = "file", required = false) MultipartFile file,
-            @RequestParam(value = "textContent", required = false) String textContent) throws Exception {
-        Map<String, Object> parsed = engineService.parseImportedSeries(file, textContent);
+            @RequestParam(value = "textContent", required = false) String textContent,
+            @RequestParam(value = "projectId", required = false) Long projectId,
+            @RequestParam(value = "category", required = false) String category,
+            @RequestParam(value = "datasetName", required = false) String datasetName,
+            @RequestParam(value = "unit", defaultValue = "kW") String unit,
+            @RequestParam(value = "scaleFactor", defaultValue = "1.0") Double scaleFactor,
+            @RequestParam(value = "referenceCapKw", required = false) Double referenceCapKw,
+            @RequestParam(value = "remark", required = false) String remark,
+            @RequestParam(value = "autoSave", defaultValue = "true") Boolean autoSave) throws Exception {
+        Map<String, Object> parsed = new LinkedHashMap<>(engineService.parseImportedSeries(file, textContent));
+        List<Double> series = (List<Double>) parsed.get("series");
+        List<String> timestamps = (List<String>) parsed.get("timestamps");
+        if (Boolean.TRUE.equals(autoSave) && category != null && !category.trim().isEmpty()
+                && series != null && !series.isEmpty()) {
+            String origName = file != null && file.getOriginalFilename() != null ? file.getOriginalFilename() : "光储中心上传序列.csv";
+            LoadCategorizedDataset saved = datasetService.saveDataset(
+                    projectId != null ? projectId : 1L,
+                    category,
+                    datasetName,
+                    origName,
+                    unit,
+                    scaleFactor,
+                    referenceCapKw,
+                    remark != null ? remark : "在光储测算中心手动上传自动分类归档",
+                    true,
+                    series,
+                    timestamps);
+            parsed.put("dataset", saved);
+            parsed.put("datasetId", saved.getDatasetId());
+            parsed.put("savedCategory", saved.getCategory());
+            parsed.put("savedCategoryLabel", CategorizedDatasetService.categoryLabel(saved.getCategory()));
+        }
         return AjaxResult.success("时序数据解析成功", parsed);
     }
 
     /**
-     * 粘贴大文本解析 D/E/F/AE 逐时序列（使用 JSON Body，避免 8760 行超出 URL 查询长度限制）
+     * 粘贴大文本解析 D/E/F/AE 逐时序列（使用 JSON Body，避免 8760 行超出 URL 查询长度限制），并按分类自动持久化
      */
     @PostMapping("/import-series-text")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec') or @ss.hasPermi('loadsim:raw:import') or @ss.hasPermi('loadsim:heatpump:edit') or @ss.hasPermi('loadsim:pvdata:edit')")
     @Log(title = "光储荷测算", businessType = BusinessType.IMPORT)
+    @SuppressWarnings("unchecked")
     public AjaxResult importSeriesText(@RequestBody Map<String, Object> body) throws Exception {
         String textContent = body != null && body.get("textContent") != null ? body.get("textContent").toString() : "";
-        Map<String, Object> parsed = engineService.parseImportedSeries(null, textContent);
+        Map<String, Object> parsed = new LinkedHashMap<>(engineService.parseImportedSeries(null, textContent));
+        List<Double> series = (List<Double>) parsed.get("series");
+        List<String> timestamps = (List<String>) parsed.get("timestamps");
+        String category = body != null && body.get("category") != null ? body.get("category").toString() : null;
+        boolean autoSave = body == null || body.get("autoSave") == null || Boolean.parseBoolean(String.valueOf(body.get("autoSave")));
+        if (autoSave && category != null && !category.trim().isEmpty() && series != null && !series.isEmpty()) {
+            Long projectId = body.get("projectId") != null ? Long.valueOf(String.valueOf(body.get("projectId"))) : 1L;
+            String datasetName = body.get("datasetName") != null ? String.valueOf(body.get("datasetName")) : null;
+            String unit = body.get("unit") != null ? String.valueOf(body.get("unit")) : "kW";
+            Double scaleFactor = body.get("scaleFactor") != null ? Double.valueOf(String.valueOf(body.get("scaleFactor"))) : 1.0;
+            Double referenceCapKw = body.get("referenceCapKw") != null ? Double.valueOf(String.valueOf(body.get("referenceCapKw"))) : null;
+            String remark = body.get("remark") != null ? String.valueOf(body.get("remark")) : "在光储测算中心手动粘贴自动分类归档";
+            LoadCategorizedDataset saved = datasetService.saveDataset(
+                    projectId,
+                    category,
+                    datasetName,
+                    "光储中心文本粘贴.csv",
+                    unit,
+                    scaleFactor,
+                    referenceCapKw,
+                    remark,
+                    true,
+                    series,
+                    timestamps);
+            parsed.put("dataset", saved);
+            parsed.put("datasetId", saved.getDatasetId());
+            parsed.put("savedCategory", saved.getCategory());
+            parsed.put("savedCategoryLabel", CategorizedDatasetService.categoryLabel(saved.getCategory()));
+        }
         return AjaxResult.success("时序文本解析成功", parsed);
     }
 

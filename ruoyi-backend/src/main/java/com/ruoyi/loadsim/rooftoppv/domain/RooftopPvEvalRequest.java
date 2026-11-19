@@ -184,6 +184,130 @@ public class RooftopPvEvalRequest implements Serializable {
     @Max(value = 23, message = "结束小时不能大于 23")
     private Integer windowEndHour;
 
+    // ==================== 4. 多栋楼屋面分批评估与合并参数 ====================
+
+    /**
+     * 多栋楼合并消纳校核模式：
+     * UNIFIED_LOAD（默认：各栋楼分批算物理容量 -> 汇总总物理容量 -> 按项目总负荷统一校核消纳并分配）
+     * INDEPENDENT_LOAD（各栋楼按各自消纳负荷上限独立校核 -> 推荐容量直接相加合并）
+     */
+    private String multiMergeMode = "UNIFIED_LOAD";
+
+    /** 当前前端正在聚焦编辑/查看 CAD 图纸的楼栋 ID */
+    private String activeBuildingId;
+
+    /** 多栋楼屋面分批参数列表（为空时按单栋楼向后兼容评估；非空时执行多栋楼分批计算与合并） */
+    @Valid
+    private List<BuildingRoofItem> buildings;
+
+    /**
+     * 单栋建筑屋面评估配置项（用于一个项目包含多栋建筑屋面时分批计算后合并）
+     */
+    public static class BuildingRoofItem implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private String buildingId;
+        private String buildingName;
+        private Boolean enabled = true;
+
+        @DecimalMin(value = "0.0", inclusive = false, message = "屋顶东西向长度必须大于 0 m")
+        private BigDecimal roofLengthEw = new BigDecimal("25.0");
+
+        @DecimalMin(value = "0.0", inclusive = false, message = "屋顶南北向宽度必须大于 0 m")
+        private BigDecimal roofWidthNs = new BigDecimal("10.0");
+
+        @DecimalMin(value = "0.8", message = "组件距女儿墙最小边距不得小于 0.8 m (800 mm)")
+        private BigDecimal parapetDistance = new BigDecimal("0.8");
+
+        @DecimalMin(value = "0.8", message = "东西向组件距女儿墙最小边距不得小于 0.8 m (800 mm)")
+        private BigDecimal parapetDistanceEw;
+
+        @DecimalMin(value = "0.8", message = "南北向组件距女儿墙最小边距不得小于 0.8 m (800 mm)")
+        private BigDecimal parapetDistanceNs;
+
+        @DecimalMin(value = "0.0", inclusive = false, message = "组件实际长度必须大于 0 m")
+        private BigDecimal moduleActualLength = new BigDecimal("2.382");
+
+        @DecimalMin(value = "0.0", inclusive = false, message = "组件南北向水平投影长度必须大于 0 m")
+        private BigDecimal moduleProjLengthNs = new BigDecimal("2.24");
+
+        @DecimalMin(value = "0.0", message = "组件倾角不能小于 0°")
+        @DecimalMax(value = "89.9", message = "组件倾角必须小于 90°")
+        private BigDecimal tiltAngleDeg;
+
+        private Boolean calcProjByTilt = false;
+
+        @DecimalMin(value = "0.0", inclusive = false, message = "组件宽度必须大于 0 m")
+        private BigDecimal moduleWidthEw = new BigDecimal("1.134");
+
+        @DecimalMin(value = "0.0", message = "东西向组件间安装间距不能为负数")
+        private BigDecimal moduleGapEw = new BigDecimal("0.02");
+
+        @DecimalMin(value = "0.0", message = "南北向前后排净行间距不能为负数")
+        private BigDecimal rowSpacingNs = new BigDecimal("2.46");
+
+        @DecimalMin(value = "0.0", inclusive = false, message = "单块组件额定功率必须大于 0 W")
+        private BigDecimal moduleRatedPowerW = new BigDecimal("650.0");
+
+        @Min(value = 0, message = "障碍物核减块数不能小于 0")
+        private Integer obstacleDeductionCount = 0;
+
+        @Valid
+        private List<ModuleSlot> disabledSlots = new ArrayList<>();
+
+        /** INDEPENDENT_LOAD 模式下该栋楼独立消纳类型（可选） */
+        private BuildingConsumptionType buildingConsumptionType;
+
+        /** INDEPENDENT_LOAD 模式下该栋楼独立 9~16 点均荷 (kW) */
+        @DecimalMin(value = "0.0", message = "平均负荷不能为负数")
+        private BigDecimal manualAvgLoadKw;
+
+        private String remark;
+
+        public String getBuildingId() { return buildingId; }
+        public void setBuildingId(String buildingId) { this.buildingId = buildingId; }
+        public String getBuildingName() { return buildingName; }
+        public void setBuildingName(String buildingName) { this.buildingName = buildingName; }
+        public Boolean getEnabled() { return enabled; }
+        public void setEnabled(Boolean enabled) { this.enabled = enabled; }
+        public BigDecimal getRoofLengthEw() { return roofLengthEw; }
+        public void setRoofLengthEw(BigDecimal roofLengthEw) { this.roofLengthEw = roofLengthEw; }
+        public BigDecimal getRoofWidthNs() { return roofWidthNs; }
+        public void setRoofWidthNs(BigDecimal roofWidthNs) { this.roofWidthNs = roofWidthNs; }
+        public BigDecimal getParapetDistance() { return parapetDistance; }
+        public void setParapetDistance(BigDecimal parapetDistance) { this.parapetDistance = parapetDistance; }
+        public BigDecimal getParapetDistanceEw() { return parapetDistanceEw; }
+        public void setParapetDistanceEw(BigDecimal parapetDistanceEw) { this.parapetDistanceEw = parapetDistanceEw; }
+        public BigDecimal getParapetDistanceNs() { return parapetDistanceNs; }
+        public void setParapetDistanceNs(BigDecimal parapetDistanceNs) { this.parapetDistanceNs = parapetDistanceNs; }
+        public BigDecimal getModuleActualLength() { return moduleActualLength; }
+        public void setModuleActualLength(BigDecimal moduleActualLength) { this.moduleActualLength = moduleActualLength; }
+        public BigDecimal getModuleProjLengthNs() { return moduleProjLengthNs; }
+        public void setModuleProjLengthNs(BigDecimal moduleProjLengthNs) { this.moduleProjLengthNs = moduleProjLengthNs; }
+        public BigDecimal getTiltAngleDeg() { return tiltAngleDeg; }
+        public void setTiltAngleDeg(BigDecimal tiltAngleDeg) { this.tiltAngleDeg = tiltAngleDeg; }
+        public Boolean getCalcProjByTilt() { return calcProjByTilt; }
+        public void setCalcProjByTilt(Boolean calcProjByTilt) { this.calcProjByTilt = calcProjByTilt; }
+        public BigDecimal getModuleWidthEw() { return moduleWidthEw; }
+        public void setModuleWidthEw(BigDecimal moduleWidthEw) { this.moduleWidthEw = moduleWidthEw; }
+        public BigDecimal getModuleGapEw() { return moduleGapEw; }
+        public void setModuleGapEw(BigDecimal moduleGapEw) { this.moduleGapEw = moduleGapEw; }
+        public BigDecimal getRowSpacingNs() { return rowSpacingNs; }
+        public void setRowSpacingNs(BigDecimal rowSpacingNs) { this.rowSpacingNs = rowSpacingNs; }
+        public BigDecimal getModuleRatedPowerW() { return moduleRatedPowerW; }
+        public void setModuleRatedPowerW(BigDecimal moduleRatedPowerW) { this.moduleRatedPowerW = moduleRatedPowerW; }
+        public Integer getObstacleDeductionCount() { return obstacleDeductionCount; }
+        public void setObstacleDeductionCount(Integer obstacleDeductionCount) { this.obstacleDeductionCount = obstacleDeductionCount; }
+        public List<ModuleSlot> getDisabledSlots() { return disabledSlots; }
+        public void setDisabledSlots(List<ModuleSlot> disabledSlots) { this.disabledSlots = disabledSlots; }
+        public BuildingConsumptionType getBuildingConsumptionType() { return buildingConsumptionType; }
+        public void setBuildingConsumptionType(BuildingConsumptionType buildingConsumptionType) { this.buildingConsumptionType = buildingConsumptionType; }
+        public BigDecimal getManualAvgLoadKw() { return manualAvgLoadKw; }
+        public void setManualAvgLoadKw(BigDecimal manualAvgLoadKw) { this.manualAvgLoadKw = manualAvgLoadKw; }
+        public String getRemark() { return remark; }
+        public void setRemark(String remark) { this.remark = remark; }
+    }
+
     /**
      * 被障碍物占用的组件矩阵坐标 (0-based rowIndex, colIndex)
      */
@@ -334,4 +458,13 @@ public class RooftopPvEvalRequest implements Serializable {
 
     public Integer getWindowEndHour() { return windowEndHour; }
     public void setWindowEndHour(Integer windowEndHour) { this.windowEndHour = windowEndHour; }
+
+    public String getMultiMergeMode() { return multiMergeMode; }
+    public void setMultiMergeMode(String multiMergeMode) { this.multiMergeMode = multiMergeMode; }
+
+    public String getActiveBuildingId() { return activeBuildingId; }
+    public void setActiveBuildingId(String activeBuildingId) { this.activeBuildingId = activeBuildingId; }
+
+    public List<BuildingRoofItem> getBuildings() { return buildings; }
+    public void setBuildings(List<BuildingRoofItem> buildings) { this.buildings = buildings; }
 }

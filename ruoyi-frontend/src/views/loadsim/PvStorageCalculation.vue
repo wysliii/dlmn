@@ -23,6 +23,14 @@
             <el-button v-if="authStore.hasPermi('loadsim:pvstorage:export')" type="success" plain :loading="exporting" @click="handleExportExcel">
               <el-icon><Download /></el-icon> 导出 25 列 8760 &amp; 365天报表 (.xlsx)
             </el-button>
+            <el-button
+              v-if="authStore.hasPermi('loadsim:project:summary')"
+              type="warning"
+              plain
+              @click="$router.push('/loadsim/tree-summary')"
+            >
+              <el-icon><DataAnalysis /></el-icon> 多项目合并统计总表
+            </el-button>
           </div>
         </div>
       </template>
@@ -35,7 +43,10 @@
               <span v-if="rooftopSummary?.exists && rooftopSummary?.recommendedCapacityKw != null" class="linkage-chip">
                 <strong>屋面光伏推荐：</strong>
                 {{ Number(rooftopSummary.recommendedCapacityKw).toFixed(2) }} kW
-                ({{ rooftopSummary.recommendedModuleCount }} 块 × {{ rooftopSummary.moduleRatedPowerW }} W)
+                ({{ rooftopSummary.recommendedModuleCount }} 块 × {{ fmtModKw(rooftopSummary.moduleRatedPowerW) }} kW)
+                <el-tag v-if="rooftopSummary.buildingCount > 1" size="small" type="success" effect="plain" style="margin-left: 4px">
+                  {{ rooftopSummary.buildingCount }}栋合并
+                </el-tag>
                 <el-button type="primary" link size="small" @click="applyRooftopCapacity(true)">
                   一键带入并重算
                 </el-button>
@@ -61,97 +72,166 @@
           </div>
 
           <!-- 硬件与容量参数区 -->
-          <el-divider content-position="left">硬件与容量参数 (AB2 ~ AB10)</el-divider>
-          <el-form :inline="true" :model="form" label-width="130px" size="default" class="param-form">
-            <el-form-item label="测算年份">
-              <el-input-number v-model="form.simYear" :min="2020" :max="2035" style="width: 120px" />
-            </el-form-item>
-            <el-form-item label="光伏装机容量(kWp)">
-              <el-input-number v-model="form.pvInstalledCap" :min="0" :precision="2" style="width: 135px" />
-              <el-popover placement="bottom" :width="420" trigger="click">
-                <template #reference>
-                  <el-button link type="primary" style="margin-left: 6px">组件块数联动</el-button>
-                </template>
-                <div style="font-size: 13px">
-                  <div style="font-weight: 600; margin-bottom: 8px">三区域光伏组件块数联动计算 (基准: 282 块 = 187 kWp)</div>
-                  <el-form label-width="110px" size="small">
-                    <el-form-item label="餐厅组件(块)">
-                      <el-input-number v-model="pvModules.canteen" :min="0" /> <span style="margin-left: 6px">(默认 9×11=99)</span>
-                    </el-form-item>
-                    <el-form-item label="大楼组件(块)">
-                      <el-input-number v-model="pvModules.building" :min="0" /> <span style="margin-left: 6px">(默认 45×3=135)</span>
-                    </el-form-item>
-                    <el-form-item label="会商组件(块)">
-                      <el-input-number v-model="pvModules.meeting" :min="0" /> <span style="margin-left: 6px">(默认 16×3=48)</span>
-                    </el-form-item>
-                    <el-form-item label="单块功率(Wp)">
-                      <el-input-number v-model="pvModules.wpPerModule" :min="100" :max="1000" :precision="2" />
-                    </el-form-item>
-                  </el-form>
-                  <el-button type="primary" size="small" @click="applyPvModulesCalc">
-                    应用计算装机容量 ({{ ((pvModules.canteen + pvModules.building + pvModules.meeting) * pvModules.wpPerModule / 1000).toFixed(2) }} kWp)
-                  </el-button>
-                </div>
-              </el-popover>
-            </el-form-item>
-            <el-form-item label="基准曲线装机(kWp)">
-              <el-input-number v-model="form.pvBaseCapRef" :min="1" :precision="2" style="width: 125px" />
-            </el-form-item>
-            <el-form-item label="变压器容量(kW)">
-              <el-input-number v-model="form.transformerPower" :min="1" :precision="1" style="width: 130px" />
-              <el-button-group style="margin-left: 6px">
-                <el-button size="small" @click="form.transformerPower = 1152">1152</el-button>
-                <el-button size="small" @click="form.transformerPower = 576">576</el-button>
-              </el-button-group>
-            </el-form-item>
-            <el-form-item label="储能额定容量(kWh)">
-              <el-input-number v-model="form.essMaxCapacity" :min="0" :precision="1" style="width: 130px" />
-              <el-button-group style="margin-left: 6px">
-                <el-button size="small" @click="form.essMaxCapacity = 0">无储(0)</el-button>
-                <el-button size="small" @click="form.essMaxCapacity = 800">800</el-button>
-              </el-button-group>
-            </el-form-item>
-            <el-form-item label="储能最小预留(kWh)">
-              <el-input-number v-model="form.essMinReserve" :min="0" :precision="1" style="width: 120px" />
-            </el-form-item>
-            <el-form-item label="储能初始SOC(kWh)">
-              <el-input-number v-model="form.essInitSocKwh" :min="0" :precision="1" style="width: 120px" />
-            </el-form-item>
-            <el-form-item label="最大充/放功率(kW)">
-              <el-input-number v-model="form.essMaxChargePower" :min="0" :precision="1" style="width: 110px" />
-              <span style="margin: 0 4px">/</span>
-              <el-input-number v-model="form.essMaxDischargePower" :min="0" :precision="1" style="width: 110px" />
-            </el-form-item>
-            <el-form-item label="充/放效率">
-              <el-input-number v-model="form.essChargeEff" :min="0.1" :max="1" :step="0.01" :precision="2" style="width: 100px" />
-              <span style="margin: 0 4px">/</span>
-              <el-input-number v-model="form.essDischargeEff" :min="0.1" :max="1" :step="0.01" :precision="2" style="width: 100px" />
-            </el-form-item>
-            <el-form-item label="储能收益计费模式">
-              <el-switch
-                v-model="form.essRevenueIncludePvCharge"
-                active-text="计算表模式(扣光伏充电)"
-                inactive-text="8760模式(仅扣电网充电)"
-              />
-            </el-form-item>
+          <el-divider content-position="left">硬件与容量参数</el-divider>
+          <el-form :model="form" label-width="150px" size="default" class="param-form">
+            <el-row :gutter="16">
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="测算年份">
+                  <el-input-number v-model="form.simYear" :min="2020" :max="2035" controls-position="right" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="光伏装机容量(kWp)">
+                  <div class="input-with-action">
+                    <el-input-number v-model="form.pvInstalledCap" :min="0" :precision="2" controls-position="right" style="flex: 1; min-width: 0" />
+                    <el-popover placement="bottom" :width="450" trigger="click">
+                      <template #reference>
+                        <el-button link type="primary" style="flex-shrink: 0">组件联动</el-button>
+                      </template>
+                      <div style="font-size: 13px">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
+                          <span style="font-weight: 600">多区域光伏组件块数联动计算 ({{ pvModules.areas.length }} 个区域)</span>
+                          <el-button type="primary" link size="small" @click="addPvModuleArea">
+                            <el-icon><Plus /></el-icon> 新增区域
+                          </el-button>
+                        </div>
+                        <div style="max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px">
+                          <div
+                            v-for="(area, idx) in pvModules.areas"
+                            :key="area.id || idx"
+                            style="display: flex; align-items: center; gap: 6px"
+                          >
+                            <el-input
+                              v-model="area.name"
+                              size="small"
+                              placeholder="区域/楼栋名称"
+                              style="flex: 1; min-width: 110px"
+                            />
+                            <el-input-number
+                              v-model="area.count"
+                              :min="0"
+                              size="small"
+                              controls-position="right"
+                              style="width: 115px"
+                            />
+                            <span style="font-size: 12px; color: #64748b; flex-shrink: 0">块</span>
+                            <el-button
+                              link
+                              type="danger"
+                              size="small"
+                              :disabled="pvModules.areas.length <= 1"
+                              @click="removePvModuleArea(idx)"
+                            >
+                              <el-icon><Delete /></el-icon>
+                            </el-button>
+                          </div>
+                        </div>
+                        <el-form label-width="96px" size="small" style="margin-bottom: 8px">
+                          <el-form-item label="单块功率(kW)" style="margin-bottom: 0">
+                            <el-input-number v-model="pvModules.kwPerModule" :min="0.05" :max="5" :step="0.01" :precision="3" style="width: 100%" />
+                          </el-form-item>
+                        </el-form>
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+                          <span style="font-size: 12px; color: #475569">
+                            合计 <b>{{ totalPvModuleCount }}</b> 块
+                          </span>
+                          <el-button type="primary" size="small" @click="applyPvModulesCalc">
+                            应用 ({{ (totalPvModuleCount * normalizeModKw(pvModules.kwPerModule)).toFixed(2) }} kWp)
+                          </el-button>
+                        </div>
+                      </div>
+                    </el-popover>
+                  </div>
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="基准曲线装机(kWp)">
+                  <el-input-number v-model="form.pvBaseCapRef" :min="1" :precision="2" controls-position="right" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="变压器容量(kW)">
+                  <el-input-number v-model="form.transformerPower" :min="1" :precision="1" controls-position="right" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="储能额定容量(kWh)">
+                  <el-input-number v-model="form.essMaxCapacity" :min="0" :precision="1" controls-position="right" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="储能最小预留(kWh)">
+                  <el-input-number v-model="form.essMinReserve" :min="0" :precision="1" controls-position="right" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="储能初始SOC(kWh)">
+                  <el-input-number v-model="form.essInitSocKwh" :min="0" :precision="1" controls-position="right" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="最大充/放功率(kW)">
+                  <div class="pair-inputs">
+                    <el-input-number v-model="form.essMaxChargePower" :min="0" :precision="1" :controls="false" style="flex: 1; min-width: 0" />
+                    <span class="pair-sep">/</span>
+                    <el-input-number v-model="form.essMaxDischargePower" :min="0" :precision="1" :controls="false" style="flex: 1; min-width: 0" />
+                  </div>
+                </el-form-item>
+              </el-col>
+
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="充/放效率">
+                  <div class="pair-inputs">
+                    <el-input-number v-model="form.essChargeEff" :min="0.1" :max="1" :step="0.01" :precision="2" :controls="false" style="flex: 1; min-width: 0" />
+                    <span class="pair-sep">/</span>
+                    <el-input-number v-model="form.essDischargeEff" :min="0.1" :max="1" :step="0.01" :precision="2" :controls="false" style="flex: 1; min-width: 0" />
+                  </div>
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="分账计费口径">
+                  <el-select v-model="form.accountingMode" style="width: 100%" @change="onAccountingModeChange">
+                    <el-option label="标准边际归因（推荐·无重复计费）" value="MARGINAL" />
+                    <el-option label="内部转结模式（扣光伏充电）" value="EXCEL_TRANSFER" />
+                    <el-option label="原8760对照（含余电重复项）" value="EXCEL_8760_GROSS" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="电价计费模式">
+                  <el-select v-model="tariffConfig.pricingMode" style="width: 100%">
+                    <el-option label="分时电价 (10kV)" value="TOU" />
+                    <el-option label="固定电价 (学校等)" value="FIXED" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col v-if="tariffConfig.pricingMode === 'FIXED'" :xs="24" :sm="24" :md="12" :lg="8" :xl="6">
+                <el-form-item label="固定电价(元/kWh)">
+                  <el-input-number v-model="tariffConfig.fixedPrice" :min="0" :step="0.01" :precision="4" controls-position="right" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+            </el-row>
           </el-form>
 
           <!-- 多源负荷输入切换区 -->
-          <el-divider content-position="left">多源负荷与光伏基准输入配置（可插拔策略切换）</el-divider>
+          <el-divider content-position="left">多源负荷与光伏基准输入配置（上传数据自动按电力/热泵/光伏分类归档）</el-divider>
           <el-row :gutter="16">
             <!-- D列 日常基础负荷 -->
             <el-col :xs="24" :md="12" :lg="6">
               <div class="source-box">
                 <div class="source-title">
                   <span>D列 · 日常基础负荷</span>
-                  <el-tag size="small" :type="dataSourceStatus.BASE_LOAD?.ready ? 'success' : 'warning'">
-                    {{ dataSourceStatus.BASE_LOAD?.ready ? '已有模块就绪' : '无实测将兜底' }}
-                  </el-tag>
+                  <div>
+                    <el-button link type="primary" size="small" @click="$router.push('/loadsim/raw-import')">
+                      电力负荷库 →
+                    </el-button>
+                  </div>
                 </div>
                 <el-select v-model="form.baseLoadSource.sourceMode" style="width: 100%; margin-bottom: 8px">
-                  <el-option label="系统已有建筑8760模块 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
+                  <el-option label="系统建筑8760/电力负荷库 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
                   <el-option label="内置典型办公负荷曲线 (BUILTIN_STRATEGY)" value="BUILTIN_STRATEGY" />
-                  <el-option label="上传/粘贴 Excel/CSV (FILE_UPLOAD)" value="FILE_UPLOAD" />
+                  <el-option label="手动上传并归档至电力库 (FILE_UPLOAD)" value="FILE_UPLOAD" />
                   <el-option label="置零占位 (PENDING_ZERO)" value="PENDING_ZERO" />
                 </el-select>
                 <el-select
@@ -159,19 +239,19 @@
                   v-model="form.baseLoadSource.simTaskId"
                   clearable
                   size="small"
-                  placeholder="自动匹配当前年份最新 8760 任务"
+                  placeholder="自动匹配最新8760任务或默认电力负荷集"
                   style="width: 100%; margin-bottom: 8px"
                 >
                   <el-option
                     v-for="t in projectSimTasks"
                     :key="t.taskId"
-                    :label="`#${t.taskId} | ${t.simYear}年 (${t.algorithmCode})`"
+                    :label="`8760任务 #${t.taskId} | ${t.simYear}年 (${t.algorithmCode})`"
                     :value="t.taskId"
                   />
                 </el-select>
                 <div class="source-sub">
                   <span>缩放系数：</span>
-                  <el-input-number v-model="form.baseLoadSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 110px" />
+                  <el-input-number v-model="form.baseLoadSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 105px" />
                   <el-button
                     v-if="form.baseLoadSource.sourceMode === 'FILE_UPLOAD'"
                     type="primary"
@@ -179,7 +259,7 @@
                     size="small"
                     @click="openImportDialog('BASE_LOAD')"
                   >
-                    导入数据 ({{ form.baseLoadSource.customSeries?.length || 0 }} 点)
+                    上传归档 ({{ form.baseLoadSource.customSeries?.length || 0 }}点)
                   </el-button>
                 </div>
               </div>
@@ -190,17 +270,21 @@
               <div class="source-box">
                 <div class="source-title">
                   <span>E列 · 热泵运行负荷</span>
-                  <el-tag size="small" type="primary">可配置12时段</el-tag>
+                  <div>
+                    <el-button link type="danger" size="small" @click="$router.push('/heatpump/data-manage')">
+                      热泵负荷库 →
+                    </el-button>
+                  </div>
                 </div>
                 <el-select v-model="form.heatPumpSource.sourceMode" style="width: 100%; margin-bottom: 8px">
                   <el-option label="内置12时段供暖制冷策略 (BUILTIN_STRATEGY)" value="BUILTIN_STRATEGY" />
-                  <el-option label="对接系统热泵模块 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
-                  <el-option label="上传自定义曲线 (FILE_UPLOAD)" value="FILE_UPLOAD" />
+                  <el-option label="对接热泵管理中心默认数据 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
+                  <el-option label="手动上传并归档至热泵库 (FILE_UPLOAD)" value="FILE_UPLOAD" />
                   <el-option label="无热泵/待开发置零 (PENDING_ZERO)" value="PENDING_ZERO" />
                 </el-select>
                 <div class="source-sub">
                   <span>缩放系数：</span>
-                  <el-input-number v-model="form.heatPumpSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 110px" />
+                  <el-input-number v-model="form.heatPumpSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 105px" />
                   <el-button
                     v-if="canEditPvStorage && form.heatPumpSource.sourceMode === 'FILE_UPLOAD'"
                     type="primary"
@@ -208,7 +292,16 @@
                     size="small"
                     @click="openImportDialog('HEAT_PUMP_LOAD')"
                   >
-                    导入数据 ({{ form.heatPumpSource.customSeries?.length || 0 }} 点)
+                    上传归档 ({{ form.heatPumpSource.customSeries?.length || 0 }}点)
+                  </el-button>
+                  <el-button
+                    v-else-if="form.heatPumpSource.sourceMode === 'BUILTIN_STRATEGY'"
+                    type="warning"
+                    link
+                    size="small"
+                    @click="$router.push('/heatpump/strategy-calc')"
+                  >
+                    12时段策略配置
                   </el-button>
                 </div>
               </div>
@@ -218,17 +311,22 @@
             <el-col :xs="24" :md="12" :lg="6">
               <div class="source-box">
                 <div class="source-title">
-                  <span>AE列 · 光伏基准出力 (187kWp)</span>
-                  <el-tag size="small" type="warning">按装机比例缩放</el-tag>
+                  <span>AE列 · 光伏基准出力 ({{ form.pvBaseCapRef }}kWp)</span>
+                  <div>
+                    <el-button link type="warning" size="small" @click="$router.push('/pv/baseline-data')">
+                      光伏出力库 →
+                    </el-button>
+                  </div>
                 </div>
                 <el-select v-model="form.pvBaselineSource.sourceMode" style="width: 100%; margin-bottom: 8px">
                   <el-option label="内置典型全年辐照曲线 (BUILTIN_STRATEGY)" value="BUILTIN_STRATEGY" />
-                  <el-option label="上传实测基准曲线 (FILE_UPLOAD)" value="FILE_UPLOAD" />
+                  <el-option label="对接光伏出力数据管理模块 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
+                  <el-option label="手动上传并归档至光伏库 (FILE_UPLOAD)" value="FILE_UPLOAD" />
                   <el-option label="无光伏置零 (PENDING_ZERO)" value="PENDING_ZERO" />
                 </el-select>
                 <div class="source-sub">
                   <span>缩放系数：</span>
-                  <el-input-number v-model="form.pvBaselineSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 110px" />
+                  <el-input-number v-model="form.pvBaselineSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 105px" />
                   <el-button
                     v-if="canEditPvStorage && form.pvBaselineSource.sourceMode === 'FILE_UPLOAD'"
                     type="primary"
@@ -236,7 +334,7 @@
                     size="small"
                     @click="openImportDialog('PV_BASELINE')"
                   >
-                    导入数据 ({{ form.pvBaselineSource.customSeries?.length || 0 }} 点)
+                    上传归档 ({{ form.pvBaselineSource.customSeries?.length || 0 }}点)
                   </el-button>
                 </div>
               </div>
@@ -252,7 +350,7 @@
                   </el-button>
                 </div>
                 <div v-if="form.otherLoadSources.length === 0" class="empty-ext-hint">
-                  当前未挂载充电桩/冷站/二期设备，F列默认置零 (0 kW)。
+                  当前未挂载充电桩/冷站/二期设备，F列默认置零 (0 kW)。上传数据自动归入电力负荷库。
                 </div>
                 <div v-else class="ext-list">
                   <div v-for="(ext, idx) in form.otherLoadSources" :key="idx" class="ext-item">
@@ -269,7 +367,7 @@
                       title="缩放系数"
                     />
                     <el-button v-if="canEditPvStorage" link type="primary" size="small" @click="openImportDialog('OTHER_LOAD', idx)">
-                      {{ ext.customSeries?.length ? `${ext.customSeries.length}点` : '导入' }}
+                      {{ ext.customSeries?.length ? `${ext.customSeries.length}点` : '上传' }}
                     </el-button>
                     <el-button v-if="canEditPvStorage" link type="danger" size="small" @click="form.otherLoadSources.splice(idx, 1)">删除</el-button>
                   </div>
@@ -306,14 +404,14 @@
           <div class="kpi-label">光伏全年弃电量 (N列)</div>
           <div class="kpi-value text-warning">{{ fmtNum(kpi.totalPvCurtailmentKwh) }} <small>kWh</small></div>
           <div class="kpi-sub">
-            弃光率 <b>{{ (kpi.pvCurtailmentRate || 0).toFixed(2) }}%</b> · 余电充储 {{ fmtNum(kpi.totalEssChargeKwh) }} kWh
+            弃光率 <b>{{ (kpi.pvCurtailmentRate || 0).toFixed(2) }}%</b> · 余电充储 {{ fmtNum(kpi.totalPvToEssKwh ?? 0) }} kWh
           </div>
         </el-card>
       </el-col>
       <el-col :xs="24" :sm="12" :lg="4">
         <el-card shadow="hover" class="kpi-card">
           <div class="kpi-label" style="display: flex; justify-content: space-between; align-items: center">
-            <span>光伏全年综合收益</span>
+            <span>光伏全年分账收益</span>
             <el-button link type="primary" size="small" @click="showExtrapolatedPvRev = !showExtrapolatedPvRev">
               {{ showExtrapolatedPvRev ? '切回8760' : '切至365外推' }}
             </el-button>
@@ -322,7 +420,7 @@
             ¥{{ fmtNum(showExtrapolatedPvRev ? (simResult?.extrapolation365?.annualExtrapolatedPvRev || 0) : kpi.totalPvRevenueYuan) }}
           </div>
           <div class="kpi-sub">
-            {{ showExtrapolatedPvRev ? '样本日×节假日外推 365 天' : '8760 逐时消纳电价累加' }}
+            {{ showExtrapolatedPvRev ? '样本日×节假日外推 365 天' : (kpi.accountingMode === 'MARGINAL' ? '8760 直供消纳电费 K×C' : '8760 含转结消纳 (K+M)×C') }}
           </div>
         </el-card>
       </el-col>
@@ -337,15 +435,46 @@
       </el-col>
       <el-col :xs="24" :sm="12" :lg="4">
         <el-card shadow="hover" class="kpi-card">
-          <div class="kpi-label">储能净收益与告警小时</div>
-          <div class="kpi-value text-info">¥{{ fmtNum(kpi.totalEssRevenueYuan) }}</div>
+          <div class="kpi-label">储能净收益与电网告警</div>
+          <div class="kpi-value text-info">
+            ¥{{ fmtNum(showExtrapolatedPvRev ? (simResult?.extrapolation365?.annualExtrapolatedEssRev || 0) : kpi.totalEssRevenueYuan) }}
+          </div>
           <div class="kpi-sub">
-            超载 <b :style="{ color: kpi.overloadHours > 0 ? '#F56C6C' : '#67C23A' }">{{ kpi.overloadHours || 0 }}h</b> ·
-            缺电 <b :style="{ color: kpi.shortageHours > 0 ? '#F56C6C' : '#67C23A' }">{{ kpi.shortageHours || 0 }}h</b>
+            谷网充 {{ fmtNum(kpi.totalGridToEssKwh || 0) }} kWh ·
+            超载 <b :style="{ color: kpi.overloadHours > 0 ? '#F56C6C' : '#67C23A' }">{{ kpi.overloadHours || 0 }}h</b>
           </div>
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- 实省电费总账与光储分账对账条 -->
+    <div v-if="simResult" class="bill-ledger-strip">
+      <div class="ledger-main">
+        <el-tag size="small" effect="dark" type="success">实省电费总账</el-tag>
+        <span>
+          无光储基准电费 <b>¥{{ fmtNum(kpi.baselineGridCostYuan) }}</b>
+          − 有光储实付电费 <b>¥{{ fmtNum(kpi.actualGridCostYuan) }}</b>
+          = 实省电费总账 <b class="ledger-highlight">¥{{ fmtNum(showExtrapolatedPvRev ? (simResult?.extrapolation365?.annualExtrapolatedActualSaved || 0) : kpi.actualTotalSavingsYuan) }}</b>
+          <small style="color: #64748b">（8760节省率 {{ (kpi.billSavingsRate || 0).toFixed(2) }}%）</small>
+        </span>
+        <span class="linkage-divider">|</span>
+        <span>
+          光储分账合计：<b>¥{{ fmtNum(kpi.combinedAccountedRevenueYuan) }}</b>
+          <el-tag
+            size="small"
+            :type="Math.abs(kpi.accountingOverlapDeltaYuan || 0) < 0.01 ? 'success' : 'warning'"
+            style="margin-left: 4px"
+          >
+            {{ Math.abs(kpi.accountingOverlapDeltaYuan || 0) < 0.01
+              ? '与实省总账差额 0.00 元（账目齐平）'
+              : `含余电重复项 +¥${fmtNum(kpi.accountingOverlapDeltaYuan)}` }}
+          </el-tag>
+        </span>
+      </div>
+      <el-button link type="primary" size="small" @click="jumpToFormulaTab">
+        查看完整计算过程与计费口径说明 →
+      </el-button>
+    </div>
 
     <!-- 3. 可视化图表区 (ECharts 5) -->
     <el-row :gutter="16" style="margin-top: 16px">
@@ -396,6 +525,7 @@
     </el-row>
 
     <!-- 4. 底部多 Tab 数据明细与可配置规则表 -->
+    <div ref="tabsSectionRef">
     <el-card shadow="never" style="margin-top: 16px">
       <el-tabs v-model="activeTab">
         <!-- Tab 1: 8760 逐时仿真明细表 (25列 A~Y) -->
@@ -431,6 +561,9 @@
             <el-table-column prop="essHourlyRevenue" label="X_储能收益" width="95" :formatter="fmtCol2" />
             <el-table-column prop="evChargerAvailablePower" label="Y_充电桩余量" width="105" :formatter="fmtCol2" />
             <el-table-column prop="pvHourlyRevenue" label="光伏收益(元)" width="100" :formatter="fmtCol2" />
+            <el-table-column prop="baselineGridCostYuan" label="基准电费(元)" width="105" :formatter="fmtCol2" />
+            <el-table-column prop="actualGridCostYuan" label="实付电费(元)" width="105" :formatter="fmtCol2" />
+            <el-table-column prop="actualBillSavedYuan" label="实省总账(元)" width="105" :formatter="fmtCol2" />
           </el-table>
           <div style="margin-top: 12px; display: flex; justify-content: flex-end">
             <el-pagination
@@ -497,18 +630,35 @@
           </el-table>
         </el-tab-pane>
 
-        <!-- Tab 4: 单一 10kV 分时电价与节假日配置表 (可配置) -->
-        <el-tab-pane label="10kV 分时电价与节假日配置 (可配置)" name="tariff">
+        <!-- Tab 4: 电价与节假日配置表 (支持分时电价 / 学校固定电价) -->
+        <el-tab-pane label="电价与节假日配置 (可配置)" name="tariff">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 10px">
-            <span style="font-size: 13px; color: #606266">
-              直接修改下表电价后点击「应用电价重算」，节假日日历复用系统【工作日历与节假日】模块（国办发明电〔2025〕7号）。
-            </span>
+            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+              <el-radio-group v-model="tariffConfig.pricingMode" size="small">
+                <el-radio-button label="TOU">分时电价 (10kV)</el-radio-button>
+                <el-radio-button label="FIXED">固定电价 (学校等适用)</el-radio-button>
+              </el-radio-group>
+              <span v-if="tariffConfig.pricingMode === 'FIXED'" style="font-size: 13px; color: #409EFF">
+                固定电价 (元/kWh)：
+                <el-input-number v-model="tariffConfig.fixedPrice" :min="0" :step="0.01" :precision="4" size="small" style="width: 130px" />
+              </span>
+              <span v-else style="font-size: 13px; color: #606266">
+                直接修改下表电价后点击「应用电价重算」，节假日日历复用系统【工作日历与节假日】模块（国办发明电〔2025〕7号）。
+              </span>
+            </div>
             <div>
-              <el-button size="small" @click="resetDefaultConfigs">恢复默认 10kV 电价</el-button>
+              <el-button size="small" @click="resetDefaultConfigs">恢复默认电价</el-button>
               <el-button type="primary" size="small" @click="runSimulation(true)">应用电价重算</el-button>
             </div>
           </div>
-          <el-table :data="tariffConfig.monthlyPrices" border stripe size="small">
+          <el-alert
+            v-if="tariffConfig.pricingMode === 'FIXED'"
+            type="info"
+            :closable="false"
+            style="margin-bottom: 12px"
+            :title="`当前为「固定电价」模式（${Number(tariffConfig.fixedPrice || 0).toFixed(4)} 元/kWh，适用于学校等不执行分时电价的单位）：全天 8760 小时按统一固定电价计费，储能仅执行光伏余电消纳与超载削峰，不触发峰谷套利充放电。`"
+          />
+          <el-table v-else :data="tariffConfig.monthlyPrices" border stripe size="small">
             <el-table-column prop="month" label="月份" width="75" :formatter="(_, __, v) => v + '月'" />
             <el-table-column prop="seasonName" label="所属风季" width="95" />
             <el-table-column label="尖峰 (2)">
@@ -540,11 +690,190 @@
             </el-table-column>
           </el-table>
         </el-tab-pane>
+
+        <!-- Tab 5: 计算过程与计费口径说明 -->
+        <el-tab-pane label="计算过程与计费口径说明" name="formulaGuide">
+          <el-empty v-if="!simResult" description="请先执行 8760 光储荷仿真，系统将结合本次测算实时数据展示完整计算过程。" />
+          <div v-else class="formula-guide-wrap">
+            <!-- 1. 当前采用的口径与三种口径对比 -->
+            <el-alert
+              type="success"
+              :closable="false"
+              style="margin-bottom: 14px"
+              :title="`当前采用：【${billingBreakdown.accountingModeLabel || '标准边际归因口径'}】 ｜ 电价模式：【${billingBreakdown.pricingModeLabel || '分时电价'}】`"
+            />
+
+            <div class="guide-section-title">一、光伏与储能分账口径对比说明</div>
+            <el-table :data="accountingModeCompareRows" border size="small" style="margin-bottom: 16px">
+              <el-table-column prop="label" label="计费口径" width="210">
+                <template #default="{ row }">
+                  <span style="font-weight: 600">{{ row.label }}</span>
+                  <el-tag v-if="row.code === (kpi.accountingMode || 'MARGINAL')" size="small" type="success" effect="dark" style="margin-left: 6px">当前</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="pvFormula" label="光伏收益公式" min-width="180" />
+              <el-table-column prop="essFormula" label="储能净收益公式" min-width="210" />
+              <el-table-column prop="sumFormula" label="光储合计 vs 实省总账" min-width="190" />
+              <el-table-column prop="desc" label="适用场景与说明" min-width="250" />
+            </el-table>
+
+            <!-- 2. 本次测算能量流动与实省电费总账四步推导 -->
+            <div class="guide-section-title">二、本次测算能量守恒与「实省电费总账」计算过程（代入本次真实数值）</div>
+            <el-row :gutter="14" style="margin-bottom: 16px">
+              <el-col :xs="24" :lg="12">
+                <div class="formula-step-card">
+                  <div class="step-badge">步骤 1 · 光伏产出、负荷消纳与储能能量平衡</div>
+                  <ul class="calc-list">
+                    <li>
+                      <b>全年总负荷 G</b> = 基础负荷 D (<code>{{ fmtNum(kpi.totalBaseLoadKwh) }}</code>)
+                      + 热泵 E (<code>{{ fmtNum(kpi.totalHeatPumpKwh) }}</code>)
+                      + 其他 F (<code>{{ fmtNum(kpi.totalOtherLoadKwh) }}</code>)
+                      = <b>{{ fmtNum(kpi.totalLoadKwh) }} kWh</b>
+                    </li>
+                    <li>
+                      <b>光伏总发电 I</b> = <code>{{ fmtNum(kpi.totalPvGenKwh) }} kWh</code>
+                      = 直供负荷 K (<code>{{ fmtNum(kpi.totalPvDirectKwh) }}</code>)
+                      + 余电充储 M (<code>{{ fmtNum(kpi.totalPvToEssKwh ?? 0) }}</code>)
+                      + 弃电量 N (<code>{{ fmtNum(kpi.totalPvCurtailmentKwh) }}</code>)
+                    </li>
+                    <li>
+                      <b>储能总充电 T</b> = 光伏余电充 M (<code>{{ fmtNum(kpi.totalPvToEssKwh ?? 0) }}</code>)
+                      + 低谷网充 S (<code>{{ fmtNum(kpi.totalGridToEssKwh ?? 0) }}</code>)
+                      = <b>{{ fmtNum(kpi.totalEssChargeKwh) }} kWh</b>
+                    </li>
+                    <li>
+                      <b>储能总放电 (P+Q)</b> = 超载削峰放 P (<code>{{ fmtNum(billingBreakdown.overloadDischargeKwh || 0) }}</code>)
+                      + 高价套利放 Q (<code>{{ fmtNum(billingBreakdown.arbitrageDischargeKwh || 0) }}</code>)
+                      = <b>{{ fmtNum(kpi.totalEssDischargeKwh) }} kWh</b>
+                    </li>
+                    <li>
+                      <b>充放效率与SOC边界</b>：η_ch × η_dis = <code>{{ ((billingBreakdown.chargeEff || 0.95) * 100).toFixed(0) }}%</code> ×
+                      <code>{{ ((billingBreakdown.dischargeEff || 0.92) * 100).toFixed(0) }}%</code> =
+                      <code>{{ ((billingBreakdown.roundTripEfficiency || 0.874) * 100).toFixed(2) }}%</code>；
+                      期初 <code>{{ fmtNum(billingBreakdown.initSocKwh || 0) }} kWh</code> → 期末
+                      <code>{{ fmtNum(billingBreakdown.finalSocKwh || 0) }} kWh</code>
+                      （净变化 {{ (billingBreakdown.socDeltaKwh || 0) >= 0 ? '+' : '' }}{{ fmtNum(billingBreakdown.socDeltaKwh || 0) }} kWh）
+                    </li>
+                  </ul>
+                </div>
+              </el-col>
+              <el-col :xs="24" :lg="12">
+                <div class="formula-step-card">
+                  <div class="step-badge">步骤 2 · 电价、实省电费总账与光储分账对账</div>
+                  <el-descriptions :column="1" border size="small">
+                    <el-descriptions-item label="① 无光储基准应付电费 Σ(G × C)">
+                      <b>¥{{ fmtNum(kpi.baselineGridCostYuan) }}</b> 元
+                    </el-descriptions-item>
+                    <el-descriptions-item label="② 有光储实付电网总电费 Σ(V × C)">
+                      <b>¥{{ fmtNum(kpi.actualGridCostYuan) }}</b> 元
+                      <span style="color: #64748b; font-size: 12px">
+                        （含常规网购 ¥{{ fmtNum(kpi.totalNormalGridCostYuan) }} + 谷段充储能电费 ¥{{ fmtNum(kpi.gridEssChargeCostYuan) }}）
+                      </span>
+                    </el-descriptions-item>
+                    <el-descriptions-item label="③ 项目实省电费总账 (① − ②)">
+                      <b style="color: #16a34a; font-size: 15px">¥{{ fmtNum(kpi.actualTotalSavingsYuan) }}</b> 元
+                      <span style="color: #64748b; font-size: 12px">（节省比例 {{ (kpi.billSavingsRate || 0).toFixed(2) }}%）</span>
+                    </el-descriptions-item>
+                    <el-descriptions-item label="④ 光伏全年分账收益">
+                      <b style="color: #d97706">¥{{ fmtNum(kpi.totalPvRevenueYuan) }}</b> 元
+                      <span style="color: #64748b; font-size: 12px">
+                        （直供基准 K×C = ¥{{ fmtNum(kpi.pvDirectRevenueYuan) }}，余电充储折算 M×C = ¥{{ fmtNum(kpi.pvTransferToEssValueYuan) }}）
+                      </span>
+                    </el-descriptions-item>
+                    <el-descriptions-item label="⑤ 储能全年分账净收益">
+                      <b style="color: #0284c7">¥{{ fmtNum(kpi.totalEssRevenueYuan) }}</b> 元
+                      <span style="color: #64748b; font-size: 12px">
+                        （放电毛收益 ¥{{ fmtNum(kpi.essDischargeValueYuan) }} − 低谷购电 ¥{{ fmtNum(kpi.gridEssChargeCostYuan) }}）
+                      </span>
+                    </el-descriptions-item>
+                    <el-descriptions-item label="⑥ 分账合计 (④ + ⑤) 与总账差额">
+                      <b>¥{{ fmtNum(kpi.combinedAccountedRevenueYuan) }}</b> 元 ｜ 差额：
+                      <el-tag size="small" :type="Math.abs(kpi.accountingOverlapDeltaYuan || 0) < 0.01 ? 'success' : 'warning'">
+                        {{ (kpi.accountingOverlapDeltaYuan || 0) >= 0 ? '+' : '' }}{{ fmtNum(kpi.accountingOverlapDeltaYuan) }} 元
+                      </el-tag>
+                    </el-descriptions-item>
+                    <el-descriptions-item label="⑦ 样本日映射 365 天外推实省总账">
+                      <b>¥{{ fmtNum(simResult?.extrapolation365?.annualExtrapolatedActualSaved || 0) }}</b> 元
+                      <span style="color: #64748b; font-size: 12px">
+                        （光伏外推 ¥{{ fmtNum(simResult?.extrapolation365?.annualExtrapolatedPvRev || 0) }} + 储能外推 ¥{{ fmtNum(simResult?.extrapolation365?.annualExtrapolatedEssRev || 0) }}）
+                      </span>
+                    </el-descriptions-item>
+                  </el-descriptions>
+                </div>
+              </el-col>
+            </el-row>
+
+            <!-- 3. 典型小时实数代入验算 -->
+            <div class="guide-section-title">三、典型小时实数代入计算过程（从本次仿真结果自动抽取代表时刻）</div>
+            <el-table
+              v-if="billingBreakdown.sampleSteps?.length"
+              :data="billingBreakdown.sampleSteps"
+              border
+              size="small"
+              style="margin-bottom: 16px"
+            >
+              <el-table-column prop="scenario" label="代表工况" width="205" />
+              <el-table-column prop="timestamp" label="时刻" width="150" />
+              <el-table-column prop="periodType" label="时段" width="60" align="center" />
+              <el-table-column prop="tariff" label="电价C" width="75" :formatter="(_, __, v) => Number(v).toFixed(4)" />
+              <el-table-column prop="totalLoad" label="总荷G" width="72" :formatter="fmtCol2" />
+              <el-table-column prop="pvPower" label="光伏I" width="72" :formatter="fmtCol2" />
+              <el-table-column prop="pvDirect" label="直供K" width="72" :formatter="fmtCol2" />
+              <el-table-column prop="pvToEss" label="余充M" width="72" :formatter="fmtCol2" />
+              <el-table-column prop="gridToEss" label="网充S" width="72" :formatter="fmtCol2" />
+              <el-table-column label="放电P+Q" width="78">
+                <template #default="{ row }">{{ fmtCol2(null, null, (row.overloadDis || 0) + (row.arbitrageDis || 0)) }}</template>
+              </el-table-column>
+              <el-table-column prop="gridSupply" label="网供V" width="72" :formatter="fmtCol2" />
+              <el-table-column prop="formulaTrace" label="实数代入计算过程（元）" min-width="430" />
+            </el-table>
+            <el-alert
+              v-else
+              type="info"
+              :closable="false"
+              style="margin-bottom: 16px"
+              title="本次仿真全时段光伏与储能充放功率均为 0，暂无充放典型小时样本。"
+            />
+
+            <!-- 4. 关键计算规则与字段口径说明 -->
+            <div class="guide-section-title">四、核心计算规则与字段口径说明</div>
+            <div class="accounting-notes-box">
+              <div v-for="(note, idx) in (billingBreakdown.accountingNotes || [])" :key="idx" class="note-line">
+                {{ note }}
+              </div>
+              <div v-if="!billingBreakdown.accountingNotes?.length" class="note-line">
+                请重新执行 8760 光储荷仿真以生成详细规则校验说明。
+              </div>
+            </div>
+
+            <el-table :data="columnFormulaRefRows" border size="small" style="margin-top: 12px">
+              <el-table-column prop="col" label="字段 / 列号" width="150" />
+              <el-table-column prop="name" label="名称" width="180" />
+              <el-table-column prop="formula" label="精确计算公式与物理含义" min-width="420" />
+            </el-table>
+          </div>
+        </el-tab-pane>
       </el-tabs>
     </el-card>
+    </div>
 
-    <!-- 导入 Excel/CSV/粘贴文本弹窗 -->
-    <el-dialog v-model="importDialog.visible" :title="`导入时序数据 (${importDialog.targetLabel})`" width="560px">
+    <!-- 导入 Excel/CSV/粘贴文本弹窗（自动按分类归档至对应模块） -->
+    <el-dialog v-model="importDialog.visible" :title="`导入并分类归档时序数据 (${importDialog.targetLabel})`" width="580px">
+      <el-alert
+        :title="`上传的数据在应用到本次光储测算的同时，将自动分类保存至【${importDialog.targetMenuHint}】二级菜单中并设为项目默认数据集`"
+        type="success"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+      />
+      <el-form label-width="115px" size="small" style="margin-bottom: 10px">
+        <el-form-item label="归档数据集名称">
+          <el-input v-model="importDialog.datasetName" placeholder="选填，默认使用文件名或分类名称" clearable />
+        </el-form-item>
+        <el-form-item label="功率单位">
+          <el-tag type="success" effect="plain">统一为千瓦 (kW)</el-tag>
+        </el-form-item>
+      </el-form>
       <el-upload
         v-model:file-list="importDialog.fileList"
         :auto-upload="false"
@@ -555,16 +884,18 @@
       >
         <el-button type="primary" plain>选择 Excel / CSV 文件</el-button>
       </el-upload>
-      <div style="margin: 12px 0 6px; font-size: 13px; color: #606266">或直接粘贴逐行/逗号分隔的功率数值 (kW)：</div>
+      <div style="margin: 12px 0 6px; font-size: 13px; color: #606266">或直接粘贴逐行/逗号分隔的功率数值：</div>
       <el-input
         v-model="importDialog.textContent"
         type="textarea"
         :rows="6"
-        placeholder="每行一个数值（支持 8760 行或样本日数据，支持带时间戳列）"
+        placeholder="每行一个数值（支持 8760 行或 24 点样本日数据，支持带时间戳列）"
       />
       <template #footer>
         <el-button @click="importDialog.visible = false">取消</el-button>
-        <el-button type="primary" :loading="importDialog.loading" @click="submitImportSeries">解析并应用</el-button>
+        <el-button type="primary" :loading="importDialog.loading" @click="submitImportSeries">
+          解析应用并分类保存
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -574,7 +905,7 @@
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
-import { Sunny, Cpu, Download, Plus, FolderChecked } from '@element-plus/icons-vue'
+import { Sunny, Cpu, Download, Plus, Delete, FolderChecked } from '@element-plus/icons-vue'
 import { pvStorageApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
@@ -592,13 +923,44 @@ const hasInitialized = ref(false)
 const showExtrapolatedPvRev = ref(false)
 const balanceChartMode = ref('TYPICAL_24H')
 const activeTab = ref('hourly')
+const tabsSectionRef = ref(null)
+
+const createDefaultPvAreas = () => [
+  { id: 'canteen', name: '餐厅', count: 99 },
+  { id: 'building', name: '大楼', count: 135 },
+  { id: 'meeting', name: '会商', count: 48 }
+]
 
 const pvModules = reactive({
-  canteen: 99,
-  building: 135,
-  meeting: 48,
-  wpPerModule: 663.12
+  areas: createDefaultPvAreas(),
+  kwPerModule: 0.663
 })
+
+const totalPvModuleCount = computed(() => {
+  return (pvModules.areas || []).reduce((sum, a) => sum + (Number(a?.count) || 0), 0)
+})
+
+const addPvModuleArea = () => {
+  const nextIdx = (pvModules.areas?.length || 0) + 1
+  pvModules.areas.push({
+    id: `area_${Date.now()}_${nextIdx}`,
+    name: `区域${nextIdx}`,
+    count: 0
+  })
+}
+
+const removePvModuleArea = (idx) => {
+  if (!Array.isArray(pvModules.areas) || pvModules.areas.length <= 1) return
+  pvModules.areas.splice(idx, 1)
+}
+
+const normalizeModKw = (val) => {
+  const n = Number(val)
+  if (!Number.isFinite(n) || n <= 0) return 0.65
+  return n > 15 ? Number((n / 1000).toFixed(3)) : Number(n.toFixed(3))
+}
+
+const fmtModKw = (val) => normalizeModKw(val).toFixed(3).replace(/\.?0+$/, '')
 
 const form = reactive({
   projectId: 1,
@@ -613,6 +975,7 @@ const form = reactive({
   transformerPower: 1152.0,
   pvInstalledCap: 187.0,
   pvBaseCapRef: 187.0,
+  accountingMode: 'MARGINAL',
   essRevenueIncludePvCharge: false,
   baseLoadSource: { sourceMode: 'EXISTING_SERVICE', scaleFactor: 1.0, customSeries: null },
   heatPumpSource: { sourceMode: 'BUILTIN_STRATEGY', scaleFactor: 1.0, customSeries: null },
@@ -623,6 +986,8 @@ const form = reactive({
 })
 
 const tariffConfig = reactive({
+  pricingMode: 'TOU',
+  fixedPrice: 0.55,
   lowWindMonths: [6, 7, 8],
   highWindHourFlags: [],
   lowWindHourFlags: [],
@@ -639,12 +1004,68 @@ const dataSourceStatus = reactive({})
 const simResult = ref(null)
 
 const kpi = computed(() => simResult.value?.kpi || {})
+const billingBreakdown = computed(() => simResult.value?.billingBreakdown || {})
+
+const onAccountingModeChange = () => {
+  form.essRevenueIncludePvCharge = form.accountingMode === 'EXCEL_TRANSFER'
+}
+
+const jumpToFormulaTab = () => {
+  activeTab.value = 'formulaGuide'
+  nextTick(() => {
+    tabsSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
+const accountingModeCompareRows = [
+  {
+    code: 'MARGINAL',
+    label: '标准边际归因口径（推荐）',
+    pvFormula: 'Σ (K × C)（仅计光伏直供）',
+    essFormula: 'Σ ((P + Q - S) × C)（余电零边际成本）',
+    sumFormula: '光伏 + 储能 = 实省总账（零重算，差额 0）',
+    desc: '默认推荐：无储能时光伏余电 M 本将被弃光（机会成本为 0），借储能消纳后实现的省电归储能；单价/TOU 下光储之和严格等于实际少交的电费，且单价模式消纳余电呈现正收益。'
+  },
+  {
+    code: 'EXCEL_TRANSFER',
+    label: '光伏全计+储能扣转移口径',
+    pvFormula: 'Σ ((K + M) × C)',
+    essFormula: 'Σ ((P + Q - S - M) × C)',
+    sumFormula: '光伏 + 储能 = 实省总账（差额 0）',
+    desc: '兼容旧选项「按外购电价扣减光伏充电成本」：先把 M×C 划给光伏，再从储能扣除 M×C 转移成本。两项之和仍等于实省总账，但在单一电价模式(FIXED)下因充放效率损耗(η_ch×η_dis)，储能账面会呈负值。'
+  },
+  {
+    code: 'EXCEL_8760_GROSS',
+    label: 'Excel原始独立口径(含M重叠)',
+    pvFormula: 'Σ ((K + M) × C)',
+    essFormula: 'Σ ((P + Q - S) × C)',
+    sumFormula: '光伏 + 储能 = 实省总账 + Σ(M × C)',
+    desc: '兼容传统表格独立测算对比：光伏按 K+M 计收入，同时储能放电不再扣除 M 成本，导致余电充储 M×C 被双方各算一次。页面与总账会明确标注重叠差额，仅建议用于历史 Excel 报表核对。'
+  }
+]
+
+const columnFormulaRefRows = [
+  { col: 'D / E / F / G', name: '总用电负荷', formula: 'G = D(基础负荷) + E(热泵用电) + F(其他负荷)' },
+  { col: 'H', name: '峰谷平深时段', formula: '1=高峰/尖峰，0=平时，-1=低谷，-2=深谷；单价模式(FIXED)仅作时段记录，不触发网充套利' },
+  { col: 'I / J', name: '光伏实际出力', formula: 'I = J(基准光伏) × (装机容量 / 基准参考容量)' },
+  { col: 'K / L', name: '光伏直供与余缺', formula: '直供 K = min(G, I)；净剩余负荷 L = G - K' },
+  { col: 'M / N', name: '余电充储与弃电', formula: '余充 M = min(max(I - K, 0), 充电可容纳空间)；弃电 N = max(I - K - M, 0)' },
+  { col: 'P / Q', name: '储能放电', formula: 'P = 超载削峰放电，Q = TOU 高峰套利放电；均受电池可放容量与最大放电功率限制' },
+  { col: 'S / T', name: '低谷网充与总充', formula: '低谷/深谷(H<=-1)且满足 本月最高峰价 × η_ch × η_dis > C 时电网充入 S；总充 T = M + S' },
+  { col: 'U / V', name: '实际电网购电', formula: '负荷网购 U = min(max(L - P - Q, 0), 变压器容量)；电网总购电 V = U + S' },
+  { col: 'X (SOC)', name: '储能实时电量', formula: 'SOC_t = SOC_{t-1} + T×η_ch - (P+Q)/η_dis；非连续样本日(Δt != 1h)自动重置回初始SOC' },
+  { col: 'AB / AC / AD', name: '实省电费总账', formula: '基准电费 AB = G×C；实付电费 AC = V×C；实省总账 AD = AB - AC ≡ (K + P + Q - S)×C' },
+  { col: 'Z / AA', name: '光储分账收益', formula: '随所选计费口径计算：默认 MARGINAL 下 Z = K×C，AA = (P+Q-S)×C，且 Z + AA ≡ AD' }
+]
 
 const importDialog = reactive({
   visible: false,
   targetCategory: 'BASE_LOAD',
   extIndex: -1,
   targetLabel: '',
+  targetMenuHint: '',
+  datasetName: '',
+  unit: 'kW',
   file: null,
   fileList: [],
   textContent: '',
@@ -667,9 +1088,9 @@ const rooftopSummary = computed(() => projectStore.sharedContext?.rooftopPv || n
 const lastSimulatedDigest = ref('')
 
 const applyPvModulesCalc = () => {
-  const totalCount = (pvModules.canteen || 0) + (pvModules.building || 0) + (pvModules.meeting || 0)
-  form.pvInstalledCap = Number(((totalCount * (pvModules.wpPerModule || 0)) / 1000).toFixed(2))
-  ElMessage.success(`已联动更新光伏装机容量为 ${form.pvInstalledCap} kWp`)
+  const totalCount = totalPvModuleCount.value
+  form.pvInstalledCap = Number((totalCount * normalizeModKw(pvModules.kwPerModule)).toFixed(2))
+  ElMessage.success(`已联动更新光伏装机容量为 ${form.pvInstalledCap} kWp（共 ${pvModules.areas.length} 个区域、${totalCount} 块组件）`)
 }
 
 const applyRooftopCapacity = async (autoRun = true) => {
@@ -680,10 +1101,24 @@ const applyRooftopCapacity = async (autoRun = true) => {
   }
   form.pvInstalledCap = Number(Number(rec.recommendedCapacityKw).toFixed(2))
   if (rec.recommendedModuleCount != null && rec.moduleRatedPowerW != null) {
-    pvModules.canteen = Number(rec.recommendedModuleCount)
-    pvModules.building = 0
-    pvModules.meeting = 0
-    pvModules.wpPerModule = Number(rec.moduleRatedPowerW)
+    if (Array.isArray(rec.buildingResults) && rec.buildingResults.length > 0) {
+      const enabledBuildings = rec.buildingResults.filter((b) => b.enabled !== false)
+      const list = enabledBuildings.length > 0 ? enabledBuildings : rec.buildingResults
+      pvModules.areas = list.map((b, idx) => ({
+        id: b.buildingId || `rooftop_${idx + 1}`,
+        name: b.buildingName || `${idx + 1}号楼屋面`,
+        count: Number(b.recommendedModuleCount) || 0
+      }))
+    } else {
+      pvModules.areas = [
+        {
+          id: 'rooftop_1',
+          name: rec.activeBuildingName || '屋面光伏',
+          count: Number(rec.recommendedModuleCount) || 0
+        }
+      ]
+    }
+    pvModules.kwPerModule = normalizeModKw(rec.moduleRatedPowerW)
   }
   ElMessage.success(`已从屋面光伏评估带入推荐装机 ${form.pvInstalledCap} kWp`)
   if (autoRun) {
@@ -708,6 +1143,7 @@ const openImportDialog = (category, extIndex = -1) => {
   importDialog.file = null
   importDialog.fileList = []
   importDialog.textContent = ''
+  importDialog.unit = 'kW'
   importDialog.targetLabel =
     category === 'BASE_LOAD'
       ? 'D列 日常基础负荷'
@@ -716,11 +1152,24 @@ const openImportDialog = (category, extIndex = -1) => {
       : category === 'PV_BASELINE'
       ? 'AE列 光伏基准出力'
       : 'F列 扩展负荷'
+  importDialog.targetMenuHint =
+    category === 'BASE_LOAD' || category === 'OTHER_LOAD'
+      ? '电力负荷中心 -> 电力负荷数据管理'
+      : category === 'HEAT_PUMP_LOAD'
+      ? '热泵管理中心 -> 热泵负荷数据管理'
+      : '光伏测算中心 -> 光伏出力数据管理'
+  importDialog.datasetName =
+    category === 'OTHER_LOAD' && extIndex >= 0 && form.otherLoadSources[extIndex]?.name
+      ? form.otherLoadSources[extIndex].name
+      : `${importDialog.targetLabel}_光储测算导入`
   importDialog.visible = true
 }
 
 const handleImportFileSelect = (uploadFile) => {
   importDialog.file = uploadFile.raw
+  if (uploadFile.raw?.name) {
+    importDialog.datasetName = uploadFile.raw.name.replace(/\.[^.]+$/, '')
+  }
 }
 
 const handleImportFileRemove = () => {
@@ -734,19 +1183,41 @@ const submitImportSeries = async () => {
   }
   importDialog.loading = true
   try {
+    const pid = projectStore.currentProjectId || 1
     let res
     if (importDialog.file) {
       const fd = new FormData()
       fd.append('file', importDialog.file)
+      fd.append('projectId', pid)
+      fd.append('category', importDialog.targetCategory)
+      if (importDialog.datasetName) fd.append('datasetName', importDialog.datasetName)
+      fd.append('unit', importDialog.unit || 'kW')
+      fd.append('scaleFactor', '1.0')
+      if (importDialog.targetCategory === 'PV_BASELINE') {
+        fd.append('referenceCapKw', String(form.pvBaseCapRef || 187.0))
+      }
+      fd.append('autoSave', 'true')
       res = await pvStorageApi.importSeries(fd)
     } else {
-      res = await pvStorageApi.importSeriesText(importDialog.textContent)
+      res = await pvStorageApi.importSeriesText({
+        textContent: importDialog.textContent,
+        projectId: pid,
+        category: importDialog.targetCategory,
+        datasetName: importDialog.datasetName || `${importDialog.targetLabel}_粘贴导入`,
+        unit: importDialog.unit || 'kW',
+        scaleFactor: 1.0,
+        referenceCapKw: importDialog.targetCategory === 'PV_BASELINE' ? (form.pvBaseCapRef || 187.0) : null,
+        autoSave: true
+      })
     }
-    const series = res.data?.series || []
-    if (!series.length) {
+    const rawSeries = res.data?.series || []
+    if (!rawSeries.length) {
       ElMessage.warning('未解析到有效数值，请检查文件或文本格式')
       return
     }
+    const unitScale = importDialog.unit === 'W' ? 0.001 : 1.0
+    const series = unitScale !== 1.0 ? rawSeries.map((v) => Number((Number(v || 0) * unitScale).toFixed(4))) : rawSeries
+
     if (importDialog.targetCategory === 'BASE_LOAD') {
       form.baseLoadSource.sourceMode = 'FILE_UPLOAD'
       form.baseLoadSource.customSeries = series
@@ -761,7 +1232,9 @@ const submitImportSeries = async () => {
       form.otherLoadSources[importDialog.extIndex].customSeries = series
     }
     importDialog.visible = false
-    ElMessage.success(`成功解析 ${series.length} 条逐时数据`)
+    const menuLabel = res.data?.savedToMenu || importDialog.targetMenuHint
+    ElMessage.success(`成功解析 ${series.length} 条逐时数据，并已自动分类归档至【${menuLabel}】！`)
+    projectStore.fetchSharedContext(pid)
   } finally {
     importDialog.loading = false
   }
@@ -803,9 +1276,35 @@ const buildSaveSnapshot = () => ({
 
 const applyConfigSnapshot = (cfg) => {
   if (!cfg || typeof cfg !== 'object') return
-  if (cfg.pvModules && typeof cfg.pvModules === 'object') Object.assign(pvModules, cfg.pvModules)
+  if (cfg.pvModules && typeof cfg.pvModules === 'object') {
+    const pm = cfg.pvModules
+    if (Array.isArray(pm.areas) && pm.areas.length > 0) {
+      pvModules.areas = pm.areas.map((a, idx) => ({
+        id: a?.id || `area_${idx + 1}`,
+        name: a?.name || `区域${idx + 1}`,
+        count: Number(a?.count) || 0
+      }))
+    } else {
+      const legacy = [
+        { id: 'canteen', name: '餐厅', count: Number(pm.canteen) || 0 },
+        { id: 'building', name: '大楼', count: Number(pm.building) || 0 },
+        { id: 'meeting', name: '会商', count: Number(pm.meeting) || 0 }
+      ]
+      const nonZero = legacy.filter((x) => x.count > 0)
+      pvModules.areas = nonZero.length > 0 ? nonZero : createDefaultPvAreas()
+    }
+    if (pm.kwPerModule != null) {
+      pvModules.kwPerModule = normalizeModKw(pm.kwPerModule)
+    } else if (pm.wpPerModule != null) {
+      pvModules.kwPerModule = normalizeModKw(pm.wpPerModule)
+    }
+  }
   if (cfg.form && typeof cfg.form === 'object') {
     Object.assign(form, cfg.form)
+    if (!cfg.form.accountingMode) {
+      form.accountingMode = cfg.form.essRevenueIncludePvCharge ? 'EXCEL_TRANSFER' : 'MARGINAL'
+    }
+    onAccountingModeChange()
     if (!form.baseLoadSource || typeof form.baseLoadSource !== 'object') {
       form.baseLoadSource = { sourceMode: 'EXISTING_SERVICE', simTaskId: null, scaleFactor: 1.0, customSeries: null }
     } else if (form.baseLoadSource.simTaskId === undefined) {
@@ -826,7 +1325,8 @@ const resetToInitialFormDefaults = (pid) => {
   const defaultYear = projectStore.defaultProjectYear || 2026
   lastSimulatedDigest.value = ''
   simResult.value = null
-  Object.assign(pvModules, { canteen: 99, building: 135, meeting: 48, wpPerModule: 663.12 })
+  pvModules.areas = createDefaultPvAreas()
+  pvModules.kwPerModule = 0.663
   Object.assign(form, {
     projectId: targetPid,
     simYear: defaultYear,
@@ -840,6 +1340,7 @@ const resetToInitialFormDefaults = (pid) => {
     transformerPower: 1152.0,
     pvInstalledCap: 187.0,
     pvBaseCapRef: 187.0,
+    accountingMode: 'MARGINAL',
     essRevenueIncludePvCharge: false,
     baseLoadSource: { sourceMode: 'EXISTING_SERVICE', simTaskId: null, scaleFactor: 1.0, customSeries: null },
     heatPumpSource: { sourceMode: 'BUILTIN_STRATEGY', scaleFactor: 1.0, customSeries: null },
@@ -918,9 +1419,18 @@ const handleExportExcel = async () => {
 
 const resetDefaultConfigs = async () => {
   const res = await pvStorageApi.getDefaultConfig()
-  if (res.data?.tariffConfig) Object.assign(tariffConfig, res.data.tariffConfig)
+  if (res.data?.tariffConfig) {
+    Object.assign(tariffConfig, res.data.tariffConfig)
+    if (projectStore.currentProject?.sceneType === 'SCHOOL') {
+      tariffConfig.pricingMode = 'FIXED'
+    }
+  }
   if (res.data?.heatPumpConfig) Object.assign(hpConfig, res.data.heatPumpConfig)
-  ElMessage.success('已恢复默认 10kV 分时电价与热泵策略参数')
+  ElMessage.success(
+    projectStore.currentProject?.sceneType === 'SCHOOL'
+      ? '已恢复默认电价（高校场景保持单一电价）与热泵策略参数'
+      : '已恢复默认 10kV 分时电价与热泵策略参数'
+  )
 }
 
 const loadInitMetadata = async (explicitPid) => {
@@ -934,7 +1444,12 @@ const loadInitMetadata = async (explicitPid) => {
       dataSourceStatus[c.category] = c
     })
   }
-  if (cfgRes.data?.tariffConfig) Object.assign(tariffConfig, cfgRes.data.tariffConfig)
+  if (cfgRes.data?.tariffConfig) {
+    Object.assign(tariffConfig, cfgRes.data.tariffConfig)
+    if (projectStore.currentProject?.sceneType === 'SCHOOL') {
+      tariffConfig.pricingMode = 'FIXED'
+    }
+  }
   if (cfgRes.data?.heatPumpConfig) Object.assign(hpConfig, cfgRes.data.heatPumpConfig)
 }
 
@@ -1197,7 +1712,25 @@ onUnmounted(() => {
   color: #303133;
 }
 .param-form :deep(.el-form-item) {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+}
+.param-form :deep(.el-form-item__label) {
+  white-space: nowrap;
+}
+.param-form :deep(.el-input-number.is-controls-right .el-input__wrapper) {
+  padding-left: 10px;
+  padding-right: 36px;
+}
+.input-with-action,
+.pair-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.pair-sep {
+  color: #909399;
+  flex-shrink: 0;
 }
 .source-box {
   background: #f8fafc;
@@ -1205,6 +1738,7 @@ onUnmounted(() => {
   border-radius: 6px;
   padding: 12px;
   height: 100%;
+  box-sizing: border-box;
 }
 .source-title {
   display: flex;
@@ -1264,4 +1798,78 @@ onUnmounted(() => {
 .text-warning { color: #E6A23C; }
 .text-danger { color: #F56C6C; }
 .text-info { color: #00897B; }
+.bill-ledger-strip {
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: linear-gradient(90deg, #f0fdf4 0%, #f8fafc 100%);
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: #1e293b;
+}
+.ledger-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ledger-highlight {
+  color: #15803d;
+  font-size: 15px;
+}
+.formula-guide-wrap {
+  padding: 4px 2px;
+}
+.guide-section-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 4px 0 10px;
+  padding-left: 8px;
+  border-left: 3px solid #409EFF;
+}
+.formula-step-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 12px 14px;
+  height: 100%;
+  box-sizing: border-box;
+}
+.step-badge {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0369a1;
+  margin-bottom: 8px;
+}
+.calc-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.85;
+  color: #334155;
+}
+.calc-list code {
+  background: #e2e8f0;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 12px;
+  color: #0f172a;
+}
+.accounting-notes-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 10px 14px;
+}
+.note-line {
+  font-size: 13px;
+  line-height: 1.8;
+  color: #334155;
+}
 </style>

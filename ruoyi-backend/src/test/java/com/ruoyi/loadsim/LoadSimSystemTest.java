@@ -155,7 +155,7 @@ public class LoadSimSystemTest {
         String csvText = new String(csvBytes, StandardCharsets.UTF_8).replace("\uFEFF", "").trim();
         String[] csvLines = csvText.split("\\r?\\n");
         Assertions.assertEquals(8761, csvLines.length);
-        Assertions.assertEquals("数据日期,采样方式,时间,总有功功率(W),总无功功率(W)", csvLines[0]);
+        Assertions.assertEquals("数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)", csvLines[0]);
         Assertions.assertEquals(5, csvLines[1].split(",").length);
     }
 

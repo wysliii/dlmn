@@ -1,20 +1,37 @@
 package com.ruoyi.loadsim.pvstorage.service.provider;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruoyi.loadsim.domain.LoadCategorizedDataset;
 import com.ruoyi.loadsim.pvstorage.domain.HeatPumpStrategyConfig;
 import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationRequest;
+import com.ruoyi.loadsim.service.CategorizedDatasetService;
+import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * E列（热泵运行负荷）提供者：
  * 支持 BUILTIN_STRATEGY（内置 12 时段分季节启停策略 54 + 50*N）、
- * EXISTING_SERVICE（预留对接外部热泵采集模块，未就绪时自动回退至内置策略或置零）、
- * FILE_UPLOAD（上传/粘贴序列）、PENDING_ZERO（无热泵/待开发置零）。
+ * EXISTING_SERVICE（对接【热泵管理中心】已上传的热泵负荷数据集或已保存的项目级热泵策略）、
+ * FILE_UPLOAD（上传/粘贴序列并自动分类归档至热泵负荷数据管理）、PENDING_ZERO（无热泵/待开发置零）。
  */
 @Component
 public class HeatPumpLoadProvider implements HourlySeriesProvider {
+
+    @Autowired(required = false)
+    private CategorizedDatasetService datasetService;
+
+    @Autowired(required = false)
+    private LoadProjectModuleConfigService moduleConfigService;
+
+    private static final ObjectMapper LENIENT_MAPPER = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     @Override
     public String getCategory() {
@@ -28,7 +45,7 @@ public class HeatPumpLoadProvider implements HourlySeriesProvider {
 
     @Override
     public String getDescription() {
-        return "内置 12 时段分季节热泵启停策略 (54 + 50 × 开启台数)";
+        return "热泵管理中心负荷数据与 12 时段分季节启停策略 (54 + 50 × 开启台数)";
     }
 
     @Override
@@ -42,10 +59,34 @@ public class HeatPumpLoadProvider implements HourlySeriesProvider {
             return new double[len];
         }
         if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
-            return SimulationRequestContext.alignSeries(cfg != null ? cfg.getCustomSeries() : null, len, scale);
+            if (cfg != null && cfg.getCustomSeries() != null && !cfg.getCustomSeries().isEmpty()) {
+                return SimulationRequestContext.alignSeries(cfg.getCustomSeries(), len, scale);
+            }
+            double[] fromDs = loadFromCategorizedDataset(context.getProjectId(), cfg != null ? cfg.getDatasetId() : null, len, scale);
+            if (fromDs != null) {
+                return fromDs;
+            }
+            return new double[len];
         }
-        // EXISTING_SERVICE 若外部热泵模块暂未实现，可在此桥接或回退到 BUILTIN_STRATEGY
+        if ("EXISTING_SERVICE".equalsIgnoreCase(mode)) {
+            // 1. 优先读取【热泵管理中心 -> 热泵负荷数据管理】已激活或指定的实测上传数据集
+            double[] fromDs = loadFromCategorizedDataset(context.getProjectId(), cfg != null ? cfg.getDatasetId() : null, len, scale);
+            if (fromDs != null) {
+                return fromDs;
+            }
+            // 2. 其次读取【热泵管理中心 -> 热泵策略与电费测算】已保存的项目专属 12 时段策略
+            HeatPumpStrategyConfig savedStrategy = loadSavedProjectHeatPumpStrategy(context.getProjectId());
+            if (savedStrategy != null) {
+                return computeFromStrategy(context, savedStrategy, scale);
+            }
+        }
+        // BUILTIN_STRATEGY 或回退默认策略
         HeatPumpStrategyConfig hpConfig = context.getHeatPumpConfig();
+        return computeFromStrategy(context, hpConfig, scale);
+    }
+
+    private double[] computeFromStrategy(SimulationRequestContext context, HeatPumpStrategyConfig hpConfig, double scale) {
+        int len = context.getLength();
         List<LocalDateTime> slots = context.getTimeSlots();
         double[] out = new double[len];
         for (int i = 0; i < len; i++) {
@@ -54,5 +95,43 @@ public class HeatPumpLoadProvider implements HourlySeriesProvider {
             out[i] = hpConfig.getHourlyPower(dt.toLocalDate(), workday, dt.getHour()) * scale;
         }
         return out;
+    }
+
+    private double[] loadFromCategorizedDataset(Long projectId, Long datasetId, int targetLen, double userScale) {
+        if (datasetService == null) {
+            return null;
+        }
+        LoadCategorizedDataset ds = (datasetId != null && datasetId > 0)
+                ? datasetService.getDatasetDetail(datasetId)
+                : datasetService.getActiveDataset(projectId, LoadCategorizedDataset.CAT_HEAT_PUMP);
+        if (ds == null || !Objects.equals(ds.getProjectId(), projectId)) {
+            return null;
+        }
+        List<Double> kwSeries = datasetService.extractNormalizedKwSeries(ds);
+        if (kwSeries.isEmpty()) {
+            return null;
+        }
+        return SimulationRequestContext.alignSeries(kwSeries, targetLen, userScale);
+    }
+
+    private HeatPumpStrategyConfig loadSavedProjectHeatPumpStrategy(Long projectId) {
+        if (moduleConfigService == null || projectId == null) {
+            return null;
+        }
+        Map<String, Object> cfg = moduleConfigService.getSavedConfigMap(projectId, "HEAT_PUMP_CONFIG");
+        Object rawHp = cfg.get("hpConfig");
+        if (rawHp == null) {
+            rawHp = cfg.get("heatPumpConfig");
+        }
+        if (rawHp != null) {
+            try {
+                HeatPumpStrategyConfig parsed = LENIENT_MAPPER.convertValue(rawHp, HeatPumpStrategyConfig.class);
+                if (parsed != null && parsed.getPeriods() != null && !parsed.getPeriods().isEmpty()) {
+                    return parsed;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
     }
 }

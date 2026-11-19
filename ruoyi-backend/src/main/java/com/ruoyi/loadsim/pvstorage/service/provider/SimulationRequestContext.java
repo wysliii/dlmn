@@ -61,10 +61,26 @@ public class SimulationRequestContext {
 
     public static double[] alignSeries(List<Double> raw, int targetLen, double scale) {
         double[] out = new double[targetLen];
-        if (raw == null || raw.isEmpty()) {
+        if (raw == null || raw.isEmpty() || targetLen <= 0) {
             return out;
         }
-        int copyLen = Math.min(raw.size(), targetLen);
+        int rawSize = raw.size();
+        if (rawSize >= targetLen) {
+            for (int i = 0; i < targetLen; i++) {
+                Double v = raw.get(i);
+                out[i] = v != null ? v * scale : 0.0;
+            }
+            return out;
+        }
+        // 当目标为 8760 全年序列，而上传的是 24 点单日典型曲线（或 24 的整倍数样本日）时，自动按日循环平铺，避免后 364 天全被置 0
+        if (targetLen == 8760 && rawSize > 0 && rawSize % 24 == 0) {
+            for (int i = 0; i < targetLen; i++) {
+                Double v = raw.get(i % rawSize);
+                out[i] = v != null ? v * scale : 0.0;
+            }
+            return out;
+        }
+        int copyLen = Math.min(rawSize, targetLen);
         for (int i = 0; i < copyLen; i++) {
             Double v = raw.get(i);
             out[i] = v != null ? v * scale : 0.0;

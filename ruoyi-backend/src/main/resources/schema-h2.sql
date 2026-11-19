@@ -1,5 +1,9 @@
 CREATE TABLE IF NOT EXISTS load_project (
   project_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  parent_id BIGINT NOT NULL DEFAULT 0,
+  ancestors VARCHAR(500) NOT NULL DEFAULT '0',
+  node_type VARCHAR(16) NOT NULL DEFAULT 'PROJECT',
+  order_num INT NOT NULL DEFAULT 0,
   project_code VARCHAR(64) NOT NULL,
   project_name VARCHAR(128) NOT NULL,
   region_name VARCHAR(128) DEFAULT '默认区域',
@@ -13,6 +17,7 @@ CREATE TABLE IF NOT EXISTS load_project (
   del_token BIGINT NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_proj_code ON load_project (project_code, del_token);
+CREATE INDEX IF NOT EXISTS idx_proj_parent ON load_project (parent_id, order_num);
 
 CREATE TABLE IF NOT EXISTS load_import_batch (
   batch_id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -221,6 +226,29 @@ CREATE TABLE IF NOT EXISTS load_project_module_config (
   del_token BIGINT NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_proj_module_cfg ON load_project_module_config (project_id, module_key, del_token);
+
+CREATE TABLE IF NOT EXISTS load_categorized_dataset (
+  dataset_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL DEFAULT 1,
+  category VARCHAR(32) NOT NULL,
+  dataset_name VARCHAR(128) NOT NULL,
+  file_name VARCHAR(255) DEFAULT NULL,
+  unit VARCHAR(16) NOT NULL DEFAULT 'kW',
+  scale_factor DECIMAL(12, 6) NOT NULL DEFAULT 1.000000,
+  reference_cap_kw DECIMAL(12, 2) DEFAULT NULL,
+  point_count INT NOT NULL DEFAULT 0,
+  series_mode VARCHAR(32) NOT NULL DEFAULT 'FULL_8760',
+  total_energy_kwh DECIMAL(20, 4) DEFAULT 0,
+  peak_power_kw DECIMAL(16, 4) DEFAULT 0,
+  timestamps_json LONGTEXT DEFAULT NULL,
+  series_json LONGTEXT NOT NULL,
+  is_default INT NOT NULL DEFAULT 1,
+  remark VARCHAR(500) DEFAULT NULL,
+  create_by VARCHAR(64) DEFAULT 'admin',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
+);
+CREATE INDEX IF NOT EXISTS idx_cat_ds_proj_cat ON load_categorized_dataset (project_id, category);
 
 CREATE TABLE IF NOT EXISTS sys_logininfor (
   info_id BIGINT AUTO_INCREMENT PRIMARY KEY,

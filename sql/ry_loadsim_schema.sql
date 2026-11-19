@@ -15,6 +15,10 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS `load_project`;
 CREATE TABLE `load_project` (
   `project_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '项目ID',
+  `parent_id` BIGINT NOT NULL DEFAULT 0 COMMENT '父节点项目ID(0代表顶级根节点)',
+  `ancestors` VARCHAR(500) NOT NULL DEFAULT '0' COMMENT '祖级列表(如 0,1,5)',
+  `node_type` VARCHAR(16) NOT NULL DEFAULT 'PROJECT' COMMENT '节点类型: GROUP-区域/分组目录, PROJECT-独立测算项目',
+  `order_num` INT NOT NULL DEFAULT 0 COMMENT '同级显示排序',
   `project_code` VARCHAR(64) NOT NULL COMMENT '项目编码',
   `project_name` VARCHAR(128) NOT NULL COMMENT '项目名称',
   `region_name` VARCHAR(128) DEFAULT '默认区域' COMMENT '所属园区/台区/地区',
@@ -27,7 +31,8 @@ CREATE TABLE `load_project` (
   `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
   PRIMARY KEY (`project_id`),
-  UNIQUE KEY `uk_project_code` (`project_code`, `del_token`)
+  UNIQUE KEY `uk_project_code` (`project_code`, `del_token`),
+  KEY `idx_proj_parent` (`parent_id`, `order_num`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='电力负荷模拟项目表';
 
 -- ----------------------------
@@ -215,21 +220,23 @@ INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`
 (1051, '操作日志删除', 105, 1, '', '', 'F', '0', '0', 'system:operlog:remove', '#', ''),
 (1052, '操作日志导出', 105, 2, '', '', 'F', '0', '0', 'system:operlog:export', '#', ''),
 (2000, '电力负荷模拟中心', 0, 1, '/loadsim', NULL, 'M', '0', '0', '', 'DataLine', '电力负荷聚合与8760小时模拟目录'),
-(2001, '负荷项目管理', 2000, 1, '/loadsim/project-manage', 'loadsim/ProjectManageView', 'C', '0', '0', 'loadsim:project:list', 'FolderOpened', '多项目创建与切换管理'),
+(2001, '负荷项目管理', 2000, 1, '/loadsim/project-manage', 'loadsim/ProjectManageView', 'C', '0', '0', 'loadsim:project:list', 'FolderOpened', '树形多项目层级创建、分组调整与切换管理'),
 (20011, '项目新增', 2001, 1, '', '', 'F', '0', '0', 'loadsim:project:add', '#', ''),
 (20012, '项目修改', 2001, 2, '', '', 'F', '0', '0', 'loadsim:project:edit', '#', ''),
 (20013, '项目删除', 2001, 3, '', '', 'F', '0', '0', 'loadsim:project:remove', '#', ''),
-(2002, '原始负荷导入管理', 2000, 2, '/loadsim/raw-import', 'loadsim/RawImportView', 'C', '0', '0', 'loadsim:raw:list', 'Upload', '按项目导入多表24小时负荷'),
+(2009, '项目树级统计与总表', 2000, 2, '/loadsim/tree-summary', 'loadsim/ProjectTreeSummaryView', 'C', '0', '0', 'loadsim:project:summary', 'DataAnalysis', '树形项目节点光伏/屋面/负荷合并统计与总表导出'),
+(20091, '导出树级统计总表', 2009, 1, '', '', 'F', '0', '0', 'loadsim:project:export', '#', ''),
+(2002, '原始负荷导入管理', 2000, 3, '/loadsim/raw-import', 'loadsim/RawImportView', 'C', '0', '0', 'loadsim:raw:list', 'Upload', '按项目导入多表24小时负荷'),
 (20021, '原始负荷导入', 2002, 1, '', '', 'F', '0', '0', 'loadsim:raw:import', '#', ''),
 (20022, '原始批次删除', 2002, 2, '', '', 'F', '0', '0', 'loadsim:raw:remove', '#', ''),
-(2003, '同一时刻负荷累加', 2000, 3, '/loadsim/aggregation', 'loadsim/AggregationView', 'C', '0', '0', 'loadsim:agg:list', 'Histogram', '按项目同一时刻有功/无功累加汇总'),
+(2003, '同一时刻负荷累加', 2000, 4, '/loadsim/aggregation', 'loadsim/AggregationView', 'C', '0', '0', 'loadsim:agg:list', 'Histogram', '按项目同一时刻有功/无功累加汇总'),
 (20031, '执行同一时刻累加', 2003, 1, '', '', 'F', '0', '0', 'loadsim:agg:exec', '#', ''),
-(2004, '8760小时时序模拟', 2000, 5, '/loadsim/simulation-8760', 'loadsim/Simulation8760View', 'C', '0', '0', 'loadsim:sim:list', 'TrendCharts', '按项目全年8760小时模拟与标准5列导出'),
+(2004, '8760小时时序模拟', 2000, 6, '/loadsim/simulation-8760', 'loadsim/Simulation8760View', 'C', '0', '0', 'loadsim:sim:list', 'TrendCharts', '按项目全年8760小时模拟与标准5列导出'),
 (20041, '执行8760模拟', 2004, 1, '', '', 'F', '0', '0', 'loadsim:sim:exec', '#', ''),
 (20042, '导出8760负荷表', 2004, 2, '', '', 'F', '0', '0', 'loadsim:sim:export', '#', ''),
-(2005, '工作日历与节假日', 2000, 6, '/loadsim/calendar-config', 'loadsim/CalendarConfigView', 'C', '0', '0', 'loadsim:calendar:list', 'Calendar', '工作日/非工作日历与寒暑假维护'),
+(2005, '工作日历与节假日', 2000, 7, '/loadsim/calendar-config', 'loadsim/CalendarConfigView', 'C', '0', '0', 'loadsim:calendar:list', 'Calendar', '工作日/非工作日历与寒暑假维护'),
 (20051, '修改工作日历', 2005, 1, '', '', 'F', '0', '0', 'loadsim:calendar:edit', '#', ''),
-(2006, '数据质量检查', 2000, 4, '/loadsim/data-quality', 'loadsim/DataQualityView', 'C', '0', '0', 'loadsim:quality:list', 'WarnTriangleFilled', '负荷异常日检测、寒暑假识别与人工处置'),
+(2006, '数据质量检查', 2000, 5, '/loadsim/data-quality', 'loadsim/DataQualityView', 'C', '0', '0', 'loadsim:quality:list', 'WarnTriangleFilled', '负荷异常日检测、寒暑假识别与人工处置'),
 (20061, '异常处理', 2006, 1, '', '', 'F', '0', '0', 'loadsim:quality:handle', '#', ''),
 (4000, '光伏测算中心', 0, 2, '/pv-center', NULL, 'M', '0', '0', '', 'Sunny', '光伏与光储荷仿真测算一级目录'),
 (2008, '混凝土屋面光伏评估', 4000, 1, '/loadsim/rooftop-pv', 'loadsim/RooftopPvEvaluationView', 'C', '0', '0', 'loadsim:rooftop:view', 'Grid', '混凝土平屋面光伏排布与消纳容量评估'),

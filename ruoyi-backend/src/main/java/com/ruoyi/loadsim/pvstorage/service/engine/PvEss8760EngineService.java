@@ -1,5 +1,7 @@
 package com.ruoyi.loadsim.pvstorage.service.engine;
 
+import com.ruoyi.loadsim.domain.LoadProject;
+import com.ruoyi.loadsim.mapper.LoadProjectMapper;
 import com.ruoyi.loadsim.pvstorage.domain.*;
 import com.ruoyi.loadsim.pvstorage.service.provider.HourlySeriesProviderRegistry;
 import com.ruoyi.loadsim.pvstorage.service.provider.SimulationRequestContext;
@@ -16,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
@@ -29,10 +32,15 @@ public class PvEss8760EngineService {
 
     private final CalendarService calendarService;
     private final HourlySeriesProviderRegistry providerRegistry;
+    private final LoadProjectMapper projectMapper;
 
-    public PvEss8760EngineService(CalendarService calendarService, HourlySeriesProviderRegistry providerRegistry) {
+    public PvEss8760EngineService(
+            CalendarService calendarService,
+            HourlySeriesProviderRegistry providerRegistry,
+            LoadProjectMapper projectMapper) {
         this.calendarService = calendarService;
         this.providerRegistry = providerRegistry;
+        this.projectMapper = projectMapper;
     }
 
     /**
@@ -46,7 +54,7 @@ public class PvEss8760EngineService {
         int simYear = req.getSimYear() != null ? req.getSimYear() : 2026;
 
         TouTariffConfig tariffConfig = req.getTariffConfig() != null
-                ? req.getTariffConfig() : TouTariffConfig.createDefault();
+                ? req.getTariffConfig() : buildProjectDefaultTariff(projectId);
         HeatPumpStrategyConfig hpConfig = req.getHeatPumpConfig() != null
                 ? req.getHeatPumpConfig() : HeatPumpStrategyConfig.createDefault();
 
@@ -61,12 +69,14 @@ public class PvEss8760EngineService {
         double[] otherLoad = providerRegistry.resolveOtherLoad(ctx);
         double[] pvRawBaseline = providerRegistry.resolvePvBaseline(ctx);
 
-        List<PvStorageHourlyRow> allRows = runHourlyBalanceEngine(
-                req, timeSlots, tariffConfig, baseLoad, heatPumpLoad, otherLoad, pvRawBaseline);
+        EngineRunContext runCtx = new EngineRunContext();
+        List<PvStorageHourlyRow> allRows = runHourlyBalanceEngineInternal(
+                req, timeSlots, tariffConfig, baseLoad, heatPumpLoad, otherLoad, pvRawBaseline, runCtx);
 
         PvStorageSimulationResult result = new PvStorageSimulationResult();
         result.setTotalHours(allRows.size());
-        result.setKpi(buildKpiSummary(allRows));
+        PvStorageSimulationResult.KpiSummary kpi = buildKpiSummary(allRows, req.resolveEffectiveAccountingMode());
+        result.setKpi(kpi);
         result.setMonthlyStats(buildMonthlyStats(allRows));
         result.setTypicalDay24h(buildTypicalDay24h(allRows));
         result.setDailyHeatmap(buildDailyHeatmap(allRows, calendarMap));
@@ -75,6 +85,7 @@ public class PvEss8760EngineService {
         result.setAppliedTariffConfig(tariffConfig);
         result.setAppliedHeatPumpConfig(hpConfig);
         result.setAppliedSourceModes(extractSourceModes(req));
+        result.setBillingBreakdown(buildBillingBreakdown(req, tariffConfig, allRows, kpi, runCtx));
 
         // 分页或全量返回逐时明细
         result.setTotalHourlyCount(allRows.size());
@@ -95,7 +106,7 @@ public class PvEss8760EngineService {
     }
 
     /**
-     * 引擎一：8760 小时逐时能量平衡与光储充调度（严格按原表拓扑顺序与公式）
+     * 引擎一：8760 小时逐时能量平衡与光储充调度（向后兼容公开签名）
      */
     public List<PvStorageHourlyRow> runHourlyBalanceEngine(
             PvStorageSimulationRequest req,
@@ -105,6 +116,25 @@ public class PvEss8760EngineService {
             double[] heatPumpLoad,
             double[] otherLoad,
             double[] pvRawBaseline) {
+        return runHourlyBalanceEngineInternal(
+                req, timeSlots, tariffConfig, baseLoad, heatPumpLoad, otherLoad, pvRawBaseline, new EngineRunContext());
+    }
+
+    private static class EngineRunContext {
+        double initSocKwh;
+        double finalSocKwh;
+        int arbitrageBlockedHours;
+    }
+
+    private List<PvStorageHourlyRow> runHourlyBalanceEngineInternal(
+            PvStorageSimulationRequest req,
+            List<LocalDateTime> timeSlots,
+            TouTariffConfig tariffConfig,
+            double[] baseLoad,
+            double[] heatPumpLoad,
+            double[] otherLoad,
+            double[] pvRawBaseline,
+            EngineRunContext runCtx) {
 
         double eMax = val(req.getEssMaxCapacity(), 0.0);
         double eMin = val(req.getEssMinReserve(), 0.0);
@@ -119,12 +149,18 @@ public class PvEss8760EngineService {
         if (pvBaseRef <= 1e-9) {
             pvBaseRef = 187.0;
         }
-        boolean includePvCharge = Boolean.TRUE.equals(req.getEssRevenueIncludePvCharge());
+        String accountingMode = req.resolveEffectiveAccountingMode();
+        double roundTripEff = Math.max(0.01, etaCh * etaDis);
+        double[] maxPeakTariffByMonth = computeMonthMaxPeakTariffs(tariffConfig);
+
+        double initialBoundedSoc = clamp(Math.min(eInit, eMax), 0.0, eMax);
+        runCtx.initSocKwh = initialBoundedSoc;
 
         int n = timeSlots.size();
         List<PvStorageHourlyRow> rows = new ArrayList<>(n);
 
-        double prevU = 0.0;
+        LocalDateTime prevDt = null;
+        double prevU = initialBoundedSoc;
         double prevT = 0.0;
         double prevP = 0.0;
         double prevQ = 0.0;
@@ -136,7 +172,7 @@ public class PvEss8760EngineService {
 
             // 1. 基础时间与电价映射
             int zFlag = tariffConfig.getPeakFlag(month, hour);
-            String bPeriod = TouTariffConfig.getPeriodName(zFlag);
+            String bPeriod = tariffConfig.getPeriodLabel(zFlag);
             double cTariff = tariffConfig.getTariff(month, zFlag);
 
             // 2. 多源负荷汇总与变压器超载判定
@@ -154,25 +190,32 @@ public class PvEss8760EngineService {
             double lSurplus = Math.max(0.0, iPv - gTotal);
             double oNetLoad = Math.max(0.0, gTotal - iPv);
 
-            // 4. 当前小时初储能可用电量更新
+            // 4. 当前小时初储能可用电量更新（非连续日期样本自动隔离，不跨月串联 SOC）
             double uSoc;
-            if (t == 0) {
-                uSoc = clamp(Math.min(eInit, eMax), 0.0, eMax);
+            boolean contiguousHour = prevDt != null && ChronoUnit.HOURS.between(prevDt, dt) == 1;
+            if (!contiguousHour) {
+                uSoc = initialBoundedSoc;
             } else {
                 double nextSoc = prevU + prevT * etaCh - (prevP + prevQ) / etaDis;
                 uSoc = clamp(nextSoc, 0.0, eMax);
             }
 
-            // 5. 储能充放电与电网交互
+            // 5. 储能充放电与电网交互（谷段电网买电套利需校验当月高峰电价足以覆盖效率损耗）
             double mPvToEss = Math.min(lSurplus, Math.min(pChMax, Math.max(0.0, (eMax - uSoc) / etaCh)));
             double nCurtail = lSurplus - mPvToEss;
             double rMargin = Math.max(0.0, pTr - oNetLoad);
 
             double sGridToEss = 0.0;
-            if (zFlag < 0) {
+            if (zFlag < 0 && eMax > 0) {
+                boolean spreadProfitable = maxPeakTariffByMonth[month] * roundTripEff > cTariff + 1e-9;
                 double capRemain = Math.max(0.0, (eMax - uSoc) / etaCh - mPvToEss);
                 double pRemain = Math.max(0.0, pChMax - mPvToEss);
-                sGridToEss = Math.min(pRemain, Math.min(capRemain, rMargin));
+                double candidateS = Math.min(pRemain, Math.min(capRemain, rMargin));
+                if (spreadProfitable) {
+                    sGridToEss = candidateS;
+                } else if (candidateS > 1e-6) {
+                    runCtx.arbitrageBlockedHours++;
+                }
             }
             double tTotalCharge = mPvToEss + sGridToEss;
 
@@ -190,13 +233,26 @@ public class PvEss8760EngineService {
                 qArbitrageDis = Math.min(needAfterP, Math.min(pDisRemain, eDisRemain));
             }
 
-            // 6. 电网实际供电、缺电校验、经济收益与充电桩富余容量
+            // 6. 电网实际供电、实省电费总账与光储分账核算
             double vGridSupply = Math.max(0.0, oNetLoad - pOverloadDis - qArbitrageDis) + sGridToEss;
             double wShortage = Math.max(0.0, vGridSupply - pTr);
-            double xEssRev = includePvCharge
-                    ? ((pOverloadDis + qArbitrageDis) - (sGridToEss + mPvToEss)) * cTariff
-                    : ((pOverloadDis + qArbitrageDis) - sGridToEss) * cTariff;
-            double pvRev = (iPv - nCurtail) * cTariff;
+            double baselineCost = gTotal * cTariff;
+            double actualCost = vGridSupply * cTariff;
+            double actualSaved = baselineCost - actualCost;
+
+            double pvRev;
+            double xEssRev;
+            if ("EXCEL_TRANSFER".equals(accountingMode)) {
+                pvRev = (iPv - nCurtail) * cTariff;
+                xEssRev = ((pOverloadDis + qArbitrageDis) - (sGridToEss + mPvToEss)) * cTariff;
+            } else if ("EXCEL_8760_GROSS".equals(accountingMode)) {
+                pvRev = (iPv - nCurtail) * cTariff;
+                xEssRev = ((pOverloadDis + qArbitrageDis) - sGridToEss) * cTariff;
+            } else {
+                // MARGINAL 默认推荐口径：光伏按直供省电 K*C，储能按 ((P+Q)-S)*C，合计数严格等于实省电费 (G-V)*C
+                pvRev = kDirect * cTariff;
+                xEssRev = ((pOverloadDis + qArbitrageDis) - sGridToEss) * cTariff;
+            }
             double yEvAvail = pTr - gTotal + iPv - tTotalCharge + pOverloadDis + qArbitrageDis;
 
             PvStorageHourlyRow row = new PvStorageHourlyRow();
@@ -229,14 +285,40 @@ public class PvEss8760EngineService {
             row.setEssHourlyRevenue(xEssRev);
             row.setEvChargerAvailablePower(yEvAvail);
             row.setPvHourlyRevenue(pvRev);
+            row.setBaselineGridCostYuan(baselineCost);
+            row.setActualGridCostYuan(actualCost);
+            row.setActualBillSavedYuan(actualSaved);
             rows.add(row);
 
+            prevDt = dt;
             prevU = uSoc;
             prevT = tTotalCharge;
             prevP = pOverloadDis;
             prevQ = qArbitrageDis;
         }
+
+        runCtx.finalSocKwh = n > 0
+                ? clamp(prevU + prevT * etaCh - (prevP + prevQ) / etaDis, 0.0, eMax)
+                : initialBoundedSoc;
         return rows;
+    }
+
+    private double[] computeMonthMaxPeakTariffs(TouTariffConfig tariffConfig) {
+        double[] maxByMonth = new double[13];
+        if (tariffConfig == null || tariffConfig.isFixedMode()) {
+            return maxByMonth;
+        }
+        for (int m = 1; m <= 12; m++) {
+            double best = 0.0;
+            for (int h = 0; h < 24; h++) {
+                int flag = tariffConfig.getPeakFlag(m, h);
+                if (flag > 0) {
+                    best = Math.max(best, tariffConfig.getTariff(m, flag));
+                }
+            }
+            maxByMonth[m] = best;
+        }
+        return maxByMonth;
     }
 
     /**
@@ -251,14 +333,16 @@ public class PvEss8760EngineService {
         Map<LocalDate, double[]> dailyAgg = new TreeMap<>();
         for (PvStorageHourlyRow r : hourlyRows) {
             LocalDate d = LocalDate.parse(r.getTimestamp().substring(0, 10), DATE_FMT);
-            double[] acc = dailyAgg.computeIfAbsent(d, k -> new double[2]);
+            double[] acc = dailyAgg.computeIfAbsent(d, k -> new double[3]);
             acc[0] += r.getPvHourlyRevenue();
             acc[1] += r.getEssHourlyRevenue();
+            acc[2] += r.getActualBillSavedYuan();
         }
 
         // Step 2: 计算 12 个月 × 2 类日型的样本日均值 (AVERAGEIFS)
         double[][] pvSum = new double[13][2];
         double[][] essSum = new double[13][2];
+        double[][] savedSum = new double[13][2];
         int[][] cnt = new int[13][2];
 
         for (Map.Entry<LocalDate, double[]> entry : dailyAgg.entrySet()) {
@@ -267,20 +351,24 @@ public class PvEss8760EngineService {
             int wIdx = isWorkday(d, calendarMap) ? 0 : 1; // 0=WORKDAY, 1=NON_WORKDAY
             pvSum[m][wIdx] += entry.getValue()[0];
             essSum[m][wIdx] += entry.getValue()[1];
+            savedSum[m][wIdx] += entry.getValue()[2];
             cnt[m][wIdx]++;
         }
 
         double[][] pvAvg = new double[13][2];
         double[][] essAvg = new double[13][2];
+        double[][] savedAvg = new double[13][2];
         for (int m = 1; m <= 12; m++) {
             for (int w = 0; w < 2; w++) {
                 if (cnt[m][w] > 0) {
                     pvAvg[m][w] = pvSum[m][w] / cnt[m][w];
                     essAvg[m][w] = essSum[m][w] / cnt[m][w];
+                    savedAvg[m][w] = savedSum[m][w] / cnt[m][w];
                 } else if (cnt[m][1 - w] > 0) {
                     // 若某月缺少某日类型样本，回退至同月另一日类型均值
                     pvAvg[m][w] = pvSum[m][1 - w] / cnt[m][1 - w];
                     essAvg[m][w] = essSum[m][1 - w] / cnt[m][1 - w];
+                    savedAvg[m][w] = savedSum[m][1 - w] / cnt[m][1 - w];
                 }
             }
         }
@@ -293,6 +381,7 @@ public class PvEss8760EngineService {
         double[] monthEssRev = new double[13];
         double annualPvRev = 0.0;
         double annualEssRev = 0.0;
+        double annualSavedRev = 0.0;
 
         LocalDate start = LocalDate.of(year, 1, 1);
         LocalDate end = LocalDate.of(year, 12, 31);
@@ -310,10 +399,12 @@ public class PvEss8760EngineService {
             }
             double pvR = pvAvg[m][wIdx];
             double essR = essAvg[m][wIdx];
+            double savedR = savedAvg[m][wIdx];
             monthPvRev[m] += pvR;
             monthEssRev[m] += essR;
             annualPvRev += pvR;
             annualEssRev += essR;
+            annualSavedRev += savedR;
 
             PvStorageSimulationResult.DailyStat ds = new PvStorageSimulationResult.DailyStat();
             ds.setDate(d.format(DATE_FMT));
@@ -345,6 +436,7 @@ public class PvEss8760EngineService {
         res.setSampleDayCount(dailyAgg.size());
         res.setAnnualExtrapolatedPvRev(annualPvRev);
         res.setAnnualExtrapolatedEssRev(annualEssRev);
+        res.setAnnualExtrapolatedActualSaved(annualSavedRev);
         res.setMonthlyMatrix(matrix);
         res.setDaily365Rows(daily365);
         return res;
@@ -598,7 +690,7 @@ public class PvEss8760EngineService {
         try (SXSSFWorkbook wb = new SXSSFWorkbook(500);
              ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
 
-            // Sheet 1: 8760逐时仿真明细 (A~Y + Z + AE + 光伏收益)
+            // Sheet 1: 8760逐时仿真明细 (A~Y + Z + AE + 分账收益 + 实省电费总账)
             Sheet s1 = wb.createSheet("8760逐时仿真明细");
             String[] h1 = {
                     "A_时间戳", "B_时段名称", "C_分时电价(元/kWh)", "D_日常基础负荷(kW)", "E_热泵运行负荷(kW)",
@@ -607,7 +699,7 @@ public class PvEss8760EngineService {
                     "O_光伏直供后净负荷(kW)", "P_超载削峰放电(kW)", "Q_高电价套利放电(kW)", "R_变压器富余容量(kW)",
                     "S_低谷电网充储能(kW)", "T_储能总充电(kW)", "U_小时初储能电量(kWh)", "V_电网实际供电(kW)",
                     "W_缺电功率(kW)", "X_储能单小时收益(元)", "Y_可供充电桩余量(kW)", "Z_时段标志",
-                    "AE_187kWp基准出力(kW)", "光伏单小时收益(元)"
+                    "AE_187kWp基准出力(kW)", "光伏单小时收益(元)", "无光储基准电费(元)", "有光储实付电费(元)", "实省电费总账(元)"
             };
             Row r0 = s1.createRow(0);
             for (int c = 0; c < h1.length; c++) {
@@ -645,6 +737,9 @@ public class PvEss8760EngineService {
                 r.createCell(25).setCellValue(d.getPeakFlag());
                 r.createCell(26).setCellValue(d.getPvRawBaseline());
                 r.createCell(27).setCellValue(d.getPvHourlyRevenue());
+                r.createCell(28).setCellValue(d.getBaselineGridCostYuan());
+                r.createCell(29).setCellValue(d.getActualGridCostYuan());
+                r.createCell(30).setCellValue(d.getActualBillSavedYuan());
             }
 
             // Sheet 2: 365天收益外推汇总
@@ -690,10 +785,53 @@ public class PvEss8760EngineService {
                 r.createCell(7).setCellValue(p.getTotalCostYuan());
             }
 
+            // Sheet 4: 计费口径与实省电费总账核对
+            writeBillingAccountingSheet(wb, res);
+
             wb.write(bos);
             wb.dispose();
             return bos.toByteArray();
         }
+    }
+
+    private void writeBillingAccountingSheet(SXSSFWorkbook wb, PvStorageSimulationResult res) {
+        Sheet s4 = wb.createSheet("计费口径与实省电费总账");
+        PvStorageSimulationResult.KpiSummary k = res.getKpi();
+        PvStorageSimulationResult.BillingBreakdown b = res.getBillingBreakdown();
+        String[][] rows = {
+                {"项目", "数值 / 公式", "说明"},
+                {"分账计费口径", b != null ? b.getAccountingModeLabel() : k.getAccountingMode(), "支持 MARGINAL / EXCEL_TRANSFER / EXCEL_8760_GROSS"},
+                {"电价模式", b != null ? b.getPricingModeLabel() : "-", "分时电价 (TOU) 或固定电价 (FIXED)"},
+                {"光伏单小时收益公式", b != null ? b.getPvRevenueFormula() : "-", "按所选口径归因到光伏侧的省电收益"},
+                {"储能单小时收益公式", b != null ? b.getEssRevenueFormula() : "-", "按所选口径归因到储能侧的净收益"},
+                {"无光储基准电网电费 (元)", String.format("%.2f", k.getBaselineGridCostYuan()), "SUM(总负荷G × 电价C)"},
+                {"有光储实付电网电费 (元)", String.format("%.2f", k.getActualGridCostYuan()), "SUM(电网实际供电V × 电价C)，含低谷充储电费"},
+                {"实省电费总账 (元)", String.format("%.2f", k.getActualTotalSavingsYuan()), "基准电费 - 实付电费 = SUM((G - V) × C)"},
+                {"电费节省率 (%)", String.format("%.2f%%", k.getBillSavingsRate()), "实省电费总账 / 无光储基准电费"},
+                {"光伏全年分账收益 (元)", String.format("%.2f", k.getTotalPvRevenueYuan()), "其中直供基准 SUM(K×C)=" + String.format("%.2f", k.getPvDirectRevenueYuan())},
+                {"储能全年分账净收益 (元)", String.format("%.2f", k.getTotalEssRevenueYuan()), "放电总值 SUM((P+Q)×C)=" + String.format("%.2f", k.getEssDischargeValueYuan()) + "，低谷购电 SUM(S×C)=" + String.format("%.2f", k.getGridEssChargeCostYuan())},
+                {"光伏 + 储能分账合计 (元)", String.format("%.2f", k.getCombinedAccountedRevenueYuan()), "与实省电费总账差额=" + String.format("%.2f", k.getAccountingOverlapDeltaYuan())},
+                {"光伏余电充储总量 M (kWh)", String.format("%.2f", k.getTotalPvToEssKwh()), "真实由光伏余电充入储能的电量"},
+                {"电网低谷充储总量 S (kWh)", String.format("%.2f", k.getTotalGridToEssKwh()), "低谷时段从电网购买充入储能的电量"},
+                {"期初 / 期末储能电量 (kWh)", b != null ? String.format("%.2f / %.2f (Δ=%.2f)", b.getInitSocKwh(), b.getFinalSocKwh(), b.getSocDeltaKwh()) : "-", "跨年或期末剩余未放电量的物理存量变化"}
+        };
+        for (int i = 0; i < rows.length; i++) {
+            Row r = s4.createRow(i);
+            for (int c = 0; c < rows[i].length; c++) {
+                r.createCell(c).setCellValue(rows[i][c]);
+            }
+        }
+    }
+
+    private TouTariffConfig buildProjectDefaultTariff(Long projectId) {
+        TouTariffConfig cfg = TouTariffConfig.createDefault();
+        if (projectMapper != null && projectId != null) {
+            LoadProject proj = projectMapper.selectById(projectId);
+            if (proj != null && "SCHOOL".equalsIgnoreCase(proj.getSceneType())) {
+                cfg.setPricingMode("FIXED");
+            }
+        }
+        return cfg;
     }
 
     private Map<LocalDate, String> loadCalendarMap(Long projectId, int year, Map<String, String> overrides) {
@@ -747,29 +885,44 @@ public class PvEss8760EngineService {
         return slots;
     }
 
-    private PvStorageSimulationResult.KpiSummary buildKpiSummary(List<PvStorageHourlyRow> rows) {
+    private PvStorageSimulationResult.KpiSummary buildKpiSummary(List<PvStorageHourlyRow> rows, String accountingMode) {
         PvStorageSimulationResult.KpiSummary k = new PvStorageSimulationResult.KpiSummary();
-        double sumD = 0, sumE = 0, sumF = 0, sumG = 0, sumI = 0, sumK = 0, sumN = 0;
+        double sumD = 0, sumE = 0, sumF = 0, sumG = 0, sumI = 0, sumK = 0, sumM = 0, sumS = 0, sumN = 0;
         double sumPvRev = 0, sumHpCost = 0, sumGridNormalCost = 0, sumEssRev = 0;
         double sumEssCh = 0, sumEssDis = 0, sumGridSupply = 0;
+        double sumBaselineCost = 0, sumActualCost = 0, sumActualSaved = 0, sumGridEssCost = 0;
+        double sumPvDirectRev = 0, sumPvTransferVal = 0, sumEssDisVal = 0;
         int overCnt = 0, shortCnt = 0;
         double maxOver = 0, maxShort = 0;
 
         for (PvStorageHourlyRow r : rows) {
+            double c = r.getTariff();
             sumD += r.getBaseLoad();
             sumE += r.getHeatPumpLoad();
             sumF += r.getOtherLoad();
             sumG += r.getTotalLoad();
             sumI += r.getPvPower();
             sumK += r.getPvDirectToLoad();
+            sumM += r.getPvToEssCharge();
+            sumS += r.getGridToEssCharge();
             sumN += r.getPvCurtailment();
             sumPvRev += r.getPvHourlyRevenue();
-            sumHpCost += r.getHeatPumpLoad() * r.getTariff();
-            sumGridNormalCost += (r.getGridActualSupply() - r.getGridToEssCharge()) * r.getTariff();
+            sumHpCost += r.getHeatPumpLoad() * c;
+            sumGridNormalCost += (r.getGridActualSupply() - r.getGridToEssCharge()) * c;
+            sumGridEssCost += r.getGridToEssCharge() * c;
             sumEssRev += r.getEssHourlyRevenue();
             sumEssCh += r.getTotalEssCharge();
-            sumEssDis += r.getOverloadEssDischarge() + r.getPeakArbitrageEssDischarge();
+            double disHour = r.getOverloadEssDischarge() + r.getPeakArbitrageEssDischarge();
+            sumEssDis += disHour;
             sumGridSupply += r.getGridActualSupply();
+
+            sumBaselineCost += r.getBaselineGridCostYuan();
+            sumActualCost += r.getActualGridCostYuan();
+            sumActualSaved += r.getActualBillSavedYuan();
+            sumPvDirectRev += r.getPvDirectToLoad() * c;
+            sumPvTransferVal += r.getPvToEssCharge() * c;
+            sumEssDisVal += disHour * c;
+
             if (r.isOverload()) {
                 overCnt++;
                 maxOver = Math.max(maxOver, r.getOverloadPower());
@@ -779,13 +932,14 @@ public class PvEss8760EngineService {
                 maxShort = Math.max(maxShort, r.getPowerShortage());
             }
         }
+        k.setAccountingMode(accountingMode);
         k.setTotalBaseLoadKwh(sumD);
         k.setTotalHeatPumpKwh(sumE);
         k.setTotalOtherLoadKwh(sumF);
         k.setTotalLoadKwh(sumG);
         k.setTotalPvGenKwh(sumI);
         k.setTotalPvDirectKwh(sumK);
-        k.setPvSelfUseRate(sumI > 1e-9 ? (sumK / sumI) * 100.0 : 0.0);
+        k.setPvSelfUseRate(sumI > 1e-9 ? ((sumK + sumM) / sumI) * 100.0 : 0.0);
         k.setTotalPvCurtailmentKwh(sumN);
         k.setPvCurtailmentRate(sumI > 1e-9 ? (sumN / sumI) * 100.0 : 0.0);
         k.setTotalPvRevenueYuan(sumPvRev);
@@ -794,13 +948,202 @@ public class PvEss8760EngineService {
         k.setTotalNormalGridCostYuan(sumGridNormalCost);
         k.setTotalEssRevenueYuan(sumEssRev);
         k.setTotalEssChargeKwh(sumEssCh);
+        k.setTotalPvToEssKwh(sumM);
+        k.setTotalGridToEssKwh(sumS);
         k.setTotalEssDischargeKwh(sumEssDis);
         k.setTotalGridSupplyKwh(sumGridSupply);
         k.setOverloadHours(overCnt);
         k.setShortageHours(shortCnt);
         k.setMaxOverloadPowerKw(maxOver);
         k.setMaxShortagePowerKw(maxShort);
+
+        k.setBaselineGridCostYuan(sumBaselineCost);
+        k.setActualGridCostYuan(sumActualCost);
+        k.setGridEssChargeCostYuan(sumGridEssCost);
+        k.setActualTotalSavingsYuan(sumActualSaved);
+        k.setBillSavingsRate(sumBaselineCost > 1e-9 ? (sumActualSaved / sumBaselineCost) * 100.0 : 0.0);
+        k.setPvDirectRevenueYuan(sumPvDirectRev);
+        k.setPvTransferToEssValueYuan(sumPvTransferVal);
+        k.setEssDischargeValueYuan(sumEssDisVal);
+        double combined = sumPvRev + sumEssRev;
+        k.setCombinedAccountedRevenueYuan(combined);
+        k.setAccountingOverlapDeltaYuan(combined - sumActualSaved);
         return k;
+    }
+
+    private PvStorageSimulationResult.BillingBreakdown buildBillingBreakdown(
+            PvStorageSimulationRequest req,
+            TouTariffConfig tariffConfig,
+            List<PvStorageHourlyRow> rows,
+            PvStorageSimulationResult.KpiSummary kpi,
+            EngineRunContext runCtx) {
+
+        String mode = req.resolveEffectiveAccountingMode();
+        double etaCh = val(req.getEssChargeEff(), 0.95);
+        double etaDis = val(req.getEssDischargeEff(), 0.92);
+        double roundTrip = Math.max(0.01, etaCh * etaDis);
+
+        PvStorageSimulationResult.BillingBreakdown b = new PvStorageSimulationResult.BillingBreakdown();
+        b.setAccountingMode(mode);
+        if ("EXCEL_TRANSFER".equals(mode)) {
+            b.setAccountingModeLabel("内部转结口径（计算表扣光伏充电）");
+            b.setPvRevenueFormula("光伏收益 = (I - N) × C = (K_直供 + M_余电充储) × C");
+            b.setEssRevenueFormula("储能净收益 = ((P_削峰放 + Q_套利放) - (S_低谷网充 + M_光伏充)) × C");
+        } else if ("EXCEL_8760_GROSS".equals(mode)) {
+            b.setAccountingModeLabel("原8760对照口径（含余电充储重复项）");
+            b.setPvRevenueFormula("光伏收益 = (I - N) × C = (K_直供 + M_余电充储) × C");
+            b.setEssRevenueFormula("储能净收益 = ((P_削峰放 + Q_套利放) - S_低谷网充) × C");
+        } else {
+            b.setAccountingModeLabel("标准边际归因口径（推荐：不重复计费）");
+            b.setPvRevenueFormula("光伏收益 = K_直供 × C（仅计直接抵扣负荷的发电，未消纳余电不虚计）");
+            b.setEssRevenueFormula("储能净收益 = ((P_削峰放 + Q_套利放) - S_低谷网充) × C（光伏弃光余电M边际成本按0计）");
+        }
+        b.setTotalSavingsFormula("实省电费总账 = 无光储基准电费(G×C) - 有光储实付电费(V×C) = (K + P + Q - S) × C");
+
+        boolean isFixed = tariffConfig != null && tariffConfig.isFixedMode();
+        b.setPricingMode(isFixed ? "FIXED" : "TOU");
+        b.setPricingModeLabel(isFixed
+                ? String.format("固定电价 (%.4f 元/kWh)", tariffConfig.getFixedPrice() != null ? tariffConfig.getFixedPrice() : 0.55)
+                : "分时电价 (TOU：大风季/小风季尖峰平谷深谷)");
+        b.setChargeEff(etaCh);
+        b.setDischargeEff(etaDis);
+        b.setRoundTripEfficiency(roundTrip);
+        b.setMinArbitragePriceRatio(1.0 / roundTrip);
+        b.setInitSocKwh(runCtx.initSocKwh);
+        b.setFinalSocKwh(runCtx.finalSocKwh);
+        b.setSocDeltaKwh(runCtx.finalSocKwh - runCtx.initSocKwh);
+        b.setArbitrageBlockedHours(runCtx.arbitrageBlockedHours);
+
+        double overloadKwh = 0, arbKwh = 0, overloadVal = 0, arbVal = 0;
+        for (PvStorageHourlyRow r : rows) {
+            overloadKwh += r.getOverloadEssDischarge();
+            arbKwh += r.getPeakArbitrageEssDischarge();
+            overloadVal += r.getOverloadEssDischarge() * r.getTariff();
+            arbVal += r.getPeakArbitrageEssDischarge() * r.getTariff();
+        }
+        b.setOverloadDischargeKwh(overloadKwh);
+        b.setArbitrageDischargeKwh(arbKwh);
+        b.setOverloadDischargeValueYuan(overloadVal);
+        b.setArbitrageDischargeValueYuan(arbVal);
+
+        b.setSampleSteps(pickSampleHourCalculations(rows, mode));
+        b.setAccountingNotes(buildAccountingNotes(mode, isFixed, kpi, b));
+        return b;
+    }
+
+    private List<PvStorageSimulationResult.SampleHourCalculation> pickSampleHourCalculations(
+            List<PvStorageHourlyRow> rows, String mode) {
+        PvStorageHourlyRow pvSurplusRow = null;
+        PvStorageHourlyRow gridChargeRow = null;
+        PvStorageHourlyRow essDischargeRow = null;
+        PvStorageHourlyRow fallbackDayRow = null;
+
+        for (PvStorageHourlyRow r : rows) {
+            if (r.getPvToEssCharge() > 1e-6 && (pvSurplusRow == null || r.getPvToEssCharge() > pvSurplusRow.getPvToEssCharge())) {
+                pvSurplusRow = r;
+            }
+            if (r.getGridToEssCharge() > 1e-6 && (gridChargeRow == null || r.getGridToEssCharge() > gridChargeRow.getGridToEssCharge())) {
+                gridChargeRow = r;
+            }
+            double dis = r.getOverloadEssDischarge() + r.getPeakArbitrageEssDischarge();
+            if (dis > 1e-6 && (essDischargeRow == null
+                    || dis > (essDischargeRow.getOverloadEssDischarge() + essDischargeRow.getPeakArbitrageEssDischarge()))) {
+                essDischargeRow = r;
+            }
+            if (fallbackDayRow == null && r.getPvDirectToLoad() > 1e-6) {
+                fallbackDayRow = r;
+            }
+        }
+
+        List<PvStorageSimulationResult.SampleHourCalculation> list = new ArrayList<>();
+        if (pvSurplusRow != null) {
+            list.add(toSampleCalc("光伏余电充储能典型小时 (M>0)", pvSurplusRow, mode));
+        }
+        if (gridChargeRow != null) {
+            list.add(toSampleCalc("低谷电网充储能典型小时 (S>0)", gridChargeRow, mode));
+        }
+        if (essDischargeRow != null) {
+            list.add(toSampleCalc("峰段/超载储能放电典型小时 (P+Q>0)", essDischargeRow, mode));
+        }
+        if (list.isEmpty() && fallbackDayRow != null) {
+            list.add(toSampleCalc("光伏直供负荷典型小时 (无储能/无充放)", fallbackDayRow, mode));
+        }
+        return list;
+    }
+
+    private PvStorageSimulationResult.SampleHourCalculation toSampleCalc(
+            String scenario, PvStorageHourlyRow r, String mode) {
+        PvStorageSimulationResult.SampleHourCalculation s = new PvStorageSimulationResult.SampleHourCalculation();
+        s.setScenario(scenario);
+        s.setTimestamp(r.getTimestamp());
+        s.setPeriodType(r.getPeriodType());
+        s.setTariff(r.getTariff());
+        s.setTotalLoad(r.getTotalLoad());
+        s.setPvPower(r.getPvPower());
+        s.setPvDirect(r.getPvDirectToLoad());
+        s.setPvToEss(r.getPvToEssCharge());
+        s.setPvCurtailment(r.getPvCurtailment());
+        s.setGridToEss(r.getGridToEssCharge());
+        s.setOverloadDis(r.getOverloadEssDischarge());
+        s.setArbitrageDis(r.getPeakArbitrageEssDischarge());
+        s.setGridSupply(r.getGridActualSupply());
+        s.setSocKwh(r.getCurrentSocKwh());
+        s.setPvRev(r.getPvHourlyRevenue());
+        s.setEssRev(r.getEssHourlyRevenue());
+        s.setActualSaved(r.getActualBillSavedYuan());
+
+        double pPlusQ = r.getOverloadEssDischarge() + r.getPeakArbitrageEssDischarge();
+        String pvExpr;
+        String essExpr;
+        if ("EXCEL_TRANSFER".equals(mode)) {
+            pvExpr = String.format("光伏 = (K %.2f + M %.2f) × %.4f = %.2f元",
+                    r.getPvDirectToLoad(), r.getPvToEssCharge(), r.getTariff(), r.getPvHourlyRevenue());
+            essExpr = String.format("储能 = ((P+Q) %.2f - (S %.2f + M %.2f)) × %.4f = %.2f元",
+                    pPlusQ, r.getGridToEssCharge(), r.getPvToEssCharge(), r.getTariff(), r.getEssHourlyRevenue());
+        } else if ("EXCEL_8760_GROSS".equals(mode)) {
+            pvExpr = String.format("光伏 = (K %.2f + M %.2f) × %.4f = %.2f元",
+                    r.getPvDirectToLoad(), r.getPvToEssCharge(), r.getTariff(), r.getPvHourlyRevenue());
+            essExpr = String.format("储能 = ((P+Q) %.2f - S %.2f) × %.4f = %.2f元",
+                    pPlusQ, r.getGridToEssCharge(), r.getTariff(), r.getEssHourlyRevenue());
+        } else {
+            pvExpr = String.format("光伏 = K %.2f × %.4f = %.2f元",
+                    r.getPvDirectToLoad(), r.getTariff(), r.getPvHourlyRevenue());
+            essExpr = String.format("储能 = ((P+Q) %.2f - S %.2f) × %.4f = %.2f元",
+                    pPlusQ, r.getGridToEssCharge(), r.getTariff(), r.getEssHourlyRevenue());
+        }
+        String totalExpr = String.format("实省总账 = (G %.2f - V %.2f) × %.4f = %.2f元",
+                r.getTotalLoad(), r.getGridActualSupply(), r.getTariff(), r.getActualBillSavedYuan());
+        s.setFormulaTrace(pvExpr + " ｜ " + essExpr + " ｜ " + totalExpr);
+        return s;
+    }
+
+    private List<String> buildAccountingNotes(
+            String mode,
+            boolean isFixed,
+            PvStorageSimulationResult.KpiSummary kpi,
+            PvStorageSimulationResult.BillingBreakdown b) {
+        List<String> notes = new ArrayList<>();
+        notes.add("1. 实省电费总账恒等式：无论内部如何拆账，项目实际减少向电网缴纳的电费严格等于 Σ(无光储总负荷 G - 有光储电网供电 V) × 电价 C，等价于 Σ(K_直供 + P_削峰放 + Q_套利放 - S_低谷网充) × C。");
+        if ("MARGINAL".equals(mode)) {
+            notes.add("2. 当前采用【标准边际归因口径（推荐）】：光伏只计直接替负荷省电的部分 K×C；原本要被弃掉的光伏余电 M 由储能免费接收（边际机会成本为0），待储能放电时归入储能收益，因此「光伏收益 + 储能净收益 = 实省电费总账」（差额 0.00 元），固定电价场景下消纳弃光也为正收益。");
+        } else if ("EXCEL_TRANSFER".equals(mode)) {
+            notes.add("2. 当前采用【内部转结口径（计算表扣光伏充电）】：光伏按已消纳电量 (K+M)×C 记账，相当于储能按当小时电价 C 向光伏内部购买余电 M 并在 X 列扣除 M×C；两项合计仍严格等于实省电费总账，但在固定电价或同价充放时段，受充放往返效率("
+                    + String.format("%.1f%%", b.getRoundTripEfficiency() * 100.0) + ")损耗影响，储能侧分账可能显示为负值。");
+        } else {
+            notes.add("2. 当前采用【原8760对照口径（含重复计费）】：光伏按 (K+M)×C 计，储能按 ((P+Q)-S)×C 不扣 M；当存在光伏余电充储 M 时，同一度余电在充入时计了一次光伏收益、放出时又计了一次储能收益，导致两者相加比实省电费总账高出 Σ(M×C) = "
+                    + String.format("%.2f", kpi.getAccountingOverlapDeltaYuan()) + " 元。");
+        }
+        notes.add(String.format(
+                "3. 往返效率与套利门限校验：当前充放电往返效率 η_ch × η_dis = %.2f × %.2f = %.2f%%，低谷电网充电套利至少需要当月峰值电价 > %.4f × 谷段电价才能保本；%s",
+                b.getChargeEff(), b.getDischargeEff(), b.getRoundTripEfficiency() * 100.0, b.getMinArbitragePriceRatio(),
+                isFixed ? "当前为固定电价模式（无峰谷差），不触发电网买电套利，储能仅用于光伏余电消纳与超载削峰。"
+                        : (b.getArbitrageBlockedHours() > 0
+                                ? ("本次仿真已自动拦截 " + b.getArbitrageBlockedHours() + " 个价差不足以覆盖效率损耗的低谷充电小时，避免亏损套利。")
+                                : "本次分时电价下全部低谷充电时段均满足正向套利盈利门限。")));
+        notes.add(String.format(
+                "4. 期初/期末 SOC 存量边界：期初设置并限幅后的初始电量为 %.2f kWh，仿真结束时储能剩余 %.2f kWh（净变化 %+.2f kWh）；若传入非连续日期的样本日，系统已按天界隔离重置期初 SOC，避免跨月串用电量。",
+                b.getInitSocKwh(), b.getFinalSocKwh(), b.getSocDeltaKwh()));
+        return notes;
     }
 
     private List<PvStorageSimulationResult.MonthlyStat> buildMonthlyStats(List<PvStorageHourlyRow> rows) {

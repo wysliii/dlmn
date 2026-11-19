@@ -70,7 +70,7 @@
             <el-option label="分表独立补全后累加 (并网缺测表)" value="PER_METER_INDEPENDENT" />
           </el-select>
         </el-form-item>
-        <el-form-item label="供电局年总电量校准(Wh)">
+        <el-form-item label="供电局年总电量校准(kWh)">
           <el-input-number
             v-model="simForm.targetAnnualEnergy"
             :min="0"
@@ -145,10 +145,10 @@
               目标：{{ partialSimResult.targetLabel }} (共 {{ partialSimResult.rows.length }} 小时)
             </span>
             <el-tag type="info" size="small">
-              累计有功电量：{{ partialSimStats.totalEnergy.toFixed(4) }} Wh
+              累计有功电量：{{ partialSimStats.totalEnergy.toFixed(4) }} kWh
             </el-tag>
             <el-tag type="danger" size="small">
-              最高峰值功率：{{ partialSimStats.peakPower.toFixed(4) }} W
+              最高峰值功率：{{ partialSimStats.peakPower.toFixed(4) }} kW
             </el-tag>
             <el-tag v-if="partialSimStats.manualHours > 0" type="warning" effect="dark" size="small">
               手动录入优先：{{ partialSimStats.manualHours }} 小时 ({{ partialSimStats.manualHours / 24 }} 天)
@@ -190,12 +190,12 @@
               </template>
             </el-table-column>
             <el-table-column prop="timePoint" label="时间" width="70" align="center" />
-            <el-table-column prop="activePower" label="总有功(W)" width="110" align="right">
+            <el-table-column prop="activePower" label="总有功(kW)" width="110" align="right">
               <template #default="{ row }">
                 <span style="font-weight: 700; color: #409EFF">{{ Number(row.activePower).toFixed(4) }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="reactivePower" label="总无功(W)" width="105" align="right">
+            <el-table-column prop="reactivePower" label="总无功(kW)" width="105" align="right">
               <template #default="{ row }">
                 <span style="font-weight: 600; color: #67C23A">{{ Number(row.reactivePower).toFixed(4) }}</span>
               </template>
@@ -268,7 +268,7 @@
           <el-card shadow="never" class="kpi-card">
             <div class="kpi-label">全年累计总有功用电量</div>
             <div class="kpi-value" style="color: #E6A23C">
-              {{ Number(currentTask.totalActiveEnergy).toFixed(2) }} <small>Wh</small>
+              {{ Number(currentTask.totalActiveEnergy).toFixed(2) }} <small>kWh</small>
             </div>
             <div class="kpi-sub">模型：{{ currentTask.algorithmCode }} (K={{ currentTask.neighborK }})</div>
           </el-card>
@@ -277,7 +277,7 @@
           <el-card shadow="never" class="kpi-card">
             <div class="kpi-label">全年最高峰值有功负荷</div>
             <div class="kpi-value" style="color: #F56C6C">
-              {{ Number(currentTask.peakActivePower).toFixed(4) }} <small>W</small>
+              {{ Number(currentTask.peakActivePower).toFixed(4) }} <small>kW</small>
             </div>
             <div class="kpi-sub">导出格式：严格标准 5 列 (数据日期,采样方式,时间,总有功,总无功)</div>
           </el-card>
@@ -368,16 +368,16 @@
         </template>
 
         <el-table :data="tableRows" border stripe size="small" v-loading="tableLoading" max-height="480">
-          <!-- 前 5 列严格对应标准导出 5 列：数据日期,采样方式,时间,总有功功率(W),总无功功率(W) -->
+          <!-- 前 5 列严格对应标准导出 5 列：数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW) -->
           <el-table-column prop="dataDate" label="数据日期" width="120" align="center" />
           <el-table-column prop="sampleMode" label="采样方式" width="110" align="center" />
           <el-table-column prop="timePoint" label="时间" width="90" align="center" />
-          <el-table-column prop="activePower" label="总有功功率(W)" width="145" align="right">
+          <el-table-column prop="activePower" label="总有功功率(kW)" width="145" align="right">
             <template #default="{ row }">
               <span style="font-weight: 700; color: #409EFF">{{ Number(row.activePower).toFixed(4) }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="reactivePower" label="总无功功率(W)" width="145" align="right">
+          <el-table-column prop="reactivePower" label="总无功功率(kW)" width="145" align="right">
             <template #default="{ row }">
               <span :style="{ fontWeight: 700, color: Number(row.reactivePower) < 0 ? '#F56C6C' : '#67C23A' }">
                 {{ Number(row.reactivePower).toFixed(4) }}
@@ -747,15 +747,15 @@ const renderPartialSimChart = () => {
           return [
             `<strong>${pItem.axisValue}</strong>`,
             `数据来源：${srcLabel}`,
-            `总有功功率：<strong>${Number(pItem.value).toFixed(4)} W</strong>`,
-            qItem ? `总无功功率：<strong>${Number(qItem.value).toFixed(4)} W</strong>` : '',
+            `总有功功率：<strong>${Number(pItem.value).toFixed(4)} kW</strong>`,
+            qItem ? `总无功功率：<strong>${Number(qItem.value).toFixed(4)} kW</strong>` : '',
             raw.refDates ? `参考说明：${raw.refDates}` : ''
           ]
             .filter(Boolean)
             .join('<br/>')
         }
       },
-      legend: { data: ['总有功功率(W)', '总无功功率(W)'], top: 24 },
+      legend: { data: ['总有功功率(kW)', '总无功功率(kW)'], top: 24 },
       grid: { left: '52px', right: '28px', top: '56px', bottom: isDay ? '32px' : '52px' },
       dataZoom: isDay
         ? []
@@ -764,10 +764,10 @@ const renderPartialSimChart = () => {
             { type: 'slider', height: 16, bottom: 8 }
           ],
       xAxis: { type: 'category', data: labels },
-      yAxis: { type: 'value', name: '功率(W)' },
+      yAxis: { type: 'value', name: '功率(kW)' },
       series: [
         {
-          name: '总有功功率(W)',
+          name: '总有功功率(kW)',
           type: 'line',
           showSymbol: isDay,
           symbolSize: 7,
@@ -782,7 +782,7 @@ const renderPartialSimChart = () => {
           data: pData
         },
         {
-          name: '总无功功率(W)',
+          name: '总无功功率(kW)',
           type: 'line',
           showSymbol: false,
           smooth: true,
@@ -873,7 +873,7 @@ const renderYearChart = (data) => {
 
     yearChart.setOption({
       tooltip: { trigger: 'axis' },
-      legend: { data: ['日总有功电量(Wh)', '日最高有功功率(W)'] },
+      legend: { data: ['日总有功电量(kWh)', '日最高有功功率(kW)'] },
       grid: { left: '55px', right: '55px', top: '38px', bottom: '55px' },
       dataZoom: [
         { type: 'inside', start: 0, end: 100 },
@@ -881,18 +881,18 @@ const renderYearChart = (data) => {
       ],
       xAxis: { type: 'category', data: dates },
       yAxis: [
-        { type: 'value', name: '日总电量(Wh)' },
-        { type: 'value', name: '峰值功率(W)', splitLine: { show: false } }
+        { type: 'value', name: '日总电量(kWh)' },
+        { type: 'value', name: '峰值功率(kW)', splitLine: { show: false } }
       ],
       series: [
         {
-          name: '日总有功电量(Wh)',
+          name: '日总有功电量(kWh)',
           type: 'bar',
           data: dailyEnergy,
           itemStyle: { color: '#409EFF' }
         },
         {
-          name: '日最高有功功率(W)',
+          name: '日最高有功功率(kW)',
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
@@ -926,17 +926,17 @@ const renderMonthHourlyChart = (rows) => {
 
     monthHourlyChart.setOption({
       tooltip: { trigger: 'axis' },
-      legend: { data: ['总有功功率(W)', '总无功功率(W)'] },
+      legend: { data: ['总有功功率(kW)', '总无功功率(kW)'] },
       grid: { left: '50px', right: '30px', top: '38px', bottom: '55px' },
       dataZoom: [
         { type: 'inside', start: 55, end: 85 },
         { type: 'slider', height: 18, bottom: 10 }
       ],
       xAxis: { type: 'category', data: labels },
-      yAxis: { type: 'value', name: '功率(W)' },
+      yAxis: { type: 'value', name: '功率(kW)' },
       series: [
         {
-          name: '总有功功率(W)',
+          name: '总有功功率(kW)',
           type: 'line',
           showSymbol: false,
           smooth: true,
@@ -944,7 +944,7 @@ const renderMonthHourlyChart = (rows) => {
           data: pData
         },
         {
-          name: '总无功功率(W)',
+          name: '总无功功率(kW)',
           type: 'line',
           showSymbol: false,
           smooth: true,

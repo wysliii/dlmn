@@ -28,6 +28,8 @@ public class PvStorageSimulationResult implements Serializable {
     private TouTariffConfig appliedTariffConfig;
     private HeatPumpStrategyConfig appliedHeatPumpConfig;
     private Map<String, String> appliedSourceModes;
+    /** 计费口径、分账过程与实省电费总账核对详情 */
+    private BillingBreakdown billingBreakdown;
 
     public static class KpiSummary implements Serializable {
         private static final long serialVersionUID = 1L;
@@ -40,18 +42,33 @@ public class PvStorageSimulationResult implements Serializable {
         private double pvSelfUseRate;           // %
         private double totalPvCurtailmentKwh;
         private double pvCurtailmentRate;       // %
-        private double totalPvRevenueYuan;      // 8760 逐时累加光伏收益 SUM((I-N)*C)
+        private double totalPvRevenueYuan;      // 8760 逐时累加光伏分账收益
         private double totalHeatPumpCostYuan;   // 8760 逐时热泵电费 SUM(E*C)
         private double heatPumpAvgPrice;        // 元/kWh
-        private double totalNormalGridCostYuan; // 8760 常规负荷电费 SUM((V-S)*C)
+        private double totalNormalGridCostYuan; // 8760 常规负荷网购电费 SUM((V-S)*C)
         private double totalEssRevenueYuan;     // 储能全年直接净收益 SUM(X)
         private double totalEssChargeKwh;
+        private double totalPvToEssKwh;         // 光伏余电充储总电量 SUM(M)
+        private double totalGridToEssKwh;       // 电网低谷充储总电量 SUM(S)
         private double totalEssDischargeKwh;
         private double totalGridSupplyKwh;
         private int overloadHours;
         private int shortageHours;
         private double maxOverloadPowerKw;
         private double maxShortagePowerKw;
+
+        /** 分账口径与实省电费总账字段 */
+        private String accountingMode;
+        private double baselineGridCostYuan;          // 无光储基准电网电费 SUM(G*C)
+        private double actualGridCostYuan;            // 有光储实付电网电费 SUM(V*C)
+        private double gridEssChargeCostYuan;         // 储能电网低谷充电电费 SUM(S*C)
+        private double actualTotalSavingsYuan;        // 实省电费总账 SUM((G-V)*C)
+        private double billSavingsRate;               // 实省电费占基准电费比例 (%)
+        private double pvDirectRevenueYuan;           // 光伏直供收益基数 SUM(K*C)
+        private double pvTransferToEssValueYuan;      // 光伏余电充储电价折算 SUM(M*C)
+        private double essDischargeValueYuan;         // 储能放电收益毛值 SUM((P+Q)*C)
+        private double combinedAccountedRevenueYuan;  // 光伏收益 + 储能收益合计
+        private double accountingOverlapDeltaYuan;    // 合计减实省总账差额 (MARGINAL/TRANSFER 下为 0)
 
         public double getTotalBaseLoadKwh() { return totalBaseLoadKwh; }
         public void setTotalBaseLoadKwh(double totalBaseLoadKwh) { this.totalBaseLoadKwh = totalBaseLoadKwh; }
@@ -95,6 +112,32 @@ public class PvStorageSimulationResult implements Serializable {
         public void setMaxOverloadPowerKw(double maxOverloadPowerKw) { this.maxOverloadPowerKw = maxOverloadPowerKw; }
         public double getMaxShortagePowerKw() { return maxShortagePowerKw; }
         public void setMaxShortagePowerKw(double maxShortagePowerKw) { this.maxShortagePowerKw = maxShortagePowerKw; }
+        public String getAccountingMode() { return accountingMode; }
+        public void setAccountingMode(String accountingMode) { this.accountingMode = accountingMode; }
+        public double getTotalPvToEssKwh() { return totalPvToEssKwh; }
+        public void setTotalPvToEssKwh(double totalPvToEssKwh) { this.totalPvToEssKwh = totalPvToEssKwh; }
+        public double getTotalGridToEssKwh() { return totalGridToEssKwh; }
+        public void setTotalGridToEssKwh(double totalGridToEssKwh) { this.totalGridToEssKwh = totalGridToEssKwh; }
+        public double getBaselineGridCostYuan() { return baselineGridCostYuan; }
+        public void setBaselineGridCostYuan(double baselineGridCostYuan) { this.baselineGridCostYuan = baselineGridCostYuan; }
+        public double getActualGridCostYuan() { return actualGridCostYuan; }
+        public void setActualGridCostYuan(double actualGridCostYuan) { this.actualGridCostYuan = actualGridCostYuan; }
+        public double getGridEssChargeCostYuan() { return gridEssChargeCostYuan; }
+        public void setGridEssChargeCostYuan(double gridEssChargeCostYuan) { this.gridEssChargeCostYuan = gridEssChargeCostYuan; }
+        public double getActualTotalSavingsYuan() { return actualTotalSavingsYuan; }
+        public void setActualTotalSavingsYuan(double actualTotalSavingsYuan) { this.actualTotalSavingsYuan = actualTotalSavingsYuan; }
+        public double getBillSavingsRate() { return billSavingsRate; }
+        public void setBillSavingsRate(double billSavingsRate) { this.billSavingsRate = billSavingsRate; }
+        public double getPvDirectRevenueYuan() { return pvDirectRevenueYuan; }
+        public void setPvDirectRevenueYuan(double pvDirectRevenueYuan) { this.pvDirectRevenueYuan = pvDirectRevenueYuan; }
+        public double getPvTransferToEssValueYuan() { return pvTransferToEssValueYuan; }
+        public void setPvTransferToEssValueYuan(double pvTransferToEssValueYuan) { this.pvTransferToEssValueYuan = pvTransferToEssValueYuan; }
+        public double getEssDischargeValueYuan() { return essDischargeValueYuan; }
+        public void setEssDischargeValueYuan(double essDischargeValueYuan) { this.essDischargeValueYuan = essDischargeValueYuan; }
+        public double getCombinedAccountedRevenueYuan() { return combinedAccountedRevenueYuan; }
+        public void setCombinedAccountedRevenueYuan(double combinedAccountedRevenueYuan) { this.combinedAccountedRevenueYuan = combinedAccountedRevenueYuan; }
+        public double getAccountingOverlapDeltaYuan() { return accountingOverlapDeltaYuan; }
+        public void setAccountingOverlapDeltaYuan(double accountingOverlapDeltaYuan) { this.accountingOverlapDeltaYuan = accountingOverlapDeltaYuan; }
     }
 
     public static class MonthlyStat implements Serializable {
@@ -213,6 +256,7 @@ public class PvStorageSimulationResult implements Serializable {
         private int sampleDayCount;
         private double annualExtrapolatedPvRev;
         private double annualExtrapolatedEssRev;
+        private double annualExtrapolatedActualSaved;
         private List<MonthWorkdayAvg> monthlyMatrix;
         private List<DailyStat> daily365Rows;
 
@@ -222,6 +266,8 @@ public class PvStorageSimulationResult implements Serializable {
         public void setAnnualExtrapolatedPvRev(double annualExtrapolatedPvRev) { this.annualExtrapolatedPvRev = annualExtrapolatedPvRev; }
         public double getAnnualExtrapolatedEssRev() { return annualExtrapolatedEssRev; }
         public void setAnnualExtrapolatedEssRev(double annualExtrapolatedEssRev) { this.annualExtrapolatedEssRev = annualExtrapolatedEssRev; }
+        public double getAnnualExtrapolatedActualSaved() { return annualExtrapolatedActualSaved; }
+        public void setAnnualExtrapolatedActualSaved(double annualExtrapolatedActualSaved) { this.annualExtrapolatedActualSaved = annualExtrapolatedActualSaved; }
         public List<MonthWorkdayAvg> getMonthlyMatrix() { return monthlyMatrix; }
         public void setMonthlyMatrix(List<MonthWorkdayAvg> monthlyMatrix) { this.monthlyMatrix = monthlyMatrix; }
         public List<DailyStat> getDaily365Rows() { return daily365Rows; }
@@ -338,6 +384,133 @@ public class PvStorageSimulationResult implements Serializable {
         public void setDailyCostYuan(double dailyCostYuan) { this.dailyCostYuan = dailyCostYuan; }
     }
 
+    public static class BillingBreakdown implements Serializable {
+        private static final long serialVersionUID = 1L;
+        private String accountingMode;
+        private String accountingModeLabel;
+        private String pricingMode;
+        private String pricingModeLabel;
+        private String pvRevenueFormula;
+        private String essRevenueFormula;
+        private String totalSavingsFormula;
+        private double chargeEff;
+        private double dischargeEff;
+        private double roundTripEfficiency;
+        private double minArbitragePriceRatio;
+        private double initSocKwh;
+        private double finalSocKwh;
+        private double socDeltaKwh;
+        private int arbitrageBlockedHours;
+        private double overloadDischargeKwh;
+        private double arbitrageDischargeKwh;
+        private double overloadDischargeValueYuan;
+        private double arbitrageDischargeValueYuan;
+        private List<SampleHourCalculation> sampleSteps;
+        private List<String> accountingNotes;
+
+        public String getAccountingMode() { return accountingMode; }
+        public void setAccountingMode(String accountingMode) { this.accountingMode = accountingMode; }
+        public String getAccountingModeLabel() { return accountingModeLabel; }
+        public void setAccountingModeLabel(String accountingModeLabel) { this.accountingModeLabel = accountingModeLabel; }
+        public String getPricingMode() { return pricingMode; }
+        public void setPricingMode(String pricingMode) { this.pricingMode = pricingMode; }
+        public String getPricingModeLabel() { return pricingModeLabel; }
+        public void setPricingModeLabel(String pricingModeLabel) { this.pricingModeLabel = pricingModeLabel; }
+        public String getPvRevenueFormula() { return pvRevenueFormula; }
+        public void setPvRevenueFormula(String pvRevenueFormula) { this.pvRevenueFormula = pvRevenueFormula; }
+        public String getEssRevenueFormula() { return essRevenueFormula; }
+        public void setEssRevenueFormula(String essRevenueFormula) { this.essRevenueFormula = essRevenueFormula; }
+        public String getTotalSavingsFormula() { return totalSavingsFormula; }
+        public void setTotalSavingsFormula(String totalSavingsFormula) { this.totalSavingsFormula = totalSavingsFormula; }
+        public double getChargeEff() { return chargeEff; }
+        public void setChargeEff(double chargeEff) { this.chargeEff = chargeEff; }
+        public double getDischargeEff() { return dischargeEff; }
+        public void setDischargeEff(double dischargeEff) { this.dischargeEff = dischargeEff; }
+        public double getRoundTripEfficiency() { return roundTripEfficiency; }
+        public void setRoundTripEfficiency(double roundTripEfficiency) { this.roundTripEfficiency = roundTripEfficiency; }
+        public double getMinArbitragePriceRatio() { return minArbitragePriceRatio; }
+        public void setMinArbitragePriceRatio(double minArbitragePriceRatio) { this.minArbitragePriceRatio = minArbitragePriceRatio; }
+        public double getInitSocKwh() { return initSocKwh; }
+        public void setInitSocKwh(double initSocKwh) { this.initSocKwh = initSocKwh; }
+        public double getFinalSocKwh() { return finalSocKwh; }
+        public void setFinalSocKwh(double finalSocKwh) { this.finalSocKwh = finalSocKwh; }
+        public double getSocDeltaKwh() { return socDeltaKwh; }
+        public void setSocDeltaKwh(double socDeltaKwh) { this.socDeltaKwh = socDeltaKwh; }
+        public int getArbitrageBlockedHours() { return arbitrageBlockedHours; }
+        public void setArbitrageBlockedHours(int arbitrageBlockedHours) { this.arbitrageBlockedHours = arbitrageBlockedHours; }
+        public double getOverloadDischargeKwh() { return overloadDischargeKwh; }
+        public void setOverloadDischargeKwh(double overloadDischargeKwh) { this.overloadDischargeKwh = overloadDischargeKwh; }
+        public double getArbitrageDischargeKwh() { return arbitrageDischargeKwh; }
+        public void setArbitrageDischargeKwh(double arbitrageDischargeKwh) { this.arbitrageDischargeKwh = arbitrageDischargeKwh; }
+        public double getOverloadDischargeValueYuan() { return overloadDischargeValueYuan; }
+        public void setOverloadDischargeValueYuan(double overloadDischargeValueYuan) { this.overloadDischargeValueYuan = overloadDischargeValueYuan; }
+        public double getArbitrageDischargeValueYuan() { return arbitrageDischargeValueYuan; }
+        public void setArbitrageDischargeValueYuan(double arbitrageDischargeValueYuan) { this.arbitrageDischargeValueYuan = arbitrageDischargeValueYuan; }
+        public List<SampleHourCalculation> getSampleSteps() { return sampleSteps; }
+        public void setSampleSteps(List<SampleHourCalculation> sampleSteps) { this.sampleSteps = sampleSteps; }
+        public List<String> getAccountingNotes() { return accountingNotes; }
+        public void setAccountingNotes(List<String> accountingNotes) { this.accountingNotes = accountingNotes; }
+    }
+
+    public static class SampleHourCalculation implements Serializable {
+        private static final long serialVersionUID = 1L;
+        private String scenario;
+        private String timestamp;
+        private String periodType;
+        private double tariff;
+        private double totalLoad;
+        private double pvPower;
+        private double pvDirect;
+        private double pvToEss;
+        private double pvCurtailment;
+        private double gridToEss;
+        private double overloadDis;
+        private double arbitrageDis;
+        private double gridSupply;
+        private double socKwh;
+        private double pvRev;
+        private double essRev;
+        private double actualSaved;
+        private String formulaTrace;
+
+        public String getScenario() { return scenario; }
+        public void setScenario(String scenario) { this.scenario = scenario; }
+        public String getTimestamp() { return timestamp; }
+        public void setTimestamp(String timestamp) { this.timestamp = timestamp; }
+        public String getPeriodType() { return periodType; }
+        public void setPeriodType(String periodType) { this.periodType = periodType; }
+        public double getTariff() { return tariff; }
+        public void setTariff(double tariff) { this.tariff = tariff; }
+        public double getTotalLoad() { return totalLoad; }
+        public void setTotalLoad(double totalLoad) { this.totalLoad = totalLoad; }
+        public double getPvPower() { return pvPower; }
+        public void setPvPower(double pvPower) { this.pvPower = pvPower; }
+        public double getPvDirect() { return pvDirect; }
+        public void setPvDirect(double pvDirect) { this.pvDirect = pvDirect; }
+        public double getPvToEss() { return pvToEss; }
+        public void setPvToEss(double pvToEss) { this.pvToEss = pvToEss; }
+        public double getPvCurtailment() { return pvCurtailment; }
+        public void setPvCurtailment(double pvCurtailment) { this.pvCurtailment = pvCurtailment; }
+        public double getGridToEss() { return gridToEss; }
+        public void setGridToEss(double gridToEss) { this.gridToEss = gridToEss; }
+        public double getOverloadDis() { return overloadDis; }
+        public void setOverloadDis(double overloadDis) { this.overloadDis = overloadDis; }
+        public double getArbitrageDis() { return arbitrageDis; }
+        public void setArbitrageDis(double arbitrageDis) { this.arbitrageDis = arbitrageDis; }
+        public double getGridSupply() { return gridSupply; }
+        public void setGridSupply(double gridSupply) { this.gridSupply = gridSupply; }
+        public double getSocKwh() { return socKwh; }
+        public void setSocKwh(double socKwh) { this.socKwh = socKwh; }
+        public double getPvRev() { return pvRev; }
+        public void setPvRev(double pvRev) { this.pvRev = pvRev; }
+        public double getEssRev() { return essRev; }
+        public void setEssRev(double essRev) { this.essRev = essRev; }
+        public double getActualSaved() { return actualSaved; }
+        public void setActualSaved(double actualSaved) { this.actualSaved = actualSaved; }
+        public String getFormulaTrace() { return formulaTrace; }
+        public void setFormulaTrace(String formulaTrace) { this.formulaTrace = formulaTrace; }
+    }
+
     public int getTotalHours() { return totalHours; }
     public void setTotalHours(int totalHours) { this.totalHours = totalHours; }
     public KpiSummary getKpi() { return kpi; }
@@ -366,4 +539,6 @@ public class PvStorageSimulationResult implements Serializable {
     public void setAppliedHeatPumpConfig(HeatPumpStrategyConfig appliedHeatPumpConfig) { this.appliedHeatPumpConfig = appliedHeatPumpConfig; }
     public Map<String, String> getAppliedSourceModes() { return appliedSourceModes; }
     public void setAppliedSourceModes(Map<String, String> appliedSourceModes) { this.appliedSourceModes = appliedSourceModes; }
+    public BillingBreakdown getBillingBreakdown() { return billingBreakdown; }
+    public void setBillingBreakdown(BillingBreakdown billingBreakdown) { this.billingBreakdown = billingBreakdown; }
 }

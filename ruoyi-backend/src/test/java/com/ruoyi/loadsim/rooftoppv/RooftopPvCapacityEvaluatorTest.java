@@ -364,4 +364,90 @@ public class RooftopPvCapacityEvaluatorTest {
                 .andExpect(jsonPath("$.data.govHospital.computedAvgLoadKw").exists())
                 .andExpect(jsonPath("$.data.schoolWithVacation.computedAvgLoadKw").exists());
     }
+
+    /**
+     * 用例 5：验证多栋楼屋面分批计算与合并总表（UNIFIED_LOAD 统一总荷截断 & INDEPENDENT_LOAD 分楼独立截断）
+     */
+    @Test
+    public void testMultiBuildingBatchCalculationAndMerge() {
+        RooftopPvEvalRequest req = new RooftopPvEvalRequest();
+        req.setModuleRatedPowerW(new BigDecimal("650.0"));
+
+        // 楼栋 1：25m × 10m 标准屋面 => 物理可装 40 块 (26.0 kW)
+        RooftopPvEvalRequest.BuildingRoofItem b1 = new RooftopPvEvalRequest.BuildingRoofItem();
+        b1.setBuildingId("B1");
+        b1.setBuildingName("1号办公楼");
+        b1.setEnabled(true);
+        b1.setRoofLengthEw(new BigDecimal("25.0"));
+        b1.setRoofWidthNs(new BigDecimal("10.0"));
+
+        // 楼栋 2：25m × 10m 屋面，核减 10 块障碍物 => 物理可装 30 块 (19.5 kW)
+        RooftopPvEvalRequest.BuildingRoofItem b2 = new RooftopPvEvalRequest.BuildingRoofItem();
+        b2.setBuildingId("B2");
+        b2.setBuildingName("2号餐厅楼");
+        b2.setEnabled(true);
+        b2.setRoofLengthEw(new BigDecimal("25.0"));
+        b2.setRoofWidthNs(new BigDecimal("10.0"));
+        b2.setObstacleDeductionCount(10);
+
+        req.setBuildings(Arrays.asList(b1, b2));
+        req.setActiveBuildingId("B2");
+
+        // 1. 无消纳限制：合并物理总装机 = 40 + 30 = 70 块 = 45.5 kW
+        req.setBuildingConsumptionType(BuildingConsumptionType.NONE);
+        RooftopPvEvalResponse resNoLimit = evaluatorService.evaluate(req);
+        Assertions.assertTrue(Boolean.TRUE.equals(resNoLimit.getMultiBuilding()));
+        Assertions.assertEquals(2, resNoLimit.getBuildingCount());
+        Assertions.assertEquals(80, resNoLimit.getTheoreticalModuleCount());
+        Assertions.assertEquals(10, resNoLimit.getObstacleDeductionCount());
+        Assertions.assertEquals(70, resNoLimit.getPhysicalModuleCount());
+        Assertions.assertEquals(45.5, resNoLimit.getPhysicalCapacityKw().doubleValue(), 1e-6);
+        Assertions.assertEquals(70, resNoLimit.getRecommendedModuleCount());
+        Assertions.assertEquals(45.5, resNoLimit.getRecommendedCapacityKw().doubleValue(), 1e-6);
+        Assertions.assertEquals("B2", resNoLimit.getActiveBuildingId());
+        Assertions.assertEquals(2, resNoLimit.getBuildingResults().size());
+
+        // 2. UNIFIED_LOAD 统一消纳总荷截断：设项目总日间均荷 = 32.5 kW => 最多可装 floor(32500 / 650) = 50 块 < 70 块
+        req.setBuildingConsumptionType(BuildingConsumptionType.GOV_HOSPITAL);
+        req.setLoadDataMode(LoadDataMode.MANUAL);
+        req.setManualAvgLoadKw(new BigDecimal("32.5"));
+        req.setMultiMergeMode("UNIFIED_LOAD");
+
+        RooftopPvEvalResponse resUnified = evaluatorService.evaluate(req);
+        Assertions.assertEquals(70, resUnified.getPhysicalModuleCount());
+        Assertions.assertEquals(50, resUnified.getRecommendedModuleCount());
+        Assertions.assertEquals(32.5, resUnified.getRecommendedCapacityKw().doubleValue(), 1e-6);
+        Assertions.assertEquals(LimitingFactor.LOAD_CONSUMPTION_LIMITED, resUnified.getLimitingFactor());
+
+        int sumBuildingRec = resUnified.getBuildingResults().stream()
+                .mapToInt(RooftopPvEvalResponse.BuildingEvalDetail::getRecommendedModuleCount)
+                .sum();
+        Assertions.assertEquals(50, sumBuildingRec);
+
+        // 3. UNIFIED_LOAD 且共用消纳上限充足 (60.0 kW >= 45.5 kW)：保留全部 70 块，Step 6 准确体现同场所合表校核
+        req.setManualAvgLoadKw(new BigDecimal("60.0"));
+        RooftopPvEvalResponse resUnifiedSufficient = evaluatorService.evaluate(req);
+        Assertions.assertEquals(70, resUnifiedSufficient.getRecommendedModuleCount());
+        Assertions.assertEquals(LimitingFactor.ROOF_AREA_LIMITED, resUnifiedSufficient.getLimitingFactor());
+
+        // 4. INDEPENDENT_LOAD 分楼独立消纳累加：1号楼(20 kW)与2号楼(15 kW)各自独立截断再汇总
+        req.setMultiMergeMode("INDEPENDENT_LOAD");
+        b1.setBuildingConsumptionType(BuildingConsumptionType.GOV_HOSPITAL);
+        b1.setManualAvgLoadKw(new BigDecimal("20.0"));
+        b2.setBuildingConsumptionType(BuildingConsumptionType.SCHOOL_WITH_VACATION);
+        b2.setManualAvgLoadKw(new BigDecimal("15.0"));
+
+        RooftopPvEvalResponse resIndep = evaluatorService.evaluate(req);
+        Assertions.assertEquals("INDEPENDENT_LOAD", resIndep.getMultiMergeMode());
+        Assertions.assertEquals(30, resIndep.getBuildingResults().get(0).getRecommendedModuleCount());
+        Assertions.assertEquals(19.5, resIndep.getBuildingResults().get(0).getRecommendedCapacityKw().doubleValue(), 1e-6);
+        Assertions.assertEquals(20.0, resIndep.getBuildingResults().get(0).getConsumptionLimitKw().doubleValue(), 1e-6);
+        Assertions.assertEquals(23, resIndep.getBuildingResults().get(1).getRecommendedModuleCount());
+        Assertions.assertEquals(14.95, resIndep.getBuildingResults().get(1).getRecommendedCapacityKw().doubleValue(), 1e-6);
+        Assertions.assertEquals(15.0, resIndep.getBuildingResults().get(1).getConsumptionLimitKw().doubleValue(), 1e-6);
+        Assertions.assertEquals(53, resIndep.getRecommendedModuleCount());
+        Assertions.assertEquals(34.45, resIndep.getRecommendedCapacityKw().doubleValue(), 1e-6);
+        Assertions.assertEquals(35.0, resIndep.getConsumptionLimitKw().doubleValue(), 1e-6);
+        Assertions.assertEquals(LimitingFactor.LOAD_CONSUMPTION_LIMITED, resIndep.getLimitingFactor());
+    }
 }
