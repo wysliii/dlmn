@@ -1112,7 +1112,7 @@
               </template>
 
               <!-- 变压器专属参数 -->
-              <template v-if="['transformer', 'oil_transformer'].includes(selectedNode.type)">
+              <template v-if="selectedNode.type === 'oil_transformer'">
                 <el-form-item v-if="selectedNode.props.voltage !== undefined" label="电压等级">
                   <el-input v-model="selectedNode.props.voltage" />
                 </el-form-item>
@@ -1175,15 +1175,36 @@
                   <el-input-number v-model="selectedNode.props.flowRate" :precision="1" :step="5" style="width: 100%" />
                 </el-form-item>
               </template>
-              <template v-if="selectedNode.type === 'breaker'">
+              <template v-if="isPrimary2DSymbol(selectedNode.type)">
                 <el-form-item label="布置方向">
                   <el-radio-group v-model="selectedNode.props.orientation" @change="recordHistory">
                     <el-radio-button value="vertical">垂直</el-radio-button>
                     <el-radio-button value="horizontal">水平</el-radio-button>
                   </el-radio-group>
                 </el-form-item>
+                <el-form-item label="符号文字符号">
+                  <el-input v-model="selectedNode.props.symbolCode" placeholder="QF / QS / QL / FU / L / G / T" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="显示名称与符号框">
+                  <el-switch v-model="selectedNode.props.showLabel" active-text="显示" inactive-text="纯符号" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item v-if="selectedNode.props.voltage !== undefined" label="电压等级">
+                  <el-input v-model="selectedNode.props.voltage" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item v-if="selectedNode.props.ratedCurrent !== undefined" label="额定电流(A)">
+                  <el-input-number v-model="selectedNode.props.ratedCurrent" :min="1" :step="20" style="width: 100%" />
+                </el-form-item>
                 <el-form-item v-if="selectedNode.props.current !== undefined" label="实时电流(A)">
-                  <el-input-number v-model="selectedNode.props.current" :precision="1" :step="10" style="width: 100%" />
+                  <el-input-number v-model="selectedNode.props.current" :precision="1" :min="0" :step="10" style="width: 100%" />
+                </el-form-item>
+                <el-form-item v-if="selectedNode.props.reactancePct !== undefined" label="电抗率(%)">
+                  <el-input-number v-model="selectedNode.props.reactancePct" :precision="1" :min="0" :step="0.5" style="width: 100%" />
+                </el-form-item>
+                <el-form-item v-if="selectedNode.props.leakageCurrent !== undefined" label="泄漏电流(mA)">
+                  <el-input-number v-model="selectedNode.props.leakageCurrent" :precision="2" :min="0" :step="0.05" style="width: 100%" />
+                </el-form-item>
+                <el-form-item v-if="selectedNode.props.loadRate !== undefined" label="负载率(%)">
+                  <el-input-number v-model="selectedNode.props.loadRate" :precision="1" :min="0" :max="150" :step="1" style="width: 100%" />
                 </el-form-item>
               </template>
               <template v-if="selectedNode.type === 'rccb'">
@@ -1220,7 +1241,7 @@
                   <el-input-number v-model="selectedNode.props.operations" :min="0" :step="1" style="width: 100%" />
                 </el-form-item>
               </template>
-              <template v-if="['inverter_pcs', 'string_inverter', 'dc_ac_inverter'].includes(selectedNode.type)">
+              <template v-if="['string_inverter', 'dc_ac_inverter'].includes(selectedNode.type)">
                 <el-form-item v-if="selectedNode.props.dcPower !== undefined" label="直流输入(kW)">
                   <el-input-number v-model="selectedNode.props.dcPower" :precision="1" :step="10" style="width: 100%" />
                 </el-form-item>
@@ -1790,7 +1811,9 @@ import {
   getEdgeMediumMeta,
   inferEdgeMedium,
   hasCabinetDoor,
-  buildPackTelemetry
+  buildPackTelemetry,
+  PRIMARY_2D_SWITCH_TYPES,
+  isPrimary2DSymbol
 } from './scada/scadaSymbols'
 import ScadaSymbolNode from './scada/ScadaSymbolNode.vue'
 import Scada3DScene from './scada/Scada3DScene.vue'
@@ -1845,7 +1868,7 @@ watch(
 const leftPanelTab = ref('symbols') // 'symbols' | 'layers'
 const layerKeyword = ref('')
 const stencilKeyword = ref('')
-const activeCategories = ref(['core_energy', 'power_primary', 'hvac_load', 'widgets'])
+const activeCategories = ref(['core_energy', 'power_primary', 'power_symbols_2d', 'hvac_load', 'widgets'])
 const pointerMode = ref('pan') // 'pan' | 'marquee'
 const hoverNode = ref(null)
 
@@ -1855,7 +1878,10 @@ const filteredCategories = computed(() => {
   return SYMBOL_CATEGORIES.map((cat) => ({
     ...cat,
     items: cat.items.filter(
-      (i) => i.name.toLowerCase().includes(kw) || i.type.toLowerCase().includes(kw)
+      (i) =>
+        i.name.toLowerCase().includes(kw) ||
+        i.type.toLowerCase().includes(kw) ||
+        String(i.defaultProps?.symbolCode || '').toLowerCase().includes(kw)
     )
   })).filter((cat) => cat.items.length > 0)
 })
@@ -1964,7 +1990,7 @@ const clipboardNodes = ref([])
 const showcaseControlVisible = ref(false)
 const showcaseNode = ref(null)
 
-const BREAKER_TYPES = new Set(['breaker', 'rccb', 'vcb_breaker'])
+const BREAKER_TYPES = new Set(['rccb', 'vcb_breaker', ...PRIMARY_2D_SWITCH_TYPES])
 const isBreakerType = (type) => BREAKER_TYPES.has(type)
 
 const getNodeMonitoredMetric = (node) => {
@@ -3615,7 +3641,7 @@ const triggerTestAlarmOnNode = (node) => {
 
 const triggerTestAlarm = () => {
   const candidate =
-    nodes.value.find((n) => ['heat_pump', 'transformer', 'gauge_meter', 'pv_array', 'liquid_bess_container', 'ci_ess_cabinet'].includes(n.type)) ||
+    nodes.value.find((n) => ['heat_pump', 'oil_transformer', 'gauge_meter', 'pv_array', 'liquid_bess_container', 'ci_ess_cabinet'].includes(n.type)) ||
     nodes.value.find((n) => !['zone_platform', 'header_banner', 'text_label'].includes(n.type))
   if (!candidate) {
     ElMessage.warning('画布暂无可触发告警的设备图元')
@@ -4192,7 +4218,7 @@ const applyHourlySimulation = (hour) => {
     } else if (node.type === 'cooling_tower') {
       node.props.activePower = Number((14.0 * factor).toFixed(1))
       node.props.outletTemp = Number((27.5 + factor * 2.2).toFixed(1))
-    } else if (['inverter_pcs', 'string_inverter', 'dc_ac_inverter'].includes(node.type)) {
+    } else if (['string_inverter', 'dc_ac_inverter'].includes(node.type)) {
       const k = node.type === 'string_inverter' ? pvFactor : factor
       const eff = Number(node.props.efficiency || 98.2) / 100
       if (realPt && node.type === 'string_inverter') {
@@ -4223,12 +4249,24 @@ const applyHourlySimulation = (hour) => {
       if (hist.length > 16) hist.shift()
       node.props.history = hist
     } else if (isBreakerType(node.type)) {
-      const baseCurrent = node.type === 'vcb_breaker' ? 380 : node.type === 'rccb' ? 36 : 165
-      node.props.current = Number((baseCurrent * factor).toFixed(1))
+      if (node.props.status === 'RUNNING') {
+        const baseCurrent = node.type === 'vcb_breaker' ? 380 : node.type === 'rccb' ? 36 : 165
+        node.props.current = Number((baseCurrent * factor).toFixed(1))
+      } else {
+        node.props.current = 0
+      }
+    } else if (['sym_fuse', 'sym_reactor', 'sym_split_reactor'].includes(node.type)) {
+      const baseI = node.type === 'sym_split_reactor' ? 420 : node.type === 'sym_reactor' ? 315 : 68
+      node.props.current = node.props.status === 'RUNNING' ? Number((baseI * factor).toFixed(1)) : 0
+    } else if (node.type === 'sym_ac_generator' || node.type === 'sym_two_winding_tx') {
+      const rated = Number(node.props.ratedPower || 1250)
+      node.props.activePower = Number((rated * Math.min(0.92, Math.max(0.32, factor * 0.78))).toFixed(1))
+      if (node.props.loadRate !== undefined) {
+        node.props.loadRate = Number(((node.props.activePower / Math.max(1, rated)) * 100).toFixed(1))
+      }
     } else if (
       node.type === 'distribution_room' ||
       node.type === 'hv_switchgear' ||
-      node.type === 'transformer' ||
       node.type === 'oil_transformer' ||
       node.type === 'smart_meter' ||
       node.type === 'building_load' ||
@@ -4244,7 +4282,7 @@ const applyHourlySimulation = (hour) => {
           node.props.loadRate = Math.min(100, Math.round((Number(realPt.gridSupplyKw || val) / txCap) * 100))
         }
       } else {
-        const base = ['distribution_room', 'hv_switchgear', 'transformer', 'oil_transformer'].includes(node.type) ? 1280 : 620
+        const base = ['distribution_room', 'hv_switchgear', 'oil_transformer'].includes(node.type) ? 1280 : 620
         node.props.activePower = Number((base * factor).toFixed(1))
         if (node.props.loadRate !== undefined) {
           node.props.loadRate = Math.min(98, Math.round(62 * factor))

@@ -29,6 +29,38 @@ export function hasCabinetDoor(type) {
   return DOOR_CAPABLE_TYPES.has(type)
 }
 
+export const PRIMARY_2D_SWITCH_TYPES = new Set([
+  'sym_qf',
+  'sym_qs',
+  'sym_ql',
+  'sym_fuse_ql',
+  'sym_fuse_qs',
+  'sym_dropout_fuse'
+])
+
+export const PRIMARY_2D_SYMBOL_TYPES = new Set([
+  'sym_qf',
+  'sym_qs',
+  'sym_ql',
+  'sym_fuse_ql',
+  'sym_fuse_qs',
+  'sym_dropout_fuse',
+  'sym_fuse',
+  'sym_arrester',
+  'sym_reactor',
+  'sym_split_reactor',
+  'sym_ac_generator',
+  'sym_two_winding_tx'
+])
+
+export function isPrimary2DSymbol(type) {
+  return PRIMARY_2D_SYMBOL_TYPES.has(type)
+}
+
+export function isPrimary2DSwitch(type) {
+  return PRIMARY_2D_SWITCH_TYPES.has(type)
+}
+
 /**
  * 根据储能节点当前工况生成指定电池簇/Pack 及 16 串 LFP 电芯实时监测明细
  */
@@ -118,20 +150,26 @@ export function inferEdgeMedium(edge, srcNode = null, tgtNode = null) {
   const tgtT = tgtNode?.type
   const thermalTypes = new Set(['water_tank', 'water_pump', 'heat_exchanger', 'cooling_tower', 'manifold', 'valve', 'onoff_valve'])
   if (thermalTypes.has(srcT) || thermalTypes.has(tgtT)) {
-    const involvesElectricOnly = new Set(['busbar', 'busbar_v', 'breaker', 'rccb', 'vcb_breaker', 'smart_meter', 'transformer', 'oil_transformer', 'hv_switchgear'])
-    if (involvesElectricOnly.has(srcT) || involvesElectricOnly.has(tgtT)) return 'ac'
+    const involvesElectricOnly = new Set(['busbar', 'busbar_v', 'rccb', 'vcb_breaker', 'smart_meter', 'oil_transformer', 'hv_switchgear'])
+    if (
+      involvesElectricOnly.has(srcT) ||
+      involvesElectricOnly.has(tgtT) ||
+      PRIMARY_2D_SYMBOL_TYPES.has(srcT) ||
+      PRIMARY_2D_SYMBOL_TYPES.has(tgtT)
+    ) {
+      return 'ac'
+    }
     if (srcT === 'cooling_tower' || tgtT === 'cooling_tower') return 'cold_water'
     if (srcNode?.color === '#38bdf8' || tgtNode?.color === '#38bdf8') return 'cold_water'
     return 'hot_water'
   }
 
-  const invTypes = new Set(['inverter_pcs', 'dc_ac_inverter', 'string_inverter'])
+  const invTypes = new Set(['dc_ac_inverter', 'string_inverter'])
   const busIsDc = [srcNode, tgtNode].some(
     (n) => (n?.type === 'busbar' || n?.type === 'busbar_v') && `${n?.name || ''} ${n?.props?.code || ''}`.toUpperCase().includes('DC')
   )
   if (busIsDc) return 'dc'
-  if (srcT === 'dc_combiner' || tgtT === 'dc_combiner') return 'dc'
-  if (srcT === 'pv_array' && (invTypes.has(tgtT) || tgtT === 'dc_combiner')) return 'dc'
+  if (srcT === 'pv_array' && invTypes.has(tgtT)) return 'dc'
   const dcBatteryTypes = new Set([
     'stacked_battery',
     'ci_ess_cabinet',
@@ -412,24 +450,6 @@ export const SYMBOL_CATEGORIES = [
     title: '电力一次与配网图元',
     items: [
       {
-        type: 'transformer',
-        name: '主变压器',
-        defaultWidth: 145,
-        defaultHeight: 132,
-        color: '#f97316',
-        defaultProps: {
-          code: 'T1',
-          status: 'RUNNING',
-          ratedPower: 2000,
-          activePower: 1280,
-          loadRate: 64,
-          oilTemp: 52.3,
-          voltage: '10/0.4kV',
-          unit: 'kVA',
-          badgeText: '10/0.4kV 干式主变'
-        }
-      },
-      {
         type: 'oil_transformer',
         name: '油浸式变压器',
         defaultWidth: 165,
@@ -445,21 +465,6 @@ export const SYMBOL_CATEGORIES = [
           voltage: '10/0.4kV',
           unit: 'kVA',
           badgeText: '油浸式电力变压器'
-        }
-      },
-      {
-        type: 'breaker',
-        name: '断路器开关',
-        defaultWidth: 96,
-        defaultHeight: 108,
-        color: '#ef4444',
-        defaultProps: {
-          code: 'QF01',
-          status: 'RUNNING', // RUNNING=合闸, STOPPED=分闸, ALARM=故障跳闸
-          ratedCurrent: 630,
-          current: 185.4,
-          unit: 'A',
-          badgeText: '框架断路器开关'
         }
       },
       {
@@ -540,24 +545,6 @@ export const SYMBOL_CATEGORIES = [
         }
       },
       {
-        type: 'dc_combiner',
-        name: '直流汇流箱',
-        defaultWidth: 120,
-        defaultHeight: 140,
-        color: '#fbbf24',
-        defaultProps: {
-          code: 'DC-BOX-01',
-          status: 'RUNNING',
-          ratedPower: 400,
-          activePower: 386.4,
-          voltage: '725.0V',
-          current: 533.0,
-          strings: 16,
-          unit: 'kW',
-          badgeText: '16路直流汇流箱'
-        }
-      },
-      {
         type: 'smart_meter',
         name: '智能电表',
         defaultWidth: 125,
@@ -591,23 +578,6 @@ export const SYMBOL_CATEGORIES = [
         }
       },
       {
-        type: 'inverter_pcs',
-        name: 'PCS 变流器',
-        defaultWidth: 155,
-        defaultHeight: 135,
-        color: '#0ea5e9',
-        defaultProps: {
-          code: 'PCS-500kW',
-          status: 'RUNNING',
-          ratedPower: 500,
-          activePower: 450,
-          efficiency: 98.4,
-          voltage: '0.40kV',
-          unit: 'kW',
-          badgeText: '储能双向变流器'
-        }
-      },
-      {
         type: 'string_inverter',
         name: '组串式逆变器',
         defaultWidth: 148,
@@ -636,6 +606,229 @@ export const SYMBOL_CATEGORIES = [
           activePower: 386.4,
           efficiency: 98.2,
           unit: 'kW'
+        }
+      }
+    ]
+  },
+  {
+    key: 'power_symbols_2d',
+    title: '2D 一次设备电气符号',
+    items: [
+      {
+        type: 'sym_qf',
+        name: '断路器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'QF-01',
+          symbolCode: 'QF',
+          status: 'STOPPED', // STOPPED=分闸(标准符号态), RUNNING=合闸导通, ALARM=故障跳闸
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 1250,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_qs',
+        name: '隔离开关',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'QS-01',
+          symbolCode: 'QS',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 630,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_ql',
+        name: '负荷开关',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'QL-01',
+          symbolCode: 'QL',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 630,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_fuse_ql',
+        name: '熔断器式负荷开关',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'Q-01',
+          symbolCode: 'Q',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 125,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_fuse_qs',
+        name: '熔断器式隔离开关',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'Q-02',
+          symbolCode: 'Q',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '0.4kV',
+          ratedCurrent: 250,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_dropout_fuse',
+        name: '跌落式熔断器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'FU-01',
+          symbolCode: 'FU',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 100,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_fuse',
+        name: '熔断器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'FU-02',
+          symbolCode: 'FU',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 100,
+          current: 68.5,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_arrester',
+        name: '避雷器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'F-01',
+          symbolCode: 'F',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          leakageCurrent: 0.35,
+          unit: 'mA'
+        }
+      },
+      {
+        type: 'sym_reactor',
+        name: '电抗器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'L-01',
+          symbolCode: 'L',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          reactancePct: 6.0,
+          current: 315.0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_split_reactor',
+        name: '分裂电抗器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'L-02',
+          symbolCode: 'L',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          reactancePct: 8.0,
+          current: 420.0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_ac_generator',
+        name: '交流发电机',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'G-01',
+          symbolCode: 'G',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10.5kV',
+          ratedPower: 1500,
+          activePower: 1120,
+          frequency: 50.0,
+          unit: 'kW'
+        }
+      },
+      {
+        type: 'sym_two_winding_tx',
+        name: '双绕组变压器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'T-01',
+          symbolCode: 'T',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10/0.4kV',
+          ratedPower: 1250,
+          activePower: 820,
+          loadRate: 65.6,
+          unit: 'kVA'
         }
       }
     ]
@@ -954,6 +1147,24 @@ export function getNodePorts(node) {
       { id: 'right', rx: 1, ry: 0.5 }
     ]
   }
+  if (node.type === 'sym_split_reactor') {
+    if (node.props?.orientation === 'horizontal') {
+      return [
+        { id: 'left', rx: 0, ry: 0.5 },
+        { id: 'right-1', rx: 1, ry: 0.11 },
+        { id: 'right-2', rx: 1, ry: 0.89 },
+        { id: 'top', rx: 0.5, ry: 0 },
+        { id: 'bottom', rx: 0.5, ry: 1 }
+      ]
+    }
+    return [
+      { id: 'top', rx: 0.5, ry: 0 },
+      { id: 'bottom-1', rx: 0.2, ry: 1 },
+      { id: 'bottom-2', rx: 0.8, ry: 1 },
+      { id: 'left', rx: 0, ry: 0.5 },
+      { id: 'right', rx: 1, ry: 0.5 }
+    ]
+  }
   return [
     { id: 'top', rx: 0.5, ry: 0 },
     { id: 'right', rx: 1, ry: 0.5 },
@@ -1125,23 +1336,23 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'n_trans',
-        type: 'transformer',
+        type: 'oil_transformer',
         name: '1# 主变压器',
         x: 560,
         y: 130,
-        width: 155,
-        height: 140,
+        width: 165,
+        height: 148,
         rotation: 0,
-        color: '#f97316',
+        color: '#0284c7',
         props: {
-          code: 'SCB14-2000',
+          code: 'S13-2000',
           status: 'RUNNING',
           ratedPower: 2000,
           activePower: 1515,
           loadRate: 75.8,
           oilTemp: 51.2,
           voltage: '10/0.4kV',
-          unit: 'kW',
+          unit: 'kVA',
           loadFactor: 1.0
         }
       },
@@ -1602,27 +1813,27 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'p_qf_main',
-        type: 'breaker',
+        type: 'sym_qf',
         name: '10kV进线断路器',
         x: 685,
-        y: 108,
-        width: 110,
-        height: 120,
+        y: 112,
+        width: 136,
+        height: 104,
         rotation: 0,
-        color: '#ef4444',
-        props: { code: 'QF-100', status: 'RUNNING', current: 96.5, unit: 'A' }
+        color: '#334155',
+        props: { code: 'QF-100', symbolCode: 'QF', status: 'RUNNING', orientation: 'vertical', showLabel: true, voltage: '10kV', current: 96.5, unit: 'A' }
       },
       {
         id: 'p_trans1',
-        type: 'transformer',
-        name: '1# 干式变压器',
-        x: 662,
+        type: 'oil_transformer',
+        name: '1# 油浸式变压器',
+        x: 658,
         y: 256,
-        width: 155,
-        height: 140,
+        width: 165,
+        height: 148,
         rotation: 0,
-        color: '#f97316',
-        props: { code: 'T1-2000kVA', status: 'RUNNING', activePower: 1620, loadRate: 81.0, oilTemp: 54.0, unit: 'kW' }
+        color: '#0284c7',
+        props: { code: 'T1-2000kVA', status: 'RUNNING', activePower: 1620, loadRate: 81.0, oilTemp: 54.0, voltage: '10/0.4kV', unit: 'kVA' }
       },
       {
         id: 'p_bus',
@@ -1638,15 +1849,15 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'p_qf_pv',
-        type: 'breaker',
+        type: 'sym_qf',
         name: '光伏并网开关',
-        x: 245,
+        x: 230,
         y: 536,
-        width: 105,
-        height: 112,
+        width: 136,
+        height: 104,
         rotation: 0,
-        color: '#f59e0b',
-        props: { code: 'QF-PV', status: 'RUNNING', current: 610, unit: 'A' }
+        color: '#334155',
+        props: { code: 'QF-PV', symbolCode: 'QF', status: 'RUNNING', orientation: 'vertical', showLabel: true, voltage: '0.4kV', current: 610, unit: 'A' }
       },
       {
         id: 'p_pv',
@@ -1662,14 +1873,14 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'p_pcs',
-        type: 'inverter_pcs',
-        name: '储能双向PCS',
-        x: 560,
-        y: 536,
-        width: 155,
-        height: 128,
+        type: 'dc_ac_inverter',
+        name: '储能双向变流器',
+        x: 578,
+        y: 530,
+        width: 118,
+        height: 126,
         rotation: 0,
-        color: '#10b981',
+        color: '#f97316',
         props: { code: 'PCS-500', status: 'RUNNING', activePower: 180, efficiency: 98.5, unit: 'kW' }
       },
       {
@@ -2008,7 +2219,7 @@ export const PRESET_TEMPLATES = [
       { id: 's_title', type: 'text_label', name: '风光储充一体化智慧超充微网组态监控图', x: 460, y: 20, width: 560, height: 40, rotation: 0, color: '#059669', props: { code: 'HDR', status: 'RUNNING', fontSize: 21 } },
       { id: 's_pv', type: 'pv_array', name: '车棚光伏阵列', x: 80, y: 145, width: 175, height: 142, rotation: 0, color: '#f59e0b', props: { code: 'PV-600kWp', status: 'RUNNING', ratedPower: 600, activePower: 485, irradiance: 890, dailyEnergy: 3120, unit: 'kW' } },
       { id: 's_wind', type: 'wind_turbine', name: '园区微风发电', x: 350, y: 135, width: 165, height: 155, rotation: 0, color: '#06b6d4', props: { code: 'WT-200kW', status: 'RUNNING', ratedPower: 200, activePower: 145, windSpeed: 7.4, rpm: 21, unit: 'kW' } },
-      { id: 's_pcs', type: 'inverter_pcs', name: '光储一体变流器', x: 680, y: 145, width: 165, height: 140, rotation: 0, color: '#0ea5e9', props: { code: 'PCS-800', status: 'RUNNING', activePower: 630, efficiency: 98.6, unit: 'kW' } },
+      { id: 's_pcs', type: 'dc_ac_inverter', name: '光储一体变流器', x: 695, y: 150, width: 124, height: 132, rotation: 0, color: '#f97316', props: { code: 'PCS-800', status: 'RUNNING', activePower: 630, efficiency: 98.6, unit: 'kW' } },
       {
         id: 's_ess',
         type: 'liquid_bess_container',
@@ -2152,24 +2363,24 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'pv_comb',
-        type: 'dc_combiner',
-        name: '直流汇流箱',
-        x: 345,
+        type: 'busbar_v',
+        name: '直流汇流母排',
+        x: 388,
         y: 300,
-        width: 130,
+        width: 44,
         height: 152,
         rotation: 0,
         color: '#f59e0b',
-        props: { code: 'DC-COMB', status: 'RUNNING' }
+        props: { code: 'DC-BUS', status: 'RUNNING', voltage: '700V DC', unit: 'V' }
       },
       {
         id: 'pv_inv',
-        type: 'inverter_pcs',
+        type: 'string_inverter',
         name: '并网逆变器 (INV)',
-        x: 555,
-        y: 235,
-        width: 185,
-        height: 270,
+        x: 570,
+        y: 280,
+        width: 152,
+        height: 170,
         rotation: 0,
         color: '#16a34a',
         props: {
@@ -2178,21 +2389,21 @@ export const PRESET_TEMPLATES = [
           dcPower: 393.5,
           activePower: 386.4,
           efficiency: 98.2,
-          igbtTemp: 51.4,
+          dailyEnergy: 1842.6,
           unit: 'kW'
         }
       },
       {
         id: 'pv_qf1',
-        type: 'breaker',
+        type: 'sym_qf',
         name: '并网开关 QF1',
-        x: 775,
-        y: 280,
-        width: 112,
-        height: 86,
+        x: 765,
+        y: 274,
+        width: 132,
+        height: 98,
         rotation: 0,
-        color: '#ef4444',
-        props: { code: 'QF1', status: 'RUNNING', orientation: 'horizontal' }
+        color: '#334155',
+        props: { code: 'QF1', symbolCode: 'QF', status: 'RUNNING', orientation: 'horizontal', showLabel: true, voltage: '0.4kV' }
       },
       {
         id: 'pv_ac_meter',
@@ -2229,15 +2440,15 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'pv_qf2',
-        type: 'breaker',
+        type: 'sym_qf',
         name: '关口开关 QF2',
-        x: 1030,
-        y: 185,
-        width: 112,
-        height: 86,
+        x: 1020,
+        y: 180,
+        width: 132,
+        height: 98,
         rotation: 0,
-        color: '#ef4444',
-        props: { code: 'QF2', status: 'RUNNING', orientation: 'horizontal' }
+        color: '#334155',
+        props: { code: 'QF2', symbolCode: 'QF', status: 'RUNNING', orientation: 'horizontal', showLabel: true, voltage: '0.4kV' }
       },
       {
         id: 'pv_pcc',
@@ -2262,15 +2473,15 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'pv_trans',
-        type: 'transformer',
+        type: 'oil_transformer',
         name: '10/0.4kV 专变',
-        x: 1200,
-        y: 155,
-        width: 125,
-        height: 118,
+        x: 1188,
+        y: 150,
+        width: 138,
+        height: 124,
         rotation: 0,
-        color: '#ea580c',
-        props: { code: 'T-10kV', status: 'RUNNING', activePower: 141.4, loadRate: 28, oilTemp: 44.5, unit: 'kW' }
+        color: '#0284c7',
+        props: { code: 'T-10kV', status: 'RUNNING', activePower: 141.4, loadRate: 28, oilTemp: 44.5, voltage: '10/0.4kV', unit: 'kVA' }
       },
       {
         id: 'pv_grid',
@@ -2286,15 +2497,15 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'pv_qf3',
-        type: 'breaker',
+        type: 'sym_qf',
         name: '负荷总开 QF3',
-        x: 1030,
-        y: 520,
-        width: 112,
-        height: 86,
+        x: 1020,
+        y: 514,
+        width: 132,
+        height: 98,
         rotation: 0,
-        color: '#ef4444',
-        props: { code: 'QF3', status: 'RUNNING', orientation: 'horizontal' }
+        color: '#334155',
+        props: { code: 'QF3', symbolCode: 'QF', status: 'RUNNING', orientation: 'horizontal', showLabel: true, voltage: '0.4kV' }
       },
       {
         id: 'pv_bld',
@@ -2335,7 +2546,7 @@ export const PRESET_TEMPLATES = [
     edges: [
       { id: 'pve1', source: 'pv_a1', sourcePort: 'right', target: 'pv_comb', targetPort: 'top', lineType: 'ortho', medium: 'dc', color: '#f59e0b', width: 4, animated: true, direction: 'forward', speed: 'fast', label: '685.2V' },
       { id: 'pve2', source: 'pv_a2', sourcePort: 'right', target: 'pv_comb', targetPort: 'bottom', lineType: 'ortho', medium: 'dc', color: '#f59e0b', width: 4, animated: true, direction: 'forward', speed: 'fast', label: '678.0V' },
-      { id: 'pve3', source: 'pv_comb', sourcePort: 'right', target: 'pv_inv', targetPort: 'left', lineType: 'ortho', medium: 'dc', color: '#ea580c', width: 4.5, animated: true, direction: 'forward', speed: 'fast', label: '直流汇流' },
+      { id: 'pve3', source: 'pv_comb', sourcePort: 'right-2', target: 'pv_inv', targetPort: 'left', lineType: 'ortho', medium: 'dc', color: '#ea580c', width: 4.5, animated: true, direction: 'forward', speed: 'fast', label: '直流汇流' },
       { id: 'pve4', source: 'pv_inv', sourcePort: 'right', target: 'pv_qf1', targetPort: 'left', lineType: 'ortho', medium: 'ac', color: '#16a34a', width: 4, animated: true, direction: 'forward', speed: 'fast', label: 'AC输出' },
       { id: 'pve5', source: 'pv_qf1', sourcePort: 'right', target: 'pv_bus_v', targetPort: 'left-2', lineType: 'ortho', medium: 'ac', color: '#16a34a', width: 4, animated: true, direction: 'forward', speed: 'fast', label: '并网' },
       { id: 'pve6', source: 'pv_bus_v', sourcePort: 'right-1', target: 'pv_qf2', targetPort: 'left', lineType: 'ortho', medium: 'ac', color: '#0284c7', width: 4, animated: true, direction: 'forward', speed: 'normal', label: '余电上网' },
@@ -2493,15 +2704,15 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 't6_n12',
-        type: 'breaker',
+        type: 'sym_qf',
         name: '10kV进线断路器',
-        x: 775,
-        y: 131,
-        width: 96,
-        height: 108,
+        x: 758,
+        y: 132,
+        width: 132,
+        height: 104,
         rotation: 0,
-        color: '#ef4444',
-        props: { code: 'QF-100', status: 'RUNNING', current: 96.5, unit: 'A', orientation: 'vertical' }
+        color: '#334155',
+        props: { code: 'QF-100', symbolCode: 'QF', status: 'RUNNING', current: 96.5, unit: 'A', voltage: '10kV', orientation: 'vertical', showLabel: true }
       },
       {
         id: 't6_n13',
@@ -2739,15 +2950,15 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 't8_n4',
-        type: 'dc_combiner',
-        name: '直流汇流箱',
-        x: 345,
+        type: 'busbar_v',
+        name: '直流汇流母排',
+        x: 388,
         y: 300,
-        width: 130,
+        width: 44,
         height: 152,
         rotation: 0,
         color: '#f59e0b',
-        props: { code: 'DC-COMB', status: 'RUNNING' }
+        props: { code: 'DC-BUS', status: 'RUNNING', voltage: '700V DC', unit: 'V' }
       },
       {
         id: 't8_n5',
@@ -2848,7 +3059,7 @@ export const PRESET_TEMPLATES = [
     edges: [
       { id: 't8_e1', source: 't8_n2', sourcePort: 'right', target: 't8_n4', targetPort: 'top', lineType: 'ortho', medium: 'dc', showMediumBadge: true, color: '#f59e0b', width: 4, animated: true, direction: 'forward', speed: 'fast', label: '685.2V' },
       { id: 't8_e2', source: 't8_n3', sourcePort: 'right', target: 't8_n4', targetPort: 'bottom', lineType: 'ortho', medium: 'dc', showMediumBadge: true, color: '#f59e0b', width: 4, animated: true, direction: 'forward', speed: 'fast', label: '678.0V' },
-      { id: 't8_e3', source: 't8_n4', sourcePort: 'right', target: 't8_n8', targetPort: 'left', lineType: 'ortho', medium: 'dc', showMediumBadge: true, color: '#f59e0b', width: 3, animated: true, direction: 'forward', speed: 'normal', label: '' },
+      { id: 't8_e3', source: 't8_n4', sourcePort: 'right-2', target: 't8_n8', targetPort: 'left', lineType: 'ortho', medium: 'dc', showMediumBadge: true, color: '#f59e0b', width: 3, animated: true, direction: 'forward', speed: 'normal', label: '' },
       { id: 't8_e4', source: 't8_n8', sourcePort: 'right', target: 't8_n9', targetPort: 'left', lineType: 'ortho', medium: 'ac', showMediumBadge: true, color: '#0284c7', width: 3, animated: true, direction: 'forward', speed: 'normal', label: '' },
       { id: 't8_e5', source: 't8_n9', sourcePort: 'right', target: 't8_n5', targetPort: 'left-2', lineType: 'ortho', medium: 'ac', showMediumBadge: true, color: '#0284c7', width: 3, animated: true, direction: 'forward', speed: 'normal', label: '' },
       { id: 't8_e6', source: 't8_n6', sourcePort: 'left', target: 't8_n10', targetPort: 'right', lineType: 'ortho', medium: 'ac', showMediumBadge: true, color: '#0284c7', width: 3, animated: true, direction: 'forward', speed: 'normal', label: '' },

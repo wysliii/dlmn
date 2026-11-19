@@ -1474,86 +1474,6 @@
       </text>
     </svg>
 
-    <!-- ==================== 7. 2.5D 电力主变压器 (transformer) ==================== -->
-    <svg
-      v-else-if="node.type === 'transformer'"
-      x="0"
-      y="0"
-      :width="w"
-      :height="h"
-      viewBox="0 0 165 150"
-      preserveAspectRatio="xMidYMid meet"
-    >
-      <defs>
-        <linearGradient :id="`${uid}_coil`" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#fdba74" />
-          <stop offset="35%" stop-color="#f97316" />
-          <stop offset="75%" stop-color="#c2410c" />
-          <stop offset="100%" stop-color="#7c2d12" />
-        </linearGradient>
-      </defs>
-
-      <!-- 底座 -->
-      <polygon points="82,114 148,86 82,58 16,86" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(0, 6)" />
-      <polygon points="82,112 146,85 82,58 18,85" :fill="isLight ? '#ffffff' : '#f97316'" :fill-opacity="isLight ? 0.92 : 0.1" :stroke="strokeColor" stroke-width="1.3" />
-
-      <!-- 变压器底台槽钢 + 冷却风机条 -->
-      <polygon points="38,74 82,92 126,74 82,56" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" />
-      <rect x="44" y="76" width="76" height="6" rx="2" fill="#cbd5e1" stroke="#94a3b8" stroke-width="0.8" />
-      <circle cx="56" cy="79" r="1.8" fill="#475569" />
-      <circle cx="82" cy="79" r="1.8" fill="#475569" />
-      <circle cx="108" cy="79" r="1.8" fill="#475569" />
-
-      <!-- 三相立体干式环氧浇注铜绕组柱 (含散热风道环槽) -->
-      <g>
-        <rect x="47" y="39" width="19" height="39" rx="4" :fill="`url(#${uid}_coil)`" stroke="#fed7aa" stroke-width="0.9" />
-        <line x1="47" y1="51" x2="66" y2="51" stroke="#7c2d12" stroke-width="1.1" />
-        <line x1="47" y1="63" x2="66" y2="63" stroke="#7c2d12" stroke-width="1.1" />
-        <ellipse cx="56.5" cy="39" rx="9.5" ry="3.5" fill="#fb923c" stroke="#fed7aa" stroke-width="0.7" />
-
-        <rect x="73" y="42" width="19" height="39" rx="4" :fill="`url(#${uid}_coil)`" stroke="#fed7aa" stroke-width="0.9" />
-        <line x1="73" y1="54" x2="92" y2="54" stroke="#7c2d12" stroke-width="1.1" />
-        <line x1="73" y1="66" x2="92" y2="66" stroke="#7c2d12" stroke-width="1.1" />
-        <ellipse cx="82.5" cy="42" rx="9.5" ry="3.5" fill="#fb923c" stroke="#fed7aa" stroke-width="0.7" />
-
-        <rect x="99" y="39" width="19" height="39" rx="4" :fill="`url(#${uid}_coil)`" stroke="#fed7aa" stroke-width="0.9" />
-        <line x1="99" y1="51" x2="118" y2="51" stroke="#7c2d12" stroke-width="1.1" />
-        <line x1="99" y1="63" x2="118" y2="63" stroke="#7c2d12" stroke-width="1.1" />
-        <ellipse cx="108.5" cy="39" rx="9.5" ry="3.5" fill="#fb923c" stroke="#fed7aa" stroke-width="0.7" />
-      </g>
-
-      <!-- 顶部铁芯夹件与三相带裙边高压瓷瓶套管 -->
-      <rect x="44" y="32" width="77" height="7" rx="2" fill="#cbd5e1" stroke="#64748b" stroke-width="0.9" />
-      <g>
-        <!-- A相黄 -->
-        <rect x="54.5" y="19" width="4" height="13" fill="#eab308" />
-        <line x1="52" y1="23" x2="61" y2="23" stroke="#fef08a" stroke-width="1.5" />
-        <line x1="52" y1="27" x2="61" y2="27" stroke="#fef08a" stroke-width="1.5" />
-        <circle cx="56.5" cy="17.5" r="2.6" fill="#d97706" stroke="#fef08a" stroke-width="0.7" />
-        <!-- B相绿 -->
-        <rect x="80.5" y="19" width="4" height="13" fill="#22c55e" />
-        <line x1="78" y1="23" x2="87" y2="23" stroke="#bbf7d0" stroke-width="1.5" />
-        <line x1="78" y1="27" x2="87" y2="27" stroke="#bbf7d0" stroke-width="1.5" />
-        <circle cx="82.5" cy="17.5" r="2.6" fill="#d97706" stroke="#bbf7d0" stroke-width="0.7" />
-        <!-- C相红 -->
-        <rect x="106.5" y="19" width="4" height="13" fill="#ef4444" />
-        <line x1="104" y1="23" x2="113" y2="23" stroke="#fecaca" stroke-width="1.5" />
-        <line x1="104" y1="27" x2="113" y2="27" stroke="#fecaca" stroke-width="1.5" />
-        <circle cx="108.5" cy="17.5" r="2.6" fill="#d97706" stroke="#fecaca" stroke-width="0.7" />
-      </g>
-
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="10" y="118" width="145" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="22" cy="132.5" r="4" :fill="statusColor" />
-      <text x="30" y="131" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="145" y="132" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
-        {{ formatNum(node.props?.activePower) }}kW
-      </text>
-      <text x="30" y="142" :fill="subTextColor" font-size="8.8">
-        负载率 {{ node.props?.loadRate ?? 65 }}% · {{ node.props?.oilTemp ?? 52 }}℃
-      </text>
-    </svg>
-
     <!-- ==================== 7B. 2.5D 油浸式电力变压器 (oil_transformer) ==================== -->
     <svg
       v-else-if="node.type === 'oil_transformer'"
@@ -1656,70 +1576,6 @@
       <text x="29" y="145" :fill="subTextColor" font-size="8.6">
         {{ node.props?.voltage || '10/0.4kV' }} · 负载 {{ node.props?.loadRate ?? 65 }}% · 油温 {{ node.props?.oilTemp ?? 56 }}℃
       </text>
-    </svg>
-
-    <!-- ==================== 8. 3D 断路器开关 (breaker，支持垂直/水平方向) ==================== -->
-    <svg
-      v-else-if="node.type === 'breaker'"
-      x="0"
-      y="0"
-      :width="w"
-      :height="h"
-      :viewBox="node.props?.orientation === 'horizontal' ? '0 0 120 92' : '0 0 110 120'"
-      preserveAspectRatio="xMidYMid meet"
-    >
-      <template v-if="node.props?.orientation === 'horizontal'">
-        <rect x="15" y="12" width="90" height="46" rx="9" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(2, 3)" />
-        <rect x="14" y="10" width="92" height="48" rx="9" :fill="panelFill" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="2" />
-        <rect x="20" y="15" width="80" height="38" rx="6" :fill="panelInnerFill" :stroke="panelBorder" stroke-width="1" />
-        <!-- 灭弧室栅片 -->
-        <g stroke="#64748b" stroke-width="1.1">
-          <line x1="52" y1="18" x2="52" y2="25" />
-          <line x1="58" y1="18" x2="58" y2="25" />
-          <line x1="64" y1="18" x2="64" y2="25" />
-          <line x1="70" y1="18" x2="70" y2="25" />
-        </g>
-        <!-- 进出铜排与动静触头 -->
-        <line x1="12" y1="34" x2="36" y2="34" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="4" />
-        <circle cx="36" cy="34" r="5" fill="#ffffff" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="2" />
-        <line v-if="isRunning" x1="36" y1="34" x2="84" y2="34" stroke="#ef4444" stroke-width="5" stroke-linecap="round" />
-        <line v-else x1="36" y1="34" x2="78" y2="18" stroke="#22c55e" stroke-width="4.5" stroke-linecap="round" />
-        <circle cx="36" cy="34" r="2.2" fill="#334155" />
-        <circle cx="84" cy="34" r="5" fill="#ffffff" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="2" />
-        <line x1="84" y1="34" x2="108" y2="34" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="4" />
-        <!-- 铭牌 -->
-        <rect x="6" y="64" width="108" height="23" rx="11.5" :fill="hudBg" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="1.3" />
-        <circle cx="17" cy="75.5" r="3" :fill="isRunning ? '#ef4444' : '#22c55e'" />
-        <text x="63" y="79" :fill="textColor" font-size="10.2" font-weight="bold" text-anchor="middle">
-          {{ node.name }} ({{ isRunning ? '合' : '分' }})
-        </text>
-      </template>
-      <template v-else>
-        <rect x="19" y="10" width="72" height="80" rx="10" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(2, 3)" />
-        <rect x="18" y="8" width="74" height="82" rx="10" :fill="panelFill" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="2" />
-        <rect x="24" y="14" width="62" height="70" rx="6" :fill="panelInnerFill" :stroke="panelBorder" stroke-width="1" />
-        <!-- 灭弧室栅片 -->
-        <g stroke="#64748b" stroke-width="1.1">
-          <line x1="73" y1="38" x2="82" y2="38" />
-          <line x1="73" y1="44" x2="82" y2="44" />
-          <line x1="73" y1="50" x2="82" y2="50" />
-          <line x1="73" y1="56" x2="82" y2="56" />
-        </g>
-        <!-- 进出铜排与动静触头 -->
-        <line x1="55" y1="8" x2="55" y2="30" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="4" />
-        <circle cx="55" cy="30" r="5.2" fill="#ffffff" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="2" />
-        <line v-if="isRunning" x1="55" y1="30" x2="55" y2="62" stroke="#ef4444" stroke-width="5" stroke-linecap="round" />
-        <line v-else x1="55" y1="30" x2="73" y2="56" stroke="#22c55e" stroke-width="4.5" stroke-linecap="round" />
-        <circle cx="55" cy="30" r="2.2" fill="#334155" />
-        <circle cx="55" cy="62" r="5.2" fill="#ffffff" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="2" />
-        <line x1="55" y1="62" x2="55" y2="88" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="4" />
-        <!-- 铭牌 -->
-        <rect x="6" y="93" width="98" height="23" rx="11.5" :fill="hudBg" :stroke="isRunning ? '#ef4444' : '#22c55e'" stroke-width="1.3" />
-        <circle cx="16" cy="104.5" r="3" :fill="isRunning ? '#ef4444' : '#22c55e'" />
-        <text x="58" y="108" :fill="textColor" font-size="10.2" font-weight="bold" text-anchor="middle">
-          {{ node.name }} ({{ isRunning ? '合' : '分' }})
-        </text>
-      </template>
     </svg>
 
     <!-- ==================== 8B. 2.5D 4P 漏电保护断路器 (rccb) ==================== -->
@@ -2976,85 +2832,6 @@
       </text>
     </svg>
 
-    <!-- ==================== 20. 2.5D 储能变流器/并网逆变器 (inverter_pcs) ==================== -->
-    <svg
-      v-else-if="node.type === 'inverter_pcs'"
-      x="0"
-      y="0"
-      :width="w"
-      :height="h"
-      :viewBox="node.props?.dcPower !== undefined ? '0 0 170 250' : '0 0 165 142'"
-      preserveAspectRatio="xMidYMid meet"
-    >
-      <defs>
-        <linearGradient :id="`${uid}_dcacOrange`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#fb923c" />
-          <stop offset="50%" stop-color="#f97316" />
-          <stop offset="100%" stop-color="#ea580c" />
-        </linearGradient>
-      </defs>
-      <template v-if="node.props?.dcPower !== undefined">
-        <rect x="6" y="6" width="158" height="238" rx="8" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(3, 4)" />
-        <rect x="6" y="6" width="158" height="238" rx="8" :fill="panelFill" :stroke="strokeColor" stroke-width="2" />
-        <rect x="14" y="14" width="142" height="26" rx="4" :fill="panelInnerFill" :stroke="panelBorder" stroke-width="0.9" />
-        <text x="22" y="31" :fill="textColor" font-size="12" font-weight="bold">{{ node.name }}</text>
-        <circle cx="144" cy="27" r="4.5" :fill="statusColor" />
-        <!-- 平面图标准橙白对角 DC/AC 逆变电气符号 -->
-        <g transform="translate(47, 46)">
-          <rect x="1" y="2" width="76" height="72" rx="3" :fill="shadowColor" :fill-opacity="shadowOpacity" />
-          <polygon points="0,0 76,0 0,72" :fill="`url(#${uid}_dcacOrange)`" />
-          <polygon points="76,0 76,72 0,72" fill="#ffffff" />
-          <line x1="0" y1="72" x2="76" y2="0" stroke="#ea580c" stroke-width="2" />
-          <rect width="76" height="72" rx="2.5" fill="none" stroke="#f97316" stroke-width="2.2" />
-          <text x="23" y="30" fill="#ffffff" font-size="21" font-weight="800" text-anchor="middle">DC</text>
-          <text x="53" y="60" fill="#ea580c" font-size="21" font-weight="800" text-anchor="middle">AC</text>
-        </g>
-        <!-- 4行工程遥测参数 -->
-        <rect x="14" y="126" width="142" height="108" rx="5" :fill="panelInnerFill" :stroke="panelBorder" stroke-width="1.2" />
-        <text x="22" y="146" :fill="subTextColor" font-size="11">直流输入:</text>
-        <text x="148" y="146" :fill="adaptColor('#fbbf24')" font-size="12" font-weight="bold" text-anchor="end" font-family="monospace">
-          {{ formatNum(node.props.dcPower) }} kW
-        </text>
-        <text x="22" y="170" :fill="subTextColor" font-size="11">交流输出:</text>
-        <text x="148" y="170" :fill="adaptColor('#4ade80')" font-size="12" font-weight="bold" text-anchor="end" font-family="monospace">
-          {{ formatNum(node.props.activePower) }} kW
-        </text>
-        <text x="22" y="194" :fill="subTextColor" font-size="11">转换效率:</text>
-        <text x="148" y="194" :fill="adaptColor('#4ade80')" font-size="12" font-weight="bold" text-anchor="end" font-family="monospace">
-          {{ node.props.efficiency ?? 98.2 }} %
-        </text>
-        <text x="22" y="218" :fill="subTextColor" font-size="11">IGBT模块:</text>
-        <text x="148" y="218" :fill="adaptColor('#38bdf8')" font-size="12" font-weight="bold" text-anchor="end" font-family="monospace">
-          {{ node.props.igbtTemp ?? 51.4 }} ℃
-        </text>
-      </template>
-      <template v-else>
-        <polygon points="82,108 144,82 82,56 20,82" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(0, 6)" />
-        <polygon points="44,32 92,52 92,100 44,80" fill="#ffffff" :stroke="strokeColor" stroke-width="1.2" />
-        <polygon points="92,52 122,40 122,88 92,100" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" />
-        <polygon points="74,20 122,40 92,52 44,32" :fill="strokeColor" fill-opacity="0.82" stroke="#bae6fd" stroke-width="1.1" />
-        <!-- 机柜正面橙白对角 DC/AC 标识屏 -->
-        <polygon points="49,39 87,55 49,78" :fill="`url(#${uid}_dcacOrange)`" />
-        <polygon points="87,55 87,94 49,78" fill="#ffffff" />
-        <polygon points="49,39 87,55 87,94 49,78" fill="none" stroke="#f97316" stroke-width="1.3" />
-        <line x1="49" y1="78" x2="87" y2="55" stroke="#ea580c" stroke-width="1.2" />
-        <text x="53" y="56" fill="#ffffff" font-size="9.5" font-weight="800">DC</text>
-        <text x="69" y="81" fill="#ea580c" font-size="9.5" font-weight="800">AC</text>
-        <!-- 侧面百叶散热槽 -->
-        <line x1="99" y1="68" x2="115" y2="61" stroke="#475569" stroke-width="1.6" />
-        <line x1="99" y1="74" x2="115" y2="67" stroke="#475569" stroke-width="1.6" />
-        <line x1="99" y1="80" x2="115" y2="73" stroke="#475569" stroke-width="1.6" />
-
-        <rect x="8" y="110" width="149" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-        <circle cx="21" cy="124.5" r="4" :fill="statusColor" />
-        <text x="30" y="123" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-        <text x="147" y="124" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
-          {{ formatNum(node.props?.activePower ?? 450) }}kW
-        </text>
-        <text x="30" y="134" :fill="subTextColor" font-size="8.8">效率 {{ node.props?.efficiency ?? 98.4 }}%</text>
-      </template>
-    </svg>
-
     <!-- ==================== 20B. 组串式光伏并网逆变器 (string_inverter) ==================== -->
     <svg
       v-else-if="node.type === 'string_inverter'"
@@ -3201,77 +2978,6 @@
         {{ formatNum(node.props?.activePower ?? 48.6) }} {{ node.props?.unit || '℃' }}
       </text>
     </g>
-
-    <!-- ==================== 22. 2.5D 直流汇流箱 (dc_combiner) ==================== -->
-    <svg
-      v-else-if="node.type === 'dc_combiner'"
-      x="0"
-      y="0"
-      :width="w"
-      :height="h"
-      viewBox="0 0 155 170"
-      preserveAspectRatio="xMidYMid meet"
-    >
-      <defs>
-        <linearGradient :id="`${uid}_combBox`" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#ffffff" />
-          <stop offset="100%" stop-color="#e2e8f0" />
-        </linearGradient>
-      </defs>
-      <!-- 底部 PG 防水电缆格兰头 + PV+/PV- 红黑直流引入线缆 -->
-      <g fill="#475569" stroke="#94a3b8" stroke-width="0.9">
-        <rect x="30" y="151" width="8" height="10" rx="2" />
-        <rect x="46" y="151" width="8" height="10" rx="2" />
-        <rect x="62" y="151" width="8" height="10" rx="2" />
-        <rect x="78" y="151" width="8" height="10" rx="2" />
-        <rect x="103" y="151" width="13" height="11.5" rx="2.5" fill="#334155" />
-      </g>
-      <rect x="32" y="161" width="4" height="5.5" rx="1" fill="#ef4444" />
-      <rect x="48" y="161" width="4" height="5.5" rx="1" fill="#0f172a" />
-      <rect x="64" y="161" width="4" height="5.5" rx="1" fill="#ef4444" />
-      <rect x="80" y="161" width="4" height="5.5" rx="1" fill="#0f172a" />
-      <rect x="107" y="162.5" width="5" height="5" rx="1" fill="#f59e0b" />
-      <!-- 防雷接地黄绿螺柱 -->
-      <circle cx="122" cy="156" r="2.2" fill="#eab308" stroke="#16a34a" stroke-width="1" />
-      <polygon points="22,20 120,20 132,30 132,148 120,156 22,156 14,148 14,30" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(4, 5)" />
-      <!-- 壁挂安装耳 -->
-      <rect x="26" y="10" width="16" height="8" rx="2" fill="#cbd5e1" stroke="#94a3b8" stroke-width="0.6" />
-      <rect x="104" y="10" width="16" height="8" rx="2" fill="#cbd5e1" stroke="#94a3b8" stroke-width="0.6" />
-      <!-- 箱体与顶盖防雨檐 -->
-      <rect x="16" y="16" width="114" height="138" rx="8" :fill="`url(#${uid}_combBox)`" :stroke="strokeColor" stroke-width="2" />
-      <rect x="14" y="14" width="118" height="7" rx="3" fill="#cbd5e1" stroke="#94a3b8" stroke-width="0.8" />
-      <!-- 铰链与锁扣 -->
-      <rect x="13" y="42" width="5" height="14" rx="1.5" fill="#94a3b8" />
-      <rect x="13" y="114" width="5" height="14" rx="1.5" fill="#94a3b8" />
-      <rect x="125" y="76" width="7" height="18" rx="2" fill="#94a3b8" />
-
-      <rect x="24" y="25" width="98" height="22" rx="4" :fill="strokeColor" fill-opacity="0.16" />
-      <circle cx="34" cy="36" r="4" :fill="statusColor" />
-      <text x="43" y="40" :fill="textColor" font-size="11.5" font-weight="bold">{{ node.name }}</text>
-
-      <!-- DC 断路器可视化状态盒 -->
-      <rect x="25" y="54" width="96" height="42" rx="5" :fill="panelInnerFill" :stroke="panelBorder" stroke-width="1.1" />
-      <text x="32" y="69" :fill="subTextColor" font-size="9.5">DC断路器:</text>
-      <text x="32" y="87" :fill="isRunning ? '#16a34a' : '#dc2626'" font-size="11.5" font-weight="bold">
-        {{ isRunning ? '合闸正常' : '分闸断开' }}
-      </text>
-      <rect x="97" y="61" width="18" height="27" rx="2.5" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.9" />
-      <rect x="100" :y="isRunning ? 64 : 76" width="12" height="9" rx="1.5" :fill="isRunning ? '#dc2626' : '#16a34a'" />
-
-      <!-- 三极 SPD 防雷保护可视化模块盒 -->
-      <rect x="25" y="102" width="96" height="42" rx="5" :fill="panelInnerFill" :stroke="panelBorder" stroke-width="1.1" />
-      <text x="32" y="117" :fill="subTextColor" font-size="9.5">SPD防雷器:</text>
-      <circle cx="38" cy="132" r="4" fill="#16a34a" />
-      <text x="46" y="135.5" fill="#16a34a" font-size="11" font-weight="bold">正常投入</text>
-      <g>
-        <rect x="93" y="109" width="7" height="27" rx="1" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.7" />
-        <rect x="94.5" y="112" width="4" height="5" fill="#16a34a" />
-        <rect x="102" y="109" width="7" height="27" rx="1" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.7" />
-        <rect x="103.5" y="112" width="4" height="5" fill="#16a34a" />
-        <rect x="111" y="109" width="7" height="27" rx="1" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.7" />
-        <rect x="112.5" y="112" width="4" height="5" fill="#16a34a" />
-      </g>
-    </svg>
 
     <!-- ==================== 23. 工程多行遥测面板 (telemetry_panel) ==================== -->
     <g v-else-if="node.type === 'telemetry_panel'">
@@ -3522,6 +3228,476 @@
       />
     </g>
 
+    <!-- ==================== 2D 一次设备标准电气符号 (12项：QF/QS/QL/Q/FU/F/L/G/T) ==================== -->
+    <svg
+      v-else-if="isPrimary2DSym"
+      x="0"
+      y="0"
+      :width="w"
+      :height="h"
+      viewBox="0 0 136 104"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <!-- 透明点击热区，保证细线条 2D 符号在白底画布上轻松点选与拖拽 -->
+      <rect x="0" y="0" width="136" height="104" fill="transparent" />
+
+      <!-- 1. 断路器 (QF) -->
+      <g
+        v-if="node.type === 'sym_qf'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="35" stroke-width="3.2" />
+        <line x1="60.5" y1="27.5" x2="75.5" y2="42.5" stroke-width="3" stroke-linecap="butt" />
+        <line x1="75.5" y1="27.5" x2="60.5" y2="42.5" stroke-width="3" stroke-linecap="butt" />
+        <g class="scada-sym-blade" :transform="symBladeTransform">
+          <line x1="68" y1="68" x2="68" y2="35" stroke-width="3.2" stroke-linecap="round" />
+        </g>
+        <line x1="68" y1="68" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 2. 隔离开关 (QS) -->
+      <g
+        v-else-if="node.type === 'sym_qs'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="36" stroke-width="3.2" />
+        <line x1="59" y1="36" x2="77" y2="36" stroke-width="3.2" stroke-linecap="butt" />
+        <g class="scada-sym-blade" :transform="symBladeTransform">
+          <line x1="68" y1="68" x2="68" y2="36" stroke-width="3.2" stroke-linecap="round" />
+        </g>
+        <line x1="68" y1="68" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 3. 负荷开关 (QL) -->
+      <g
+        v-else-if="node.type === 'sym_ql'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="34" stroke-width="3.2" />
+        <line x1="59" y1="34" x2="77" y2="34" stroke-width="3.2" stroke-linecap="butt" />
+        <g class="scada-sym-blade" :transform="symBladeTransform">
+          <line x1="68" y1="68" x2="68" y2="36" stroke-width="3.2" stroke-linecap="round" />
+        </g>
+        <circle cx="68" cy="39.5" r="4" :fill="symCanvasBg" stroke-width="2.4" />
+        <line x1="68" y1="68" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 4. 熔断器式负荷开关 (Q) -->
+      <g
+        v-else-if="node.type === 'sym_fuse_ql'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="34" stroke-width="3.2" />
+        <line x1="59" y1="34" x2="77" y2="34" stroke-width="3.2" stroke-linecap="butt" />
+        <g class="scada-sym-blade" :transform="symBladeTransform">
+          <line x1="68" y1="68" x2="68" y2="36" stroke-width="2.8" stroke-linecap="round" />
+          <rect x="62.2" y="43.8" width="11.6" height="19.2" fill="none" stroke-width="2.1" />
+        </g>
+        <circle cx="68" cy="39.5" r="4" :fill="symCanvasBg" stroke-width="2.4" />
+        <line x1="68" y1="68" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 5. 熔断器式隔离开关 (Q) -->
+      <g
+        v-else-if="node.type === 'sym_fuse_qs'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="36" stroke-width="3.2" />
+        <line x1="59" y1="36" x2="77" y2="36" stroke-width="3.2" stroke-linecap="butt" />
+        <g class="scada-sym-blade" :transform="symBladeTransform">
+          <line x1="68" y1="68" x2="68" y2="36" stroke-width="2.8" stroke-linecap="round" />
+          <rect x="62.2" y="40.5" width="11.6" height="22" fill="none" stroke-width="2.1" />
+        </g>
+        <line x1="68" y1="68" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 6. 跌落式熔断器 (FU) -->
+      <g
+        v-else-if="node.type === 'sym_dropout_fuse'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="36" stroke-width="3.2" />
+        <line x1="59" y1="36" x2="77" y2="36" stroke-width="3.2" stroke-linecap="butt" />
+        <g class="scada-sym-blade" :transform="symBladeTransform">
+          <line x1="68" y1="68" x2="68" y2="36" stroke-width="2.8" stroke-linecap="round" />
+          <rect x="62.2" y="40.5" width="11.6" height="22" fill="none" stroke-width="2.1" />
+        </g>
+        <!-- 跌落方向指示箭头 ↙ -->
+        <line x1="48" y1="62" x2="34.5" y2="75.5" stroke-width="2.4" stroke-linecap="butt" />
+        <polygon points="28,82 32.1,71.9 38.1,77.9" :fill="symInkColor" stroke="none" />
+        <line x1="68" y1="68" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 7. 熔断器 (FU) -->
+      <g
+        v-else-if="node.type === 'sym_fuse'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+        <rect x="56" y="21" width="24" height="62" fill="none" stroke-width="3.2" />
+      </g>
+
+      <!-- 8. 避雷器 (F) -->
+      <g
+        v-else-if="node.type === 'sym_arrester'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="47" stroke-width="3.2" />
+        <rect x="56" y="21" width="24" height="62" fill="none" stroke-width="3.2" />
+        <polygon points="61,44 75,44 68,62" :fill="symInkColor" stroke="none" />
+        <line x1="68" y1="83" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 9. 电抗器 (L) -->
+      <g
+        v-else-if="node.type === 'sym_reactor'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="28" stroke-width="3.2" />
+        <path d="M 68 28 A 22 22 0 1 0 90 50" stroke-width="3.2" stroke-linecap="butt" />
+        <line x1="68" y1="50" x2="90" y2="50" stroke-width="3.2" stroke-linecap="butt" />
+        <line x1="68" y1="50" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 10. 分裂电抗器 (L) -->
+      <g
+        v-else-if="node.type === 'sym_split_reactor'"
+        :transform="symIsHoriz ? 'rotate(-90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" :y2="symIsHoriz ? 24 : 20" stroke-width="3.2" />
+        <path
+          :d="symIsHoriz ? 'M 40 52 A 28 28 0 0 1 96 52' : 'M 40 48 A 28 28 0 0 1 96 48'"
+          stroke-width="3.2"
+          stroke-linecap="butt"
+        />
+        <path
+          :d="symIsHoriz ? 'M 40 52 A 13 13 0 0 0 53 65 L 53 52' : 'M 40 48 A 13 13 0 0 0 53 61 L 53 48'"
+          stroke-width="3.2"
+          stroke-linecap="butt"
+        />
+        <path
+          :d="symIsHoriz ? 'M 53 52 L 27.2 52 L 27.2 120' : 'M 53 48 L 27.2 48 L 27.2 104'"
+          stroke-width="3.2"
+        />
+        <path
+          :d="symIsHoriz ? 'M 96 52 A 13 13 0 0 1 83 65 L 83 52' : 'M 96 48 A 13 13 0 0 1 83 61 L 83 48'"
+          stroke-width="3.2"
+          stroke-linecap="butt"
+        />
+        <path
+          :d="symIsHoriz ? 'M 83 52 L 108.8 52 L 108.8 120' : 'M 83 48 L 108.8 48 L 108.8 104'"
+          stroke-width="3.2"
+        />
+      </g>
+
+      <!-- 11. 交流发电机 (G) -->
+      <g
+        v-else-if="node.type === 'sym_ac_generator'"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+      >
+        <template v-if="symIsHoriz">
+          <line x1="0" y1="52" x2="45" y2="52" stroke-width="3.2" />
+          <circle cx="68" cy="52" r="23" stroke-width="3.2" />
+          <path d="M 51 52 C 55 40, 63 40, 68 52 C 73 64, 81 64, 85 52" stroke-width="3.2" stroke-linecap="round" />
+        </template>
+        <template v-else>
+          <line x1="68" y1="0" x2="68" :y2="symShowLabel || isStencilNode ? 19 : 29" stroke-width="3.2" />
+          <circle cx="68" :cy="symShowLabel || isStencilNode ? 42 : 52" r="23" stroke-width="3.2" />
+          <path
+            :d="
+              symShowLabel || isStencilNode
+                ? 'M 51 42 C 55 30, 63 30, 68 42 C 73 54, 81 54, 85 42'
+                : 'M 51 52 C 55 40, 63 40, 68 52 C 73 64, 81 64, 85 52'
+            "
+            stroke-width="3.2"
+            stroke-linecap="round"
+          />
+        </template>
+      </g>
+
+      <!-- 12. 双绕组变压器 (T) -->
+      <g
+        v-else-if="node.type === 'sym_two_winding_tx'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="19" stroke-width="3.2" />
+        <circle cx="68" cy="38" r="19" stroke-width="3.2" />
+        <circle cx="68" cy="64" r="19" stroke-width="3.2" />
+        <line x1="68" y1="83" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 配套标准文字符号框 [QF]/[QS]/[QL]/[Q]/[FU]/[F]/[L]/[G]/[T] 与设备名称 -->
+      <g v-if="symShowLabel || isStencilNode" style="pointer-events: none">
+        <!-- A. 分裂电抗器：竖向放下方中心空档，横向放右侧分支空档 -->
+        <template v-if="node.type === 'sym_split_reactor'">
+          <template v-if="symIsHoriz">
+            <text
+              v-if="!isStencilNode"
+              x="108"
+              y="43"
+              text-anchor="middle"
+              :fill="textColor"
+              font-size="8.8"
+              font-weight="600"
+            >
+              {{ node.name }}
+            </text>
+            <rect
+              x="93"
+              :y="isStencilNode ? 43 : 48"
+              width="30"
+              height="17"
+              rx="1.5"
+              :fill="symBadgeBg"
+              :stroke="symInkColor"
+              stroke-width="1.35"
+            />
+            <text
+              x="108"
+              :y="isStencilNode ? 55.5 : 60.5"
+              text-anchor="middle"
+              :fill="symInkColor"
+              font-size="11"
+              font-weight="700"
+            >
+              {{ symBadgeText }}
+            </text>
+          </template>
+          <template v-else>
+            <text
+              v-if="!isStencilNode"
+              x="68"
+              y="77"
+              text-anchor="middle"
+              :fill="textColor"
+              font-size="9.2"
+              font-weight="600"
+            >
+              {{ node.name }}
+            </text>
+            <rect
+              x="52"
+              :y="isStencilNode ? 73 : 82"
+              width="32"
+              height="17"
+              rx="1.5"
+              :fill="symBadgeBg"
+              :stroke="symInkColor"
+              stroke-width="1.35"
+            />
+            <text
+              x="68"
+              :y="isStencilNode ? 85.5 : 94.5"
+              text-anchor="middle"
+              :fill="symInkColor"
+              font-size="11"
+              font-weight="700"
+            >
+              {{ symBadgeText }}
+            </text>
+          </template>
+        </template>
+
+        <!-- B. 交流发电机：竖向放圆下方（与参考图一致），横向放圆右侧 -->
+        <template v-else-if="node.type === 'sym_ac_generator'">
+          <template v-if="symIsHoriz">
+            <text
+              v-if="!isStencilNode"
+              x="114"
+              y="40"
+              text-anchor="middle"
+              :fill="textColor"
+              font-size="9"
+              font-weight="600"
+            >
+              {{ node.name }}
+            </text>
+            <rect
+              x="98"
+              :y="isStencilNode ? 43 : 46"
+              width="32"
+              height="18"
+              rx="1.5"
+              :fill="symBadgeBg"
+              :stroke="symInkColor"
+              stroke-width="1.35"
+            />
+            <text
+              x="114"
+              :y="isStencilNode ? 56 : 59"
+              text-anchor="middle"
+              :fill="symInkColor"
+              font-size="11.5"
+              font-weight="700"
+            >
+              {{ symBadgeText }}
+            </text>
+          </template>
+          <template v-else>
+            <text
+              v-if="!isStencilNode"
+              x="68"
+              y="79"
+              text-anchor="middle"
+              :fill="textColor"
+              font-size="9.5"
+              font-weight="600"
+            >
+              {{ node.name }}
+            </text>
+            <rect
+              x="52"
+              :y="isStencilNode ? 74 : 84"
+              width="32"
+              height="17"
+              rx="1.5"
+              :fill="symBadgeBg"
+              :stroke="symInkColor"
+              stroke-width="1.35"
+            />
+            <text
+              x="68"
+              :y="isStencilNode ? 86.5 : 96.5"
+              text-anchor="middle"
+              :fill="symInkColor"
+              font-size="11.5"
+              font-weight="700"
+            >
+              {{ symBadgeText }}
+            </text>
+          </template>
+        </template>
+
+        <!-- C. 其余 10 项：横向放符号正下方单行，竖向放右侧（不遮挡上下连线轴） -->
+        <template v-else-if="symIsHoriz">
+          <rect
+            :x="isStencilNode ? 51 : 10"
+            y="82"
+            :width="isStencilNode ? 34 : 28"
+            height="16"
+            rx="1.5"
+            :fill="symBadgeBg"
+            :stroke="symInkColor"
+            stroke-width="1.35"
+          />
+          <text
+            :x="isStencilNode ? 68 : 24"
+            y="93.8"
+            text-anchor="middle"
+            :fill="symInkColor"
+            :font-size="isStencilNode ? 11 : 10"
+            font-weight="700"
+          >
+            {{ symBadgeText }}
+          </text>
+          <text
+            v-if="!isStencilNode"
+            x="43"
+            y="93.4"
+            text-anchor="start"
+            :fill="textColor"
+            font-size="8.6"
+            font-weight="600"
+          >
+            {{ node.name }}{{ isPrimary2DSwitchNode ? (isRunning ? '·合' : '·分') : '' }}
+          </text>
+        </template>
+
+        <template v-else>
+          <template v-if="!isStencilNode">
+            <text
+              v-if="symNameLines.length === 1"
+              x="114"
+              y="36"
+              text-anchor="middle"
+              :fill="textColor"
+              font-size="9.5"
+              font-weight="600"
+            >
+              {{ symNameLines[0] }}
+            </text>
+            <template v-else-if="symNameLines.length >= 2">
+              <text x="114" y="25.5" text-anchor="middle" :fill="textColor" font-size="9" font-weight="600">
+                {{ symNameLines[0] }}
+              </text>
+              <text x="114" y="36.5" text-anchor="middle" :fill="textColor" font-size="9" font-weight="600">
+                {{ symNameLines[1] }}
+              </text>
+            </template>
+          </template>
+          <rect
+            x="97"
+            y="42"
+            width="34"
+            height="19"
+            rx="1.5"
+            :fill="symBadgeBg"
+            :stroke="symInkColor"
+            stroke-width="1.35"
+          />
+          <text x="114" y="55.5" text-anchor="middle" :fill="symInkColor" font-size="11.5" font-weight="700">
+            {{ symBadgeText }}
+          </text>
+          <text
+            v-if="!isStencilNode && isPrimary2DSwitchNode"
+            x="114"
+            y="72.5"
+            text-anchor="middle"
+            :fill="isRunning ? '#dc2626' : subTextColor"
+            font-size="8.6"
+            font-weight="700"
+          >
+            {{ isRunning ? '合闸' : '分闸' }}
+          </text>
+        </template>
+      </g>
+    </svg>
+
     <!-- 兜底通用图元 -->
     <g v-else>
       <rect x="0" y="0" :width="w" :height="h" rx="10" :fill="hudBg" :stroke="strokeColor" stroke-width="2" />
@@ -3577,7 +3753,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { hasCabinetDoor } from './scadaSymbols'
+import { hasCabinetDoor, isPrimary2DSymbol, isPrimary2DSwitch } from './scadaSymbols'
 
 const props = defineProps({
   node: {
@@ -3660,6 +3836,60 @@ const formatNum = (val, digits = 1) => {
 const isAlarmVisual = computed(
   () => Boolean(props.isAlarming || props.node.props?.status === 'ALARM')
 )
+
+const PRIMARY_2D_DEFAULT_CODES = {
+  sym_qf: 'QF',
+  sym_qs: 'QS',
+  sym_ql: 'QL',
+  sym_fuse_ql: 'Q',
+  sym_fuse_qs: 'Q',
+  sym_dropout_fuse: 'FU',
+  sym_fuse: 'FU',
+  sym_arrester: 'F',
+  sym_reactor: 'L',
+  sym_split_reactor: 'L',
+  sym_ac_generator: 'G',
+  sym_two_winding_tx: 'T'
+}
+
+const isPrimary2DSym = computed(() => isPrimary2DSymbol(props.node.type))
+const isPrimary2DSwitchNode = computed(() => isPrimary2DSwitch(props.node.type))
+const isStencilNode = computed(() => String(props.node.id || '').startsWith('stencil_'))
+const symIsHoriz = computed(() => props.node.props?.orientation === 'horizontal')
+const symShowLabel = computed(() => props.node.props?.showLabel !== false)
+const symLeadTopY = computed(() => (symIsHoriz.value ? -16 : 0))
+const symLeadBotY = computed(() => (symIsHoriz.value ? 120 : 104))
+const symBladeTransform = computed(() => (isRunning.value ? 'rotate(0 68 68)' : 'rotate(-43 68 68)'))
+const symCanvasBg = computed(() => (isLight.value ? '#ffffff' : '#0b152a'))
+const symBadgeBg = computed(() => (isLight.value ? '#ffffff' : '#0f172a'))
+const symBadgeText = computed(
+  () => props.node.props?.symbolCode || PRIMARY_2D_DEFAULT_CODES[props.node.type] || ''
+)
+
+const symInkColor = computed(() => {
+  if (isAlarmVisual.value) return '#dc2626'
+  if (isPrimary2DSwitchNode.value && isRunning.value) return '#dc2626'
+  const rawColor = String(props.node.color || '').trim()
+  const lower = rawColor.toLowerCase()
+  const isDefaultInk = !lower || lower === '#334155' || lower === '#1e293b' || lower === '#0f172a'
+  if (!isPrimary2DSwitchNode.value && props.node.props?.status === 'STOPPED') {
+    return isLight.value ? '#64748b' : '#94a3b8'
+  }
+  if (isDefaultInk) return isLight.value ? '#2b3440' : '#e2e8f0'
+  return adaptColor(rawColor)
+})
+
+const symNameLines = computed(() => {
+  const raw = String(props.node.name || '').trim()
+  if (!raw) return []
+  if (raw.length <= 4) return [raw]
+  if (raw === '熔断器式负荷开关') return ['熔断器式', '负荷开关']
+  if (raw === '熔断器式隔离开关') return ['熔断器式', '隔离开关']
+  if (raw === '跌落式熔断器') return ['跌落式', '熔断器']
+  if (raw === '双绕组变压器') return ['双绕组', '变压器']
+  const mid = Math.ceil(raw.length / 2)
+  return [raw.slice(0, mid), raw.slice(mid)]
+})
 
 const polarPt = (cx, cy, r, deg) => {
   const rad = (deg * Math.PI) / 180
@@ -3797,5 +4027,9 @@ const trendData = computed(() => {
 
 .scada-alarm-pulse {
   animation: scadaAlarmBlink 1.15s ease-in-out infinite;
+}
+
+.scada-sym-blade {
+  transition: transform 0.22s ease;
 }
 </style>

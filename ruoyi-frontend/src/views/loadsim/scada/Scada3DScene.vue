@@ -106,7 +106,7 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import viewerRuntimeCode from './standalone3dRuntime.bundle.txt?raw'
 import { buildInteractiveSvgPayload, attachInteractive3DSvgBehavior } from './scada3dSvgInteractive.js'
-import { inferEdgeMedium, hasCabinetDoor } from './scadaSymbols.js'
+import { inferEdgeMedium, hasCabinetDoor, isPrimary2DSymbol, isPrimary2DSwitch } from './scadaSymbols.js'
 
 const sanitizeId = (val) => String(val || 'x').replace(/[^a-zA-Z0-9_]/g, '_')
 
@@ -341,17 +341,18 @@ const getNormalizedDeviceSpec = (node) => {
       const d = Math.min(Math.max(3.0, nd * 0.64), 4.05)
       return { w, d, h: 2.65, plinth: [w + 0.65, d + 0.65], ext: [w * 0.5 + 0.06, d * 0.5 + 0.06], portY: 0.75 }
     }
-    case 'inverter_pcs': {
-      const w = Math.min(Math.max(1.85, nw * 0.42), 2.5)
-      const d = Math.min(Math.max(1.25, nd * 0.36), 1.65)
-      return { w, d, h: 2.24, plinth: [w + 0.5, d + 0.52], ext: [w * 0.5 + 0.04, d * 0.5 + 0.04], portY: 0.65 }
-    }
     case 'building_load': {
       const w = Math.min(Math.max(5.6, nw * 0.78), 6.8)
       const d = Math.min(Math.max(3.9, nd * 0.68), 4.8)
       return { w, d, h: 3.9, plinth: [w + 0.58, d + 0.58], ext: [w * 0.48, d * 0.42], portY: 0.65 }
     }
     default:
+      if (isPrimary2DSymbol(node?.type)) {
+        if (node.type === 'sym_split_reactor') {
+          return { w: 1.95, d: 0.42, h: 1.85, plinth: [2.45, 1.55], ext: [0.95, 0.56], portY: 0.72 }
+        }
+        return { w: 1.65, d: 0.36, h: 1.85, plinth: [2.15, 1.45], ext: [0.82, 0.52], portY: 0.72 }
+      }
       return null
   }
 }
@@ -369,7 +370,12 @@ const getPortWorldPos = (node, portId) => {
     ry = 0
   } else if (portId?.startsWith('bottom-')) {
     const idx = Number(portId.split('-')[1]) || 1
-    rx = node.type === 'manifold' ? [0.2, 0.5, 0.8][idx - 1] ?? 0.5 : [0.12, 0.3, 0.5, 0.7, 0.88][idx - 1] ?? 0.5
+    rx =
+      node.type === 'sym_split_reactor'
+        ? [0.2, 0.8][idx - 1] ?? 0.5
+        : node.type === 'manifold'
+          ? [0.2, 0.5, 0.8][idx - 1] ?? 0.5
+          : [0.12, 0.3, 0.5, 0.7, 0.88][idx - 1] ?? 0.5
     ry = 1
   } else if (portId?.startsWith('left-')) {
     const idx = Number(portId.split('-')[1]) || 1
@@ -378,7 +384,7 @@ const getPortWorldPos = (node, portId) => {
   } else if (portId?.startsWith('right-')) {
     const idx = Number(portId.split('-')[1]) || 1
     rx = 1
-    ry = [0.22, 0.5, 0.78][idx - 1] ?? 0.5
+    ry = node.type === 'sym_split_reactor' ? [0.11, 0.89][idx - 1] ?? 0.5 : [0.22, 0.5, 0.78][idx - 1] ?? 0.5
   }
 
   const { nw, nd } = getScaledNodeDims(node)
@@ -411,9 +417,7 @@ const getPortWorldPos = (node, portId) => {
     water_pump: [1.55, 0.72],
     onoff_valve: [0.72, 0.4],
     valve: [0.72, 0.4],
-    transformer: [1.22, 0.82],
     oil_transformer: [1.45, 0.92],
-    breaker: [0.65, 0.52],
     rccb: [1.62, 0.88],
     vcb_breaker: [1.92, 1.68],
     hv_switchgear: [nw * 0.41, 1.05],
@@ -422,7 +426,6 @@ const getPortWorldPos = (node, portId) => {
     building_load: [Math.min(nw * 0.39, 3.45), Math.min(nd * 0.25, 2.2)],
     grid_source: [0.98, 0.65],
     smart_meter: [1.08, 0.72],
-    dc_combiner: [0.94, 0.62],
     sensor_node: [0.22, 0.22]
   }
   const [hx, hz] = spec?.ext || extentsMap[node.type] || [Math.min(nw * 0.34, 1.65), Math.min(nd * 0.27, 1.2)]
@@ -905,16 +908,13 @@ const getNodePlinthFootprint = (node) => {
     water_pump: [3.95, 2.05],
     onoff_valve: [1.95, 1.45],
     valve: [1.95, 1.45],
-    transformer: [3.65, 2.25],
     oil_transformer: [3.65, 2.15],
-    breaker: [1.95, 1.65],
     rccb: [4.05, 2.25],
     vcb_breaker: [4.35, 3.65],
     string_inverter: [2.35, 1.45],
     dc_ac_inverter: [2.2, 1.6],
     grid_source: [2.95, 2.45],
     smart_meter: [2.6, 1.9],
-    dc_combiner: [2.4, 1.75],
     sensor_node: [1.35, 1.35],
     stacked_battery: [2.7, 1.45],
     ci_ess_cabinet: [2.8, 1.9],
@@ -934,16 +934,13 @@ const getNodePlinthFootprint = (node) => {
     'water_pump',
     'onoff_valve',
     'valve',
-    'transformer',
     'oil_transformer',
-    'breaker',
     'rccb',
     'vcb_breaker',
     'string_inverter',
     'dc_ac_inverter',
     'grid_source',
     'smart_meter',
-    'dc_combiner',
     'sensor_node'
   ])
   const cap = compactPlinthTable[node?.type]
@@ -1598,56 +1595,6 @@ const build3DDeviceGroup = (node) => {
     addCyl(g, 0.14, 0.14, 0.08, 12, makeMat(0xf8fafc), -mw * 0.15, baseTop + 1.48, 0.28, Math.PI / 2, 0, 0)
     addCyl(g, 0.12, 0.12, 0.08, 12, makeMat(0xfef08a), mw * 0.15, baseTop + 1.48, 0.28, Math.PI / 2, 0, 0)
     addFloatingLabel(g, node, baseTop + 2.2)
-  }
-
-  // ==================== 12. 主变压器 (型钢底架+散热翅片油箱+顶置储油柜+三相裙边瓷瓶) ====================
-  else if (node.type === 'transformer') {
-    const tankMat = makeMat(0x334155, { metalness: 0.52, roughness: 0.38 })
-    const finMat = makeMat(0x475569, { metalness: 0.6, roughness: 0.35 })
-    const steelMat = makeMat(0x94a3b8, { metalness: 0.65, roughness: 0.3 })
-    const copperMat = makeMat(0xd97706, { metalness: 0.82, roughness: 0.22 })
-    const phaseColors = [0xeab308, 0x22c55e, 0xef4444]
-
-    // 底部工字钢滑轨 + 变压器主油箱
-    addBox(g, 3.1, 0.16, 1.55, finMat, 0, baseTop + 0.08, 0)
-    addBox(g, 2.3, 1.65, 1.25, tankMat, 0, baseTop + 0.98, 0)
-
-    // 前后散热翅片排管（各 7 片真实翅片）
-    addFinBank(g, 7, 0.07, 1.32, 0.26, 1.9, 'x', finMat, 0, baseTop + 0.96, 0.74)
-    addFinBank(g, 7, 0.07, 1.32, 0.26, 1.9, 'x', finMat, 0, baseTop + 0.96, -0.74)
-
-    // 顶部卧式圆柱储油柜（枕头油箱）+ 支撑连管
-    addCyl(g, 0.28, 0.28, 1.75, 14, steelMat, -0.25, baseTop + 2.24, -0.28, 0, 0, Math.PI / 2)
-    addCyl(g, 0.07, 0.07, 0.45, 8, steelMat, -0.65, baseTop + 1.95, -0.28)
-    addCyl(g, 0.07, 0.07, 0.45, 8, steelMat, 0.25, baseTop + 1.95, -0.28)
-
-    // 三相高压瓷瓶套管（带2层绝缘裙边）+ 铜排引线
-    for (let i = -1; i <= 1; i++) {
-      const px = i * 0.72
-      const pMat = makeMat(phaseColors[i + 1], { roughness: 0.25, metalness: 0.15 })
-      addCyl(g, 0.08, 0.11, 0.65, 12, pMat, px, baseTop + 2.15, 0.24)
-      addCyl(g, 0.15, 0.15, 0.05, 12, pMat, px, baseTop + 2.02, 0.24)
-      addCyl(g, 0.14, 0.14, 0.05, 12, pMat, px, baseTop + 2.22, 0.24)
-      addCyl(g, 0.04, 0.04, 0.18, 8, copperMat, px, baseTop + 2.54, 0.24)
-    }
-    addFloatingLabel(g, node, baseTop + 3.15)
-  }
-
-  // ==================== 13. 断路器开关柜 (珍珠白工业外壳+分合指示+顶套管) ====================
-  else if (node.type === 'breaker') {
-    const bColor = isRunning ? 0xef4444 : 0x22c55e
-    const cabMat = makeMat(0xe2e8f0, { metalness: 0.24, roughness: 0.36 })
-    const frameMat = makeMat(0x334155, { metalness: 0.5, roughness: 0.38 })
-    const steelMat = makeMat(0x94a3b8, { metalness: 0.68 })
-    addBox(g, 1.38, 0.12, 1.12, frameMat, 0, baseTop + 0.06, 0)
-    addBox(g, 1.32, 1.48, 1.06, cabMat, 0, baseTop + 0.86, 0)
-    addBox(g, 1.08, 1.24, 0.04, makeMat(0xf8fafc, { roughness: 0.3 }), 0, baseTop + 0.86, 0.53)
-    addBox(g, 0.92, 0.38, 0.07, makeMat(bColor, { emissive: bColor, emissiveIntensity: 0.8 }), 0, baseTop + 1.18, 0.56)
-    addBox(g, 0.42, 0.12, 0.14, steelMat, 0, baseTop + 0.64, 0.57)
-    for (const sx of [-0.36, 0, 0.36]) {
-      addCyl(g, 0.075, 0.095, 0.38, 10, makeMat(0x991b1b), sx, baseTop + 1.78, 0)
-    }
-    addFloatingLabel(g, node, baseTop + 2.3)
   }
 
   // ==================== 13B. 4P 漏电保护断路器 (DIN导轨+分极白壳+黄色卡扣+深孔螺钉+弧形拨柄) ====================
@@ -2451,13 +2398,11 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, baseTop + 2.72)
   }
 
-  // ==================== 18B. DC/AC 逆变器符号块 / 工业逆变柜 (DC/AC Inverter & PCS) ====================
-  else if (node.type === 'dc_ac_inverter' || node.type === 'inverter_pcs') {
-    const isSymbolBlock = node.type === 'dc_ac_inverter'
-    const spec = isSymbolBlock ? null : getNormalizedDeviceSpec(node)
-    const cw = isSymbolBlock ? 1.56 : spec?.w || 2.15
-    const ch = isSymbolBlock ? 1.72 : spec?.h || 2.24
-    const cd = isSymbolBlock ? 0.9 : spec?.d || 1.42
+  // ==================== 18B. DC/AC 逆变器符号块 (DC/AC Inverter) ====================
+  else if (node.type === 'dc_ac_inverter') {
+    const cw = 1.56
+    const ch = 1.72
+    const cd = 0.9
     const cabMat = makeMat(0xf1f5f9, { metalness: 0.22, roughness: 0.35 })
     const trimMat = makeMat(0x1e293b, { metalness: 0.5, roughness: 0.4 })
     const orangeMat = makeMat(0xf97316, { metalness: 0.18, roughness: 0.38 })
@@ -3615,6 +3560,274 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, capY + 0.48)
   }
 
+  // ==================== 18B. 2D 一次设备标准电气符号 3D 立式铭牌单元 ====================
+  else if (isPrimary2DSymbol(node.type)) {
+    const spec = getNormalizedDeviceSpec(node) || { w: 1.65, d: 0.36, h: 1.85 }
+    const pw = spec.w
+    const ph = spec.h
+    const pd = spec.d
+    const frameMat = makeMat(0x334155, { metalness: 0.58, roughness: 0.34 })
+    const postMat = makeMat(0x64748b, { metalness: 0.68, roughness: 0.32 })
+    const ceramicMat = makeMat(0x7c2d12, { metalness: 0.16, roughness: 0.28 })
+    const copperMat = makeMat(0xd97706, { metalness: 0.85, roughness: 0.22 })
+    const panelWhiteMat = makeMat(0xf8fafc, { metalness: 0.08, roughness: 0.42 })
+    const isSw = isPrimary2DSwitch(node.type)
+    const ledHex = node.props?.status === 'ALARM' ? 0xef4444 : isSw ? (isRunning ? 0xef4444 : 0x64748b) : isRunning ? 0x22c55e : 0x94a3b8
+    const ledMat = makeMat(ledHex, { emissive: ledHex, emissiveIntensity: 0.85 })
+
+    // 双立柱支架 + 底部安装法兰
+    for (const sx of [-pw * 0.34, pw * 0.34]) {
+      addBox(g, 0.14, 0.42, 0.18, postMat, sx, baseTop + 0.21, 0)
+      addBox(g, 0.26, 0.06, 0.34, frameMat, sx, baseTop + 0.03, 0)
+    }
+    const panelBaseY = baseTop + 0.36
+    const panelMidY = panelBaseY + ph * 0.5
+    // 外框壳体 + 洁白搪瓷正面面板 + 顶部状态指示灯带
+    addBox(g, pw, ph, pd, frameMat, 0, panelMidY, 0)
+    addBox(g, pw - 0.12, ph - 0.12, 0.04, panelWhiteMat, 0, panelMidY, pd * 0.5 + 0.004)
+    addBox(g, pw - 0.18, 0.055, 0.06, ledMat, 0, panelBaseY + ph - 0.045, pd * 0.5 + 0.012)
+
+    // 顶部/底部陶瓷绝缘套管与铜接线端子
+    addCyl(g, 0.065, 0.085, 0.28, 12, ceramicMat, 0, panelBaseY + ph + 0.14, 0)
+    addCyl(g, 0.032, 0.032, 0.14, 10, copperMat, 0, panelBaseY + ph + 0.33, 0)
+    if (node.type === 'sym_split_reactor') {
+      for (const bx of [-pw * 0.32, pw * 0.32]) {
+        addCyl(g, 0.055, 0.072, 0.22, 12, ceramicMat, bx, panelBaseY - 0.11, 0)
+        addCyl(g, 0.028, 0.028, 0.1, 10, copperMat, bx, panelBaseY - 0.24, 0)
+      }
+    } else if (node.type !== 'sym_ac_generator') {
+      addCyl(g, 0.06, 0.075, 0.22, 12, ceramicMat, 0, panelBaseY - 0.11, 0)
+      addCyl(g, 0.03, 0.03, 0.1, 10, copperMat, 0, panelBaseY - 0.24, 0)
+    }
+
+    // 正面高清 Canvas 2D 标准电气符号绘制
+    const defaultCodeTable = {
+      sym_qf: 'QF',
+      sym_qs: 'QS',
+      sym_ql: 'QL',
+      sym_fuse_ql: 'Q',
+      sym_fuse_qs: 'Q',
+      sym_dropout_fuse: 'FU',
+      sym_fuse: 'FU',
+      sym_arrester: 'F',
+      sym_reactor: 'L',
+      sym_split_reactor: 'L',
+      sym_ac_generator: 'G',
+      sym_two_winding_tx: 'T'
+    }
+    const codeText = node.props?.symbolCode || defaultCodeTable[node.type] || ''
+    const ink = node.props?.status === 'ALARM' ? '#dc2626' : isSw && isRunning ? '#dc2626' : '#1e293b'
+    addLabelDecal(
+      g,
+      pw - 0.16,
+      ph - 0.18,
+      '#ffffff',
+      (ctx, dw, dh) => {
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.strokeStyle = '#cbd5e1'
+        ctx.lineWidth = Math.max(2, dw * 0.008)
+        ctx.strokeRect(4, 4, dw - 8, dh - 8)
+
+        const cx = dw * 0.5
+        const topY = dh * 0.07
+        const botY = dh * 0.72
+        const lw = Math.max(4, dw * 0.022)
+        ctx.strokeStyle = ink
+        ctx.fillStyle = ink
+        ctx.lineWidth = lw
+        ctx.lineCap = 'square'
+        ctx.lineJoin = 'miter'
+
+        const drawSwitchHead = (headKind) => {
+          const contactY = dh * 0.29
+          const hingeY = dh * 0.53
+          const bladeLen = hingeY - contactY
+          ctx.beginPath()
+          ctx.moveTo(cx, topY)
+          ctx.lineTo(cx, contactY)
+          ctx.moveTo(cx, hingeY)
+          ctx.lineTo(cx, botY)
+          ctx.stroke()
+
+          if (headKind === 'x') {
+            const d = dw * 0.055
+            ctx.beginPath()
+            ctx.moveTo(cx - d, contactY - d)
+            ctx.lineTo(cx + d, contactY + d)
+            ctx.moveTo(cx + d, contactY - d)
+            ctx.lineTo(cx - d, contactY + d)
+            ctx.stroke()
+          } else {
+            const bw = dw * 0.07
+            ctx.beginPath()
+            ctx.moveTo(cx - bw, contactY)
+            ctx.lineTo(cx + bw, contactY)
+            ctx.stroke()
+          }
+
+          ctx.save()
+          ctx.translate(cx, hingeY)
+          if (!isRunning) ctx.rotate((-43 * Math.PI) / 180)
+          ctx.beginPath()
+          ctx.moveTo(0, 0)
+          ctx.lineTo(0, -bladeLen)
+          ctx.stroke()
+          if (['sym_fuse_ql', 'sym_fuse_qs', 'sym_dropout_fuse'].includes(node.type)) {
+            const fw = dw * 0.088
+            const fh = bladeLen * 0.64
+            ctx.lineWidth = lw * 0.72
+            ctx.strokeRect(-fw / 2, -bladeLen * 0.84, fw, fh)
+            ctx.lineWidth = lw
+          }
+          ctx.restore()
+
+          if (headKind === 't_circle') {
+            const cr = dw * 0.03
+            ctx.beginPath()
+            ctx.arc(cx, contactY + cr + lw * 0.4, cr, 0, Math.PI * 2)
+            ctx.fillStyle = '#ffffff'
+            ctx.fill()
+            ctx.lineWidth = lw * 0.75
+            ctx.stroke()
+            ctx.lineWidth = lw
+            ctx.fillStyle = ink
+          }
+
+          if (node.type === 'sym_dropout_fuse') {
+            const ax1 = cx - dw * 0.14
+            const ay1 = hingeY - dh * 0.03
+            const ax2 = cx - dw * 0.26
+            const ay2 = hingeY + dh * 0.09
+            ctx.beginPath()
+            ctx.moveTo(ax1, ay1)
+            ctx.lineTo(ax2 + 6, ay2 - 6)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(ax2, ay2)
+            ctx.lineTo(ax2 + dw * 0.055, ay2 - dh * 0.015)
+            ctx.lineTo(ax2 + dw * 0.015, ay2 - dh * 0.055)
+            ctx.closePath()
+            ctx.fill()
+          }
+        }
+
+        if (node.type === 'sym_qf') drawSwitchHead('x')
+        else if (node.type === 'sym_qs' || node.type === 'sym_fuse_qs' || node.type === 'sym_dropout_fuse') drawSwitchHead('t')
+        else if (node.type === 'sym_ql' || node.type === 'sym_fuse_ql') drawSwitchHead('t_circle')
+        else if (node.type === 'sym_fuse') {
+          ctx.beginPath()
+          ctx.moveTo(cx, topY)
+          ctx.lineTo(cx, botY)
+          ctx.stroke()
+          ctx.strokeRect(cx - dw * 0.09, dh * 0.18, dw * 0.18, dh * 0.42)
+        } else if (node.type === 'sym_arrester') {
+          ctx.beginPath()
+          ctx.moveTo(cx, topY)
+          ctx.lineTo(cx, dh * 0.38)
+          ctx.moveTo(cx, dh * 0.6)
+          ctx.lineTo(cx, botY)
+          ctx.stroke()
+          ctx.strokeRect(cx - dw * 0.09, dh * 0.18, dw * 0.18, dh * 0.42)
+          ctx.beginPath()
+          ctx.moveTo(cx - dw * 0.05, dh * 0.35)
+          ctx.lineTo(cx + dw * 0.05, dh * 0.35)
+          ctx.lineTo(cx, dh * 0.49)
+          ctx.closePath()
+          ctx.fill()
+        } else if (node.type === 'sym_reactor') {
+          const r = dw * 0.18
+          const ry = dh * 0.38
+          ctx.beginPath()
+          ctx.moveTo(cx, topY)
+          ctx.lineTo(cx, ry - r)
+          ctx.arc(cx, ry, r, -Math.PI / 2, 0, true)
+          ctx.lineTo(cx, ry)
+          ctx.lineTo(cx, botY)
+          ctx.stroke()
+        } else if (node.type === 'sym_split_reactor') {
+          const R = dw * 0.22
+          const r = dw * 0.1
+          const ay = dh * 0.42
+          const legL = cx - R - r * 0.95
+          const legR = cx + R + r * 0.95
+          ctx.beginPath()
+          ctx.moveTo(cx, topY)
+          ctx.lineTo(cx, ay - R)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.arc(cx, ay, R, Math.PI, 0, false)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.arc(cx - R + r, ay, r, Math.PI, Math.PI / 2, true)
+          ctx.lineTo(cx - R + r, ay)
+          ctx.lineTo(legL, ay)
+          ctx.lineTo(legL, botY)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.arc(cx + R - r, ay, r, 0, Math.PI / 2, false)
+          ctx.lineTo(cx + R - r, ay)
+          ctx.lineTo(legR, ay)
+          ctx.lineTo(legR, botY)
+          ctx.stroke()
+        } else if (node.type === 'sym_ac_generator') {
+          const r = dw * 0.2
+          const cy = dh * 0.42
+          ctx.beginPath()
+          ctx.moveTo(cx, topY)
+          ctx.lineTo(cx, cy - r)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.arc(cx, cy, r, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(cx - r * 0.68, cy)
+          ctx.bezierCurveTo(cx - r * 0.42, cy - r * 0.56, cx - r * 0.14, cy - r * 0.56, cx, cy)
+          ctx.bezierCurveTo(cx + r * 0.14, cy + r * 0.56, cx + r * 0.42, cy + r * 0.56, cx + r * 0.68, cy)
+          ctx.stroke()
+        } else if (node.type === 'sym_two_winding_tx') {
+          const r = dw * 0.155
+          const cy1 = dh * 0.31
+          const cy2 = dh * 0.51
+          ctx.beginPath()
+          ctx.moveTo(cx, topY)
+          ctx.lineTo(cx, cy1 - r)
+          ctx.moveTo(cx, cy2 + r)
+          ctx.lineTo(cx, botY)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.arc(cx, cy1, r, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.arc(cx, cy2, r, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+
+        // 底部文字符号方框 [QF]/[QS]/[L]/[G]/[T]
+        const bw = dw * 0.36
+        const bh = dh * 0.15
+        const bx = cx - bw / 2
+        const by = dh * 0.78
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(bx, by, bw, bh)
+        ctx.strokeStyle = ink
+        ctx.lineWidth = Math.max(2.5, dw * 0.012)
+        ctx.strokeRect(bx, by, bw, bh)
+        ctx.fillStyle = ink
+        ctx.font = `bold ${Math.round(dh * 0.1)}px Arial, sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(codeText, cx, by + bh * 0.52)
+      },
+      0,
+      panelMidY,
+      pd * 0.5 + 0.028,
+      512
+    )
+
+    addFloatingLabel(g, node, panelBaseY + ph + 0.55)
+  }
+
   // ==================== 19. PCS 变流器 / 直流汇流箱 / 智能电表 / 测点立柱 ====================
   else {
     const cw = Math.min(Math.max(1.45, nw * 0.42), 2.1)
@@ -3643,7 +3856,7 @@ const build3DDeviceGroup = (node) => {
   return g
 }
 
-const isSwitchBreaker = (type) => ['breaker', 'rccb', 'vcb_breaker'].includes(type)
+const isSwitchBreaker = (type) => ['rccb', 'vcb_breaker'].includes(type) || isPrimary2DSwitch(type)
 
 const getNodeStatusValStr = (node) => {
   const p = node.props || {}
@@ -3673,6 +3886,11 @@ const getNodeStatusValStr = (node) => {
   }
   if (p.activePower !== undefined) {
     return `${p.activePower}${p.unit || 'kW'}`
+  }
+  if (isPrimary2DSymbol(node.type)) {
+    if (p.current !== undefined) return `${p.current}${p.unit || 'A'}`
+    if (p.leakageCurrent !== undefined) return `${p.leakageCurrent}${p.unit || 'mA'}`
+    return p.symbolCode || ''
   }
   if (p.temperature !== undefined) {
     return `${p.temperature}℃`
