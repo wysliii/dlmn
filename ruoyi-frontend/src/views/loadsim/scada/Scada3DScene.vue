@@ -6271,6 +6271,14 @@ const getNodeStatusValStr = (node) => {
     if (p.status === 'ALARM') return '已启泵!'
     return p.pressure !== undefined ? `${p.pressure}${p.unit || 'MPa'}` : '正常巡检'
   }
+  if (node.type === 'busbar' || node.type === 'busbar_v') {
+    const vStr = p.voltage !== undefined && p.voltage !== null && p.voltage !== '' ? String(p.voltage) : ''
+    const hasCur = p.current !== undefined && p.current !== null && p.current !== '' && Number(p.current) !== 0
+    const cStr = hasCur ? `${p.current}A` : ''
+    if (vStr && cStr) return `${vStr} · ${cStr}`
+    if (vStr || cStr) return vStr || cStr
+    return p.frequency !== undefined && p.frequency !== '' ? `${p.frequency}Hz` : ''
+  }
   if (p.activePower !== undefined) {
     return `${p.activePower}${p.unit || 'kW'}`
   }
@@ -7717,6 +7725,7 @@ const getSceneStructureSignature = () => {
         n.color,
         n.hidden ? 1 : 0,
         p.status,
+        p.voltage,
         p.cabinets,
         p.clusters,
         p.modules,

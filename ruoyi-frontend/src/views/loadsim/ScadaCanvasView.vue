@@ -694,8 +694,10 @@
                     :is-alarming="alarmingNodeIdSet.has(node.id)"
                     :default-name-font-size="canvasConfig.nameFontSize"
                     :default-value-font-size="canvasConfig.valueFontSize"
+                    :editable="mode === 'edit'"
                     @toggle-door="handleToggleDoor"
                     @inspect-pack="handleInspectPack"
+                    @start-label-drag="handleStartLabelDrag"
                   />
 
                   <!-- 编辑模式下的选中高亮框、锁定标、缩放手柄与连接端口 -->
@@ -1100,6 +1102,39 @@
                 <el-form-item label="柜体面数">
                   <el-input-number v-model="selectedNode.props.cabinets" :min="1" :max="12" :step="1" style="width: 100%" />
                 </el-form-item>
+              </template>
+
+              <!-- 水平母线排 / 竖向主母线专属参数（含名称与数值自由位置偏移） -->
+              <template v-if="isBusbarType(selectedNode.type)">
+                <el-form-item label="电压/显示值">
+                  <el-input v-model="selectedNode.props.voltage" placeholder="如 0.4kV / 380V" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="系统频率(Hz)">
+                  <el-input-number v-model="selectedNode.props.frequency" :precision="2" :min="0" :step="0.5" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="母线电流(A)">
+                  <el-input-number v-model="selectedNode.props.current" :precision="1" :min="0" :step="10" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="3D 柜体面数">
+                  <el-input-number v-model="selectedNode.props.cabinets" :min="3" :max="10" :step="1" placeholder="自动" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="名称偏移(X/Y)">
+                  <div class="inline-inputs">
+                    <el-input-number v-model="selectedNode.props.nameOffsetX" :step="5" controls-position="right" @change="recordHistory" />
+                    <el-input-number v-model="selectedNode.props.nameOffsetY" :step="5" controls-position="right" @change="recordHistory" />
+                  </div>
+                </el-form-item>
+                <el-form-item label="数值偏移(X/Y)">
+                  <div class="inline-inputs">
+                    <el-input-number v-model="selectedNode.props.valueOffsetX" :step="5" controls-position="right" @change="recordHistory" />
+                    <el-input-number v-model="selectedNode.props.valueOffsetY" :step="5" controls-position="right" @change="recordHistory" />
+                  </div>
+                </el-form-item>
+                <div class="font-size-actions">
+                  <el-button link type="primary" size="small" @click="resetBusbarLabelOffsets(selectedNode)">
+                    复位名称与数值位置（支持画布直接拖动）
+                  </el-button>
+                </div>
               </template>
 
               <!-- 光伏专属参数 -->
@@ -2262,11 +2297,42 @@ const syncSymLineLength3D = (node) => {
   recordHistory()
 }
 
+const isBusbarType = (type) => type === 'busbar' || type === 'busbar_v'
+
+const ensureBusbarEditableProps = (node) => {
+  if (!node || !isBusbarType(node.type)) return
+  if (!node.props) node.props = {}
+  if (node.props.voltage === undefined || node.props.voltage === null) {
+    node.props.voltage = node.type === 'busbar_v' ? '380V / 50Hz' : '0.4kV'
+  }
+  if (node.props.frequency === undefined || node.props.frequency === null || node.props.frequency === '') {
+    node.props.frequency = 50.0
+  }
+  if (node.props.current === undefined || node.props.current === null || node.props.current === '') {
+    node.props.current = 0
+  }
+  if (node.props.nameOffsetX == null) node.props.nameOffsetX = 0
+  if (node.props.nameOffsetY == null) node.props.nameOffsetY = 0
+  if (node.props.valueOffsetX == null) node.props.valueOffsetX = 0
+  if (node.props.valueOffsetY == null) node.props.valueOffsetY = 0
+}
+
+const resetBusbarLabelOffsets = (node) => {
+  if (!node || !isBusbarType(node.type)) return
+  ensureBusbarEditableProps(node)
+  node.props.nameOffsetX = 0
+  node.props.nameOffsetY = 0
+  node.props.valueOffsetX = 0
+  node.props.valueOffsetY = 0
+  recordHistory()
+}
+
 const setNodeSelection = (ids) => {
   const clean = Array.from(new Set(ids.filter(Boolean)))
   if (clean.length === 1) {
     const target = nodes.value.find((n) => n.id === clean[0])
     if (target?.type === 'sym_line') ensureSymLine3DProps(target)
+    if (isBusbarType(target?.type)) ensureBusbarEditableProps(target)
   }
   selectedIds.value = clean
   selectedId.value = clean[0] || null
@@ -2281,6 +2347,14 @@ const clearSelection = () => {
 
 const selectedNode = computed(() =>
   selectedType.value === 'node' ? nodes.value.find((n) => n.id === selectedId.value) || null : null
+)
+watch(
+  selectedNode,
+  (node) => {
+    if (isBusbarType(node?.type)) ensureBusbarEditableProps(node)
+    else if (node?.type === 'sym_line') ensureSymLine3DProps(node)
+  },
+  { immediate: true }
 )
 const selectedEdge = computed(() =>
   selectedType.value === 'edge' ? edges.value.find((e) => e.id === selectedId.value) || null : null
@@ -2392,17 +2466,21 @@ const marqueeRect = computed(() => ({
   h: Math.abs(marqueeState.currY - marqueeState.startY)
 }))
 
-// 节点拖拽与缩放状态（支持多选联合拖拽）
+// 节点拖拽与缩放状态（支持多选联合拖拽与标签独立拖动）
 const dragState = reactive({
-  mode: null, // 'move' | 'resize'
+  mode: null, // 'move' | 'resize' | 'label'
   node: null,
   resizeDir: null,
+  labelKind: null,
   startX: 0,
   startY: 0,
   origX: 0,
   origY: 0,
   origW: 0,
   origH: 0,
+  origOffsetX: 0,
+  origOffsetY: 0,
+  labelMoved: false,
   origPositions: []
 })
 
@@ -3489,6 +3567,21 @@ const onResizeHandleMouseDown = (e, node, dir) => {
   dragState.origH = node.height
 }
 
+const handleStartLabelDrag = ({ event, node, labelKind }) => {
+  if (!event || !node || connectingState.active || mode.value !== 'edit' || node.locked) return
+  setNodeSelection([node.id])
+  ensureBusbarEditableProps(node)
+  const pt = screenToCanvas(event.clientX, event.clientY)
+  dragState.mode = 'label'
+  dragState.node = node
+  dragState.labelKind = labelKind === 'name' ? 'name' : 'value'
+  dragState.startX = pt.x
+  dragState.startY = pt.y
+  dragState.origOffsetX = Number(dragState.labelKind === 'name' ? node.props.nameOffsetX : node.props.valueOffsetX) || 0
+  dragState.origOffsetY = Number(dragState.labelKind === 'name' ? node.props.nameOffsetY : node.props.valueOffsetY) || 0
+  dragState.labelMoved = false
+}
+
 const getNodeQuickSummary = (node) => {
   const m = getNodeMonitoredMetric(node)
   if (!m) return node.props?.status || 'RUNNING'
@@ -3727,6 +3820,29 @@ const onViewportMouseMove = (e) => {
     return
   }
 
+  if (dragState.mode === 'label' && dragState.node) {
+    const pt = screenToCanvas(e.clientX, e.clientY)
+    const dxCanvas = pt.x - dragState.startX
+    const dyCanvas = pt.y - dragState.startY
+    const rad = (-(Number(dragState.node.rotation) || 0) * Math.PI) / 180
+    const cos = Math.cos(rad)
+    const sin = Math.sin(rad)
+    const nextX = Math.round(dragState.origOffsetX + (dxCanvas * cos - dyCanvas * sin))
+    const nextY = Math.round(dragState.origOffsetY + (dxCanvas * sin + dyCanvas * cos))
+    if (!dragState.node.props) dragState.node.props = {}
+    if (dragState.labelKind === 'name') {
+      dragState.node.props.nameOffsetX = nextX
+      dragState.node.props.nameOffsetY = nextY
+    } else {
+      dragState.node.props.valueOffsetX = nextX
+      dragState.node.props.valueOffsetY = nextY
+    }
+    if (Math.abs(dxCanvas) > 1 || Math.abs(dyCanvas) > 1) {
+      dragState.labelMoved = true
+    }
+    return
+  }
+
   if (isPanning.value) {
     pan.x = panStart.originX + (e.clientX - panStart.x)
     pan.y = panStart.originY + (e.clientY - panStart.y)
@@ -3760,12 +3876,15 @@ const onViewportMouseUp = () => {
     marqueeState.active = false
   }
   if (dragState.mode) {
+    const shouldRecord = dragState.mode !== 'label' || dragState.labelMoved
     dragState.mode = null
     dragState.node = null
+    dragState.labelKind = null
+    dragState.labelMoved = false
     dragState.origPositions = []
     alignGuides.x = null
     alignGuides.y = null
-    recordHistory()
+    if (shouldRecord) recordHistory()
   }
   isPanning.value = false
 }

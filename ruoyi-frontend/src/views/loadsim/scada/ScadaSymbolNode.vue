@@ -1789,13 +1789,31 @@
       <rect :x="w - 40" y="3" width="12" height="28" rx="3" fill="#e2e8f0" stroke="#64748b" stroke-width="1" />
       <circle :cx="w - 34" cy="7.5" r="1.4" fill="#475569" />
       <circle :cx="w - 34" cy="26.5" r="1.4" fill="#475569" />
-      <!-- 母线名称与电压（换行无外框展示） -->
+      <!-- 母线名称与电压（换行无外框展示，编辑态可分别自由拖动） -->
       <template v-if="!isStencilNode">
-        <text :x="w / 2" :y="stackedAboveY(-5, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <text
+          :x="busbarNamePos.x"
+          :y="busbarNamePos.y"
+          :fill="textColor"
+          :font-size="nameFs"
+          font-weight="bold"
+          text-anchor="middle"
+          :class="{ 'scada-draggable-text': labelDraggable }"
+          @mousedown="onLabelMouseDown($event, 'name')"
+        >
           <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
         </text>
-        <text :x="w / 2" :y="stackedAboveY(-5, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
-          {{ node.props?.voltage || '0.4kV' }}
+        <text
+          :x="busbarValuePos.x"
+          :y="busbarValuePos.y"
+          :fill="valueTextColor"
+          :font-size="valFs"
+          font-weight="bold"
+          text-anchor="middle"
+          :class="{ 'scada-draggable-text': labelDraggable }"
+          @mousedown="onLabelMouseDown($event, 'value')"
+        >
+          {{ busbarValueText }}
         </text>
       </template>
     </g>
@@ -1815,13 +1833,31 @@
       <!-- 上下绝缘子卡扣 -->
       <rect :x="w / 2 - 11" y="24" width="22" height="9" rx="3" fill="#e2e8f0" stroke="#64748b" stroke-width="1" />
       <rect :x="w / 2 - 11" :y="h - 33" width="22" height="9" rx="3" fill="#e2e8f0" stroke="#64748b" stroke-width="1" />
-      <!-- 顶部母线名称与电压（换行无外框展示） -->
+      <!-- 顶部母线名称与电压（换行无外框展示，编辑态可分别自由拖动） -->
       <template v-if="!isStencilNode">
-        <text :x="w / 2" :y="stackedAboveY(-7, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <text
+          :x="busbarNamePos.x"
+          :y="busbarNamePos.y"
+          :fill="textColor"
+          :font-size="nameFs"
+          font-weight="bold"
+          text-anchor="middle"
+          :class="{ 'scada-draggable-text': labelDraggable }"
+          @mousedown="onLabelMouseDown($event, 'name')"
+        >
           <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
         </text>
-        <text :x="w / 2" :y="stackedAboveY(-7, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
-          {{ node.props?.voltage || '380V' }}
+        <text
+          :x="busbarValuePos.x"
+          :y="busbarValuePos.y"
+          :fill="valueTextColor"
+          :font-size="valFs"
+          font-weight="bold"
+          text-anchor="middle"
+          :class="{ 'scada-draggable-text': labelDraggable }"
+          @mousedown="onLabelMouseDown($event, 'value')"
+        >
+          {{ busbarValueText }}
         </text>
       </template>
     </g>
@@ -4187,10 +4223,14 @@ const props = defineProps({
   defaultValueFontSize: {
     type: Number,
     default: DEFAULT_NODE_FONT_CONFIG.valueFontSize
+  },
+  editable: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['toggle-door', 'inspect-pack'])
+const emit = defineEmits(['toggle-door', 'inspect-pack', 'start-label-drag'])
 
 const isDoorOpen = computed(() => {
   if (props.node.props?.doorOpen !== undefined) return Boolean(props.node.props.doorOpen)
@@ -4285,6 +4325,39 @@ const stackedAboveY = (baseY2, line = 2) => {
   if (line === 2) return Number(y2.toFixed(1))
   const y1 = y2 - Math.max(11, n * 0.25 + v * 0.96)
   return Number(y1.toFixed(1))
+}
+
+const labelDraggable = computed(() => props.editable && !props.node.locked && !isStencilNode.value)
+
+const busbarValueText = computed(() => {
+  const p = props.node.props || {}
+  const fallbackV = props.node.type === 'busbar_v' ? '380V' : '0.4kV'
+  const vText = p.voltage !== undefined && p.voltage !== null ? String(p.voltage) : fallbackV
+  const hasCur = p.current !== undefined && p.current !== null && p.current !== '' && Number(p.current) !== 0
+  if (hasCur) return vText ? `${vText} · ${p.current}A` : `${p.current}A`
+  return vText
+})
+
+const resolveBusbarLabelPos = (kind) => {
+  const p = props.node.props || {}
+  const baseY2 = props.node.type === 'busbar_v' ? -7 : -5
+  const baseY = stackedAboveY(baseY2, kind === 'name' ? 1 : 2)
+  const ox = Number(kind === 'name' ? p.nameOffsetX : p.valueOffsetX) || 0
+  const oy = Number(kind === 'name' ? p.nameOffsetY : p.valueOffsetY) || 0
+  return {
+    x: Number((w.value / 2 + ox).toFixed(1)),
+    y: Number((baseY + oy).toFixed(1))
+  }
+}
+
+const busbarNamePos = computed(() => resolveBusbarLabelPos('name'))
+const busbarValuePos = computed(() => resolveBusbarLabelPos('value'))
+
+const onLabelMouseDown = (e, labelKind) => {
+  if (!labelDraggable.value || e.button !== 0) return
+  e.preventDefault()
+  e.stopPropagation()
+  emit('start-label-drag', { event: e, node: props.node, labelKind })
 }
 
 const zonePillH = computed(() => Math.max(25, Math.round(nameFs.value * 2.15)))
@@ -4521,5 +4594,16 @@ const trendData = computed(() => {
 
 .scada-sym-blade {
   transition: transform 0.22s ease;
+}
+
+.scada-draggable-text {
+  user-select: none;
+  cursor: move;
+  transition: opacity 0.14s ease;
+}
+
+.scada-draggable-text:hover {
+  opacity: 0.78;
+  text-decoration: underline dotted;
 }
 </style>
