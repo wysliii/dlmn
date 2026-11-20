@@ -199,16 +199,22 @@ public class BaseLoadProvider implements HourlySeriesProvider {
         return out;
     }
 
+    public static final double[] DEFAULT_WORKDAY_PROFILE = {
+            58, 55, 53, 52, 54, 58, 68, 82, 112, 128, 134, 130,
+            118, 122, 132, 135, 128, 112, 92, 80, 74, 68, 63, 60
+    };
+    public static final double[] DEFAULT_NON_WORKDAY_PROFILE = {
+            55, 53, 52, 50, 50, 52, 56, 60, 66, 70, 72, 70,
+            68, 68, 70, 70, 68, 65, 62, 60, 58, 57, 56, 55
+    };
+
     private double[] generateBuiltinOfficeBaseLoad(SimulationRequestContext context, double scale) {
-        // 典型办公建筑 24 小时基础负荷曲线 (约 90 kW 日均，全年约 79 万 kWh)
-        double[] workdayProfile = {
-                58, 55, 53, 52, 54, 58, 68, 82, 112, 128, 134, 130,
-                118, 122, 132, 135, 128, 112, 92, 80, 74, 68, 63, 60
-        };
-        double[] nonWorkdayProfile = {
-                55, 53, 52, 50, 50, 52, 56, 60, 66, 70, 72, 70,
-                68, 68, 70, 70, 68, 65, 62, 60, 58, 57, 56, 55
-        };
+        PvStorageSimulationRequest.SourceConfig cfg = context.getRequest().getBaseLoadSource();
+        PvStorageSimulationRequest.BuiltinCurveParams bp = cfg != null ? cfg.getBuiltinParams() : null;
+        double[] workdayProfile = (bp != null && bp.getWorkdayProfile24h() != null && bp.getWorkdayProfile24h().length == 24)
+                ? bp.getWorkdayProfile24h() : DEFAULT_WORKDAY_PROFILE;
+        double[] nonWorkdayProfile = (bp != null && bp.getNonWorkdayProfile24h() != null && bp.getNonWorkdayProfile24h().length == 24)
+                ? bp.getNonWorkdayProfile24h() : DEFAULT_NON_WORKDAY_PROFILE;
         List<LocalDateTime> slots = context.getTimeSlots();
         double[] out = new double[slots.size()];
         for (int i = 0; i < slots.size(); i++) {

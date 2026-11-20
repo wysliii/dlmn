@@ -62,27 +62,36 @@ public class PvBaselineProvider implements HourlySeriesProvider {
                 return fromDs;
             }
         }
-        // BUILTIN_STRATEGY: 生成基于太阳高度角与季节因子的 187kWp 典型全年光伏发电曲线 (全年约 22.7 万 kWh)
+        // BUILTIN_STRATEGY: 生成基于太阳高度角与季节因子的 187kWp 典型全年光伏发电曲线（支持参数自定义）
         double baseCap = context.getRequest().getPvBaseCapRef() != null
                 ? context.getRequest().getPvBaseCapRef() : 187.0;
+        PvStorageSimulationRequest.BuiltinCurveParams bp = cfg != null ? cfg.getBuiltinParams() : null;
+        double peakRatio = bp != null && bp.getPvPeakRatio() != null ? bp.getPvPeakRatio() : 0.72;
+        double seasonBase = bp != null && bp.getPvSeasonBase() != null ? bp.getPvSeasonBase() : 0.78;
+        double seasonAmp = bp != null && bp.getPvSeasonAmp() != null ? bp.getPvSeasonAmp() : 0.17;
+        double weatherBase = bp != null && bp.getPvWeatherBase() != null ? bp.getPvWeatherBase() : 0.82;
+        double weatherAmp = bp != null && bp.getPvWeatherAmp() != null ? bp.getPvWeatherAmp() : 0.14;
+        double bellExp = bp != null && bp.getPvBellExp() != null ? bp.getPvBellExp() : 1.35;
+        double sunriseBase = bp != null && bp.getPvSunriseBase() != null ? bp.getPvSunriseBase() : 6.5;
+        double sunsetBase = bp != null && bp.getPvSunsetBase() != null ? bp.getPvSunsetBase() : 18.0;
+
         List<LocalDateTime> slots = context.getTimeSlots();
         double[] out = new double[len];
         for (int i = 0; i < len; i++) {
             LocalDateTime dt = slots.get(i);
             int doy = dt.getDayOfYear();
             int hour = dt.getHour();
-            // 季节日照时长与峰值系数（夏至峰值较高，冬季略低）
-            double seasonFactor = 0.78 + 0.17 * Math.sin(2.0 * Math.PI * (doy - 80) / 365.0);
-            double sunrise = 6.5 - 1.0 * Math.sin(2.0 * Math.PI * (doy - 80) / 365.0);
-            double sunset = 18.0 + 1.2 * Math.sin(2.0 * Math.PI * (doy - 80) / 365.0);
+            double seasonSin = Math.sin(2.0 * Math.PI * (doy - 80) / 365.0);
+            double seasonFactor = seasonBase + seasonAmp * seasonSin;
+            double sunrise = sunriseBase - 1.0 * seasonSin;
+            double sunset = sunsetBase + 1.2 * seasonSin;
             if (hour + 0.5 <= sunrise || hour + 0.5 >= sunset) {
                 out[i] = 0.0;
             } else {
                 double phase = (hour + 0.5 - sunrise) / (sunset - sunrise);
-                double bell = Math.pow(Math.sin(Math.PI * phase), 1.35);
-                // 确定性微调模拟天气波动（均值约 0.85）
-                double weather = 0.82 + 0.14 * Math.sin(doy * 1.7 + hour * 0.3);
-                out[i] = Math.max(0.0, baseCap * 0.72 * seasonFactor * bell * weather) * scale;
+                double bell = Math.pow(Math.sin(Math.PI * phase), bellExp);
+                double weather = weatherBase + weatherAmp * Math.sin(doy * 1.7 + hour * 0.3);
+                out[i] = Math.max(0.0, baseCap * peakRatio * seasonFactor * bell * weather) * scale;
             }
         }
         return out;

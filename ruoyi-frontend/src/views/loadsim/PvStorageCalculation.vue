@@ -261,6 +261,14 @@
                   >
                     上传归档 ({{ form.baseLoadSource.customSeries?.length || 0 }}点)
                   </el-button>
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    @click="openBuiltinDialog('BASE_LOAD')"
+                  >
+                    内置曲线参数
+                  </el-button>
                 </div>
               </div>
             </el-col>
@@ -295,13 +303,12 @@
                     上传归档 ({{ form.heatPumpSource.customSeries?.length || 0 }}点)
                   </el-button>
                   <el-button
-                    v-else-if="form.heatPumpSource.sourceMode === 'BUILTIN_STRATEGY'"
-                    type="warning"
                     link
+                    type="warning"
                     size="small"
-                    @click="$router.push('/heatpump/strategy-calc')"
+                    @click="openBuiltinDialog('HEAT_PUMP_LOAD')"
                   >
-                    12时段策略配置
+                    内置曲线参数
                   </el-button>
                 </div>
               </div>
@@ -336,6 +343,14 @@
                   >
                     上传归档 ({{ form.pvBaselineSource.customSeries?.length || 0 }}点)
                   </el-button>
+                  <el-button
+                    link
+                    type="warning"
+                    size="small"
+                    @click="openBuiltinDialog('PV_BASELINE')"
+                  >
+                    内置曲线参数
+                  </el-button>
                 </div>
               </div>
             </el-col>
@@ -366,6 +381,9 @@
                       style="width: 64px"
                       title="缩放系数"
                     />
+                    <el-button v-if="canEditPvStorage" link type="warning" size="small" @click="openBuiltinDialog('OTHER_LOAD', idx)">
+                      内置曲线
+                    </el-button>
                     <el-button v-if="canEditPvStorage" link type="primary" size="small" @click="openImportDialog('OTHER_LOAD', idx)">
                       {{ ext.customSeries?.length ? `${ext.customSeries.length}点` : '上传' }}
                     </el-button>
@@ -898,6 +916,130 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 内置曲线参数修改弹窗（D列/E列/AE列/F列通用） -->
+    <el-dialog v-model="builtinDialog.visible" :title="`内置曲线参数设置 - ${builtinDialog.title}`" width="760px">
+      <!-- 1. D列基础负荷 & F列扩展负荷：24小时工作日/非工作日典型曲线 -->
+      <div v-if="builtinDialog.category === 'BASE_LOAD' || builtinDialog.category === 'OTHER_LOAD'">
+        <div style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px">
+          <span style="font-size: 13px; color: #606266">
+            设置 00:00 ~ 23:00 各小时典型功率 (kW)，应用后自动切换为内置曲线模式并重算。
+          </span>
+          <el-button size="small" @click="resetBuiltinDialogDefaults">恢复默认曲线</el-button>
+        </div>
+        <el-table :data="builtinDialog.hourlyRows" border stripe size="small" max-height="380">
+          <el-table-column prop="timeLabel" label="时段" width="90" align="center" />
+          <el-table-column label="工作日功率 (kW)">
+            <template #default="{ row }">
+              <el-input-number v-model="row.workdayKw" :min="0" :precision="2" size="small" style="width: 100%" />
+            </template>
+          </el-table-column>
+          <el-table-column label="非工作日功率 (kW)">
+            <template #default="{ row }">
+              <el-input-number v-model="row.nonWorkdayKw" :min="0" :precision="2" size="small" style="width: 100%" />
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <!-- 2. E列热泵运行负荷：水泵功率/单台功率 + 12时段策略 -->
+      <div v-else-if="builtinDialog.category === 'HEAT_PUMP_LOAD'">
+        <el-form :inline="true" size="small" style="margin-bottom: 10px">
+          <el-form-item label="水泵基础功率(kW)">
+            <el-input-number v-model="hpConfig.pumpBasePower" :min="0" :precision="1" />
+          </el-form-item>
+          <el-form-item label="单台热泵功率(kW)">
+            <el-input-number v-model="hpConfig.unitPower" :min="0" :precision="1" />
+          </el-form-item>
+          <el-form-item>
+            <el-button @click="resetBuiltinDialogDefaults">恢复默认策略</el-button>
+          </el-form-item>
+        </el-form>
+        <el-table :data="hpConfig.periods" border stripe size="small" max-height="340">
+          <el-table-column prop="seq" label="序号" width="55" align="center" />
+          <el-table-column label="日期区间" width="120">
+            <template #default="{ row }">{{ row.startMmDd }} ~ {{ row.endMmDd }}</template>
+          </el-table-column>
+          <el-table-column prop="conditionName" label="工况说明" width="120" />
+          <el-table-column label="工作日最大台数" width="130">
+            <template #default="{ row }">{{ Math.max(...(row.workdayUnits || [0])) }} 台</template>
+          </el-table-column>
+          <el-table-column label="非工作日最大台数" width="140">
+            <template #default="{ row }">{{ Math.max(...(row.nonWorkdayUnits || [0])) }} 台</template>
+          </el-table-column>
+          <el-table-column label="工作日全天台数缩放">
+            <template #default="{ row }">
+              <el-input-number
+                :model-value="Math.max(...(row.workdayUnits || [0]))"
+                :min="0"
+                :max="20"
+                size="small"
+                @change="(val) => scaleHpPeriodUnits(row, val)"
+              />
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <!-- 3. AE列光伏基准出力：内置太阳辐照曲线参数 -->
+      <div v-else-if="builtinDialog.category === 'PV_BASELINE'">
+        <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center">
+          <span style="font-size: 13px; color: #606266">
+            调整内置 187kWp 光伏典型辐照曲线模型参数（按 `基准装机 × 峰值系数 × 季节因子 × 钟形因子 × 气象因子` 生成 8760 小时出力）。
+          </span>
+          <el-button size="small" @click="resetBuiltinDialogDefaults">恢复默认参数</el-button>
+        </div>
+        <el-form :model="builtinDialog.pvParams" label-width="140px" size="default">
+          <el-row :gutter="16">
+            <el-col :span="12">
+              <el-form-item label="峰值出力系数">
+                <el-input-number v-model="builtinDialog.pvParams.pvPeakRatio" :min="0.1" :max="1.2" :step="0.02" :precision="2" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="日内钟形指数">
+                <el-input-number v-model="builtinDialog.pvParams.pvBellExp" :min="0.5" :max="3.0" :step="0.05" :precision="2" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="季节基准系数">
+                <el-input-number v-model="builtinDialog.pvParams.pvSeasonBase" :min="0.2" :max="1.2" :step="0.02" :precision="2" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="季节波动幅度">
+                <el-input-number v-model="builtinDialog.pvParams.pvSeasonAmp" :min="0" :max="0.5" :step="0.02" :precision="2" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="平均气象系数">
+                <el-input-number v-model="builtinDialog.pvParams.pvWeatherBase" :min="0.2" :max="1.2" :step="0.02" :precision="2" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="天气波动幅度">
+                <el-input-number v-model="builtinDialog.pvParams.pvWeatherAmp" :min="0" :max="0.5" :step="0.02" :precision="2" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="基准日出时刻(h)">
+                <el-input-number v-model="builtinDialog.pvParams.pvSunriseBase" :min="4" :max="9" :step="0.5" :precision="1" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="基准日落时刻(h)">
+                <el-input-number v-model="builtinDialog.pvParams.pvSunsetBase" :min="15" :max="21" :step="0.5" :precision="1" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+          </el-row>
+        </el-form>
+      </div>
+
+      <template #footer>
+        <el-button @click="builtinDialog.visible = false">取消</el-button>
+        <el-button type="primary" @click="applyBuiltinDialog">应用内置曲线并重算</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -1130,11 +1272,136 @@ const addOtherLoadSource = () => {
   form.otherLoadSources.push({
     providerCode: `EXT_${form.otherLoadSources.length + 1}`,
     name: `扩展负荷${form.otherLoadSources.length + 1}`,
-    sourceMode: 'FILE_UPLOAD',
+    sourceMode: 'BUILTIN_STRATEGY',
     enabled: true,
     scaleFactor: 1.0,
-    customSeries: []
+    customSeries: [],
+    builtinParams: {
+      workdayProfile24h: new Array(24).fill(0),
+      nonWorkdayProfile24h: new Array(24).fill(0)
+    }
   })
+}
+
+const defaultBaseBuiltin = ref({
+  workdayProfile24h: [58, 55, 53, 52, 54, 58, 68, 82, 112, 128, 134, 130, 118, 122, 132, 135, 128, 112, 92, 80, 74, 68, 63, 60],
+  nonWorkdayProfile24h: [55, 53, 52, 50, 50, 52, 56, 60, 66, 70, 72, 70, 68, 68, 70, 70, 68, 65, 62, 60, 58, 57, 56, 55]
+})
+
+const defaultPvBuiltin = ref({
+  pvPeakRatio: 0.72,
+  pvSeasonBase: 0.78,
+  pvSeasonAmp: 0.17,
+  pvWeatherBase: 0.82,
+  pvWeatherAmp: 0.14,
+  pvBellExp: 1.35,
+  pvSunriseBase: 6.5,
+  pvSunsetBase: 18.0
+})
+
+const builtinDialog = reactive({
+  visible: false,
+  category: 'BASE_LOAD',
+  extIndex: -1,
+  title: '',
+  hourlyRows: [],
+  pvParams: { ...defaultPvBuiltin.value }
+})
+
+const openBuiltinDialog = (category, extIndex = -1) => {
+  builtinDialog.category = category
+  builtinDialog.extIndex = extIndex
+  if (category === 'BASE_LOAD') {
+    builtinDialog.title = 'D列 · 日常基础负荷'
+    const bp = form.baseLoadSource.builtinParams || defaultBaseBuiltin.value
+    const wd = bp.workdayProfile24h?.length === 24 ? bp.workdayProfile24h : defaultBaseBuiltin.value.workdayProfile24h
+    const nwd = bp.nonWorkdayProfile24h?.length === 24 ? bp.nonWorkdayProfile24h : defaultBaseBuiltin.value.nonWorkdayProfile24h
+    builtinDialog.hourlyRows = Array.from({ length: 24 }, (_, h) => ({
+      hour: h,
+      timeLabel: `${String(h).padStart(2, '0')}:00`,
+      workdayKw: Number(wd[h] ?? 0),
+      nonWorkdayKw: Number(nwd[h] ?? 0)
+    }))
+  } else if (category === 'OTHER_LOAD' && extIndex >= 0) {
+    const ext = form.otherLoadSources[extIndex]
+    builtinDialog.title = `F列 · ${ext.name || '扩展负荷'}`
+    const bp = ext.builtinParams || {}
+    const wd = bp.workdayProfile24h?.length === 24 ? bp.workdayProfile24h : new Array(24).fill(0)
+    const nwd = bp.nonWorkdayProfile24h?.length === 24 ? bp.nonWorkdayProfile24h : new Array(24).fill(0)
+    builtinDialog.hourlyRows = Array.from({ length: 24 }, (_, h) => ({
+      hour: h,
+      timeLabel: `${String(h).padStart(2, '0')}:00`,
+      workdayKw: Number(wd[h] ?? 0),
+      nonWorkdayKw: Number(nwd[h] ?? 0)
+    }))
+  } else if (category === 'HEAT_PUMP_LOAD') {
+    builtinDialog.title = 'E列 · 热泵运行负荷'
+  } else if (category === 'PV_BASELINE') {
+    builtinDialog.title = 'AE列 · 光伏基准出力'
+    builtinDialog.pvParams = {
+      ...defaultPvBuiltin.value,
+      ...(form.pvBaselineSource.builtinParams || {})
+    }
+  }
+  builtinDialog.visible = true
+}
+
+const scaleHpPeriodUnits = (row, newMax) => {
+  const arr = row.workdayUnits || []
+  const oldMax = Math.max(...arr, 0)
+  if (oldMax === 0) {
+    row.workdayUnits = arr.map((_, h) => (h >= 8 && h < 17 ? Number(newMax) : 0))
+  } else {
+    row.workdayUnits = arr.map((u) => Math.round((u / oldMax) * Number(newMax)))
+  }
+}
+
+const resetBuiltinDialogDefaults = async () => {
+  if (builtinDialog.category === 'BASE_LOAD') {
+    builtinDialog.hourlyRows = Array.from({ length: 24 }, (_, h) => ({
+      hour: h,
+      timeLabel: `${String(h).padStart(2, '0')}:00`,
+      workdayKw: Number(defaultBaseBuiltin.value.workdayProfile24h[h]),
+      nonWorkdayKw: Number(defaultBaseBuiltin.value.nonWorkdayProfile24h[h])
+    }))
+  } else if (builtinDialog.category === 'OTHER_LOAD') {
+    builtinDialog.hourlyRows = Array.from({ length: 24 }, (_, h) => ({
+      hour: h,
+      timeLabel: `${String(h).padStart(2, '0')}:00`,
+      workdayKw: 0,
+      nonWorkdayKw: 0
+    }))
+  } else if (builtinDialog.category === 'HEAT_PUMP_LOAD') {
+    const res = await pvStorageApi.getDefaultConfig()
+    if (res.data?.heatPumpConfig) Object.assign(hpConfig, res.data.heatPumpConfig)
+  } else if (builtinDialog.category === 'PV_BASELINE') {
+    builtinDialog.pvParams = { ...defaultPvBuiltin.value }
+  }
+  ElMessage.success('已恢复默认内置曲线参数')
+}
+
+const applyBuiltinDialog = async () => {
+  if (builtinDialog.category === 'BASE_LOAD') {
+    form.baseLoadSource.sourceMode = 'BUILTIN_STRATEGY'
+    form.baseLoadSource.builtinParams = {
+      workdayProfile24h: builtinDialog.hourlyRows.map((r) => Number(r.workdayKw || 0)),
+      nonWorkdayProfile24h: builtinDialog.hourlyRows.map((r) => Number(r.nonWorkdayKw || 0))
+    }
+  } else if (builtinDialog.category === 'OTHER_LOAD' && builtinDialog.extIndex >= 0) {
+    const ext = form.otherLoadSources[builtinDialog.extIndex]
+    ext.sourceMode = 'BUILTIN_STRATEGY'
+    ext.builtinParams = {
+      workdayProfile24h: builtinDialog.hourlyRows.map((r) => Number(r.workdayKw || 0)),
+      nonWorkdayProfile24h: builtinDialog.hourlyRows.map((r) => Number(r.nonWorkdayKw || 0))
+    }
+  } else if (builtinDialog.category === 'HEAT_PUMP_LOAD') {
+    form.heatPumpSource.sourceMode = 'BUILTIN_STRATEGY'
+  } else if (builtinDialog.category === 'PV_BASELINE') {
+    form.pvBaselineSource.sourceMode = 'BUILTIN_STRATEGY'
+    form.pvBaselineSource.builtinParams = { ...builtinDialog.pvParams }
+  }
+  builtinDialog.visible = false
+  await runSimulation(true)
 }
 
 const openImportDialog = (category, extIndex = -1) => {
@@ -1451,6 +1718,8 @@ const loadInitMetadata = async (explicitPid) => {
     }
   }
   if (cfgRes.data?.heatPumpConfig) Object.assign(hpConfig, cfgRes.data.heatPumpConfig)
+  if (cfgRes.data?.baseLoadBuiltinDefault) defaultBaseBuiltin.value = cfgRes.data.baseLoadBuiltinDefault
+  if (cfgRes.data?.pvBuiltinDefault) defaultPvBuiltin.value = cfgRes.data.pvBuiltinDefault
 }
 
 const renderAllCharts = () => {

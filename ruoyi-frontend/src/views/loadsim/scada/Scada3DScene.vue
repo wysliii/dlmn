@@ -106,7 +106,15 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import viewerRuntimeCode from './standalone3dRuntime.bundle.txt?raw'
 import { buildInteractiveSvgPayload, attachInteractive3DSvgBehavior } from './scada3dSvgInteractive.js'
-import { inferEdgeMedium, hasCabinetDoor, isPrimary2DSymbol, isPrimary2DSwitch } from './scadaSymbols.js'
+import {
+  inferEdgeMedium,
+  hasCabinetDoor,
+  isPrimary2DSymbol,
+  isPrimary2DSwitch,
+  resolveSymLinePortRatio,
+  resolveBusbarEdgePortRatio,
+  resolveNodeFontSizes
+} from './scadaSymbols.js'
 
 const sanitizeId = (val) => String(val || 'x').replace(/[^a-zA-Z0-9_]/g, '_')
 
@@ -263,6 +271,7 @@ let animateLoopFn = null
 let resizeRendererFn = null
 
 const spinningParts = []
+const pulseItems = []
 const doorAnimItems = []
 const prevDoorFracs = new Map()
 const edgeParticleItems = []
@@ -308,6 +317,35 @@ const getScaledNodeDims = (node) => ({
   nd: Math.max(1.8, (Number(node?.height) || 110) * SCALE)
 })
 
+const getSwitchgearLineupMetrics = (node) => {
+  const { nw, nd } = getScaledNodeDims(node)
+  if (node?.type === 'busbar' || node?.type === 'busbar_v') {
+    const isVertical = node.type === 'busbar_v'
+    const axisLen = isVertical ? nd : nw
+    const explicit = Number(node?.props?.cabinets)
+    const cabinets = explicit > 0 ? Math.max(3, Math.min(10, explicit)) : Math.max(3, Math.min(10, Math.round((axisLen * 0.72) / 1.45)))
+    const bayW = Math.max(1.08, Math.min(1.75, (axisLen * 0.78) / cabinets))
+    return { cabinets, bayW, totalW: bayW * cabinets, swD: 1.95, isVertical }
+  }
+  const cabinets = Math.max(3, Math.min(6, Number(node?.props?.cabinets || 5)))
+  const bayW = Math.max(1.06, Math.min(1.42, (nw * 0.78) / cabinets))
+  return { cabinets, bayW, totalW: bayW * cabinets, swD: Math.max(1.75, Math.min(2.35, nd * 0.42)), isVertical: false }
+}
+
+const resolveSymLine3DMetrics = (node) => {
+  const p = node?.props || {}
+  const isHoriz = p.orientation !== 'vertical'
+  const fallbackLen = (isHoriz ? Number(node?.width) || 140 : Number(node?.height) || 40) * SCALE
+  const len3d = Math.max(0.2, Number(p.length3d) > 0 ? Number(p.length3d) : fallbackLen)
+  const w3d = Math.max(0.01, Number(p.width3d) > 0 ? Number(p.width3d) : 0.05)
+  const h3d = Math.max(0.01, Number(p.height3d) > 0 ? Number(p.height3d) : 0.03)
+  const elev3d =
+    p.elevation3d !== undefined && p.elevation3d !== null && p.elevation3d !== ''
+      ? Math.max(0, Number(p.elevation3d))
+      : 0.55
+  return { isHoriz, len3d, w3d, h3d, elev3d }
+}
+
 /**
  * 统一初始/通用 3D 设备规范尺寸、基础台座 footprint 与管线吸附边界，保证比例协调且接口严丝合缝
  */
@@ -341,16 +379,76 @@ const getNormalizedDeviceSpec = (node) => {
       const d = Math.min(Math.max(3.0, nd * 0.64), 4.05)
       return { w, d, h: 2.65, plinth: [w + 0.65, d + 0.65], ext: [w * 0.5 + 0.06, d * 0.5 + 0.06], portY: 0.75 }
     }
+    case 'grid_source':
+      return { w: 4.25, d: 2.55, h: 7.86, plinth: [3.45, 3.15], ext: [1.78, 0.6], portY: 3.92 }
     case 'building_load': {
       const w = Math.min(Math.max(5.6, nw * 0.78), 6.8)
       const d = Math.min(Math.max(3.9, nd * 0.68), 4.8)
       return { w, d, h: 3.9, plinth: [w + 0.58, d + 0.58], ext: [w * 0.48, d * 0.42], portY: 0.65 }
     }
+    case 'smoke_detector':
+      return { w: 1.55, d: 1.55, h: 1.85, plinth: [2.05, 1.95], ext: [0.72, 0.72], portY: 0.62 }
+    case 'fire_power_monitor':
+      return { w: 1.9, d: 0.9, h: 2.5, plinth: [2.45, 1.58], ext: [0.95, 0.45], portY: 0.72 }
+    case 'fire_alarm_controller':
+      return { w: 3.8, d: 2.0, h: 2.7, plinth: [4.4, 2.65], ext: [1.9, 1.0], portY: 0.72 }
+    case 'sound_light_alarm':
+      return { w: 1.65, d: 0.95, h: 2.15, plinth: [2.15, 1.55], ext: [0.82, 0.48], portY: 0.72 }
+    case 'fire_network_switch':
+      return { w: 3.4, d: 1.5, h: 0.95, plinth: [3.95, 2.05], ext: [1.7, 0.72], portY: 0.56 }
+    case 'fire_pump':
+      return { w: 3.2, d: 1.85, h: 3.15, plinth: [3.8, 2.45], ext: [1.55, 0.72], portY: 0.62 }
+    case 'exit_sign':
+      return { w: 3.3, d: 0.48, h: 1.55, plinth: [3.8, 1.4], ext: [1.62, 0.28], portY: 0.72 }
+    case 'hydrant_button':
+      return { w: 1.75, d: 0.85, h: 2.05, plinth: [2.25, 1.48], ext: [0.86, 0.45], portY: 0.72 }
+    case 'sym_arrester':
+      return { w: 2.32, d: 1.24, h: 2.15, plinth: [2.85, 1.85], ext: [1.14, 0.58], portY: 0.72 }
+    case 'sym_hv_arrester':
+      return { w: 2.72, d: 0.92, h: 2.26, plinth: [3.2, 1.48], ext: [1.34, 0.45], portY: 0.72 }
+    case 'sym_dropout_fuse':
+      return { w: 2.15, d: 1.15, h: 2.38, plinth: [2.75, 1.75], ext: [0.95, 0.55], portY: 0.72 }
+    case 'sym_split_reactor':
+      return { w: 3.45, d: 1.48, h: 2.42, plinth: [3.95, 2.15], ext: [1.7, 0.68], portY: 0.72 }
+    case 'sym_ql':
+      return { w: 2.18, d: 2.52, h: 1.15, plinth: [2.75, 3.05], ext: [1.1, 1.26], portY: 0.55 }
+    case 'sym_qs':
+      return { w: 3.38, d: 1.85, h: 1.78, plinth: [3.88, 2.38], ext: [1.62, 0.84], portY: 0.72 }
+    case 'sym_ac_generator':
+      return { w: 6.15, d: 2.45, h: 2.75, plinth: [6.7, 2.95], ext: [2.98, 1.12], portY: 0.75 }
+    case 'sym_qf':
+      return { w: 2.65, d: 2.15, h: 1.15, plinth: [3.2, 2.7], ext: [1.32, 1.08], portY: 0.55 }
+    case 'sym_fuse_qs':
+      return { w: 2.08, d: 1.38, h: 2.42, plinth: [2.65, 1.95], ext: [1.0, 0.66], portY: 0.72 }
+    case 'sym_fuse_ql':
+      return { w: 3.18, d: 1.78, h: 3.18, plinth: [3.65, 2.25], ext: [1.56, 0.84], portY: 0.72 }
+    case 'sym_two_winding_tx':
+      return { w: 2.95, d: 1.68, h: 2.65, plinth: [3.55, 2.15], ext: [1.45, 0.92], portY: 0.72 }
+    case 'sym_fuse':
+      return { w: 1.48, d: 1.56, h: 2.22, plinth: [2.15, 2.05], ext: [0.68, 0.72], portY: 0.72 }
+    case 'busbar': {
+      const { totalW, swD } = getSwitchgearLineupMetrics(node)
+      return { w: totalW, d: swD, h: 2.68, plinth: [totalW + 0.65, swD + 0.56], ext: [totalW * 0.46, swD * 0.52], portY: 0.58 }
+    }
+    case 'busbar_v': {
+      const { totalW, swD } = getSwitchgearLineupMetrics(node)
+      return { w: swD, d: totalW, h: 2.68, plinth: [swD + 0.56, totalW + 0.65], ext: [swD * 0.52, totalW * 0.46], portY: 0.58 }
+    }
+    case 'smart_meter':
+      return { w: 1.72, d: 0.92, h: 2.34, plinth: [2.45, 1.75], ext: [0.88, 0.44], portY: 0.72 }
+    case 'sym_line': {
+      const { isHoriz, len3d, w3d, h3d, elev3d } = resolveSymLine3DMetrics(node)
+      return {
+        w: isHoriz ? len3d : w3d,
+        d: isHoriz ? w3d : len3d,
+        h: h3d,
+        plinth: isHoriz ? [len3d, Math.max(0.25, w3d)] : [Math.max(0.25, w3d), len3d],
+        ext: isHoriz ? [len3d * 0.5, 0] : [0, len3d * 0.5],
+        portY: elev3d
+      }
+    }
     default:
       if (isPrimary2DSymbol(node?.type)) {
-        if (node.type === 'sym_split_reactor') {
-          return { w: 1.95, d: 0.42, h: 1.85, plinth: [2.45, 1.55], ext: [0.95, 0.56], portY: 0.72 }
-        }
         return { w: 1.65, d: 0.36, h: 1.85, plinth: [2.15, 1.45], ext: [0.82, 0.52], portY: 0.72 }
       }
       return null
@@ -360,7 +458,17 @@ const getNormalizedDeviceSpec = (node) => {
 const getPortWorldPos = (node, portId) => {
   let rx = 0.5
   let ry = 0.5
-  if (portId === 'top') { rx = 0.5; ry = 0 }
+  if (node?.type === 'sym_line') {
+    const ratio = resolveSymLinePortRatio(node, portId)
+    rx = ratio.rx
+    ry = ratio.ry
+  } else if (node?.type === 'busbar' && (portId?.startsWith('top-at-') || portId?.startsWith('bottom-at-'))) {
+    const ratio = resolveBusbarEdgePortRatio(portId)
+    if (ratio) {
+      rx = ratio.rx
+      ry = ratio.ry
+    }
+  } else if (portId === 'top') { rx = 0.5; ry = 0 }
   else if (portId === 'bottom') { rx = 0.5; ry = 1 }
   else if (portId === 'left') { rx = 0; ry = 0.5 }
   else if (portId === 'right') { rx = 1; ry = 0.5 }
@@ -389,19 +497,9 @@ const getPortWorldPos = (node, portId) => {
 
   const { nw, nd } = getScaledNodeDims(node)
   const spec = getNormalizedDeviceSpec(node)
-  const edgePt = toWorld(node.x + rx * node.width, node.y + ry * node.height)
   const centerPt = toWorld(node.x + node.width / 2, node.y + node.height / 2)
 
   // 将管线端点从 2D 图元外留白边界精确贴合收拢到 3D 设备实际外壳/法兰处，避免悬空“差一截”
-  if (node.type === 'busbar') {
-    const zSign = ry < 0.5 ? -1 : ry > 0.5 ? 1 : 0
-    return { x: edgePt.x, z: centerPt.z + zSign * 0.2, y: 0.88 }
-  }
-  if (node.type === 'busbar_v') {
-    const xSign = rx < 0.5 ? -1 : rx > 0.5 ? 1 : 0
-    return { x: centerPt.x + xSign * 0.2, z: edgePt.z, y: 0.88 }
-  }
-
   const extentsMap = {
     pv_array: [nw * 0.36, nd * 0.28],
     wind_turbine: [0.82, 0.82],
@@ -418,11 +516,10 @@ const getPortWorldPos = (node, portId) => {
     onoff_valve: [0.72, 0.4],
     valve: [0.72, 0.4],
     oil_transformer: [1.45, 0.92],
-    rccb: [1.62, 0.88],
+    rccb: [1.82, 1.48],
     vcb_breaker: [1.92, 1.68],
     hv_switchgear: [nw * 0.41, 1.05],
-    string_inverter: [0.86, 0.35],
-    dc_ac_inverter: [0.82, 0.48],
+    string_inverter: [0.92, 1.16],
     building_load: [Math.min(nw * 0.39, 3.45), Math.min(nd * 0.25, 2.2)],
     grid_source: [0.98, 0.65],
     smart_meter: [1.08, 0.72],
@@ -431,9 +528,20 @@ const getPortWorldPos = (node, portId) => {
   const [hx, hz] = spec?.ext || extentsMap[node.type] || [Math.min(nw * 0.34, 1.65), Math.min(nd * 0.27, 1.2)]
   const u = (rx - 0.5) * 2
   const v = (ry - 0.5) * 2
+  let dx = u * hx
+  let dz = v * hz
+  if (node?.type === 'sym_line' && node?.rotation) {
+    const rad = (Number(node.rotation) * Math.PI) / 180
+    const cos = Math.cos(rad)
+    const sin = Math.sin(rad)
+    const rx0 = dx * cos - dz * sin
+    const rz0 = dx * sin + dz * cos
+    dx = rx0
+    dz = rz0
+  }
   return {
-    x: centerPt.x + u * hx,
-    z: centerPt.z + v * hz,
+    x: centerPt.x + dx,
+    z: centerPt.z + dz,
     y: spec?.portY ?? 0.58
   }
 }
@@ -909,11 +1017,10 @@ const getNodePlinthFootprint = (node) => {
     onoff_valve: [1.95, 1.45],
     valve: [1.95, 1.45],
     oil_transformer: [3.65, 2.15],
-    rccb: [4.05, 2.25],
+    rccb: [4.15, 3.45],
     vcb_breaker: [4.35, 3.65],
-    string_inverter: [2.35, 1.45],
-    dc_ac_inverter: [2.2, 1.6],
-    grid_source: [2.95, 2.45],
+    string_inverter: [2.55, 2.85],
+    grid_source: [3.45, 3.15],
     smart_meter: [2.6, 1.9],
     sensor_node: [1.35, 1.35],
     stacked_battery: [2.7, 1.45],
@@ -938,7 +1045,6 @@ const getNodePlinthFootprint = (node) => {
     'rccb',
     'vcb_breaker',
     'string_inverter',
-    'dc_ac_inverter',
     'grid_source',
     'smart_meter',
     'sensor_node'
@@ -947,6 +1053,569 @@ const getNodePlinthFootprint = (node) => {
   if (!cap) return [nw * 0.88, nd * 0.84]
   if (fixedTypes.has(node?.type)) return cap
   return [Math.min(nw * 0.88, cap[0]), Math.min(nd * 0.84, cap[1])]
+}
+
+/**
+ * 构建 S11/S13 油浸式双绕组电力变压器（波纹散热片、高架圆筒储油柜、前3HV/4LV深釉瓷套管与多螺栓端盖）
+ * 供 `oil_transformer` 与 `sym_two_winding_tx` 统一复用
+ */
+const buildOilImmersedTransformer = (g, node, baseTop, isRunning) => {
+  const tankMat = makeMat(0xcfd6de, { metalness: 0.44, roughness: 0.36 })
+  const coverMat = makeMat(0xe2e8f0, { metalness: 0.52, roughness: 0.3 })
+  const finMat = makeMat(0xdce3ec, { metalness: 0.54, roughness: 0.34 })
+  const steelMat = makeMat(0x94a3b8, { metalness: 0.65, roughness: 0.32 })
+  const boltMat = makeMat(0x64748b, { metalness: 0.78, roughness: 0.28 })
+  const porcelainMat = makeMat(0x3e1e19, { metalness: 0.16, roughness: 0.15 })
+  const lugMat = makeMat(0xe5eaef, { metalness: 0.85, roughness: 0.2 })
+  const drainRedMat = makeMat(0xdc2626, { metalness: 0.12, roughness: 0.34 })
+  const statusHex = node.props?.status === 'ALARM' ? 0xef4444 : isRunning ? 0x22c55e : 0x64748b
+  const statusLedMat = makeMat(statusHex, { emissive: statusHex, emissiveIntensity: 0.85 })
+
+  // 1. 底部双槽钢支脚（含槽钢上下翼缘及腹板立体结构）
+  for (const sx of [-0.68, 0.58]) {
+    addBox(g, 0.04, 0.14, 1.48, steelMat, sx - 0.08, baseTop + 0.07, 0)
+    addBox(g, 0.18, 0.032, 1.48, steelMat, sx, baseTop + 0.125, 0)
+    addBox(g, 0.18, 0.032, 1.48, steelMat, sx, baseTop + 0.016, 0, false)
+  }
+
+  // 2. 银灰主油箱体与外挑螺栓顶盖
+  addBox(g, 2.08, 1.24, 1.12, tankMat, -0.08, baseTop + 0.76, 0)
+  addBox(g, 2.26, 0.08, 1.28, coverMat, -0.08, baseTop + 1.4, 0)
+  // 顶盖四周一圈紧固螺栓头
+  for (let bi = -5; bi <= 5; bi++) {
+    const bx = -0.08 + bi * 0.2
+    addCyl(g, 0.022, 0.022, 0.024, 6, boltMat, bx, baseTop + 1.45, 0.58, 0, 0, 0, false)
+    addCyl(g, 0.022, 0.022, 0.024, 6, boltMat, bx, baseTop + 1.45, -0.58, 0, 0, 0, false)
+  }
+  for (const bz of [-0.34, 0, 0.34]) {
+    addCyl(g, 0.022, 0.022, 0.024, 6, boltMat, -1.14, baseTop + 1.45, bz, 0, 0, 0, false)
+    addCyl(g, 0.022, 0.022, 0.024, 6, boltMat, 0.98, baseTop + 1.45, bz, 0, 0, 0, false)
+  }
+
+  // 3. 前/后/左三面波纹油箱垂直散热翅片阵列（底部留出光滑裙边展示阀门与铭牌） + 正面波纹中部小铭牌
+  addFinBank(g, 17, 0.032, 0.96, 0.24, 1.9, 'x', finMat, -0.08, baseTop + 0.86, 0.68)
+  addFinBank(g, 17, 0.032, 0.96, 0.24, 1.9, 'x', finMat, -0.08, baseTop + 0.86, -0.68)
+  addFinBank(g, 8, 0.22, 0.9, 0.032, 0.92, 'z', finMat, -1.23, baseTop + 0.89, 0)
+  addBox(g, 0.2, 0.14, 0.025, coverMat, 0.06, baseTop + 1.04, 0.805, false, false)
+
+  // 4. 左下角红色放油阀门手轮、铭牌标签与右下角高压触电三角警示牌
+  addCyl(g, 0.035, 0.035, 0.18, 10, boltMat, -1.16, baseTop + 0.22, 0.36, 0, 0, Math.PI / 2)
+  addCyl(g, 0.088, 0.088, 0.028, 16, drainRedMat, -1.26, baseTop + 0.22, 0.36, 0, 0, Math.PI / 2)
+  // 左下白底橙头铭牌贴花
+  addLabelDecal(
+    g,
+    0.26,
+    0.14,
+    0xf8fafc,
+    (ctx, cw, ch) => {
+      ctx.fillStyle = '#f8fafc'
+      ctx.fillRect(0, 0, cw, ch)
+      ctx.strokeStyle = '#334155'
+      ctx.lineWidth = 4
+      ctx.strokeRect(2, 2, cw - 4, ch - 4)
+      ctx.fillStyle = '#ea580c'
+      ctx.fillRect(6, 6, cw - 12, ch * 0.28)
+      ctx.fillStyle = '#0f172a'
+      ctx.fillRect(10, ch * 0.48, cw - 20, ch * 0.14)
+      ctx.fillRect(10, ch * 0.7, cw * 0.65, ch * 0.14)
+    },
+    -0.8,
+    baseTop + 0.22,
+    0.568,
+    128
+  )
+  // 右下黄底黑框带闪电高压警示牌
+  addLabelDecal(
+    g,
+    0.22,
+    0.2,
+    0xfacc15,
+    (ctx, cw, ch) => {
+      ctx.fillStyle = '#cfd6de'
+      ctx.fillRect(0, 0, cw, ch)
+      ctx.fillStyle = '#facc15'
+      ctx.strokeStyle = '#0f172a'
+      ctx.lineWidth = 6
+      ctx.beginPath()
+      ctx.moveTo(cw * 0.5, ch * 0.1)
+      ctx.lineTo(cw * 0.9, ch * 0.88)
+      ctx.lineTo(cw * 0.1, ch * 0.88)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      // 闪电符号
+      ctx.fillStyle = '#0f172a'
+      ctx.beginPath()
+      ctx.moveTo(cw * 0.52, ch * 0.32)
+      ctx.lineTo(cw * 0.42, ch * 0.58)
+      ctx.lineTo(cw * 0.52, ch * 0.58)
+      ctx.lineTo(cw * 0.46, ch * 0.8)
+      ctx.lineTo(cw * 0.62, ch * 0.5)
+      ctx.lineTo(cw * 0.51, ch * 0.5)
+      ctx.closePath()
+      ctx.fill()
+    },
+    0.72,
+    baseTop + 0.25,
+    0.568,
+    128
+  )
+  // 状态指示灯（顶盖前缘右侧运行指示灯）
+  addCyl(g, 0.032, 0.032, 0.024, 14, statusLedMat, 0.92, baseTop + 1.4, 0.646, Math.PI / 2, 0, 0, false)
+
+  // 5. 右侧高架圆柱形储油柜（油枕）、鹅颈连通管、呼吸器立管与多螺栓端盖液位计
+  for (const sx of [1.0, 1.36]) {
+    addBox(g, 0.075, 0.84, 0.085, coverMat, sx, baseTop + 1.66, -0.22)
+  }
+  addBox(g, 0.48, 0.06, 0.2, steelMat, 1.18, baseTop + 1.44, -0.18)
+  addCyl(g, 0.31, 0.31, 0.96, 26, coverMat, 1.2, baseTop + 2.1, -0.06, Math.PI / 2, 0, 0)
+  // 前圆盘法兰及四周 12 颗端盖螺栓
+  addCyl(g, 0.325, 0.325, 0.035, 26, tankMat, 1.2, baseTop + 2.1, 0.425, Math.PI / 2, 0, 0)
+  for (let bi = 0; bi < 12; bi++) {
+    const ang = (bi / 12) * Math.PI * 2
+    addCyl(
+      g,
+      0.018,
+      0.018,
+      0.022,
+      6,
+      boltMat,
+      1.2 + Math.cos(ang) * 0.265,
+      baseTop + 2.1 + Math.sin(ang) * 0.265,
+      0.448,
+      Math.PI / 2,
+      0,
+      0,
+      false
+    )
+  }
+  // 垂直胶囊形油位计视窗
+  addLabelDecal(
+    g,
+    0.1,
+    0.34,
+    0xe2e8f0,
+    (ctx, cw, ch) => {
+      ctx.fillStyle = '#94a3b8'
+      ctx.fillRect(0, 0, cw, ch)
+      ctx.fillStyle = '#f8fafc'
+      ctx.fillRect(cw * 0.22, ch * 0.08, cw * 0.56, ch * 0.84)
+      ctx.fillStyle = '#334155'
+      ctx.fillRect(cw * 0.38, ch * 0.18, cw * 0.24, ch * 0.66)
+    },
+    1.2,
+    baseTop + 2.1,
+    0.446,
+    96
+  )
+  // 瓦斯弯管（油箱顶法兰至储油柜底部）与右侧呼吸器立管
+  addCyl(g, 0.08, 0.08, 0.05, 16, coverMat, 0.84, baseTop + 1.46, 0.08)
+  addCyl(g, 0.048, 0.048, 0.22, 12, steelMat, 0.84, baseTop + 1.56, 0.08)
+  addCyl(g, 0.048, 0.048, 0.36, 12, steelMat, 0.99, baseTop + 1.72, 0.04, 0, 0, -0.78)
+  addCyl(g, 0.036, 0.036, 0.9, 12, steelMat, 1.38, baseTop + 1.28, -0.36)
+
+  // 6. 顶部后排 3 支高大 HV 深釉红棕伞裙瓷套管（含法兰底座、3层主伞裙、银亮钟形帽与单孔出线板）
+  for (const hx of [-0.66, -0.1, 0.46]) {
+    const hz = -0.24
+    addCyl(g, 0.135, 0.145, 0.05, 18, steelMat, hx, baseTop + 1.46, hz)
+    addCyl(g, 0.072, 0.095, 0.78, 18, porcelainMat, hx, baseTop + 1.84, hz)
+    for (const dy of [1.6, 1.8, 2.0]) {
+      addCyl(g, 0.115, 0.17, 0.072, 20, porcelainMat, hx, baseTop + dy, hz)
+    }
+    addCyl(g, 0.042, 0.078, 0.14, 16, lugMat, hx, baseTop + 2.28, hz)
+    addBox(g, 0.065, 0.12, 0.025, lugMat, hx, baseTop + 2.4, hz)
+  }
+
+  // 7. 顶部前排 4 支 LV 低压深棕瓷套管（法兰底环 + 宽伞裙 + 银色圆柱引线杆 + 4孔母排接线掌）
+  for (const lx of [-0.64, -0.26, 0.12, 0.5]) {
+    const lz = 0.26
+    addCyl(g, 0.1, 0.105, 0.04, 16, steelMat, lx, baseTop + 1.45, lz)
+    addCyl(g, 0.048, 0.075, 0.24, 16, porcelainMat, lx, baseTop + 1.58, lz)
+    addCyl(g, 0.068, 0.12, 0.062, 18, porcelainMat, lx, baseTop + 1.54, lz)
+    addCyl(g, 0.026, 0.026, 0.18, 12, lugMat, lx, baseTop + 1.78, lz)
+    addBox(g, 0.105, 0.13, 0.022, lugMat, lx, baseTop + 1.92, lz)
+    for (const dx of [-0.026, 0.026]) {
+      for (const dy of [1.89, 1.95]) {
+        addCyl(g, 0.012, 0.012, 0.03, 8, boltMat, lx + dx, baseTop + dy, lz, Math.PI / 2, 0, 0, false)
+      }
+    }
+  }
+
+  addFloatingLabel(g, node, baseTop + 2.95)
+}
+
+/**
+ * 构建 10kV 中置式成套高压开关柜列（供 `hv_switchgear`、`busbar`、`busbar_v` 统一复用）
+ * `busbar_v` 自动绕 Y 轴旋转 90° 沿纵向排布，正面柜门朝向 +X
+ */
+const buildHvSwitchgearLineup = (g, node, baseTop, isRunning) => {
+  const { cabinets, bayW, totalW, swD, isVertical } = getSwitchgearLineupMetrics(node)
+  const swH = 2.68
+  const chassisMat = makeMat(0x334155, { roughness: 0.48, metalness: 0.45 })
+  const sideMat = makeMat(0xd4dce6, { roughness: 0.36, metalness: 0.22 })
+  const doorMat = makeMat(0xf1f5f9, { roughness: 0.28, metalness: 0.1 })
+  const roofMat = makeMat(0xcbd5e1, { roughness: 0.38, metalness: 0.32 })
+  const darkTrim = makeMat(0x0f172a, { roughness: 0.4, metalness: 0.52 })
+  const handleMat = makeMat(0x111827, { roughness: 0.35, metalness: 0.6 })
+  const meterGlassMat = makeMat(0x93c5fd, { roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.65 })
+  const tags = ['G1 进线隔离PT柜', 'G2 进线柜', 'G3 计量柜', 'G4 出线柜', 'G5 出线柜', 'G6 联络柜']
+  const roleTags = ['进线隔离PT柜', '进线柜', '计量柜', '出线柜', '出线柜', '联络柜']
+  const decalRes = cabinets > 6 ? 256 : 512
+
+  const wrap = new THREE.Group()
+  if (isVertical) wrap.rotation.y = Math.PI / 2
+  g.add(wrap)
+
+  // 1. 底部黑色重型基础槽钢底座
+  addBox(wrap, totalW + 0.12, 0.14, swD + 0.12, darkTrim, 0, baseTop + 0.07, 0)
+  const cabBaseY = baseTop + 0.14
+
+  // 2. 深色内缩柜体骨架 + 两侧银灰加强钢侧板
+  const bodyH = swH - 0.22
+  addBox(wrap, totalW - 0.04, bodyH, swD - 0.06, chassisMat, 0, cabBaseY + bodyH / 2, -0.03)
+  for (const sx of [-1, 1]) {
+    addBox(wrap, 0.06, bodyH, swD, sideMat, sx * (totalW / 2 - 0.01), cabBaseY + bodyH / 2, 0)
+    addBox(wrap, 0.07, bodyH * 0.94, 0.04, chassisMat, sx * (totalW / 2 - 0.01), cabBaseY + bodyH / 2, 0, false)
+  }
+
+  // 3. 顶部银灰母线泄压盖板区 + 前方悬挑黑色眉板
+  addBox(wrap, totalW + 0.04, 0.16, swD * 0.72, roofMat, 0, cabBaseY + bodyH + 0.08, -swD * 0.12)
+  addBox(wrap, totalW + 0.06, 0.24, swD * 0.3, darkTrim, 0, cabBaseY + bodyH + 0.12, swD * 0.39)
+
+  const doorFrontZ = swD / 2 + 0.012
+  const upperH = 0.66
+  const midH = 0.96
+  const lowH = 0.72
+  const upperY = cabBaseY + lowH + midH + upperH / 2 + 0.08
+  const midY = cabBaseY + lowH + midH / 2 + 0.05
+  const lowY = cabBaseY + lowH / 2 + 0.02
+
+  for (let i = 0; i < cabinets; i++) {
+    const bx = -totalW / 2 + bayW * (i + 0.5)
+    const label = i < tags.length ? tags[i] : `G${i + 1} ${roleTags[i % roleTags.length]}`
+    const leafW = bayW - 0.055
+    const leafD = 0.045
+    const isMeterBay = i === 2
+
+    // 顶部每柜母线室独立泄压活门
+    addBox(wrap, leafW * 0.8, 0.04, swD * 0.42, chassisMat, bx, cabBaseY + bodyH + 0.175, -swD * 0.1, false)
+
+    // 顶部悬挑黑色眉板标牌贴图
+    addLabelDecal(
+      wrap,
+      leafW * 0.94,
+      0.18,
+      0x0f172a,
+      (ctx, cw, ch) => {
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(0, 0, cw, ch)
+        ctx.fillStyle = '#38bdf8'
+        ctx.beginPath()
+        ctx.arc(cw * 0.09, ch * 0.5, ch * 0.2, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = '#f8fafc'
+        ctx.font = `bold ${Math.round(ch * 0.44)}px "Microsoft YaHei", sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(label, cw * 0.53, ch * 0.52)
+      },
+      bx,
+      cabBaseY + bodyH + 0.12,
+      swD * 0.54 + 0.008,
+      decalRes
+    )
+
+    // 三扇独立立体珍珠白门扇
+    addBox(wrap, leafW, upperH, leafD, doorMat, bx, upperY, doorFrontZ)
+    addBox(wrap, leafW, midH, leafD, doorMat, bx, midY, doorFrontZ)
+    addBox(wrap, leafW, lowH, leafD, doorMat, bx, lowY, doorFrontZ)
+
+    // 门铰链 & 门把手
+    for (const hy of [upperY + 0.18, upperY - 0.18, midY + 0.28, midY - 0.28, lowY + 0.2, lowY - 0.2]) {
+      addBox(wrap, 0.045, 0.09, 0.035, handleMat, bx - leafW / 2 + 0.015, hy, doorFrontZ + leafD / 2 + 0.01, false)
+    }
+    addBox(wrap, 0.045, 0.22, 0.045, handleMat, bx + leafW / 2 - 0.06, upperY, doorFrontZ + leafD / 2 + 0.022, false)
+    addBox(wrap, 0.045, 0.34, 0.045, handleMat, bx + leafW / 2 - 0.06, midY, doorFrontZ + leafD / 2 + 0.022, false)
+    addBox(wrap, 0.045, 0.24, 0.045, handleMat, bx + leafW / 2 - 0.06, lowY, doorFrontZ + leafD / 2 + 0.022, false)
+
+    // 上门（仪表室）：G3 为透明计量观察窗，其余为微机综保单元 + 三色 LED
+    const instZ = doorFrontZ + leafD / 2
+    const hmiGlowMat = makeMat(0x0ea5e9, { emissive: 0x0284c7, emissiveIntensity: 0.72, roughness: 0.22 })
+    if (isMeterBay) {
+      addBox(wrap, leafW * 0.64, 0.26, 0.035, chassisMat, bx, upperY + 0.12, instZ + 0.01)
+      addBox(wrap, leafW * 0.54, 0.18, 0.02, darkTrim, bx, upperY + 0.12, instZ + 0.022)
+      addBox(wrap, leafW * 0.28, 0.09, 0.01, hmiGlowMat, bx - leafW * 0.08, upperY + 0.12, instZ + 0.028, false)
+      addBox(wrap, leafW * 0.54, 0.18, 0.012, meterGlassMat, bx, upperY + 0.12, instZ + 0.036, false)
+      for (const [lx, col] of [[-0.14, 0xfacc15], [0, 0xef4444], [0.14, isRunning ? 0x22c55e : 0x64748b]]) {
+        addCyl(wrap, 0.022, 0.022, 0.025, 10, makeMat(col, { emissive: col, emissiveIntensity: 0.45 }), bx + lx, upperY - 0.06, instZ + 0.012, Math.PI / 2, 0, 0, false)
+      }
+    } else {
+      addBox(wrap, leafW * 0.3, 0.26, 0.045, darkTrim, bx - leafW * 0.2, upperY + 0.12, instZ + 0.02)
+      addBox(wrap, leafW * 0.2, 0.09, 0.01, hmiGlowMat, bx - leafW * 0.2, upperY + 0.16, instZ + 0.044, false)
+      for (const [rx, ry, col] of [
+        [0.06, 0.17, 0xfacc15],
+        [0.16, 0.17, 0xef4444],
+        [0.26, 0.17, isRunning ? 0x22c55e : 0x64748b],
+        [0.06, 0.06, 0x38bdf8],
+        [0.16, 0.06, 0xfacc15],
+        [0.26, 0.06, 0x22c55e]
+      ]) {
+        addCyl(wrap, 0.02, 0.02, 0.025, 10, makeMat(col, { emissive: col, emissiveIntensity: 0.4 }), bx + leafW * rx, upperY + ry, instZ + 0.012, Math.PI / 2, 0, 0, false)
+      }
+    }
+    // 上门底部 HMI 触摸屏 + 背面散热百叶
+    addBox(wrap, leafW * 0.38, 0.13, 0.025, darkTrim, bx, upperY - 0.2, instZ + 0.012, false)
+    addBox(wrap, leafW * 0.3, 0.075, 0.01, hmiGlowMat, bx, upperY - 0.2, instZ + 0.026, false)
+    addLouvers(wrap, 4, leafW * 0.72, 0.05, 0.035, cabBaseY + 0.45, 0.13, bx, -swD / 2 - 0.02, chassisMat, 'z')
+
+    // 中门（断路器室）高清贴图
+    const hasEstop = i !== 0 && !isMeterBay
+    addLabelDecal(
+      wrap,
+      leafW * 0.86,
+      midH * 0.9,
+      0xf1f5f9,
+      (ctx, cw, ch) => {
+        ctx.fillStyle = '#f1f5f9'
+        ctx.fillRect(0, 0, cw, ch)
+        ctx.fillStyle = '#e2e8f0'
+        ctx.strokeStyle = '#94a3b8'
+        ctx.lineWidth = 4
+        ctx.fillRect(cw * 0.36, ch * 0.05, cw * 0.28, ch * 0.18)
+        ctx.strokeRect(cw * 0.36, ch * 0.05, cw * 0.28, ch * 0.18)
+        ctx.strokeStyle = '#dc2626'
+        ctx.lineWidth = 6
+        ctx.beginPath()
+        ctx.moveTo(cw * 0.5, ch * 0.07)
+        ctx.lineTo(cw * 0.5, ch * 0.21)
+        ctx.stroke()
+        if (hasEstop) {
+          ctx.fillStyle = '#facc15'
+          ctx.fillRect(cw * 0.43, ch * 0.27, cw * 0.14, ch * 0.07)
+          ctx.fillStyle = '#dc2626'
+          ctx.beginPath()
+          ctx.arc(cw * 0.5, ch * 0.305, cw * 0.036, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.fillStyle = '#0f172a'
+        for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < 5; c++) {
+            const rx = cw * (0.2 + c * 0.125 + (r % 2 === 1 ? 0.02 : 0))
+            const ry = ch * (0.42 + r * 0.055)
+            ctx.beginPath()
+            ctx.roundRect(rx, ry, cw * 0.095, ch * 0.028, 6)
+            ctx.fill()
+          }
+        }
+        ctx.fillStyle = '#334155'
+        ctx.beginPath()
+        ctx.arc(cw * 0.5, ch * 0.74, cw * 0.035, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = '#facc15'
+        ctx.strokeStyle = '#0f172a'
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.moveTo(cw * 0.8, ch * 0.71)
+        ctx.lineTo(cw * 0.9, ch * 0.82)
+        ctx.lineTo(cw * 0.7, ch * 0.82)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#dc2626'
+        ctx.fillRect(cw * 0.72, ch * 0.86, cw * 0.16, ch * 0.06)
+      },
+      bx,
+      midY,
+      instZ + 0.006,
+      decalRes
+    )
+
+    // 下门（电缆室）高清贴图
+    addLabelDecal(
+      wrap,
+      leafW * 0.86,
+      lowH * 0.88,
+      0xf1f5f9,
+      (ctx, cw, ch) => {
+        ctx.fillStyle = '#f1f5f9'
+        ctx.fillRect(0, 0, cw, ch)
+        ctx.fillStyle = '#dc2626'
+        ctx.fillRect(cw * 0.72, ch * 0.08, cw * 0.16, ch * 0.075)
+        ctx.fillStyle = '#0f172a'
+        for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < 5; c++) {
+            const rx = cw * (0.2 + c * 0.125 + (r % 2 === 1 ? 0.02 : 0))
+            const ry = ch * (0.28 + r * 0.078)
+            ctx.beginPath()
+            ctx.roundRect(rx, ry, cw * 0.095, ch * 0.036, 6)
+            ctx.fill()
+          }
+        }
+        ctx.fillStyle = '#334155'
+        ctx.beginPath()
+        ctx.arc(cw * 0.5, ch * 0.78, cw * 0.035, 0, Math.PI * 2)
+        ctx.fill()
+      },
+      bx,
+      lowY,
+      instZ + 0.006,
+      decalRes
+    )
+  }
+
+  addFloatingLabel(g, node, cabBaseY + swH + 0.42)
+}
+
+/**
+ * 将正立面对 +Z 的模块化设备子组放倒平铺到台座顶面，正面朝上 (+Y)、原顶部朝向 -Z
+ */
+const layGroupFlatOnBase = (sub, baseTop, zMin, yMid, scale = 1.0) => {
+  sub.rotation.x = -Math.PI / 2
+  sub.position.set(0, baseTop - zMin * scale, yMid * scale)
+  sub.scale.setScalar(scale)
+}
+
+const buildModular4PAirBreaker = (g, node, baseTop, isRunning, scale = 1.0) => {
+  const isAlarm = node.props?.status === 'ALARM'
+  const bodyMat = makeMat(0xf4f6f9, { metalness: 0.06, roughness: 0.34 })
+  const stepMat = makeMat(0xe5eaf0, { metalness: 0.1, roughness: 0.38 })
+  const railMat = makeMat(0x94a3b8, { metalness: 0.72, roughness: 0.28 })
+  const clipMat = makeMat(0xeab308, { roughness: 0.32 })
+  const boreMat = makeMat(0x0f172a, { roughness: 0.8 })
+  const screwMat = makeMat(0xcbd5e1, { metalness: 0.84, roughness: 0.22 })
+  const slotMat = makeMat(0x334155, { metalness: 0.4, roughness: 0.5 })
+  const leverMat = makeMat(0x2b303a, { metalness: 0.2, roughness: 0.46 })
+  const indColor = isAlarm ? 0xf59e0b : isRunning ? 0xdc2626 : 0x16a34a
+
+  const sub = new THREE.Group()
+  g.add(sub)
+
+  // 后端 35mm 镀锌 DIN 导轨（放倒后平贴在底座上）
+  addBox(sub, 3.55, 0.42, 0.06, railMat, 0, 1.42, -0.6)
+  addBox(sub, 3.55, 0.12, 0.12, railMat, 0, 1.62, -0.56)
+  addBox(sub, 3.55, 0.12, 0.12, railMat, 0, 1.22, -0.56)
+
+  // 4P 绝缘壳体后脊背 + 顶部两个黄色导轨锁定卡扣
+  addBox(sub, 3.2, 2.66, 0.76, bodyMat, 0, 1.41, -0.18)
+  for (const cx of [-0.8, 0.8]) {
+    addBox(sub, 0.22, 0.24, 0.18, clipMat, cx, 2.82, -0.46)
+    addBox(sub, 0.28, 0.08, 0.3, clipMat, cx, 2.91, -0.39)
+  }
+
+  // 上下 4 极独立分格接线端子台（带银色孔环圈、深孔腔、十字螺钉、顶进线孔与 N 极蓝标）
+  const poleXs = [-1.2, -0.4, 0.4, 1.2]
+  for (let i = 0; i < 4; i++) {
+    const px = poleXs[i]
+    addBox(sub, 0.76, 0.64, 0.82, stepMat, px, 2.41, 0.02)
+    addBox(sub, 0.76, 0.64, 0.82, stepMat, px, 0.4, 0.02)
+    addCyl(sub, 0.17, 0.17, 0.04, 14, boreMat, px, 2.74, 0.04, 0, 0, 0, false)
+
+    for (const ty of [2.4, 0.4]) {
+      const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.032, 8, 18), screwMat)
+      bezel.position.set(px, ty, 0.428)
+      sub.add(bezel)
+      addCyl(sub, 0.19, 0.19, 0.05, 14, boreMat, px, ty, 0.415, Math.PI / 2, 0, 0, false)
+      addCyl(sub, 0.12, 0.12, 0.06, 12, screwMat, px, ty, 0.425, Math.PI / 2, 0, 0, false)
+      addBox(sub, 0.15, 0.028, 0.02, slotMat, px, ty, 0.456, false, false)
+      addBox(sub, 0.028, 0.15, 0.02, slotMat, px, ty, 0.456, false, false)
+    }
+  }
+  for (const ny of [2.6, 0.2]) {
+    addLabelDecal(
+      sub,
+      0.16,
+      0.16,
+      0xe5eaf0,
+      (ctx, cw, ch) => {
+        ctx.fillStyle = '#e5eaf0'
+        ctx.fillRect(0, 0, cw, ch)
+        ctx.fillStyle = '#1d4ed8'
+        ctx.font = 'bold 160px sans-serif'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText('N', cw / 2, ch / 2 + 8)
+      },
+      -1.46,
+      ny,
+      0.434,
+      64
+    )
+  }
+
+  // 前凸式机构主体面板 + 顶部斜檐 + 横纵极间分界沟槽
+  addBox(sub, 3.2, 1.38, 0.56, bodyMat, 0, 1.4, 0.36)
+  addBox(sub, 3.2, 0.14, 0.44, stepMat, 0, 2.04, 0.32)
+  addBox(sub, 3.22, 0.03, 0.03, slotMat, 0, 1.36, 0.64, false, false)
+  for (const sx of [-0.8, 0, 0.8]) {
+    addBox(sub, 0.024, 1.36, 0.02, stepMat, sx, 1.4, 0.64, false, false)
+  }
+
+  // Schneider Electric 绿色品牌横条与 iID 丝印铭牌
+  addLabelDecal(
+    sub,
+    2.36,
+    0.42,
+    0xf4f6f9,
+    (ctx, cw, ch) => {
+      ctx.fillStyle = '#f4f6f9'
+      ctx.fillRect(0, 0, cw, ch)
+      ctx.fillStyle = '#009530'
+      ctx.font = 'bold 21px Arial, sans-serif'
+      ctx.fillText('Schneider', 4, 22)
+      ctx.font = '14px Arial, sans-serif'
+      ctx.fillText('Electric', 28, 36)
+      ctx.fillRect(108, 12, cw - 116, 11)
+      ctx.fillStyle = '#334155'
+      ctx.font = 'bold 16px Arial, sans-serif'
+      ctx.fillText('iID', 4, 54)
+      ctx.font = 'bold 13px Arial, sans-serif'
+      const rated = node.type === 'rccb' ? `IΔn ${node.props?.tripThreshold ?? 30}mA` : `${node.props?.voltage || '400V'} ${node.props?.ratedCurrent || 100}A`
+      ctx.fillText(rated, 108, 52)
+    },
+    0.34,
+    1.76,
+    0.648
+  )
+
+  // 白色立体 T 测试按钮（带凹槽底座与 T 字丝印）
+  addBox(sub, 0.48, 0.26, 0.05, stepMat, -1.2, 1.58, 0.64)
+  addBox(sub, 0.38, 0.18, 0.12, bodyMat, -1.2, 1.58, 0.68)
+  addBox(sub, 0.12, 0.025, 0.02, slotMat, -1.2, 1.61, 0.745, false, false)
+  addBox(sub, 0.028, 0.09, 0.02, slotMat, -1.2, 1.57, 0.745, false, false)
+
+  // 左下角圆弧形操动机构凹槽 + 旋转白色滚筒 + 斜面 O.OFF / I.ON 状态窗 + 宽幅黑灰拨动手柄
+  addBox(sub, 0.6, 0.58, 0.1, boreMat, -1.2, 0.96, 0.61)
+  addCyl(sub, 0.27, 0.27, 0.48, 18, bodyMat, -1.2, 0.96, 0.58, 0, 0, Math.PI / 2)
+  const flagDecal = addLabelDecal(
+    sub,
+    0.42,
+    0.16,
+    indColor,
+    (ctx, cw, ch) => {
+      ctx.fillStyle = isAlarm ? '#f59e0b' : isRunning ? '#dc2626' : '#16a34a'
+      ctx.fillRect(0, 0, cw, ch)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = 'bold 54px Arial, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(isAlarm ? 'TRIP' : isRunning ? 'I.ON' : 'O.OFF', cw / 2, ch / 2 + 2)
+    },
+    -1.2,
+    1.18,
+    0.775,
+    128
+  )
+  flagDecal.rotation.x = -0.58
+
+  const togglePivot = new THREE.Group()
+  togglePivot.position.set(-1.2, 0.96, 0.6)
+  togglePivot.rotation.x = isAlarm ? 0 : isRunning ? -0.58 : 0.58
+  addBox(togglePivot, 0.44, 0.11, 0.26, bodyMat, 0, 0, 0.12)
+  addCyl(togglePivot, 0.105, 0.105, 0.62, 14, leverMat, 0, 0, 0.29, 0, 0, Math.PI / 2)
+  sub.add(togglePivot)
+
+  layGroupFlatOnBase(sub, baseTop, -0.63, 1.515, scale)
+  addFloatingLabel(g, node, baseTop + 1.65 * scale)
 }
 
 const build3DDeviceGroup = (node) => {
@@ -960,7 +1629,7 @@ const build3DDeviceGroup = (node) => {
   const nd = Math.max(1.8, (Number(node.height) || 110) * SCALE)
 
   // 工业预制混凝土设备基础墩 + 钢制裙边 + 正面低矮状态灯带
-  if (!['busbar', 'busbar_v', 'text_label', 'header_banner', 'data_card'].includes(node.type)) {
+  if (!['text_label', 'header_banner', 'data_card', 'sym_line'].includes(node.type)) {
     const [plinthW, plinthD] = getNodePlinthFootprint(node)
     addBox(
       g,
@@ -1599,160 +2268,7 @@ const build3DDeviceGroup = (node) => {
 
   // ==================== 13B. 4P 漏电保护断路器 (DIN导轨+分极白壳+黄色卡扣+深孔螺钉+弧形拨柄) ====================
   else if (node.type === 'rccb') {
-    const isAlarm = node.props?.status === 'ALARM'
-    const bodyMat = makeMat(0xf8fafc, { metalness: 0.08, roughness: 0.34 })
-    const stepMat = makeMat(0xe2e8f0, { metalness: 0.12, roughness: 0.38 })
-    const railMat = makeMat(0x94a3b8, { metalness: 0.72, roughness: 0.28 })
-    const darkPostMat = makeMat(0x334155, { metalness: 0.55, roughness: 0.4 })
-    const clipMat = makeMat(0xfacc15, { roughness: 0.35 })
-    const boreMat = makeMat(0x0f172a, { roughness: 0.8 })
-    const screwMat = makeMat(0xcbd5e1, { metalness: 0.82, roughness: 0.24 })
-    const slotMat = makeMat(0x334155, { metalness: 0.4, roughness: 0.5 })
-    const leverMat = makeMat(0x1e293b, { metalness: 0.22, roughness: 0.42 })
-    const indColor = isAlarm ? 0xf59e0b : isRunning ? 0xdc2626 : 0x16a34a
-
-    // 后端 35mm 镀锌 DIN 导轨与立柱支架
-    for (const px of [-1.48, 1.48]) {
-      addBox(g, 0.16, 1.48, 0.18, darkPostMat, px, baseTop + 0.74, -0.68)
-      addBox(g, 0.34, 0.07, 0.34, railMat, px, baseTop + 0.035, -0.68)
-    }
-    addBox(g, 3.55, 0.42, 0.06, railMat, 0, baseTop + 1.42, -0.60)
-    addBox(g, 3.55, 0.12, 0.12, railMat, 0, baseTop + 1.62, -0.56)
-    addBox(g, 3.55, 0.12, 0.12, railMat, 0, baseTop + 1.22, -0.56)
-
-    // 4P 绝缘壳体后脊背 + 顶部两个黄色导轨锁定卡扣
-    addBox(g, 3.20, 2.66, 0.76, bodyMat, 0, baseTop + 1.41, -0.18)
-    for (const cx of [-0.80, 0.80]) {
-      addBox(g, 0.22, 0.24, 0.18, clipMat, cx, baseTop + 2.82, -0.46)
-      addBox(g, 0.26, 0.08, 0.28, clipMat, cx, baseTop + 2.91, -0.39)
-    }
-
-    // 上下 4 极独立分格接线端子台（带物理分极缝、深孔腔、十字螺钉、顶孔与 N 极蓝标）
-    const poleXs = [-1.20, -0.40, 0.40, 1.20]
-    for (let i = 0; i < 4; i++) {
-      const px = poleXs[i]
-      // 上接线台 & 下接线台（每极宽 0.76，保留 0.04 物理极间缝隙）
-      addBox(g, 0.76, 0.64, 0.82, stepMat, px, baseTop + 2.41, 0.02)
-      addBox(g, 0.76, 0.64, 0.82, stepMat, px, baseTop + 0.40, 0.02)
-      // 顶部圆进线孔
-      addCyl(g, 0.17, 0.17, 0.04, 12, boreMat, px, baseTop + 2.74, 0.04, 0, 0, 0, false)
-
-      for (const ty of [baseTop + 2.40, baseTop + 0.40]) {
-        // 前向深孔压线腔 + 金属十字螺钉头
-        addCyl(g, 0.20, 0.20, 0.05, 14, boreMat, px, ty, 0.415, Math.PI / 2, 0, 0, false)
-        addCyl(g, 0.12, 0.12, 0.06, 12, screwMat, px, ty, 0.425, Math.PI / 2, 0, 0, false)
-        addBox(g, 0.15, 0.028, 0.02, slotMat, px, ty, 0.455, false, false)
-        addBox(g, 0.028, 0.15, 0.02, slotMat, px, ty, 0.455, false, false)
-      }
-    }
-    // 最左侧 N 零线蓝色标识
-    addLabelDecal(
-      g,
-      0.16,
-      0.16,
-      0xe2e8f0,
-      (ctx, cw, ch) => {
-        ctx.fillStyle = '#e2e8f0'
-        ctx.fillRect(0, 0, cw, ch)
-        ctx.fillStyle = '#1d4ed8'
-        ctx.font = 'bold 160px sans-serif'
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText('N', cw / 2, ch / 2 + 8)
-      },
-      -1.46,
-      baseTop + 2.60,
-      0.434
-    )
-    addLabelDecal(
-      g,
-      0.16,
-      0.16,
-      0xe2e8f0,
-      (ctx, cw, ch) => {
-        ctx.fillStyle = '#e2e8f0'
-        ctx.fillRect(0, 0, cw, ch)
-        ctx.fillStyle = '#1d4ed8'
-        ctx.font = 'bold 160px sans-serif'
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText('N', cw / 2, ch / 2 + 8)
-      },
-      -1.46,
-      baseTop + 0.20,
-      0.434
-    )
-
-    // 前凸式机构主体面板 + 顶部斜檐 + 横纵极间分界沟槽
-    addBox(g, 3.20, 1.38, 0.56, bodyMat, 0, baseTop + 1.40, 0.36)
-    addBox(g, 3.20, 0.14, 0.44, stepMat, 0, baseTop + 2.04, 0.32)
-    addBox(g, 3.22, 0.035, 0.03, slotMat, 0, baseTop + 1.36, 0.64, false, false)
-    for (const sx of [-0.80, 0, 0.80]) {
-      addBox(g, 0.025, 1.36, 0.02, stepMat, sx, baseTop + 1.40, 0.64, false, false)
-    }
-
-    // 施耐德风格绿色品牌条与 Acti9 iID 清晰丝印铭牌
-    addLabelDecal(
-      g,
-      2.36,
-      0.42,
-      0xf8fafc,
-      (ctx, cw, ch) => {
-        ctx.fillStyle = '#f8fafc'
-        ctx.fillRect(0, 0, cw, ch)
-        ctx.fillStyle = '#0f172a'
-        ctx.font = 'bold 20px sans-serif'
-        ctx.fillText('Acti9', 6, 24)
-        ctx.fillStyle = '#334155'
-        ctx.font = 'bold 17px sans-serif'
-        ctx.fillText('iID  4P', 6, 48)
-        ctx.fillStyle = '#16a34a'
-        ctx.fillRect(92, 10, cw - 102, 10)
-        ctx.font = 'bold 16px sans-serif'
-        ctx.fillText(`RCCB  IΔn ${node.props?.tripThreshold ?? 30}mA`, 92, 46)
-      },
-      0.34,
-      baseTop + 1.76,
-      0.648
-    )
-
-    // 白色立体 T 测试按钮（带凹槽底座与 T 字丝印）
-    addBox(g, 0.48, 0.26, 0.05, stepMat, -1.20, baseTop + 1.58, 0.64)
-    addBox(g, 0.38, 0.18, 0.12, bodyMat, -1.20, baseTop + 1.58, 0.68)
-    addBox(g, 0.12, 0.025, 0.02, slotMat, -1.20, baseTop + 1.61, 0.745, false, false)
-    addBox(g, 0.028, 0.09, 0.02, slotMat, -1.20, baseTop + 1.57, 0.745, false, false)
-
-    // 左下角圆弧形操动机构凹槽 + 旋转滚筒 + 斜面状态窗丝印 + 圆手柄
-    addBox(g, 0.58, 0.58, 0.10, boreMat, -1.20, baseTop + 0.96, 0.61)
-    addCyl(g, 0.26, 0.26, 0.48, 16, bodyMat, -1.20, baseTop + 0.96, 0.58, 0, 0, Math.PI / 2)
-    const flagDecal = addLabelDecal(
-      g,
-      0.40,
-      0.16,
-      indColor,
-      (ctx, cw, ch) => {
-        ctx.fillStyle = isAlarm ? '#f59e0b' : isRunning ? '#dc2626' : '#16a34a'
-        ctx.fillRect(0, 0, cw, ch)
-        ctx.fillStyle = '#ffffff'
-        ctx.font = 'bold 54px sans-serif'
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(isAlarm ? 'TRIP' : isRunning ? 'I.ON' : 'O.OFF', cw / 2, ch / 2 + 2)
-      },
-      -1.20,
-      baseTop + 1.18,
-      0.775
-    )
-    flagDecal.rotation.x = -0.58
-
-    const togglePivot = new THREE.Group()
-    togglePivot.position.set(-1.20, baseTop + 0.96, 0.60)
-    togglePivot.rotation.x = isAlarm ? 0 : isRunning ? -0.58 : 0.58
-    addBox(togglePivot, 0.42, 0.11, 0.26, leverMat, 0, 0, 0.13)
-    addCyl(togglePivot, 0.095, 0.095, 0.56, 12, leverMat, 0, 0, 0.29, 0, 0, Math.PI / 2)
-    g.add(togglePivot)
-
-    addFloatingLabel(g, node, baseTop + 3.45)
+    buildModular4PAirBreaker(g, node, baseTop, isRunning, 1.0)
   }
 
   // ==================== 13C. 10kV 手车式高压真空断路器 (VS1 固封极柱+梅花触头+三栏机构门+波纹管航插+推进底盘车) ====================
@@ -2031,25 +2547,9 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, baseTop + 3.65)
   }
 
-  // ==================== 14. 水平/垂直绝缘母线排（带支撑瓷瓶支柱） ====================
+  // ==================== 14. 水平/垂直主母线（复用 10kV 中置式成套高压开关柜列 3D 建模） ====================
   else if (node.type === 'busbar' || node.type === 'busbar_v') {
-    const isH = node.type === 'busbar'
-    const bw = isH ? nw : 0.46
-    const bd = isH ? 0.46 : nd
-    const barMat = makeMat(0x334155, { metalness: 0.55, roughness: 0.35 })
-    const liveMat = makeMat(accentColor, { emissive: accentColor, emissiveIntensity: 0.85, metalness: 0.5 })
-    const insMat = makeMat(0xd97706, { metalness: 0.3, roughness: 0.35 })
-
-    // 支撑支柱绝缘子
-    const span = isH ? nw : nd
-    const postCount = Math.max(2, Math.round(span / 6))
-    for (let i = 0; i < postCount; i++) {
-      const offset = -span * 0.4 + (span * 0.8 * i) / (postCount - 1)
-      addCyl(g, 0.1, 0.14, 0.72, 10, insMat, isH ? offset : 0, 0.36, isH ? 0 : offset)
-    }
-    addBox(g, bw, 0.34, bd, barMat, 0, 0.88, 0)
-    addBox(g, isH ? bw - 0.1 : 0.22, 0.1, isH ? 0.22 : bd - 0.1, liveMat, 0, 1.07, 0)
-    addFloatingLabel(g, node, 1.65)
+    buildHvSwitchgearLineup(g, node, baseTop, isRunning)
   }
 
   // ==================== 15. 园区智慧办公大楼与洁净研发厂房群 (现代玻璃幕墙塔楼 + 悬挑门厅 + 空中连廊 + 真锯齿天窗厂房) ====================
@@ -2224,21 +2724,26 @@ const build3DDeviceGroup = (node) => {
     const steelMat = makeMat(0x64748b, { metalness: 0.72, roughness: 0.3 })
     const concreteMat = makeMat(0x94a3b8, { roughness: 0.85 })
     const insMat = makeMat(0x0ea5e9, { metalness: 0.3, roughness: 0.2 })
+    const towerScale = 1.7
+    const towerSub = new THREE.Group()
+    towerSub.position.set(0, baseTop, 0)
+    towerSub.scale.setScalar(towerScale)
+    g.add(towerSub)
 
     // 4个独立塔腿混凝土基础 + 斜拉塔身角钢
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        addBox(g, 0.32, 0.24, 0.32, concreteMat, sx * 0.64, baseTop + 0.12, sz * 0.64)
-        const leg = addCyl(g, 0.055, 0.095, 3.85, 8, steelMat, sx * 0.42, baseTop + 2.05, sz * 0.42)
+        addBox(towerSub, 0.32, 0.24, 0.32, concreteMat, sx * 0.64, 0.12, sz * 0.64)
+        const leg = addCyl(towerSub, 0.055, 0.095, 3.85, 8, steelMat, sx * 0.42, 2.05, sz * 0.42)
         leg.rotation.z = sx * 0.13
         leg.rotation.x = -sz * 0.13
       }
     }
 
-    // 两道水平钢横圈与交叉斜撑，构成真实桁架轮廓
+    // 三道水平钢横圈与交叉斜撑，构成真实桁架轮廓
     for (const ty of [1.2, 2.2, 3.15]) {
       const hw = ty === 1.2 ? 0.92 : ty === 2.2 ? 0.68 : 0.46
-      addBox(g, hw, 0.07, hw, steelMat, 0, baseTop + ty, 0)
+      addBox(towerSub, hw, 0.07, hw, steelMat, 0, ty, 0)
     }
 
     // 上下双层输电横担 + 3相悬挂瓷瓶绝缘子串
@@ -2246,17 +2751,17 @@ const build3DDeviceGroup = (node) => {
       { y: 2.55, w: 2.5, xs: [-1.05, 1.05] },
       { y: 3.45, w: 1.9, xs: [-0.82, 0.82] }
     ]) {
-      addBox(g, armCfg.w, 0.11, 0.14, steelMat, 0, baseTop + armCfg.y, 0)
+      addBox(towerSub, armCfg.w, 0.11, 0.14, steelMat, 0, armCfg.y, 0)
       for (const ix of armCfg.xs) {
         for (let k = 0; k < 3; k++) {
-          addCyl(g, 0.09, 0.09, 0.06, 10, insMat, ix, baseTop + armCfg.y - 0.12 - k * 0.1, 0)
+          addCyl(towerSub, 0.09, 0.09, 0.06, 10, insMat, ix, armCfg.y - 0.12 - k * 0.1, 0)
         }
       }
     }
     // 塔顶避雷线针 + 状态带电标
-    addCyl(g, 0.02, 0.06, 0.68, 8, steelMat, 0, baseTop + 4.18, 0)
-    addCyl(g, 0.14, 0.14, 0.12, 10, makeMat(0x38bdf8, { emissive: 0x38bdf8, emissiveIntensity: 0.95 }), 0, baseTop + 3.85, 0)
-    addFloatingLabel(g, node, baseTop + 4.8)
+    addCyl(towerSub, 0.02, 0.06, 0.68, 8, steelMat, 0, 4.18, 0)
+    addCyl(towerSub, 0.14, 0.14, 0.12, 10, makeMat(0x38bdf8, { emissive: 0x38bdf8, emissiveIntensity: 0.95 }), 0, 3.85, 0)
+    addFloatingLabel(g, node, baseTop + 4.8 * towerScale)
   }
 
   // ==================== 17. 板式换热器 (前后碳钢压紧板+不锈钢波纹换热板片组+四法兰接口) ====================
@@ -2290,7 +2795,7 @@ const build3DDeviceGroup = (node) => {
     return g
   }
 
-  // ==================== 18A. 组串式光伏并网逆变器 (String Inverter) ====================
+  // ==================== 18A. 组串式光伏并网逆变器 (String Inverter，平铺放倒展示正面HMI) ====================
   else if (node.type === 'string_inverter') {
     const running = isRunning
     const isAlarm = node.props?.status === 'ALARM'
@@ -2302,49 +2807,51 @@ const build3DDeviceGroup = (node) => {
     const heatsinkMat = makeMat(0x334155, { metalness: 0.62, roughness: 0.42 })
     const glandMat = makeMat(0x0f172a, { metalness: 0.12, roughness: 0.52 })
 
-    // 地面壁挂支架立柱与横梁
+    const sub = new THREE.Group()
+    g.add(sub)
+
+    // 背部挂架导轨与横梁（放倒后平贴在底座表面）
     for (const sx of [-0.62, 0.62]) {
-      addBox(g, 0.08, 2.15, 0.1, darkMat, sx, baseTop + 1.075, -0.26)
-      addBox(g, 0.22, 0.06, 0.28, darkMat, sx, baseTop + 0.03, -0.22)
+      addBox(sub, 0.08, 2.05, 0.1, darkMat, sx, 1.32, -0.26)
     }
-    addBox(g, 1.38, 0.08, 0.08, darkMat, 0, baseTop + 0.72, -0.24)
-    addBox(g, 1.38, 0.08, 0.08, darkMat, 0, baseTop + 2.05, -0.24)
+    addBox(sub, 1.38, 0.08, 0.08, darkMat, 0, 0.72, -0.24)
+    addBox(sub, 1.38, 0.08, 0.08, darkMat, 0, 2.05, -0.24)
 
     // 背部铝合金散热翅片组
-    addFinBank(g, 14, 0.035, 1.84, 0.14, 1.46, 'x', heatsinkMat, 0, baseTop + 1.35, -0.2)
+    addFinBank(sub, 14, 0.035, 1.84, 0.14, 1.46, 'x', heatsinkMat, 0, 1.35, -0.2)
 
     // 珍珠白压铸主体外壳与暗色中框
-    addBox(g, 1.6, 1.98, 0.28, darkMat, 0, baseTop + 1.35, -0.02)
-    addBox(g, 1.64, 2.0, 0.24, shellMat, 0, baseTop + 1.35, 0.04)
-    addBox(g, 1.66, 0.06, 0.22, rimMat, 0, baseTop + 2.34, 0.04)
+    addBox(sub, 1.6, 1.98, 0.28, darkMat, 0, 1.35, -0.02)
+    addBox(sub, 1.64, 2.0, 0.24, shellMat, 0, 1.35, 0.04)
+    addBox(sub, 1.66, 0.06, 0.22, rimMat, 0, 2.34, 0.04)
 
     // 正面 12 颗外圈紧固螺钉
     for (const sx of [-0.56, 0, 0.56]) {
-      addCyl(g, 0.022, 0.022, 0.02, 10, screwMat, sx, baseTop + 2.28, 0.165, Math.PI / 2, 0, 0)
-      addCyl(g, 0.022, 0.022, 0.02, 10, screwMat, sx, baseTop + 0.42, 0.165, Math.PI / 2, 0, 0)
+      addCyl(sub, 0.022, 0.022, 0.02, 10, screwMat, sx, 2.28, 0.165, Math.PI / 2, 0, 0)
+      addCyl(sub, 0.022, 0.022, 0.02, 10, screwMat, sx, 0.42, 0.165, Math.PI / 2, 0, 0)
     }
     for (const sy of [0.68, 1.15, 1.62, 2.08]) {
-      addCyl(g, 0.022, 0.022, 0.02, 10, screwMat, -0.74, baseTop + sy, 0.165, Math.PI / 2, 0, 0)
-      addCyl(g, 0.022, 0.022, 0.02, 10, screwMat, 0.74, baseTop + sy, 0.165, Math.PI / 2, 0, 0)
+      addCyl(sub, 0.022, 0.022, 0.02, 10, screwMat, -0.74, sy, 0.165, Math.PI / 2, 0, 0)
+      addCyl(sub, 0.022, 0.022, 0.02, 10, screwMat, 0.74, sy, 0.165, Math.PI / 2, 0, 0)
     }
 
     // 两侧不锈钢 U 型拉手
     for (const side of [-1, 1]) {
       const hx = side * 0.91
-      addCyl(g, 0.022, 0.022, 0.34, 10, chromeMat, hx, baseTop + 1.48, 0.04)
-      addCyl(g, 0.018, 0.018, 0.11, 8, chromeMat, side * 0.85, baseTop + 1.63, 0.04, 0, 0, Math.PI / 2)
-      addCyl(g, 0.018, 0.018, 0.11, 8, chromeMat, side * 0.85, baseTop + 1.33, 0.04, 0, 0, Math.PI / 2)
+      addCyl(sub, 0.022, 0.022, 0.34, 10, chromeMat, hx, 1.48, 0.04)
+      addCyl(sub, 0.018, 0.018, 0.11, 8, chromeMat, side * 0.85, 1.63, 0.04, 0, 0, Math.PI / 2)
+      addCyl(sub, 0.018, 0.018, 0.11, 8, chromeMat, side * 0.85, 1.33, 0.04, 0, 0, Math.PI / 2)
     }
 
     // 左侧下部直流隔离开关旋钮
-    addBox(g, 0.1, 0.18, 0.14, darkMat, -0.86, baseTop + 0.82, 0.02)
-    addCyl(g, 0.06, 0.06, 0.06, 12, glandMat, -0.92, baseTop + 0.82, 0.02, 0, 0, Math.PI / 2)
+    addBox(sub, 0.1, 0.18, 0.14, darkMat, -0.86, 0.82, 0.02)
+    addCyl(sub, 0.06, 0.06, 0.06, 12, glandMat, -0.92, 0.82, 0.02, 0, 0, Math.PI / 2)
 
     // 中央深灰跑道形 HMI 面板骨架 + 贴图
-    addBox(g, 0.44, 0.32, 0.04, darkMat, 0, baseTop + 1.48, 0.175)
-    addCyl(g, 0.16, 0.16, 0.04, 18, darkMat, -0.22, baseTop + 1.48, 0.175, Math.PI / 2, 0, 0)
-    addCyl(g, 0.16, 0.16, 0.04, 18, darkMat, 0.22, baseTop + 1.48, 0.175, Math.PI / 2, 0, 0)
-    addLabelDecal(g, 0.72, 0.3, 0x334155, (ctx, cw, ch) => {
+    addBox(sub, 0.44, 0.32, 0.04, darkMat, 0, 1.48, 0.175)
+    addCyl(sub, 0.16, 0.16, 0.04, 18, darkMat, -0.22, 1.48, 0.175, Math.PI / 2, 0, 0)
+    addCyl(sub, 0.16, 0.16, 0.04, 18, darkMat, 0.22, 1.48, 0.175, Math.PI / 2, 0, 0)
+    addLabelDecal(sub, 0.72, 0.3, 0x334155, (ctx, cw, ch) => {
       ctx.fillStyle = '#f1f5f9'
       ctx.fillRect(0, 0, cw, ch)
       const r = (ch - 8) / 2
@@ -2381,88 +2888,25 @@ const build3DDeviceGroup = (node) => {
         ctx.arc(cw * bx, ch * by, ch * 0.068, 0, Math.PI * 2)
         ctx.stroke()
       }
-    }, 0, baseTop + 1.48, 0.205)
+    }, 0, 1.48, 0.205)
 
-    // 底部 MC4 PV 直流插头 / COM 通信座 / AC 防水格兰头
+    // 下端 MC4 PV 直流插头 / COM 通信座 / AC 防水格兰头
     for (const px of [-0.54, -0.45, -0.36]) {
-      addCyl(g, 0.026, 0.022, 0.14, 10, glandMat, px, baseTop + 0.28, 0.04)
+      addCyl(sub, 0.026, 0.022, 0.14, 10, glandMat, px, 0.28, 0.04)
     }
-    addCyl(g, 0.048, 0.044, 0.22, 12, glandMat, -0.22, baseTop + 0.24, 0.05)
-    addBox(g, 0.22, 0.16, 0.12, darkMat, 0.0, baseTop + 0.27, 0.04)
-    addCyl(g, 0.042, 0.046, 0.28, 12, glandMat, 0.24, baseTop + 0.21, 0.05)
+    addCyl(sub, 0.048, 0.044, 0.22, 12, glandMat, -0.22, 0.24, 0.05)
+    addBox(sub, 0.22, 0.16, 0.12, darkMat, 0.0, 0.27, 0.04)
+    addCyl(sub, 0.042, 0.046, 0.28, 12, glandMat, 0.24, 0.21, 0.05)
     for (const gx of [0.43, 0.61]) {
-      addCyl(g, 0.062, 0.062, 0.36, 14, glandMat, gx, baseTop + 0.17, 0.05)
-      addCyl(g, 0.076, 0.076, 0.08, 14, darkMat, gx, baseTop + 0.04, 0.05)
+      addCyl(sub, 0.062, 0.062, 0.36, 14, glandMat, gx, 0.17, 0.05)
+      addCyl(sub, 0.076, 0.076, 0.08, 14, darkMat, gx, 0.04, 0.05)
     }
 
-    addFloatingLabel(g, node, baseTop + 2.72)
+    layGroupFlatOnBase(sub, baseTop, -0.31, 1.185, 1.0)
+    addFloatingLabel(g, node, baseTop + 0.85)
   }
 
-  // ==================== 18B. DC/AC 逆变器符号块 (DC/AC Inverter) ====================
-  else if (node.type === 'dc_ac_inverter') {
-    const cw = 1.56
-    const ch = 1.72
-    const cd = 0.9
-    const cabMat = makeMat(0xf1f5f9, { metalness: 0.22, roughness: 0.35 })
-    const trimMat = makeMat(0x1e293b, { metalness: 0.5, roughness: 0.4 })
-    const orangeMat = makeMat(0xf97316, { metalness: 0.18, roughness: 0.38 })
-    const activeHex = isRunning ? 0xf97316 : accentColor
-
-    // 底座与主体柜身、顶帽与状态灯条
-    addBox(g, cw + 0.06, 0.14, cd + 0.06, trimMat, 0, baseTop + 0.07, 0)
-    addBox(g, cw, ch - 0.18, cd, cabMat, 0, baseTop + 0.14 + (ch - 0.18) / 2, 0)
-    addBox(g, cw + 0.08, 0.14, cd + 0.1, trimMat, 0, baseTop + ch + 0.03, 0)
-    addBox(g, cw + 0.03, 0.06, cd + 0.03, makeMat(activeHex, { emissive: activeHex, emissiveIntensity: 0.55 }), 0, baseTop + ch - 0.07, 0)
-
-    // 两侧百叶通风孔
-    addLouvers(g, 5, cd * 0.54, 0.055, 0.04, baseTop + 0.42, 0.13, -cw / 2 - 0.015, 0, trimMat, 'x')
-    addLouvers(g, 5, cd * 0.54, 0.055, 0.04, baseTop + 0.42, 0.13, cw / 2 + 0.015, 0, trimMat, 'x')
-
-    // 正面立体橙色边框 + 对角线 DC/AC 高清符号面板
-    const emSide = Math.min(cw * 0.74, ch * 0.62)
-    const emY = baseTop + ch * 0.54
-    addBox(g, emSide + 0.08, emSide + 0.08, 0.05, orangeMat, 0, emY, cd / 2 + 0.01)
-    addLabelDecal(g, emSide, emSide, 0xf97316, (ctx, w2, h2) => {
-      // 白底 + 左上橙色三角(白字DC) + 右下白底三角(橙字AC) + 橙色外框与斜线
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(0, 0, w2, h2)
-      ctx.fillStyle = '#f97316'
-      ctx.beginPath()
-      ctx.moveTo(0, 0)
-      ctx.lineTo(w2, 0)
-      ctx.lineTo(0, h2)
-      ctx.closePath()
-      ctx.fill()
-      ctx.strokeStyle = '#ea580c'
-      ctx.lineWidth = Math.max(8, w2 * 0.025)
-      ctx.strokeRect(0, 0, w2, h2)
-      ctx.beginPath()
-      ctx.moveTo(0, h2)
-      ctx.lineTo(w2, 0)
-      ctx.lineWidth = Math.max(5, w2 * 0.015)
-      ctx.stroke()
-
-      const fSize = Math.round(w2 * 0.24)
-      ctx.font = `700 ${fSize}px "Microsoft YaHei", Arial, sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillStyle = '#ffffff'
-      ctx.fillText('DC', w2 * 0.29, h2 * 0.3)
-      ctx.fillStyle = '#ea580c'
-      ctx.fillText('AC', w2 * 0.72, h2 * 0.72)
-    }, 0, emY, cd / 2 + 0.042)
-
-    // 底部直流进线与交流出线套管标识柱
-    const termMat = makeMat(0xb45309, { metalness: 0.78, roughness: 0.24 })
-    for (const tx of [-cw * 0.3, -cw * 0.18]) {
-      addCyl(g, 0.04, 0.04, 0.16, 10, makeMat(0xef4444, { metalness: 0.2 }), tx, baseTop + 0.2, cd / 2 + 0.04, Math.PI / 2, 0, 0)
-    }
-    for (const tx of [cw * 0.16, cw * 0.26, cw * 0.36]) {
-      addCyl(g, 0.036, 0.036, 0.16, 10, termMat, tx, baseTop + 0.2, cd / 2 + 0.04, Math.PI / 2, 0, 0)
-    }
-
-    addFloatingLabel(g, node, baseTop + ch + 0.65)
-  }
+  // ==================== 18C. 2.5D/3D 堆叠式模块化储能电池塔 (stacked_battery) ====================
 
   // ==================== 18C. 撬装式变流储能一体舱 (BESS Skid: PCS + 储能集装箱) ====================
   else if (node.type === 'bess_skid') {
@@ -2550,85 +2994,7 @@ const build3DDeviceGroup = (node) => {
 
   // ==================== 18D. 油浸式电力变压器 (Oil-Immersed Power Transformer) ====================
   else if (node.type === 'oil_transformer') {
-    const tankMat = makeMat(0xcbd5e1, { metalness: 0.48, roughness: 0.38 })
-    const coverMat = makeMat(0xe2e8f0, { metalness: 0.55, roughness: 0.32 })
-    const finMat = makeMat(0xdbe2ea, { metalness: 0.58, roughness: 0.34 })
-    const steelMat = makeMat(0x64748b, { metalness: 0.72, roughness: 0.3 })
-    const porcelainMat = makeMat(0x5c2824, { metalness: 0.15, roughness: 0.22 })
-    const lugMat = makeMat(0xe2e8f0, { metalness: 0.85, roughness: 0.2 })
-
-    // 底部双槽钢支脚
-    addBox(g, 0.18, 0.14, 1.48, steelMat, -0.68, baseTop + 0.07, 0)
-    addBox(g, 0.18, 0.14, 1.48, steelMat, 0.68, baseTop + 0.07, 0)
-
-    // 银灰主油箱及加厚螺栓顶盖
-    addBox(g, 2.08, 1.24, 1.12, tankMat, -0.08, baseTop + 0.76, 0)
-    addBox(g, 2.22, 0.08, 1.26, coverMat, -0.08, baseTop + 1.4, 0)
-
-    // 前/后/左三面波纹油箱垂直散热翅片阵列
-    addFinBank(g, 16, 0.035, 1.04, 0.22, 1.88, 'x', finMat, -0.08, baseTop + 0.78, 0.65)
-    addFinBank(g, 16, 0.035, 1.04, 0.22, 1.88, 'x', finMat, -0.08, baseTop + 0.78, -0.65)
-    addFinBank(g, 8, 0.2, 0.96, 0.035, 0.92, 'z', finMat, -1.21, baseTop + 0.78, 0)
-
-    // 左下角红色放油阀门手轮 + 高压警示贴图
-    addCyl(g, 0.035, 0.035, 0.18, 10, steelMat, -1.16, baseTop + 0.26, 0.38, 0, 0, Math.PI / 2)
-    addCyl(g, 0.09, 0.09, 0.03, 14, makeMat(0xdc2626), -1.26, baseTop + 0.26, 0.38, 0, 0, Math.PI / 2)
-    addLabelDecal(g, 0.24, 0.22, 0xfacc15, (ctx, cw, ch) => {
-      ctx.fillStyle = '#cbd5e1'
-      ctx.fillRect(0, 0, cw, ch)
-      ctx.fillStyle = '#facc15'
-      ctx.strokeStyle = '#0f172a'
-      ctx.lineWidth = 6
-      ctx.beginPath()
-      ctx.moveTo(cw * 0.5, ch * 0.12)
-      ctx.lineTo(cw * 0.88, ch * 0.86)
-      ctx.lineTo(cw * 0.12, ch * 0.86)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
-    }, 0.75, baseTop + 0.24, 0.58)
-
-    // 右侧高架圆柱形储油柜（油枕）与垂直油位表
-    for (const sx of [1.05, 1.35]) {
-      addBox(g, 0.07, 0.82, 0.08, steelMat, sx, baseTop + 1.64, -0.22)
-    }
-    addCyl(g, 0.3, 0.3, 0.92, 22, coverMat, 1.2, baseTop + 2.08, -0.1, Math.PI / 2, 0, 0)
-    addCyl(g, 0.055, 0.055, 0.45, 10, steelMat, 0.94, baseTop + 1.72, -0.1, 0, 0, -0.45)
-    addLabelDecal(g, 0.54, 0.54, 0xe2e8f0, (ctx, cw, ch) => {
-      ctx.fillStyle = '#e2e8f0'
-      ctx.fillRect(0, 0, cw, ch)
-      ctx.strokeStyle = '#64748b'
-      ctx.lineWidth = 8
-      ctx.beginPath()
-      ctx.arc(cw / 2, ch / 2, cw * 0.44, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.fillStyle = '#f8fafc'
-      ctx.fillRect(cw * 0.45, ch * 0.2, cw * 0.1, ch * 0.6)
-      ctx.fillStyle = '#0284c7'
-      ctx.fillRect(cw * 0.46, ch * 0.38, cw * 0.08, ch * 0.4)
-    }, 1.2, baseTop + 2.08, 0.37)
-
-    // 顶部后排 3 支高大 HV 棕色伞裙瓷套管
-    for (const hx of [-0.66, -0.12, 0.42]) {
-      addCyl(g, 0.065, 0.09, 0.76, 12, porcelainMat, hx, baseTop + 1.82, -0.26)
-      for (const dy of [1.56, 1.72, 1.88, 2.04]) {
-        addCyl(g, 0.135, 0.15, 0.055, 14, porcelainMat, hx, baseTop + dy, -0.26)
-      }
-      addCyl(g, 0.045, 0.06, 0.14, 12, lugMat, hx, baseTop + 2.26, -0.26)
-      addBox(g, 0.08, 0.12, 0.03, lugMat, hx, baseTop + 2.38, -0.26)
-    }
-
-    // 顶部前排 4 支 LV 低压棕色瓷套管 + 4孔母排接线端子片
-    for (const lx of [-0.62, -0.24, 0.14, 0.52]) {
-      addCyl(g, 0.05, 0.07, 0.36, 10, porcelainMat, lx, baseTop + 1.62, 0.28)
-      for (const dy of [1.52, 1.64]) {
-        addCyl(g, 0.105, 0.115, 0.04, 12, porcelainMat, lx, baseTop + dy, 0.28)
-      }
-      addCyl(g, 0.025, 0.025, 0.14, 8, lugMat, lx, baseTop + 1.86, 0.28)
-      addBox(g, 0.11, 0.14, 0.025, lugMat, lx, baseTop + 1.97, 0.28)
-    }
-
-    addFloatingLabel(g, node, baseTop + 2.95)
+    buildOilImmersedTransformer(g, node, baseTop, isRunning)
   }
 
   // ==================== 18E. 堆叠式模块化储能电池塔 (stacked_battery) ====================
@@ -2776,225 +3142,7 @@ const build3DDeviceGroup = (node) => {
 
   // ==================== 18F. 10kV 中置式成套高压开关柜列 (hv_switchgear) ====================
   else if (node.type === 'hv_switchgear') {
-    const cabinets = Math.max(3, Math.min(6, Number(node.props?.cabinets || 5)))
-    const bayW = Math.max(1.06, Math.min(1.42, (nw * 0.78) / cabinets))
-    const totalW = bayW * cabinets
-    const swH = 2.68
-    const swD = Math.max(1.75, Math.min(2.35, nd * 0.42))
-    const chassisMat = makeMat(0x334155, { roughness: 0.48, metalness: 0.45 })
-    const sideMat = makeMat(0xd4dce6, { roughness: 0.36, metalness: 0.22 })
-    const doorMat = makeMat(0xf1f5f9, { roughness: 0.28, metalness: 0.1 })
-    const roofMat = makeMat(0xcbd5e1, { roughness: 0.38, metalness: 0.32 })
-    const darkTrim = makeMat(0x0f172a, { roughness: 0.4, metalness: 0.52 })
-    const handleMat = makeMat(0x111827, { roughness: 0.35, metalness: 0.6 })
-    const meterGlassMat = makeMat(0x93c5fd, { roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.65 })
-    const tags = ['G1 进线隔离PT柜', 'G2 进线柜', 'G3 计量柜', 'G4 出线柜', 'G5 出线柜', 'G6 联络柜']
-
-    // 1. 底部黑色重型基础槽钢底座（彻底将白色开关柜体与白色基础台拉出反差）
-    addBox(g, totalW + 0.12, 0.14, swD + 0.12, darkTrim, 0, baseTop + 0.07, 0)
-    const cabBaseY = baseTop + 0.14
-
-    // 2. 深色内缩柜体骨架（形成真实物理门缝/柜间阴影槽）+ 两侧银灰加强钢侧板
-    const bodyH = swH - 0.22
-    addBox(g, totalW - 0.04, bodyH, swD - 0.06, chassisMat, 0, cabBaseY + bodyH / 2, -0.03)
-    // 左右双层工业侧围板 + 立柱装饰筋
-    for (const sx of [-1, 1]) {
-      addBox(g, 0.06, bodyH, swD, sideMat, sx * (totalW / 2 - 0.01), cabBaseY + bodyH / 2, 0)
-      addBox(g, 0.07, bodyH * 0.94, 0.04, chassisMat, sx * (totalW / 2 - 0.01), cabBaseY + bodyH / 2, 0, false)
-    }
-
-    // 3. 顶部银灰母线泄压盖板区 + 吊环 + 前方悬挑黑色眉板（位于门板正上方，绝不压挡门面）
-    addBox(g, totalW + 0.04, 0.16, swD * 0.72, roofMat, 0, cabBaseY + bodyH + 0.08, -swD * 0.12)
-    addBox(g, totalW + 0.06, 0.24, swD * 0.3, darkTrim, 0, cabBaseY + bodyH + 0.12, swD * 0.39)
-
-    const doorFrontZ = swD / 2 + 0.012
-    const upperH = 0.66
-    const midH = 0.96
-    const lowH = 0.72
-    const upperY = cabBaseY + lowH + midH + upperH / 2 + 0.08
-    const midY = cabBaseY + lowH + midH / 2 + 0.05
-    const lowY = cabBaseY + lowH / 2 + 0.02
-
-    for (let i = 0; i < cabinets; i++) {
-      const bx = -totalW / 2 + bayW * (i + 0.5)
-      const label = tags[i % tags.length]
-      const leafW = bayW - 0.055
-      const leafD = 0.045
-      const isMeterBay = i === 2
-
-      // 顶部每柜母线室独立泄压活门 + 吊装凸耳
-      addBox(g, leafW * 0.8, 0.04, swD * 0.42, chassisMat, bx, cabBaseY + bodyH + 0.175, -swD * 0.1, false)
-
-      // 顶部悬挑黑色眉板上的白色高清晰标牌贴图（512px，整数 0x0f172a）
-      addLabelDecal(
-        g,
-        leafW * 0.94,
-        0.18,
-        0x0f172a,
-        (ctx, cw, ch) => {
-          ctx.fillStyle = '#0f172a'
-          ctx.fillRect(0, 0, cw, ch)
-          ctx.fillStyle = '#38bdf8'
-          ctx.beginPath()
-          ctx.arc(cw * 0.09, ch * 0.5, ch * 0.2, 0, Math.PI * 2)
-          ctx.fill()
-          ctx.fillStyle = '#f8fafc'
-          ctx.font = `bold ${Math.round(ch * 0.44)}px "Microsoft YaHei", sans-serif`
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'middle'
-          ctx.fillText(label, cw * 0.53, ch * 0.52)
-        },
-        bx,
-        cabBaseY + bodyH + 0.12,
-        swD * 0.54 + 0.008,
-        512
-      )
-
-      // 三扇独立立体珍珠白门扇（上下留真实暗色门缝）
-      addBox(g, leafW, upperH, leafD, doorMat, bx, upperY, doorFrontZ)
-      addBox(g, leafW, midH, leafD, doorMat, bx, midY, doorFrontZ)
-      addBox(g, leafW, lowH, leafD, doorMat, bx, lowY, doorFrontZ)
-
-      // 左侧 6 颗黑色门铰链 & 右侧 3 把黑色立体门把手
-      for (const hy of [upperY + 0.18, upperY - 0.18, midY + 0.28, midY - 0.28, lowY + 0.2, lowY - 0.2]) {
-        addBox(g, 0.045, 0.09, 0.035, handleMat, bx - leafW / 2 + 0.015, hy, doorFrontZ + leafD / 2 + 0.01, false)
-      }
-      addBox(g, 0.045, 0.22, 0.045, handleMat, bx + leafW / 2 - 0.06, upperY, doorFrontZ + leafD / 2 + 0.022, false)
-      addBox(g, 0.045, 0.34, 0.045, handleMat, bx + leafW / 2 - 0.06, midY, doorFrontZ + leafD / 2 + 0.022, false)
-      addBox(g, 0.045, 0.24, 0.045, handleMat, bx + leafW / 2 - 0.06, lowY, doorFrontZ + leafD / 2 + 0.022, false)
-
-      // 上门（仪表室）：G3 为透明计量观察窗（含内嵌表计微屏），其余为立体黑色综保单元 + 三色 LED + 下方触摸屏
-      const instZ = doorFrontZ + leafD / 2
-      const hmiGlowMat = makeMat(0x0ea5e9, { emissive: 0x0284c7, emissiveIntensity: 0.72, roughness: 0.22 })
-      if (isMeterBay) {
-        addBox(g, leafW * 0.64, 0.26, 0.035, chassisMat, bx, upperY + 0.12, instZ + 0.01)
-        addBox(g, leafW * 0.54, 0.18, 0.02, darkTrim, bx, upperY + 0.12, instZ + 0.022)
-        addBox(g, leafW * 0.28, 0.09, 0.01, hmiGlowMat, bx - leafW * 0.08, upperY + 0.12, instZ + 0.028, false)
-        addBox(g, leafW * 0.54, 0.18, 0.012, meterGlassMat, bx, upperY + 0.12, instZ + 0.036, false)
-        for (const [lx, col] of [[-0.14, 0xfacc15], [0, 0xef4444], [0.14, isRunning ? 0x22c55e : 0x64748b]]) {
-          addCyl(g, 0.022, 0.022, 0.025, 10, makeMat(col, { emissive: col, emissiveIntensity: 0.45 }), bx + lx, upperY - 0.06, instZ + 0.012, Math.PI / 2, 0, 0, false)
-        }
-      } else {
-        // 微机综合保护装置立体盒 + 内嵌青色数字微屏
-        addBox(g, leafW * 0.3, 0.26, 0.045, darkTrim, bx - leafW * 0.2, upperY + 0.12, instZ + 0.02)
-        addBox(g, leafW * 0.2, 0.09, 0.01, hmiGlowMat, bx - leafW * 0.2, upperY + 0.16, instZ + 0.044, false)
-        // 右侧分合闸指示灯圆柱组
-        for (const [rx, ry, col] of [
-          [0.06, 0.17, 0xfacc15],
-          [0.16, 0.17, 0xef4444],
-          [0.26, 0.17, isRunning ? 0x22c55e : 0x64748b],
-          [0.06, 0.06, 0x38bdf8],
-          [0.16, 0.06, 0xfacc15],
-          [0.26, 0.06, 0x22c55e]
-        ]) {
-          addCyl(g, 0.02, 0.02, 0.025, 10, makeMat(col, { emissive: col, emissiveIntensity: 0.4 }), bx + leafW * rx, upperY + ry, instZ + 0.012, Math.PI / 2, 0, 0, false)
-        }
-      }
-      // 上门底部 HMI 触摸屏 + 亮屏微光 + 背面散热百叶
-      addBox(g, leafW * 0.38, 0.13, 0.025, darkTrim, bx, upperY - 0.2, instZ + 0.012, false)
-      addBox(g, leafW * 0.3, 0.075, 0.01, hmiGlowMat, bx, upperY - 0.2, instZ + 0.026, false)
-      addLouvers(g, 4, leafW * 0.72, 0.05, 0.035, cabBaseY + 0.45, 0.13, bx, -swD / 2 - 0.02, chassisMat, 'z')
-
-      // 中门（断路器室）高清 512px 贴图：一次模拟图 + 急停 + 4x4 黑色冲孔散热栅 + 操作锁孔 + 高压三角标
-      const hasEstop = i !== 0 && !isMeterBay
-      addLabelDecal(
-        g,
-        leafW * 0.86,
-        midH * 0.9,
-        0xf1f5f9,
-        (ctx, cw, ch) => {
-          ctx.fillStyle = '#f1f5f9'
-          ctx.fillRect(0, 0, cw, ch)
-          // 一次模拟图板
-          ctx.fillStyle = '#e2e8f0'
-          ctx.strokeStyle = '#94a3b8'
-          ctx.lineWidth = 4
-          ctx.fillRect(cw * 0.36, ch * 0.05, cw * 0.28, ch * 0.18)
-          ctx.strokeRect(cw * 0.36, ch * 0.05, cw * 0.28, ch * 0.18)
-          ctx.strokeStyle = '#dc2626'
-          ctx.lineWidth = 6
-          ctx.beginPath()
-          ctx.moveTo(cw * 0.5, ch * 0.07)
-          ctx.lineTo(cw * 0.5, ch * 0.21)
-          ctx.stroke()
-          // 急停按钮
-          if (hasEstop) {
-            ctx.fillStyle = '#facc15'
-            ctx.fillRect(cw * 0.43, ch * 0.27, cw * 0.14, ch * 0.07)
-            ctx.fillStyle = '#dc2626'
-            ctx.beginPath()
-            ctx.arc(cw * 0.5, ch * 0.305, cw * 0.036, 0, Math.PI * 2)
-            ctx.fill()
-          }
-          // 黑色椭圆形冲孔散热阵列 (4行x5列)
-          ctx.fillStyle = '#0f172a'
-          for (let r = 0; r < 4; r++) {
-            for (let c = 0; c < 5; c++) {
-              const rx = cw * (0.2 + c * 0.125 + (r % 2 === 1 ? 0.02 : 0))
-              const ry = ch * (0.42 + r * 0.055)
-              ctx.beginPath()
-              ctx.roundRect(rx, ry, cw * 0.095, ch * 0.028, 6)
-              ctx.fill()
-            }
-          }
-          // 操作孔 + 高压闪电三角标 + 红底防夹标识
-          ctx.fillStyle = '#334155'
-          ctx.beginPath()
-          ctx.arc(cw * 0.5, ch * 0.74, cw * 0.035, 0, Math.PI * 2)
-          ctx.fill()
-          ctx.fillStyle = '#facc15'
-          ctx.strokeStyle = '#0f172a'
-          ctx.lineWidth = 3
-          ctx.beginPath()
-          ctx.moveTo(cw * 0.8, ch * 0.71)
-          ctx.lineTo(cw * 0.9, ch * 0.82)
-          ctx.lineTo(cw * 0.7, ch * 0.82)
-          ctx.closePath()
-          ctx.fill()
-          ctx.stroke()
-          ctx.fillStyle = '#dc2626'
-          ctx.fillRect(cw * 0.72, ch * 0.86, cw * 0.16, ch * 0.06)
-        },
-        bx,
-        midY,
-        instZ + 0.006,
-        512
-      )
-
-      // 下门（电缆室）高清 512px 贴图：4x4 黑色冲孔散热栅 + 门锁孔 + 警示标
-      addLabelDecal(
-        g,
-        leafW * 0.86,
-        lowH * 0.88,
-        0xf1f5f9,
-        (ctx, cw, ch) => {
-          ctx.fillStyle = '#f1f5f9'
-          ctx.fillRect(0, 0, cw, ch)
-          ctx.fillStyle = '#dc2626'
-          ctx.fillRect(cw * 0.72, ch * 0.08, cw * 0.16, ch * 0.075)
-          ctx.fillStyle = '#0f172a'
-          for (let r = 0; r < 4; r++) {
-            for (let c = 0; c < 5; c++) {
-              const rx = cw * (0.2 + c * 0.125 + (r % 2 === 1 ? 0.02 : 0))
-              const ry = ch * (0.28 + r * 0.078)
-              ctx.beginPath()
-              ctx.roundRect(rx, ry, cw * 0.095, ch * 0.036, 6)
-              ctx.fill()
-            }
-          }
-          ctx.fillStyle = '#334155'
-          ctx.beginPath()
-          ctx.arc(cw * 0.5, ch * 0.78, cw * 0.035, 0, Math.PI * 2)
-          ctx.fill()
-        },
-        bx,
-        lowY,
-        instZ + 0.006,
-        512
-      )
-    }
-
-    addFloatingLabel(g, node, cabBaseY + swH + 0.42)
+    buildHvSwitchgearLineup(g, node, baseTop, isRunning)
   }
 
   // ==================== 18G. 工商业液冷储能一体柜 (ci_ess_cabinet，支持开关门+内部Pack点击) ====================
@@ -3560,6 +3708,1426 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, capY + 0.48)
   }
 
+  // ==================== 18A-2. 4P 模块化浪涌保护器 / 低压避雷器 (sym_arrester, 3D 导轨插拔式 SPD) ====================
+  else if (node.type === 'sym_arrester') {
+    const whiteMat = makeMat(0xedf1f6, { metalness: 0.06, roughness: 0.36 })
+    const seamWhite = makeMat(0xd5dde7, { metalness: 0.08, roughness: 0.42 })
+    const redBody = makeMat(0xe03226, { metalness: 0.14, roughness: 0.34 })
+    const redRib = makeMat(0xc82319, { metalness: 0.16, roughness: 0.38 })
+    const steelMat = makeMat(0x94a3b8, { metalness: 0.76, roughness: 0.26 })
+    const screwMat = makeMat(0xcbd5e1, { metalness: 0.84, roughness: 0.22 })
+    const darkHole = makeMat(0x1e293b, { metalness: 0.35, roughness: 0.6 })
+    const copperMat = makeMat(0xd97706, { metalness: 0.85, roughness: 0.22 })
+    const alarmFlag = node.props?.status === 'ALARM'
+
+    const flagHex = alarmFlag ? 0xef4444 : isRunning ? 0x16a34a : 0x334155
+    const flagMat = makeMat(flagHex, {
+      metalness: 0.1,
+      roughness: 0.28,
+      emissive: alarmFlag ? 0xef4444 : isRunning ? 0x15803d : 0x000000,
+      emissiveIntensity: alarmFlag ? 1.25 : isRunning ? 0.45 : 0
+    })
+    if (alarmFlag) pulseItems.push({ mat: flagMat, min: 0.45, max: 2.0, speed: 9.0 })
+
+    // 1. 底部 TH35 铝合金 DIN 导轨安装底座与背板立柱
+    const spdBase = baseTop + 0.14
+    addBox(g, 2.52, 0.12, 0.26, steelMat, 0, baseTop + 0.06, -0.34)
+    addBox(g, 2.56, 0.42, 0.08, steelMat, 0, spdBase + 0.96, -0.44)
+    addBox(g, 2.6, 0.14, 0.12, screwMat, 0, spdBase + 0.96, -0.42)
+
+    // 2. 4联白色高分子模块化底座壳体 (L1, L2, L3, N)
+    const poleNames = ['L1', 'L2', 'L3', 'N']
+    const poleW = 0.56
+    const stepX = 0.575
+    const baseH = 2.02
+    const topShH = 0.48
+    const botShH = 0.44
+    const modH = baseH - topShH - botShH
+
+    for (let i = 0; i < 4; i++) {
+      const px = (i - 1.5) * stepX
+      // 后主支撑身 + 顶部接线肩台 + 底部加厚接线台
+      addBox(g, poleW, baseH, 0.72, seamWhite, px, spdBase + baseH / 2, -0.08)
+      addBox(g, poleW, topShH, 0.48, whiteMat, px, spdBase + baseH - topShH / 2, 0.06)
+      addBox(g, poleW, botShH, 0.62, whiteMat, px, spdBase + botShH / 2, 0.13)
+
+      // 顶部进线孔槽与铜端子引线
+      addBox(g, 0.18, 0.04, 0.12, darkHole, px, spdBase + baseH + 0.01, 0.04, false)
+      addCyl(g, 0.028, 0.028, 0.18, 10, copperMat, px, spdBase + baseH + 0.1, -0.02)
+
+      // 顶部前面板深孔紧固螺丝与 L1/L2/L3/N 黑字丝印
+      addCyl(g, 0.095, 0.095, 0.06, 14, darkHole, px, spdBase + baseH - 0.15, 0.28, Math.PI / 2, 0, 0, false)
+      addCyl(g, 0.072, 0.072, 0.04, 14, screwMat, px, spdBase + baseH - 0.15, 0.295, Math.PI / 2, 0, 0, false)
+      addLabelDecal(g, 0.34, 0.14, 0xedf1f6, (ctx, dw, dh) => {
+        ctx.fillStyle = '#edf1f6'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.fillStyle = '#0f172a'
+        ctx.font = `bold ${Math.round(dh * 0.78)}px Arial, sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(poleNames[i], dw / 2, dh / 2)
+      }, px, spdBase + baseH - 0.34, 0.304, 96)
+
+      // 第3极 (N旁 PE接地底座) 接地符号与防松螺钉
+      if (i === 2) {
+        addCyl(g, 0.095, 0.095, 0.06, 14, darkHole, px, spdBase + 0.18, 0.42, Math.PI / 2, 0, 0, false)
+        addCyl(g, 0.072, 0.072, 0.04, 14, screwMat, px, spdBase + 0.18, 0.435, Math.PI / 2, 0, 0, false)
+        addLabelDecal(g, 0.22, 0.16, 0xedf1f6, (ctx, dw, dh) => {
+          ctx.fillStyle = '#edf1f6'
+          ctx.fillRect(0, 0, dw, dh)
+          ctx.strokeStyle = '#0f172a'
+          ctx.lineWidth = 6
+          ctx.beginPath()
+          ctx.arc(dw / 2, dh / 2, dh * 0.38, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(dw / 2, dh * 0.22)
+          ctx.lineTo(dw / 2, dh * 0.52)
+          ctx.moveTo(dw * 0.32, dh * 0.52)
+          ctx.lineTo(dw * 0.68, dh * 0.52)
+          ctx.moveTo(dw * 0.38, dh * 0.64)
+          ctx.lineTo(dw * 0.62, dh * 0.64)
+          ctx.moveTo(dw * 0.44, dh * 0.76)
+          ctx.lineTo(dw * 0.56, dh * 0.76)
+          ctx.stroke()
+        }, px, spdBase + 0.36, 0.444, 96)
+      }
+
+      // 3. 前凸红色可插拔浪涌保护模块盒体 + 锁定舌片 + 左侧抽拔棱边 + 状态指示窗 + 铭牌参数
+      const modY = spdBase + botShH + modH / 2
+      addBox(g, poleW - 0.025, modH - 0.03, 0.42, redBody, px, modY, 0.33)
+      // 上/下插入底座槽口的红色卡扣舌片
+      addBox(g, 0.065, 0.11, 0.08, redRib, px, spdBase + baseH - topShH + 0.04, 0.32, false)
+      addBox(g, 0.065, 0.09, 0.08, redRib, px, spdBase + botShH - 0.03, 0.42, false)
+      // 左侧竖向防滑扣手棱条
+      addBox(g, 0.07, modH * 0.48, 0.06, redRib, px - poleW * 0.4, modY + 0.06, 0.54, false)
+
+      // 真实3D内凹视窗状态旗标（绿=正常, 红闪=劣化告警）
+      addBox(g, 0.24, 0.2, 0.03, darkHole, px + 0.04, modY + 0.06, 0.535, false)
+      addBox(g, 0.2, 0.16, 0.03, flagMat, px + 0.04, modY + 0.06, 0.542, false)
+
+      // 上/下红色模块表面高精度品牌及技术参数贴图 (Surge Protective Device / Uc~420V / Imax 100kA / In 60kA / Up≤2.5kV)
+      addLabelDecal(g, poleW - 0.14, 0.34, 0xe03226, (ctx, dw, dh) => {
+        ctx.fillStyle = '#e03226'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.fillStyle = '#3b0a0a'
+        ctx.font = `italic 900 ${Math.round(dh * 0.26)}px Arial, sans-serif`
+        ctx.textAlign = 'center'
+        ctx.fillText('SPD-PRO', dw / 2, dh * 0.36)
+        ctx.font = `bold ${Math.round(dh * 0.15)}px Arial, sans-serif`
+        ctx.fillText('Surge Protective', dw / 2, dh * 0.65)
+        ctx.fillText('Device', dw / 2, dh * 0.87)
+      }, px + 0.03, modY + 0.33, 0.545, 160)
+
+      addLabelDecal(g, poleW - 0.14, 0.38, 0xe03226, (ctx, dw, dh) => {
+        ctx.fillStyle = '#e03226'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.fillStyle = '#1e0808'
+        ctx.font = `bold ${Math.round(dh * 0.19)}px Arial, sans-serif`
+        ctx.textAlign = 'left'
+        ctx.fillText('Uc ~ 420V', dw * 0.06, dh * 0.22)
+        ctx.fillText('Imax 100kA', dw * 0.06, dh * 0.46)
+        ctx.fillText('In   60kA', dw * 0.06, dh * 0.7)
+        ctx.fillText('Up <= 2.5kV', dw * 0.06, dh * 0.93)
+      }, px + 0.03, modY - 0.26, 0.545, 160)
+    }
+
+    // 4. 左侧外壳合格检验米黄封签贴纸
+    const qcSeal = addLabelDecal(g, 0.28, 0.42, 0xd6b88d, (ctx, dw, dh) => {
+      ctx.fillStyle = '#d5dde7'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.fillStyle = '#e7d2b5'
+      ctx.beginPath()
+      ctx.ellipse(dw / 2, dh / 2, dw * 0.42, dh * 0.44, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = '#9a7b4f'
+      ctx.lineWidth = 6
+      ctx.stroke()
+    }, -(1.5 * stepX + poleW * 0.5 + 0.006), spdBase + baseH * 0.6, -0.02, 64)
+    qcSeal.rotation.y = -Math.PI / 2
+
+    addFloatingLabel(g, node, spdBase + baseH + 0.6)
+  }
+
+  // ==================== 18A-3. 10kV 户外硅橡胶跌落式熔断器 (sym_dropout_fuse, 合闸紧锁 / 分闸真实跌落倾倒) ====================
+  else if (node.type === 'sym_dropout_fuse') {
+    const polyMat = makeMat(0xbcc5cf, { metalness: 0.08, roughness: 0.36 })
+    const shedMat = makeMat(0xacb6c2, { metalness: 0.06, roughness: 0.4 })
+    const tubeMat = makeMat(0xcfd6df, { metalness: 0.14, roughness: 0.34 })
+    const steelMat = makeMat(0xd4dce6, { metalness: 0.76, roughness: 0.24 })
+    const darkSteel = makeMat(0x64748b, { metalness: 0.68, roughness: 0.32 })
+    const brassMat = makeMat(0xc5a265, { metalness: 0.68, roughness: 0.3 })
+    const boltMat = makeMat(0x94a3b8, { metalness: 0.82, roughness: 0.22 })
+
+    const insX = -0.44
+    const insBot = baseTop + 0.82
+    const insH = 1.68
+    const insTop = insBot + insH
+    const insMidY = insBot + insH * 0.5
+
+    // 1. 左侧镀锌横担安装立柱及中部绝缘子抱箍斜撑臂（含防松螺槽造型）
+    addBox(g, 0.36, 0.08, 0.42, darkSteel, -0.98, baseTop + 0.04, 0)
+    addBox(g, 0.12, insMidY - baseTop, 0.16, darkSteel, -0.98, (baseTop + insMidY) * 0.5, 0)
+    const arm = addBox(g, 0.74, 0.08, 0.16, steelMat, -0.72, insMidY - 0.05, 0.06)
+    arm.rotation.z = 0.2
+    addBox(g, 0.14, 0.025, 0.07, darkSteel, -0.92, insMidY - 0.09, 0.06, false)
+    // 中部复合绝缘子抱箍套环
+    addCyl(g, 0.175, 0.175, 0.22, 16, polyMat, insX, insMidY, 0)
+
+    // 2. 左侧复合硅橡胶伞裙支柱绝缘子（核心柱体 + 上6片/下6片渐变斜锥伞裙）
+    addCyl(g, 0.13, 0.13, insH, 16, polyMat, insX, insMidY, 0)
+    addCyl(g, 0.175, 0.175, 0.22, 16, polyMat, insX, insTop - 0.06, 0)
+    addCyl(g, 0.175, 0.175, 0.2, 16, polyMat, insX, insBot + 0.04, 0)
+    for (let s = 0; s < 6; s++) {
+      const uy = insMidY + 0.16 + s * 0.112
+      addCyl(g, 0.19, 0.34, 0.068, 22, shedMat, insX, uy, 0)
+      const ly = insBot + 0.16 + s * 0.112
+      addCyl(g, 0.19, 0.34, 0.068, 22, shedMat, insX, ly, 0)
+    }
+
+    // 3. 顶部导电灭弧鸭嘴罩、上进线端子螺栓及弹簧弹片卡扣
+    const topCapY = insTop - 0.02
+    addBox(g, 0.46, 0.08, 0.18, steelMat, insX + 0.2, topCapY + 0.04, 0)
+    // 上方 L 型高压进线接线端子与六角紧固螺母
+    addBox(g, 0.07, 0.26, 0.18, steelMat, insX + 0.18, topCapY + 0.17, 0)
+    addCyl(g, 0.045, 0.045, 0.16, 10, boltMat, insX + 0.1, topCapY + 0.2, 0, 0, 0, Math.PI / 2)
+    // 顶部不锈钢两侧翼片灭弧鸭嘴罩 + 顶锁钉
+    addBox(g, 0.72, 0.045, 0.24, steelMat, insX + 0.62, topCapY + 0.04, 0)
+    for (const sz of [-0.11, 0.11]) {
+      addBox(g, 0.7, 0.14, 0.032, steelMat, insX + 0.62, topCapY - 0.03, sz)
+    }
+    addCyl(g, 0.02, 0.02, 0.09, 8, boltMat, insX + 0.86, topCapY + 0.1, 0)
+    // U形弹片挂钩骨架
+    addBox(g, 0.34, 0.035, 0.28, steelMat, insX + 0.78, topCapY - 0.19, 0, false)
+
+    // 4. 下部导电支撑架、出线接线螺栓与黄铜转轴合页座
+    const botBracketY = insBot - 0.02
+    addBox(g, 0.56, 0.085, 0.2, steelMat, insX + 0.24, botBracketY + 0.04, 0)
+    addCyl(g, 0.04, 0.04, 0.14, 10, boltMat, insX + 0.28, botBracketY + 0.11, 0)
+    // 下部外接螺栓组件
+    addBox(g, 0.18, 0.14, 0.18, darkSteel, insX + 0.14, botBracketY - 0.08, 0)
+    addCyl(g, 0.042, 0.042, 0.18, 10, boltMat, insX + 0.06, botBracketY - 0.1, 0, 0, 0, Math.PI / 2)
+    // 下部黄铜转轴座（承接熔丝管转动轴销）
+    const pivotX = 0.42
+    const pivotY = insBot + 0.04
+    addBox(g, 0.42, 0.16, 0.22, brassMat, 0.22, pivotY - 0.03, 0)
+    addCyl(g, 0.04, 0.04, 0.28, 10, boltMat, pivotX, pivotY, 0, Math.PI / 2, 0, 0)
+
+    // 5. 右侧可旋转式跌落熔丝管（RUNNING=合闸垂直锁入鸭嘴罩；STOPPED/ALARM=真实向下跌落 ~112°）
+    const tubeLen = insTop - pivotY - 0.16
+    const fusePivot = new THREE.Group()
+    fusePivot.position.set(pivotX, pivotY, 0)
+    fusePivot.rotation.z = isRunning ? 0.045 : -1.96
+    g.add(fusePivot)
+
+    // 下黄铜轴套箍与灭弧尾翼
+    addCyl(fusePivot, 0.125, 0.13, 0.24, 16, brassMat, 0, 0.08, 0)
+    addBox(fusePivot, 0.18, 0.08, 0.16, darkSteel, -0.05, -0.08, 0)
+    // 灰白色环氧玻璃丝熔丝管本体
+    addCyl(fusePivot, 0.1, 0.1, tubeLen - 0.26, 18, tubeMat, 0, tubeLen * 0.5, 0)
+    // 中上部黄/黑/白警告铭牌环带
+    addCyl(fusePivot, 0.104, 0.104, 0.2, 18, makeMat(0xf8fafc, { roughness: 0.35 }), 0, tubeLen * 0.62, 0)
+    addCyl(fusePivot, 0.106, 0.106, 0.045, 18, makeMat(0xfacc15, { roughness: 0.35 }), 0, tubeLen * 0.66, 0)
+    addCyl(fusePivot, 0.106, 0.106, 0.04, 18, makeMat(0x1e293b, { roughness: 0.45 }), 0, tubeLen * 0.55, 0)
+    // 顶部瓷隔离圈 + 黄铜动触头帽 + 圆形黄铜操作拉环
+    addCyl(fusePivot, 0.106, 0.106, 0.1, 16, makeMat(0xe7e5e4, { roughness: 0.25 }), 0, tubeLen - 0.08, 0)
+    addCyl(fusePivot, 0.132, 0.132, 0.2, 16, brassMat, 0, tubeLen - 0.22, 0)
+    addCyl(fusePivot, 0.085, 0.095, 0.08, 14, brassMat, 0, tubeLen + 0.01, 0)
+    const pullRing = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.026, 10, 22), brassMat)
+    pullRing.position.set(0.24, tubeLen - 0.22, 0)
+    pullRing.castShadow = true
+    fusePivot.add(pullRing)
+
+    addFloatingLabel(g, node, insTop + 0.55)
+  }
+
+  // ==================== 18A-4. 三相环氧浇注干式铁心分裂电抗器 (sym_split_reactor) ====================
+  else if (node.type === 'sym_split_reactor') {
+    const steelDark = makeMat(0x1e293b, { metalness: 0.62, roughness: 0.36 })
+    const steelBeam = makeMat(0x27272a, { metalness: 0.65, roughness: 0.32 })
+    const channelMat = makeMat(0x475569, { metalness: 0.68, roughness: 0.3 })
+    const boltMat = makeMat(0xcbd5e1, { metalness: 0.84, roughness: 0.22 })
+    const redCoil = makeMat(0xdc2626, { metalness: 0.14, roughness: 0.28 })
+    const redPad = makeMat(0xef4444, { metalness: 0.08, roughness: 0.42 })
+    const orangeRod = makeMat(0xea580c, { metalness: 0.16, roughness: 0.34 })
+    const coreYellow = makeMat(0xeab308, { metalness: 0.22, roughness: 0.42 })
+    const innerSleeve = makeMat(0xf8fafc, { metalness: 0.06, roughness: 0.38 })
+    const innerHole = makeMat(0x0f172a, { metalness: 0.3, roughness: 0.65 })
+    const washerRed = makeMat(0xe11d48, { metalness: 0.12, roughness: 0.35 })
+
+    const skidH = 0.18
+    const botBeamY = baseTop + skidH + 0.11
+    const beamLen = 3.36
+    const beamH = 0.22
+    const beamZ = 0.32
+
+    // 1. 底部双纵向槽钢安装滑轨底座 + 螺栓孔
+    for (const sx of [-1.04, 1.04]) {
+      addBox(g, 0.24, skidH, 1.38, channelMat, sx, baseTop + skidH / 2, 0)
+      addBox(g, 0.26, 0.035, 1.4, steelDark, sx, baseTop + skidH - 0.01, 0, false)
+    }
+
+    // 2. 下夹件双并行槽钢横梁 + 顶部夹件双并行槽钢横梁
+    const topBeamY = baseTop + skidH + 1.98
+    for (const sz of [-beamZ, beamZ]) {
+      addBox(g, beamLen, beamH, 0.14, steelBeam, 0, botBeamY, sz)
+      addBox(g, beamLen + 0.04, 0.032, 0.24, steelDark, 0, botBeamY + beamH * 0.45, sz)
+      addBox(g, beamLen + 0.04, 0.032, 0.24, steelDark, 0, botBeamY - beamH * 0.45, sz)
+
+      addBox(g, beamLen, beamH, 0.14, steelBeam, 0, topBeamY, sz)
+      addBox(g, beamLen + 0.04, 0.032, 0.24, steelDark, 0, topBeamY + beamH * 0.45, sz)
+      addBox(g, beamLen + 0.04, 0.032, 0.24, steelDark, 0, topBeamY - beamH * 0.45, sz)
+    }
+
+    // 3. 黄色绝缘包封上下铁轭与三柱铁心衬板
+    const coilH = 1.44
+    const coilMidY = (botBeamY + topBeamY) * 0.5
+    addBox(g, 2.95, 0.22, 0.42, coreYellow, 0, botBeamY + 0.12, 0)
+    addBox(g, 2.95, 0.22, 0.42, coreYellow, 0, topBeamY - 0.12, 0)
+
+    // 4. 三相红色环氧树脂浇注电抗线圈 + 内白色散热气道筒 + 红方形压紧垫块 + 顶压螺杆 + 夹件红垫片螺栓
+    const coilCenters = [-1.04, 0, 1.04]
+    for (const cx of coilCenters) {
+      addCyl(g, 0.43, 0.43, coilH, 26, redCoil, cx, coilMidY, 0)
+      addCyl(g, 0.28, 0.28, coilH + 0.14, 20, innerSleeve, cx, coilMidY, 0)
+      // 柱心暗色铁芯叠片及散热气道内腔
+      addCyl(g, 0.23, 0.23, coilH + 0.155, 18, innerHole, cx, coilMidY, 0, 0, 0, 0, false)
+      addBox(g, 0.24, topBeamY - botBeamY - 0.14, 0.24, steelDark, cx, coilMidY, 0, false)
+
+      // 上/下四向红色弹性压紧垫块与顶部镀锌顶压螺杆
+      for (const pxOff of [-0.26, 0.26]) {
+        for (const pzOff of [-0.24, 0.24]) {
+          addBox(g, 0.18, 0.16, 0.18, redPad, cx + pxOff, coilMidY + coilH / 2 + 0.06, pzOff)
+          addBox(g, 0.18, 0.16, 0.18, redPad, cx + pxOff, coilMidY - coilH / 2 - 0.06, pzOff)
+          addCyl(g, 0.024, 0.024, 0.38, 10, boltMat, cx + pxOff, topBeamY + 0.04, pzOff, 0, 0, 0, false)
+        }
+      }
+
+      // 前后夹件横梁中心位置红圈垫片穿心螺栓
+      for (const sz of [-beamZ - 0.08, beamZ + 0.08]) {
+        addCyl(g, 0.075, 0.075, 0.03, 14, washerRed, cx, topBeamY, sz, Math.PI / 2, 0, 0, false)
+        addCyl(g, 0.036, 0.036, 0.05, 8, boltMat, cx, topBeamY, sz + Math.sign(sz) * 0.015, Math.PI / 2, 0, 0, false)
+        addCyl(g, 0.075, 0.075, 0.03, 14, washerRed, cx, botBeamY, sz, Math.PI / 2, 0, 0, false)
+        addCyl(g, 0.036, 0.036, 0.05, 8, boltMat, cx, botBeamY, sz + Math.sign(sz) * 0.015, Math.PI / 2, 0, 0, false)
+      }
+    }
+
+    // 5. 四对垂直橘红/红色玻璃纤维穿心绝缘拉杆 + 上下金属紧固螺母端头（精确穿入上下夹件槽钢翼缘）
+    const rodXPositions = [-1.56, -0.52, 0.52, 1.56]
+    const rodH = topBeamY - botBeamY - 0.12
+    for (const rx of rodXPositions) {
+      for (const rz of [-0.39, 0.39]) {
+        addCyl(g, 0.032, 0.032, rodH, 10, orangeRod, rx, coilMidY, rz)
+        addCyl(g, 0.026, 0.026, 0.32, 10, boltMat, rx, topBeamY + 0.02, rz)
+        addCyl(g, 0.05, 0.05, 0.05, 6, boltMat, rx, topBeamY + 0.14, rz)
+        addCyl(g, 0.026, 0.026, 0.24, 10, boltMat, rx, botBeamY - 0.02, rz)
+        addCyl(g, 0.05, 0.05, 0.05, 6, boltMat, rx, botBeamY - 0.11, rz)
+      }
+    }
+
+    // 6. 顶部 4 只黑钢立式起吊耳与双组分裂分支出线架
+    for (const lx of [-0.74, 0.74]) {
+      addBox(g, 0.18, 0.2, 0.06, steelDark, lx, topBeamY + 0.18, -0.18)
+      addBox(g, 0.18, 0.2, 0.06, steelDark, lx, topBeamY + 0.18, 0.18)
+    }
+    for (const bx of [-1.08, 1.08]) {
+      addBox(g, 0.46, 0.14, 0.16, steelBeam, bx, topBeamY + 0.16, 0.16)
+      addBox(g, 0.08, 0.22, 0.12, channelMat, bx, topBeamY + 0.2, 0)
+    }
+
+    addFloatingLabel(g, node, topBeamY + 0.72)
+  }
+
+  // ==================== 18A-5. 4P 塑壳式负荷开关 (sym_ql, 放倒平铺展示 3VM 四极灰黑壳体 + 顶部铜排腔 + 黑色手柄) ====================
+  else if (node.type === 'sym_ql') {
+    const rearMat = makeMat(0x1f242c, { metalness: 0.24, roughness: 0.54 })
+    const slateMat = makeMat(0x7489a1, { metalness: 0.16, roughness: 0.4 })
+    const slateLight = makeMat(0x889db4, { metalness: 0.14, roughness: 0.36 })
+    const holeMat = makeMat(0x0b1220, { metalness: 0.3, roughness: 0.68 })
+    const copperMat = makeMat(0xc07a3e, { metalness: 0.84, roughness: 0.24 })
+    const silverMat = makeMat(0xe2e8f0, { metalness: 0.85, roughness: 0.2 })
+    const leverMat = makeMat(0x14171c, { metalness: 0.22, roughness: 0.44 })
+    const alarmFlag = node.props?.status === 'ALARM'
+
+    const sub = new THREE.Group()
+    g.add(sub)
+    const swBase = 0
+    const w = 2.16
+    const totalH = 2.38
+    // 1. 后背深灰黑色绝缘主壳体 + 两侧冷却槽肋
+    addBox(sub, w, totalH, 0.44, rearMat, 0, swBase + totalH * 0.5, -0.18)
+    for (const sx of [-w / 2 - 0.015, w / 2 + 0.015]) {
+      for (const ry of [0.35, 1.0, 1.55, 2.0]) {
+        addBox(sub, 0.03, 0.08, 0.38, holeMat, sx, swBase + ry, -0.18, false)
+      }
+    }
+
+    // 2. 顶部黑色深腔 4 极灭弧/进线端子隔室 + 内露重型纯铜母排端子片
+    const chamberY = swBase + totalH - 0.12
+    for (let p = 0; p < 5; p++) {
+      const wx = -w / 2 + 0.035 + p * ((w - 0.07) / 4)
+      addBox(sub, 0.055, 0.34, 0.44, rearMat, wx, chamberY + 0.08, -0.18)
+    }
+    addBox(sub, w, 0.34, 0.05, rearMat, 0, chamberY + 0.08, -0.38)
+    const poleStep = (w - 0.12) / 4
+    const topLabels = ['N', '1', '3', '5']
+    const botLabels = ['N', '2', '4', '6']
+    for (let i = 0; i < 4; i++) {
+      const px = (i - 1.5) * poleStep
+      addBox(sub, poleStep - 0.1, 0.07, 0.26, copperMat, px, chamberY + 0.02, -0.16)
+      addCyl(sub, 0.055, 0.055, 0.03, 12, silverMat, px, chamberY + 0.06, -0.16, 0, 0, 0, false)
+    }
+
+    // 3. 下部 4 极灰蓝接线鼻壳体 (N, 2, 4, 6) + 上部 4 极前端子区 (N, 1, 3, 5)
+    const botTermH = 0.36
+    const lowSkirtH = 0.44
+    const midFaceH = 0.86
+    const shldrH = 0.24
+    const topTermH = 0.36
+    const botTermY = swBase + botTermH / 2
+    const lowSkirtY = swBase + botTermH + lowSkirtH / 2
+    const midFaceY = swBase + botTermH + lowSkirtH + midFaceH / 2
+    const shldrY = swBase + botTermH + lowSkirtH + midFaceH + shldrH / 2
+    const topTermY = swBase + totalH - topTermH / 2 - 0.12
+
+    addBox(sub, w, botTermH, 0.34, slateMat, 0, botTermY, 0.12)
+    addBox(sub, w, topTermH, 0.34, slateMat, 0, topTermY, 0.12)
+    for (let i = 0; i < 4; i++) {
+      const px = (i - 1.5) * poleStep
+      // 上接线圆孔与 N/1/3/5 标牌
+      addCyl(sub, 0.08, 0.08, 0.04, 14, holeMat, px, topTermY - 0.04, 0.28, Math.PI / 2, 0, 0, false)
+      addLabelDecal(sub, 0.18, 0.11, 0x7489a1, (ctx, dw, dh) => {
+        ctx.fillStyle = '#7489a1'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.fillStyle = '#1e293b'
+        ctx.font = `bold ${Math.round(dh * 0.78)}px Arial, sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(topLabels[i], dw / 2, dh / 2)
+      }, px, topTermY + 0.09, 0.294, 64)
+      // 下接线圆孔与 N/2/4/6 标牌
+      addCyl(sub, 0.08, 0.08, 0.04, 14, holeMat, px, botTermY, 0.28, Math.PI / 2, 0, 0, false)
+      addLabelDecal(sub, 0.18, 0.11, 0x7489a1, (ctx, dw, dh) => {
+        ctx.fillStyle = '#7489a1'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.fillStyle = '#1e293b'
+        ctx.font = `bold ${Math.round(dh * 0.78)}px Arial, sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(botLabels[i], dw / 2, dh / 2)
+      }, px, botTermY + 0.11, 0.294, 64)
+      if (i > 0) {
+        const sx = (i - 2) * poleStep
+        addBox(sub, 0.02, topTermH, 0.03, holeMat, sx, topTermY, 0.29, false)
+        addBox(sub, 0.02, botTermH, 0.03, holeMat, sx, botTermY, 0.29, false)
+      }
+    }
+
+    // 4. 中下部整板、上盖斜肩与盖板固定银螺钉
+    addBox(sub, w, lowSkirtH, 0.42, slateMat, 0, lowSkirtY, 0.17)
+    addBox(sub, w, shldrH, 0.42, slateMat, 0, shldrY, 0.17)
+    for (const sx of [-0.78, -0.34, 0.68]) {
+      addCyl(sub, 0.048, 0.048, 0.04, 12, silverMat, sx, shldrY, 0.375, Math.PI / 2, 0, 0, false)
+    }
+
+    // 5. 前凸中控护面面板 + SIEMENS/3VM 蓝绿品牌标贴 + 中心可拨动黑手柄
+    addBox(sub, w, midFaceH, 0.48, slateLight, 0, midFaceY, 0.2)
+    addBox(sub, 0.52, midFaceH - 0.02, 0.04, slateMat, -0.8, midFaceY, 0.44)
+    addLabelDecal(sub, 1.56, midFaceH - 0.06, 0x889db4, (ctx, dw, dh) => {
+      ctx.fillStyle = '#889db4'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.strokeStyle = '#475569'
+      ctx.lineWidth = 3
+      ctx.strokeRect(2, 2, dw - 4, dh - 4)
+      // SIEMENS 标志色块
+      ctx.fillStyle = '#0d9488'
+      ctx.fillRect(dw * 0.04, dh * 0.08, dw * 0.22, dh * 0.11)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = `900 ${Math.round(dh * 0.08)}px Arial, sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('SIEMENS', dw * 0.15, dh * 0.138)
+      // 额定技术参数微文字块
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fillRect(dw * 0.04, dh * 0.25, dw * 0.19, dh * 0.04)
+      ctx.fillRect(dw * 0.04, dh * 0.34, dw * 0.16, dh * 0.04)
+      ctx.fillRect(dw * 0.04, dh * 0.43, dw * 0.21, dh * 0.04)
+      ctx.fillRect(dw * 0.04, dh * 0.52, dw * 0.18, dh * 0.04)
+      // 右上角 3VM / CE 标识与右下角二维码块
+      ctx.font = `bold ${Math.round(dh * 0.085)}px Arial, sans-serif`
+      ctx.fillText('3VM', dw * 0.87, dh * 0.16)
+      ctx.font = `bold ${Math.round(dh * 0.075)}px Arial, sans-serif`
+      ctx.fillText('CE', dw * 0.87, dh * 0.31)
+      ctx.fillStyle = '#f8fafc'
+      ctx.fillRect(dw * 0.82, dh * 0.74, dw * 0.11, dh * 0.16)
+      ctx.fillStyle = '#1e293b'
+      ctx.fillRect(dw * 0.835, dh * 0.76, dw * 0.08, dh * 0.12)
+    }, 0.26, midFaceY, 0.445, 256)
+
+    // 手柄凹槽框 + 运行/分闸/故障状态可旋转黑拨动手柄 (RUNNING=向上合闸, STOPPED=向下分闸, ALARM=居中脱扣)
+    const toggleX = 0.04
+    addBox(sub, 0.34, 0.54, 0.06, slateMat, toggleX, midFaceY, 0.445)
+    addBox(sub, 0.24, 0.44, 0.05, holeMat, toggleX, midFaceY, 0.46)
+    const leverPivot = new THREE.Group()
+    leverPivot.position.set(toggleX, midFaceY, 0.44)
+    leverPivot.rotation.x = alarmFlag ? 0 : isRunning ? -0.52 : 0.55
+    sub.add(leverPivot)
+    addCyl(leverPivot, 0.1, 0.1, 0.18, 14, leverMat, 0, 0, 0, 0, 0, Math.PI / 2)
+    addBox(leverPivot, 0.17, 0.11, 0.28, leverMat, 0, 0, 0.14)
+    addBox(leverPivot, 0.19, 0.12, 0.08, makeMat(alarmFlag ? 0xef4444 : isRunning ? 0x22c55e : 0x334155, { emissive: alarmFlag ? 0xef4444 : isRunning ? 0x16a34a : 0x000000, emissiveIntensity: alarmFlag ? 1.1 : isRunning ? 0.45 : 0 }), 0, 0, 0.26, false)
+
+    layGroupFlatOnBase(sub, baseTop, -0.41, 1.255, 1.0)
+    addFloatingLabel(g, node, baseTop + 1.25)
+  }
+
+  // ==================== 18A-6. 户内三极双柱式隔离开关 (sym_qs, 灰底座架 + 左出操作轴 + 铜编织接地带 + 6瓷瓶 + 三相同步刀闸) ====================
+  else if (node.type === 'sym_qs') {
+    const frameMat = makeMat(0xbec6cf, { metalness: 0.42, roughness: 0.44 })
+    const frameDark = makeMat(0x88939f, { metalness: 0.52, roughness: 0.4 })
+    const shaftMat = makeMat(0xc4ccd4, { metalness: 0.58, roughness: 0.34 })
+    const tipSteel = makeMat(0x64748b, { metalness: 0.78, roughness: 0.28 })
+    const porcelainMat = makeMat(0xeef2f7, { metalness: 0.08, roughness: 0.24 })
+    const ribMat = makeMat(0xf8fafc, { metalness: 0.06, roughness: 0.2 })
+    const capRed = makeMat(0xc2410c, { metalness: 0.14, roughness: 0.36 })
+    const bladeSilver = makeMat(0xdce2e8, { metalness: 0.84, roughness: 0.22 })
+    const brassMat = makeMat(0xc5a258, { metalness: 0.74, roughness: 0.28 })
+    const strapCopper = makeMat(0xa86428, { metalness: 0.48, roughness: 0.42 })
+
+    const chassisY = baseTop + 0.12
+    const frameW = 3.04
+    const frameD = 1.48
+
+    // 1. 底座 L 型灰钢底架（左右侧纵梁 + 前后瓷瓶承重横梁 + 铭牌）
+    for (const sx of [-frameW / 2, frameW / 2]) {
+      addBox(g, 0.14, 0.18, frameD, frameMat, sx, baseTop + 0.09, 0)
+      addBox(g, 0.26, 0.04, frameD + 0.06, frameDark, sx, baseTop + 0.02, 0, false)
+    }
+    for (const sz of [-0.46, 0.46]) {
+      addBox(g, frameW, 0.14, 0.22, frameMat, 0, chassisY + 0.04, sz)
+    }
+    addLabelDecal(g, 0.46, 0.11, 0xe2e8f0, (ctx, dw, dh) => {
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.strokeStyle = '#64748b'
+      ctx.lineWidth = 4
+      ctx.strokeRect(2, 2, dw - 4, dh - 4)
+      ctx.fillStyle = '#334155'
+      ctx.fillRect(dw * 0.12, dh * 0.32, dw * 0.76, dh * 0.14)
+      ctx.fillRect(dw * 0.12, dh * 0.62, dw * 0.56, dh * 0.14)
+    }, 0.56, chassisY + 0.04, 0.576, 128)
+
+    // 2. 向左伸出的三根联动操作圆轴及端部传动销 + 铜编织软接地带
+    const shaftZs = [-0.26, 0.24, 0.68]
+    for (let si = 0; si < shaftZs.length; si++) {
+      const sz = shaftZs[si]
+      const shaftLen = frameW + 0.58 + (si === 1 ? 0.18 : 0)
+      const scx = -0.26 - (si === 1 ? 0.08 : 0)
+      addCyl(g, 0.048, 0.048, shaftLen, 12, shaftMat, scx, chassisY + 0.02, sz, 0, 0, Math.PI / 2)
+      addCyl(g, 0.045, 0.045, 0.18, 12, tipSteel, scx - shaftLen / 2 - 0.08, chassisY + 0.02, sz, 0, 0, Math.PI / 2)
+    }
+    // 前传动轴铜编织软接地线束（斜垂向正前台面） + 镀锌带孔接地压片
+    const strap = addBox(g, 0.16, 0.03, 0.54, strapCopper, -0.44, baseTop + 0.12, 0.88)
+    strap.rotation.x = 0.3
+    addCyl(g, 0.06, 0.06, 0.07, 10, strapCopper, -0.44, chassisY + 0.11, 0.68, Math.PI / 2, 0, 0)
+    addBox(g, 0.17, 0.04, 0.16, tipSteel, -0.44, baseTop + 0.025, 1.11)
+    addCyl(g, 0.035, 0.035, 0.05, 10, frameDark, -0.44, baseTop + 0.028, 1.11, 0, 0, 0, false)
+
+    // 3. A/B/C 三极双柱瓷瓶绝缘子 + 垂直出线铜母排 + 刀闸传动连杆 + 可分合闸双片动触刀
+    const poleXs = [-1.04, 0, 1.04]
+    const insBaseY = chassisY + 0.11
+    const insH = 0.68
+    const contactY = insBaseY + insH + 0.12
+
+    for (const px of poleXs) {
+      for (const sz of [-0.46, 0.46]) {
+        // 白色柱形波纹瓷套管 + 6 圈瓷伞裙 + 顶橘红环氧胶合帽
+        addCyl(g, 0.14, 0.145, insH, 18, porcelainMat, px, insBaseY + insH / 2, sz)
+        for (let r = 0; r < 6; r++) {
+          const ry = insBaseY + 0.1 + r * 0.1
+          addCyl(g, 0.215, 0.215, 0.042, 20, ribMat, px, ry, sz)
+        }
+        addCyl(g, 0.135, 0.145, 0.06, 16, capRed, px, insBaseY + insH + 0.02, sz)
+      }
+
+      // 前/后两柱顶银镀层出线端子板（每组两颗黄铜紧固螺栓）与前侧带压力弹簧夹头
+      addBox(g, 0.16, 0.46, 0.05, bladeSilver, px, contactY + 0.18, 0.52)
+      addBox(g, 0.16, 0.36, 0.05, bladeSilver, px, contactY + 0.14, -0.52)
+      for (const dy of [0.24, 0.36]) {
+        addCyl(g, 0.032, 0.032, 0.14, 8, brassMat, px, contactY + dy, 0.52, Math.PI / 2, 0, 0, false)
+        addCyl(g, 0.03, 0.03, 0.12, 8, brassMat, px, contactY + dy - 0.06, -0.52, Math.PI / 2, 0, 0, false)
+      }
+      // 前触头弹性压力螺杆弹簧件
+      addCyl(g, 0.062, 0.062, 0.26, 12, brassMat, px, contactY + 0.06, 0.46, 0, 0, Math.PI / 2, false)
+
+      // 下部螺栓轴脚 + 斜向灰色绝缘连杆臂
+      addBox(g, 0.28, 0.06, 0.14, frameMat, px, insBaseY + 0.02, 0.68)
+      addBox(g, 0.06, 0.26, 0.08, bladeSilver, px, insBaseY + 0.15, 0.72)
+      const link = addBox(g, 0.055, 0.88, 0.055, frameMat, px, insBaseY + 0.56, 0.6)
+      link.rotation.x = -0.28
+
+      // 后方绞接可转动双片动触刀（RUNNING=水平合闸嵌入前触头; STOPPED/ALARM=向上拉开 ~50° 形成可见空气断口）
+      const bladePivot = new THREE.Group()
+      bladePivot.position.set(px, contactY + 0.08, -0.46)
+      bladePivot.rotation.x = isRunning ? 0 : -0.88
+      g.add(bladePivot)
+      for (const bxOff of [-0.048, 0.048]) {
+        addBox(bladePivot, 0.032, 0.14, 1.0, bladeSilver, bxOff, 0, 0.48)
+      }
+      addCyl(bladePivot, 0.038, 0.038, 0.16, 10, brassMat, 0, 0, 0, 0, 0, Math.PI / 2, false)
+      addCyl(bladePivot, 0.038, 0.038, 0.18, 10, brassMat, 0, 0, 0.82, 0, 0, Math.PI / 2, false)
+    }
+
+    addFloatingLabel(g, node, contactY + 0.75)
+  }
+
+  // ==================== 18A-7. 重型蓝黑 V 型柴油/燃气同步交流发电机组 (sym_ac_generator) ====================
+  else if (node.type === 'sym_ac_generator') {
+    const skidBlack = makeMat(0x111827, { metalness: 0.56, roughness: 0.44 })
+    const skidWeb = makeMat(0x1f2937, { metalness: 0.48, roughness: 0.52 })
+    const blueMain = makeMat(0x1976b8, { metalness: 0.34, roughness: 0.34 })
+    const blueDeep = makeMat(0x12578a, { metalness: 0.38, roughness: 0.38 })
+    const exhaustFoil = makeMat(0xdce2e8, { metalness: 0.52, roughness: 0.36 })
+    const steelPipe = makeMat(0x94a3b8, { metalness: 0.76, roughness: 0.28 })
+    const whiteMat = makeMat(0xf1f5f9, { metalness: 0.12, roughness: 0.32 })
+    const alarmFlag = node.props?.status === 'ALARM'
+
+    // 1. 重型黑钢工字钢公共底座撬块 + 不锈钢管线 + 前置紧急停机小盒
+    const skidH = 0.28
+    const skidTop = baseTop + skidH
+    const skidW = 6.08
+    const skidD = 2.02
+    addBox(g, skidW, 0.06, skidD, skidBlack, 0, baseTop + 0.03, 0)
+    addBox(g, skidW - 0.08, skidH - 0.12, skidD - 0.12, skidWeb, 0, baseTop + skidH * 0.5, 0)
+    addBox(g, skidW, 0.06, skidD, skidBlack, 0, skidTop - 0.03, 0)
+    for (const rx of [-2.4, -1.2, 0, 1.2, 2.4]) {
+      addBox(g, 0.06, skidH - 0.08, skidD + 0.02, skidBlack, rx, baseTop + skidH * 0.5, 0, false)
+    }
+    addCyl(g, 0.022, 0.022, 3.6, 8, steelPipe, -0.2, baseTop + 0.18, skidD * 0.5 + 0.03, 0, 0, Math.PI / 2, false)
+    addBox(g, 0.24, 0.26, 0.18, whiteMat, -1.78, skidTop + 0.13, skidD * 0.42)
+    addCyl(g, 0.04, 0.04, 0.04, 10, makeMat(0xdc2626), -1.78, skidTop + 0.2, skidD * 0.42 + 0.1, Math.PI / 2, 0, 0, false)
+
+    // 2. 左侧大型黑框水箱散热器总成（含斜撑钢桁架、黑色双顶冷却弯管与转动风叶）
+    const radX = -2.42
+    const radW = 0.72
+    const radH = 2.38
+    const radD = 2.14
+    addBox(g, radW, radH, radD, skidBlack, radX, skidTop + radH / 2, 0)
+    addBox(g, radW + 0.04, radH - 0.24, radD - 0.28, skidWeb, radX, skidTop + radH / 2, 0)
+    for (const sz of [-radD * 0.44, radD * 0.44]) {
+      const brace = addBox(g, 0.12, 1.88, 0.12, skidBlack, radX + 0.62, skidTop + 0.88, sz)
+      brace.rotation.z = 0.34
+    }
+    for (const pz of [-0.36, 0.36]) {
+      addCyl(g, 0.06, 0.06, 0.92, 10, skidBlack, radX + 0.56, skidTop + radH - 0.12, pz, 0, 0, Math.PI / 2)
+      addCyl(g, 0.055, 0.055, 0.72, 10, skidBlack, radX + 1.0, skidTop + radH - 0.48, pz, 0, 0, 0)
+    }
+    const radFan = new THREE.Group()
+    radFan.name = `spin_genrad_${sanitizeId(node.id)}`
+    radFan.position.set(radX - radW / 2 - 0.03, skidTop + radH * 0.5, 0)
+    addCyl(radFan, 0.22, 0.22, 0.1, 14, steelPipe, 0, 0, 0, 0, 0, Math.PI / 2)
+    for (let b = 0; b < 6; b++) {
+      const bp = new THREE.Group()
+      bp.rotation.x = (b * Math.PI) / 3
+      const blade = addBox(bp, 0.04, 0.72, 0.18, skidWeb, 0, 0.42, 0)
+      blade.rotation.y = 0.35
+      radFan.add(bp)
+    }
+    g.add(radFan)
+    if (isRunning) {
+      spinningParts.push({
+        mesh: radFan,
+        axis: 'x',
+        speed: 4.5,
+        svgKind: 'fan_blades',
+        radius: 0.76,
+        bladeColor: '#475569',
+        hubColor: '#1e293b'
+      })
+    }
+
+    // 3. 中部蓝色 V 型多缸重型驱动发动机（V型缸盖阵列 + 顶部银色涡轮增压排烟管 + 底部三联白滤清器）
+    const engCenterX = -0.46
+    const axisY = skidTop + 0.78
+    addBox(g, 2.38, 0.92, 1.08, blueDeep, engCenterX, skidTop + 0.54, 0)
+    addBox(g, 2.26, 0.36, 1.24, blueMain, engCenterX, axisY + 0.24, 0)
+    for (let c = 0; c < 6; c++) {
+      const cx = -1.42 + c * 0.38
+      for (const sz of [-1, 1]) {
+        const cylHead = addBox(g, 0.3, 0.38, 0.36, blueMain, cx, axisY + 0.54, sz * 0.46)
+        cylHead.rotation.x = sz * 0.36
+        addBox(g, 0.26, 0.08, 0.22, blueDeep, cx, axisY + 0.72, sz * 0.52, false)
+      }
+    }
+    // 顶部双银白隔热排烟消音弯口与增压总管
+    addCyl(g, 0.18, 0.18, 1.92, 14, blueMain, engCenterX, axisY + 0.76, 0, 0, 0, Math.PI / 2)
+    for (const tx of [-1.18, -0.02]) {
+      addCyl(g, 0.16, 0.16, 0.44, 14, exhaustFoil, tx, axisY + 1.04, 0.16)
+      addCyl(g, 0.18, 0.16, 0.12, 14, steelPipe, tx, axisY + 1.28, 0.16)
+    }
+    // 前下缸体三联白色旋装式滤清器罐
+    for (const fx of [-0.76, -0.54, -0.32]) {
+      addCyl(g, 0.082, 0.082, 0.34, 12, whiteMat, fx, skidTop + 0.36, 0.64)
+    }
+
+    // 4. 右侧蓝色大型同步交流发电机定子筒体 + 进风飞轮过渡罩 + 顶部蓝色高压出线箱 + 尾部网罩
+    const altX = 1.98
+    addCyl(g, 0.68, 0.66, 0.52, 22, blueMain, 1.02, axisY + 0.06, 0, 0, 0, Math.PI / 2)
+    addCyl(g, 0.74, 0.74, 1.38, 24, blueMain, altX, axisY + 0.06, 0, 0, 0, Math.PI / 2)
+    addCyl(g, 0.68, 0.74, 0.32, 22, blueDeep, altX + 0.84, axisY + 0.06, 0, 0, 0, Math.PI / 2)
+    addCyl(g, 0.54, 0.68, 0.16, 20, blueMain, altX + 1.02, axisY + 0.06, 0, 0, 0, Math.PI / 2)
+    // 发电机顶部矩形大功率出线接线箱
+    addBox(g, 1.24, 0.48, 0.96, blueMain, altX - 0.06, axisY + 0.96, 0)
+    addBox(g, 1.28, 0.06, 1.0, blueDeep, altX - 0.06, axisY + 1.21, 0)
+    addBox(g, 0.64, 0.28, 0.04, blueDeep, altX - 0.06, axisY + 0.96, 0.5, false)
+
+    // 5. 前右方立式米白色双屏并联主控柜（含顶部状态信号灯、双数显控制器与急停旋钮）
+    const cabX = 1.28
+    const cabZ = skidD * 0.44 + 0.08
+    const cabW = 0.88
+    const cabH = 1.32
+    const cabD = 0.34
+    addBox(g, cabW, cabH, cabD, whiteMat, cabX, skidTop + cabH / 2 + 0.06, cabZ)
+    addLabelDecal(g, cabW - 0.08, cabH - 0.08, 0xf1f5f9, (ctx, dw, dh) => {
+      ctx.fillStyle = '#f8fafc'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.strokeStyle = '#cbd5e1'
+      ctx.lineWidth = 4
+      ctx.strokeRect(2, 2, dw - 4, dh - 4)
+      // 顶部状态灯排
+      const lampCols = ['#ef4444', isRunning ? '#22c55e' : '#64748b', '#eab308', '#38bdf8', '#22c55e', alarmFlag ? '#ef4444' : '#475569']
+      for (let i = 0; i < lampCols.length; i++) {
+        ctx.fillStyle = lampCols[i]
+        ctx.beginPath()
+        ctx.arc(dw * (0.14 + i * 0.14), dh * 0.1, dh * 0.025, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      // 双黑色数字控制仪表屏
+      for (const sx of [0.1, 0.54]) {
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(dw * sx, dh * 0.17, dw * 0.36, dh * 0.2)
+        ctx.fillStyle = isRunning ? '#38bdf8' : '#475569'
+        ctx.fillRect(dw * (sx + 0.04), dh * 0.21, dw * 0.28, dh * 0.09)
+      }
+      // 钥匙开关、指示钮与红色急停按钮
+      ctx.fillStyle = '#334155'
+      ctx.beginPath()
+      ctx.arc(dw * 0.28, dh * 0.48, dh * 0.032, 0, Math.PI * 2)
+      ctx.arc(dw * 0.5, dh * 0.48, dh * 0.032, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#dc2626'
+      ctx.beginPath()
+      ctx.arc(dw * 0.74, dh * 0.48, dh * 0.042, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#94a3b8'
+      ctx.fillRect(dw * 0.12, dh * 0.66, dw * 0.06, dh * 0.14)
+    }, cabX, skidTop + cabH / 2 + 0.06, cabZ + cabD / 2 + 0.015, 256)
+
+    addFloatingLabel(g, node, skidTop + radH + 0.6)
+  }
+
+  // ==================== 18A-8. 4P 空气开关 / 断路器 (sym_qf, 复用统一 4P 施耐德导轨空开建模) ====================
+  else if (node.type === 'sym_qf') {
+    buildModular4PAirBreaker(g, node, baseTop, isRunning, 0.74)
+  }
+
+  // ==================== 18A-9. 熔断器式隔离开关 (sym_fuse_qs, TENGEN 红黑条形带拉手隔离开关) ====================
+  else if (node.type === 'sym_fuse_qs') {
+    const blackBaseMat = makeMat(0x1b1d21, { metalness: 0.14, roughness: 0.44 })
+    const blackRecessMat = makeMat(0x101216, { metalness: 0.1, roughness: 0.55 })
+    const redCoverMat = makeMat(0xd41c24, { metalness: 0.06, roughness: 0.24 })
+    const yellowHandleMat = makeMat(0xecd426, { metalness: 0.05, roughness: 0.28 })
+    const brassPivotMat = makeMat(0xc5a864, { metalness: 0.74, roughness: 0.26 })
+    const copperBusMat = makeMat(0xd97706, { metalness: 0.85, roughness: 0.25 })
+    const ceramicMat = makeMat(0xf1f5f9, { metalness: 0.04, roughness: 0.35 })
+    const silverMetalMat = makeMat(0xdbe2ea, { metalness: 0.86, roughness: 0.2 })
+    const darkGlassMat = makeMat(0x181c24, {
+      metalness: 0.42,
+      roughness: 0.12,
+      emissive: isRunning ? 0x14532d : 0x3b0d0c,
+      emissiveIntensity: 0.25,
+    })
+
+    // 1. 底部黑色带安装缺口与双孔的底座模块 + 下方矩形装饰框
+    addBox(g, 1.88, 0.34, 0.78, blackBaseMat, 0, baseTop + 0.17, -0.14)
+    // 左右前角安装固定凸台
+    addBox(g, 0.22, 0.34, 0.12, blackBaseMat, -0.82, baseTop + 0.17, 0.28)
+    addBox(g, 0.22, 0.34, 0.12, blackBaseMat, 0.82, baseTop + 0.17, 0.28)
+    addBox(g, 0.32, 0.34, 0.12, blackBaseMat, 0, baseTop + 0.17, 0.28)
+    // 左右安装孔洞凹槽
+    addCyl(g, 0.065, 0.065, 0.08, 16, blackRecessMat, -0.54, baseTop + 0.14, 0.25, Math.PI / 2, 0, 0, false)
+    addCyl(g, 0.065, 0.065, 0.08, 16, blackRecessMat, 0.54, baseTop + 0.14, 0.25, Math.PI / 2, 0, 0, false)
+    // 中下部黑色小铭牌槽边框
+    addBox(g, 0.52, 0.14, 0.02, blackRecessMat, 0, baseTop + 0.15, 0.345, false, false)
+
+    // 2. 主黑色绝缘基座（分阶梯后壳、顶部防弧隔板、后部三极铜排引出端子）
+    addBox(g, 1.88, 1.72, 0.66, blackBaseMat, 0, baseTop + 1.2, -0.18)
+    // 后部上下多层阶梯灭弧室护罩
+    addBox(g, 1.82, 0.78, 0.16, blackBaseMat, 0, baseTop + 1.58, -0.56)
+    addBox(g, 1.82, 0.62, 0.12, blackBaseMat, 0, baseTop + 0.82, -0.54)
+    // 顶部黑色角隔弧挡板（露出于红盖上方后侧）
+    addBox(g, 0.32, 0.26, 0.58, blackBaseMat, -0.76, baseTop + 2.18, -0.22)
+    addBox(g, 0.32, 0.26, 0.58, blackBaseMat, 0.76, baseTop + 2.18, -0.22)
+    addBox(g, 1.16, 0.18, 0.42, blackBaseMat, 0, baseTop + 2.14, -0.3)
+
+    // 内部三极陶瓷 NH 刀型熔断器芯 & 上下接线紫铜排（分闸掀开红盖时可见）
+    for (const px of [-0.52, 0, 0.52]) {
+      // 上下进出线铜排（穿出背壳）
+      addBox(g, 0.24, 0.1, 0.46, copperBusMat, px, baseTop + 1.88, -0.42)
+      addBox(g, 0.24, 0.1, 0.46, copperBusMat, px, baseTop + 0.56, -0.42)
+      addCyl(g, 0.04, 0.04, 0.06, 12, silverMetalMat, px, baseTop + 1.94, -0.56, 0, 0, 0, false)
+      addCyl(g, 0.04, 0.04, 0.06, 12, silverMetalMat, px, baseTop + 0.62, -0.56, 0, 0, 0, false)
+      // 前腔静触头夹片与陶瓷熔芯
+      addBox(g, 0.16, 0.16, 0.14, copperBusMat, px, baseTop + 1.66, 0.1)
+      addBox(g, 0.16, 0.16, 0.14, copperBusMat, px, baseTop + 0.8, 0.1)
+      addBox(g, 0.26, 0.7, 0.2, ceramicMat, px, baseTop + 1.23, 0.04)
+      addBox(g, 0.18, 0.1, 0.03, silverMetalMat, px, baseTop + 1.23, 0.15, false, false)
+    }
+
+    // 3. 底部固定红色下护裙 + 左右亮银固定螺钉
+    addBox(g, 1.66, 0.28, 0.14, redCoverMat, 0, baseTop + 0.46, 0.22)
+    addCyl(g, 0.035, 0.035, 0.03, 12, silverMetalMat, -0.74, baseTop + 0.41, 0.295, Math.PI / 2, 0, 0, false)
+    addCyl(g, 0.035, 0.035, 0.03, 12, silverMetalMat, 0.74, baseTop + 0.41, 0.295, Math.PI / 2, 0, 0, false)
+
+    // 4. 右侧黄铜镀锌 L 形曲柄连杆铰链机构（及左侧对称隐蔽轴销）
+    addBox(g, 0.08, 0.18, 0.36, brassPivotMat, 0.96, baseTop + 0.68, 0.08)
+    const linkDiag = addBox(g, 0.07, 0.42, 0.16, brassPivotMat, 0.96, baseTop + 0.5, -0.02)
+    linkDiag.rotation.x = 0.42
+    addCyl(g, 0.042, 0.042, 0.04, 12, brassPivotMat, 1.0, baseTop + 0.64, -0.08, 0, 0, Math.PI / 2, false)
+    addCyl(g, 0.042, 0.042, 0.04, 12, brassPivotMat, 1.0, baseTop + 0.38, 0.03, 0, 0, Math.PI / 2, false)
+    // 左侧底部隐蔽转轴销
+    addCyl(g, 0.045, 0.045, 0.1, 12, brassPivotMat, -0.96, baseTop + 0.58, 0.08, 0, 0, Math.PI / 2, false)
+
+    // 5. 可绕底部前掀的红色熔断器拉盖组件（合闸闭合 0；分闸/告警前倾打开以示断口）
+    const lidPivot = new THREE.Group()
+    lidPivot.position.set(0, baseTop + 0.6, 0.12)
+    lidPivot.rotation.x = isRunning ? 0 : 0.44
+    g.add(lidPivot)
+
+    // 下段红色主体面板
+    addBox(lidPivot, 1.84, 0.88, 0.38, redCoverMat, 0, 0.44, 0.18)
+    // 上段略向前凸出的阶梯铭牌罩壳
+    addBox(lidPivot, 1.84, 0.72, 0.44, redCoverMat, 0, 1.24, 0.21)
+    // 上下段之间的水平斜切过渡筋
+    const stepTrim = addBox(lidPivot, 1.82, 0.08, 0.06, redCoverMat, 0, 0.88, 0.4)
+    stepTrim.rotation.x = -0.35
+
+    // 6. 顶部亮黄色 U 形人体工学双臂拉手（从上罩左右耳凸伸出并高挑横跨顶部）
+    for (const hx of [-0.68, 0.68]) {
+      // 红色底座圆凸台
+      addCyl(lidPivot, 0.14, 0.15, 0.06, 18, redCoverMat, hx, 1.32, 0.43, Math.PI / 2, 0, 0, false)
+      // 黄色前伸水平连接臂
+      addCyl(lidPivot, 0.095, 0.105, 0.34, 18, yellowHandleMat, hx, 1.32, 0.58, Math.PI / 2, 0, 0)
+      // 前弯头圆球关节
+      const frontElbow = new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 14), yellowHandleMat)
+      frontElbow.position.set(hx, 1.32, 0.74)
+      frontElbow.castShadow = true
+      lidPivot.add(frontElbow)
+      // 黄色竖直立柱臂
+      addCyl(lidPivot, 0.1, 0.1, 0.42, 18, yellowHandleMat, hx, 1.53, 0.74)
+      // 顶弯头圆球关节
+      const topElbow = new THREE.Mesh(new THREE.SphereGeometry(0.102, 16, 14), yellowHandleMat)
+      topElbow.position.set(hx, 1.74, 0.74)
+      topElbow.castShadow = true
+      lidPivot.add(topElbow)
+    }
+    // 顶部横向黄色长握杆
+    addCyl(lidPivot, 0.1, 0.1, 1.36, 18, yellowHandleMat, 0, 1.74, 0.74, 0, 0, Math.PI / 2)
+
+    // 7. 上部深灰色 TENGEN 品牌及电气参数铭牌贴花
+    addLabelDecal(
+      lidPivot,
+      0.86,
+      0.48,
+      0x2c3037,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#2c3037'
+        ctx.fillRect(0, 0, w, h)
+        ctx.strokeStyle = '#9ca3af'
+        ctx.lineWidth = 3
+        ctx.strokeRect(2, 2, w - 4, h - 4)
+        ctx.fillStyle = '#ffffff'
+        ctx.font = 'bold 26px "Microsoft YaHei", sans-serif'
+        ctx.textAlign = 'left'
+        ctx.fillText('TENGEN', 14, 34)
+        ctx.fillStyle = '#cbd5e1'
+        ctx.font = '13px sans-serif'
+        ctx.textAlign = 'right'
+        ctx.fillText('HR17B-400/30', w - 14, 32)
+        // 参数表格行
+        const rows = [
+          ['Ue', 'AC 690V', 'Ie', '400 A'],
+          ['Ui', '1000 V', 'Uimp', '8 kV'],
+          ['Cat.', 'AC-22B', 'Freq', '50 Hz'],
+        ]
+        ctx.font = 'bold 13px monospace'
+        rows.forEach((r, idx) => {
+          const y0 = 50 + idx * 24
+          ctx.fillStyle = '#475569'
+          ctx.fillRect(12, y0, w - 24, 18)
+          ctx.fillStyle = '#f8fafc'
+          ctx.fillRect(46, y0 + 2, 74, 14)
+          ctx.fillRect(w - 78, y0 + 2, 64, 14)
+          ctx.fillStyle = '#e2e8f0'
+          ctx.textAlign = 'left'
+          ctx.fillText(r[0], 16, y0 + 14)
+          ctx.fillText(r[2], w / 2 + 4, y0 + 14)
+          ctx.fillStyle = '#0f172a'
+          ctx.fillText(r[1], 50, y0 + 13)
+          ctx.fillText(r[3], w - 74, y0 + 13)
+        })
+      },
+      0,
+      1.26,
+      0.436,
+      256
+    )
+
+    // 8. 中下部三颗圆形光学熔体检测窗（外红凸圈 + 亮银内环 + 暗色反光视窗）
+    for (const wx of [-0.52, 0, 0.52]) {
+      addCyl(lidPivot, 0.185, 0.195, 0.04, 24, redCoverMat, wx, 0.48, 0.375, Math.PI / 2, 0, 0, false)
+      addCyl(lidPivot, 0.155, 0.155, 0.046, 24, silverMetalMat, wx, 0.48, 0.378, Math.PI / 2, 0, 0, false)
+      addCyl(lidPivot, 0.135, 0.135, 0.052, 24, darkGlassMat, wx, 0.48, 0.381, Math.PI / 2, 0, 0, false)
+    }
+
+    // 9. 左下角白色二维码标识小贴纸
+    addLabelDecal(
+      lidPivot,
+      0.34,
+      0.13,
+      0xf8fafc,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#f8fafc'
+        ctx.fillRect(0, 0, w, h)
+        ctx.strokeStyle = '#cbd5e1'
+        ctx.lineWidth = 2
+        ctx.strokeRect(1, 1, w - 2, h - 2)
+        // 左侧迷你二维码矩阵
+        ctx.fillStyle = '#0f172a'
+        const qSize = h - 12
+        for (let r = 0; r < 6; r++) {
+          for (let c = 0; c < 6; c++) {
+            if ((r * 7 + c * 3) % 2 === 0 || (r < 2 && c < 2) || (r < 2 && c > 3) || (r > 3 && c < 2)) {
+              ctx.fillRect(8 + c * (qSize / 6), 6 + r * (qSize / 6), qSize / 6 - 1, qSize / 6 - 1)
+            }
+          }
+        }
+        ctx.font = 'bold 12px monospace'
+        ctx.textAlign = 'left'
+        ctx.fillText('TENGEN', qSize + 14, h * 0.46)
+        ctx.font = '10px monospace'
+        ctx.fillStyle = '#475569'
+        ctx.fillText('HR17B-400', qSize + 14, h * 0.78)
+      },
+      -0.66,
+      0.12,
+      0.375,
+      160
+    )
+
+    addFloatingLabel(g, node, baseTop + 2.45)
+  }
+
+  // ==================== 18A-10. 熔断器式负荷开关 (sym_fuse_ql, FZRN25 10kV 红棕环氧真空负荷开关-熔断器组合) ====================
+  else if (node.type === 'sym_fuse_ql') {
+    const epoxyMat = makeMat(0x9e3422, { metalness: 0.08, roughness: 0.24 })
+    const epoxyDarkMat = makeMat(0x7c2618, { metalness: 0.08, roughness: 0.3 })
+    const porcelainMat = makeMat(0xf4f6f8, { metalness: 0.05, roughness: 0.22 })
+    const chassisWhiteMat = makeMat(0xe5eaef, { metalness: 0.26, roughness: 0.42 })
+    const galvSteelMat = makeMat(0xcbd3dc, { metalness: 0.7, roughness: 0.28 })
+    const brushedAluMat = makeMat(0xdce2e8, { metalness: 0.84, roughness: 0.22 })
+    const zincGoldMat = makeMat(0xc6b174, { metalness: 0.66, roughness: 0.32 })
+    const copperBrassMat = makeMat(0xc88936, { metalness: 0.84, roughness: 0.24 })
+    const darkShaftMat = makeMat(0x475569, { metalness: 0.76, roughness: 0.3 })
+    const blackWireMat = makeMat(0x1e293b, { metalness: 0.15, roughness: 0.65 })
+    const statusLedHex = node.props?.status === 'ALARM' ? 0xef4444 : isRunning ? 0x22c55e : 0xef4444
+    const statusLedMat = makeMat(statusLedHex, { emissive: statusLedHex, emissiveIntensity: 0.85 })
+
+    // 1. 后部白色金属安装背板框架与右侧延伸机构挂板
+    addBox(g, 2.24, 1.98, 0.07, chassisWhiteMat, -0.22, baseTop + 1.56, -0.44)
+    addBox(g, 2.24, 0.07, 0.26, chassisWhiteMat, -0.22, baseTop + 2.52, -0.34)
+    addBox(g, 2.24, 0.07, 0.22, chassisWhiteMat, -0.22, baseTop + 0.62, -0.36)
+    // 右侧白色斜角吊板 + 灰色铭牌 + 黑色柔性进线导管
+    addBox(g, 0.06, 1.05, 0.56, chassisWhiteMat, 0.82, baseTop + 2.04, -0.2)
+    const sideTag = addLabelDecal(
+      g,
+      0.24,
+      0.32,
+      0xdbe2ea,
+      (ctx, dw, dh) => {
+        ctx.fillStyle = '#e2e8f0'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.strokeStyle = '#64748b'
+        ctx.lineWidth = 3
+        ctx.strokeRect(2, 2, dw - 4, dh - 4)
+        ctx.fillStyle = '#0f172a'
+        ctx.font = 'bold 14px monospace'
+        ctx.fillText('FZRN25A', 10, 26)
+        ctx.font = '11px monospace'
+        ctx.fillStyle = '#334155'
+        ctx.fillText('12kV/125A', 10, 48)
+        ctx.fillRect(10, 62, dw - 20, 4)
+        ctx.fillRect(10, 76, dw - 30, 4)
+      },
+      0.855,
+      baseTop + 1.88,
+      -0.12,
+      128
+    )
+    sideTag.rotation.y = Math.PI / 2
+    // 顶部黑胶护套软管 & 铜压接环
+    addCyl(g, 0.032, 0.032, 0.26, 10, blackWireMat, 0.9, baseTop + 2.32, 0.02, 0.8, 0, -0.4)
+    addCyl(g, 0.045, 0.045, 0.06, 12, zincGoldMat, 0.86, baseTop + 2.38, -0.06, 0, 0, Math.PI / 2, false)
+
+    // 横穿背板至右侧操动机构的主传动轴与接地联动圆轴
+    for (const sy of [baseTop + 1.18, baseTop + 0.94, baseTop + 0.44]) {
+      addCyl(g, 0.042, 0.042, 2.52, 14, brushedAluMat, 0.02, sy, -0.14, 0, 0, Math.PI / 2)
+    }
+
+    // 2. A/B/C 三相红棕环氧极柱 + 上伞裙 + 真空灭弧室 + 白色高压瓷熔断管 + 接地动刀
+    const poleXs = [-1.08, -0.34, 0.4]
+    for (const px of poleXs) {
+      // 2a. 上部红棕环氧套管芯柱 + 4层锥形防污伞裙
+      addCyl(g, 0.16, 0.21, 0.86, 20, epoxyMat, px, baseTop + 2.48, 0.06)
+      for (let si = 0; si < 4; si++) {
+        const sy = baseTop + 2.15 + si * 0.21
+        const rBot = 0.34 - si * 0.024
+        const rTop = rBot - 0.055
+        addCyl(g, rTop, rBot, 0.075, 22, epoxyMat, px, sy, 0.06)
+      }
+      // 顶部倒角折弯紫铜/黄铜出线端子排及紧固螺栓
+      addBox(g, 0.12, 0.035, 0.26, copperBrassMat, px, baseTop + 2.98, 0.1)
+      addCyl(g, 0.032, 0.032, 0.09, 10, copperBrassMat, px, baseTop + 3.01, 0.18, 0, 0, 0, false)
+
+      // 2b. 上下环氧罩之间的“C”字形背/侧结构连臂（前方敞开显露铝色真空灭弧室）
+      addBox(g, 0.44, 0.22, 0.38, epoxyMat, px, baseTop + 1.98, 0.04)
+      addBox(g, 0.16, 0.54, 0.28, epoxyMat, px - 0.16, baseTop + 1.62, -0.02)
+      addBox(g, 0.38, 1.05, 0.24, epoxyMat, px, baseTop + 0.84, 0.02)
+      // 侧板底角螺钉
+      for (const bx of [-0.14, 0.14]) {
+        addCyl(g, 0.022, 0.022, 0.26, 8, galvSteelMat, px + bx, baseTop + 0.42, 0.06, 0, 0, Math.PI / 2, false)
+      }
+
+      // 中部外露亮银铝壳圆柱形真空灭弧室 + 下方锥形环氧绝缘颈座
+      addCyl(g, 0.12, 0.12, 0.42, 22, brushedAluMat, px, baseTop + 1.72, 0.15)
+      addCyl(g, 0.135, 0.18, 0.22, 20, epoxyMat, px, baseTop + 1.44, 0.15)
+      addBox(g, 0.26, 0.14, 0.26, epoxyDarkMat, px, baseTop + 1.32, 0.18)
+
+      // 极柱后侧斜向带伞裙红色绝缘拉杆（随分合闸状态偏转摆动）
+      const pushrodGroup = new THREE.Group()
+      pushrodGroup.position.set(px, baseTop + 1.06, -0.18)
+      pushrodGroup.rotation.x = isRunning ? -0.45 : -0.78
+      g.add(pushrodGroup)
+      addCyl(pushrodGroup, 0.068, 0.068, 0.46, 14, epoxyMat, 0, 0.2, 0)
+      for (const ry of [0.08, 0.19, 0.3]) {
+        addCyl(pushrodGroup, 0.105, 0.115, 0.045, 16, epoxyMat, 0, ry, 0)
+      }
+
+      // 2c. 正前方大号白色圆柱形高压限流瓷熔断器筒（带上下金属帽、弹簧卡箍、参数印字）
+      const fuseZ = 0.31
+      addCyl(g, 0.145, 0.145, 0.72, 24, porcelainMat, px, baseTop + 0.84, fuseZ)
+      // 上下不锈钢金属帽
+      addCyl(g, 0.158, 0.158, 0.14, 24, brushedAluMat, px, baseTop + 1.24, fuseZ)
+      addCyl(g, 0.158, 0.158, 0.12, 24, brushedAluMat, px, baseTop + 0.44, fuseZ)
+      // 顶部小型卡环与上下铁丝弹簧卡箍
+      addCyl(g, 0.085, 0.085, 0.05, 16, galvSteelMat, px, baseTop + 1.33, fuseZ)
+      addBox(g, 0.34, 0.018, 0.06, galvSteelMat, px, baseTop + 1.28, fuseZ + 0.14, false, false)
+      addBox(g, 0.34, 0.018, 0.06, galvSteelMat, px, baseTop + 0.39, fuseZ + 0.14, false, false)
+      // 瓷筒正面印字贴花
+      addLabelDecal(
+        g,
+        0.16,
+        0.5,
+        0xf4f6f8,
+        (ctx, dw, dh) => {
+          ctx.fillStyle = '#f4f6f8'
+          ctx.fillRect(0, 0, dw, dh)
+          ctx.fillStyle = '#dc2626'
+          ctx.fillRect(dw * 0.22, dh * 0.14, 8, dh * 0.24)
+          ctx.font = 'bold 12px sans-serif'
+          ctx.fillText('XRNT', dw * 0.38, dh * 0.26)
+          ctx.fillStyle = '#1e293b'
+          ctx.font = '10px monospace'
+          ctx.fillText('12kV', dw * 0.24, dh * 0.5)
+          ctx.fillText('125A', dw * 0.24, dh * 0.65)
+          ctx.fillStyle = '#991b1b'
+          ctx.font = '9px sans-serif'
+          ctx.fillText('40kA', dw * 0.24, dh * 0.82)
+        },
+        px,
+        baseTop + 0.84,
+        fuseZ + 0.148,
+        96
+      )
+
+      // 熔断器底托撞击脱扣盒 + 下伸镀银/铜排接线脚与双六角螺栓
+      addBox(g, 0.16, 0.1, 0.2, epoxyDarkMat, px, baseTop + 0.34, 0.26)
+      addBox(g, 0.12, 0.32, 0.045, brushedAluMat, px, baseTop + 0.18, 0.25)
+      for (const by of [0.1, 0.21]) {
+        addCyl(g, 0.032, 0.032, 0.08, 6, zincGoldMat, px, baseTop + by, 0.27, Math.PI / 2, 0, 0, false)
+      }
+      // 底部斜向镀银接地静/动刀片（合闸时向下分开，分闸时微抬示出状态变化）
+      const earthBlade = addBox(g, 0.055, 0.22, 0.08, galvSteelMat, px, baseTop + 0.22, 0.08)
+      earthBlade.rotation.x = isRunning ? -0.45 : 0.25
+    }
+
+    // 底部右侧接地开关联动连杆与微型辅助接线小支架
+    addBox(g, 1.56, 0.04, 0.06, galvSteelMat, 0.06, baseTop + 0.32, -0.02)
+    addBox(g, 0.16, 0.18, 0.12, galvSteelMat, 0.86, baseTop + 0.3, -0.02)
+
+    // 3. 右侧弹簧操动机构齿轮箱（黄锌钢板、双啮合齿轮、驱动电机与二次端子排）
+    const mechX = 1.02
+    addBox(g, 0.04, 0.96, 0.56, zincGoldMat, mechX - 0.16, baseTop + 0.92, 0.04)
+    addBox(g, 0.04, 0.96, 0.56, zincGoldMat, mechX + 0.14, baseTop + 0.92, 0.04)
+    addBox(g, 0.34, 0.28, 0.26, darkShaftMat, mechX, baseTop + 1.18, -0.02)
+    // 储能小电机盒
+    addBox(g, 0.22, 0.24, 0.24, galvSteelMat, mechX, baseTop + 1.28, 0.18)
+    // 上下双啮合铜金齿轮（齿轮本体 + 外缘齿牙块）
+    const gears = [
+      { y: baseTop + 1.38, r: 0.115, teeth: 14 },
+      { y: baseTop + 1.17, r: 0.095, teeth: 12 },
+    ]
+    for (const gr of gears) {
+      addCyl(g, gr.r, gr.r, 0.055, 20, zincGoldMat, mechX + 0.175, gr.y, 0.2, 0, 0, Math.PI / 2)
+      addCyl(g, 0.038, 0.038, 0.075, 12, brushedAluMat, mechX + 0.185, gr.y, 0.2, 0, 0, Math.PI / 2, false)
+      for (let ti = 0; ti < gr.teeth; ti++) {
+        const ang = (ti / gr.teeth) * Math.PI * 2
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.024, 0.024), zincGoldMat)
+        tooth.position.set(mechX + 0.175, gr.y + Math.sin(ang) * gr.r, 0.2 + Math.cos(ang) * gr.r)
+        tooth.rotation.x = -ang
+        g.add(tooth)
+      }
+    }
+    // 储能大凸轮盘 & 内部黑色储能弹簧筒
+    addCyl(g, 0.17, 0.17, 0.08, 22, zincGoldMat, mechX, baseTop + 0.9, 0.08, 0, 0, Math.PI / 2)
+    addCyl(g, 0.085, 0.085, 0.42, 16, darkShaftMat, mechX - 0.06, baseTop + 0.72, -0.14, 0.35, 0, 0)
+
+    // 中上部二次辅助接线端子排 + 黄色线号牌 + 灰色波纹导线管
+    addBox(g, 0.18, 0.14, 0.34, darkShaftMat, mechX + 0.12, baseTop + 1.72, 0.06)
+    addBox(g, 0.05, 0.1, 0.28, makeMat(0xfacc15, { roughness: 0.4 }), mechX + 0.2, baseTop + 1.72, 0.08)
+    addCyl(g, 0.036, 0.036, 0.42, 10, galvSteelMat, mechX - 0.06, baseTop + 1.56, 0.04, 0, 0, Math.PI / 2)
+
+    // 4. 最右侧竖立不锈钢/镀锌前置操动面板（带一次模拟接线图、分合闸指示灯与双操作孔）
+    const panelX = 1.4
+    const panelZ = 0.32
+    addBox(g, 0.26, 1.08, 0.28, galvSteelMat, panelX, baseTop + 0.66, panelZ - 0.06)
+    addBox(g, 0.14, 1.08, 0.24, zincGoldMat, panelX - 0.12, baseTop + 0.66, panelZ - 0.08)
+    // 面板双操作主轴圆座与六角轴头
+    for (const py of [baseTop + 0.94, baseTop + 0.68]) {
+      addCyl(g, 0.055, 0.055, 0.05, 16, zincGoldMat, panelX, py, panelZ + 0.09, Math.PI / 2, 0, 0, false)
+      addCyl(g, 0.025, 0.025, 0.08, 6, darkShaftMat, panelX, py, panelZ + 0.1, Math.PI / 2, 0, 0, false)
+    }
+    // 面板侧面分/合状态指示窗（联动 statusLedMat）
+    addBox(g, 0.03, 0.09, 0.04, statusLedMat, panelX - 0.19, baseTop + 0.72, panelZ - 0.06, false, false)
+    // 面板正面一次接线示意图贴花
+    addLabelDecal(
+      g,
+      0.24,
+      1.02,
+      0xdce2e8,
+      (ctx, dw, dh) => {
+        ctx.fillStyle = '#dce2e8'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.strokeStyle = '#64748b'
+        ctx.lineWidth = 3
+        ctx.strokeRect(2, 2, dw - 4, dh - 4)
+        // 右上角红蓝徽标
+        ctx.fillStyle = '#dc2626'
+        ctx.fillRect(dw - 34, 10, 24, 12)
+        // 一次模拟线图
+        ctx.strokeStyle = '#334155'
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.moveTo(dw * 0.5, 24)
+        ctx.lineTo(dw * 0.5, dh * 0.74)
+        ctx.stroke()
+        // 分合指示徽章
+        ctx.fillStyle = isRunning ? '#16a34a' : '#dc2626'
+        ctx.fillRect(dw * 0.26, dh * 0.42, dw * 0.48, 22)
+        ctx.fillStyle = '#ffffff'
+        ctx.font = 'bold 13px monospace'
+        ctx.textAlign = 'center'
+        ctx.fillText(isRunning ? 'ON' : 'OFF', dw * 0.5, dh * 0.42 + 16)
+        ctx.fillStyle = '#334155'
+        ctx.font = 'bold 11px sans-serif'
+        ctx.fillText('FZRN25A', dw * 0.5, dh * 0.9)
+      },
+      panelX,
+      baseTop + 0.66,
+      panelZ + 0.085,
+      128
+    )
+
+    addFloatingLabel(g, node, baseTop + 3.22)
+  }
+
+  // ==================== 18A-11. 双绕组变压器 (sym_two_winding_tx, 复用统一油浸式变压器建模) ====================
+  else if (node.type === 'sym_two_winding_tx') {
+    buildOilImmersedTransformer(g, node, baseTop, isRunning)
+  }
+
+  // ==================== 18A-12. 熔断器 (sym_fuse, Eaton Bussmann DIN 00 高速方形刀型熔断器) ====================
+  else if (node.type === 'sym_fuse') {
+    const isAlarm = node.props?.status === 'ALARM'
+    const ceramicMat = makeMat(0xf1ede0, { metalness: 0.04, roughness: 0.36 })
+    const steelPlateMat = makeMat(0xcbd3dc, { metalness: 0.8, roughness: 0.25 })
+    const bladeMat = makeMat(0xd5dde5, { metalness: 0.85, roughness: 0.22 })
+    const screwMat = makeMat(0xdbe2ea, { metalness: 0.86, roughness: 0.2 })
+    const slotDarkMat = makeMat(0x475569, { metalness: 0.4, roughness: 0.55 })
+    const whiteClipMat = makeMat(0xf8fafc, { roughness: 0.35 })
+    const redIndMat = makeMat(isAlarm ? 0xef4444 : 0xb91c1c, {
+      metalness: 0.1,
+      roughness: 0.28,
+      emissive: isAlarm ? 0xef4444 : 0x000000,
+      emissiveIntensity: isAlarm ? 0.65 : 0,
+    })
+
+    // 1. 底部与顶部锻造倒圆边刀型触头（底部触头落在 baseTop 上）
+    const addKnifeBlade = (cy, h) => {
+      addBox(g, 0.22, h, 0.34, bladeMat, 0, cy, 0)
+      addCyl(g, 0.11, 0.11, h, 14, bladeMat, 0, cy, 0.17)
+      addCyl(g, 0.11, 0.11, h, 14, bladeMat, 0, cy, -0.17)
+    }
+    addKnifeBlade(baseTop + 0.18, 0.36)
+    addKnifeBlade(baseTop + 1.98, 0.4)
+
+    // 2. 底部与顶部金属端盖板（含前后带 U 型凹槽的拔插抓耳 + 四角十字沉头螺钉）
+    const bodyBotY = baseTop + 0.4
+    const bodyH = 1.32
+    const bodyTopY = bodyBotY + bodyH
+    for (const py of [bodyBotY - 0.025, bodyTopY + 0.025]) {
+      addBox(g, 1.02, 0.055, 1.08, steelPlateMat, 0, py, 0)
+      // 前/后熔断器操作抓耳（左右双叉片形成中心缺口）
+      for (const sideZ of [0.64, -0.64]) {
+        addBox(g, 0.13, 0.04, 0.22, steelPlateMat, -0.15, py, sideZ)
+        addBox(g, 0.13, 0.04, 0.22, steelPlateMat, 0.15, py, sideZ)
+        addBox(g, 0.24, 0.04, 0.08, steelPlateMat, 0, py, sideZ > 0 ? 0.56 : -0.56)
+      }
+    }
+    // 顶部四角平头螺钉 + 十字凹槽 + 右侧白色塑料卡扣 + 前端红色熔断指示钮
+    for (const sx of [-0.34, 0.34]) {
+      for (const sz of [-0.36, 0.36]) {
+        addCyl(g, 0.068, 0.072, 0.042, 16, screwMat, sx, bodyTopY + 0.065, sz)
+        addBox(g, 0.07, 0.012, 0.016, slotDarkMat, sx, bodyTopY + 0.086, sz, false, false)
+        addBox(g, 0.016, 0.012, 0.07, slotDarkMat, sx, bodyTopY + 0.086, sz, false, false)
+      }
+    }
+    addBox(g, 0.05, 0.055, 0.16, whiteClipMat, 0.515, bodyTopY + 0.01, 0.02, false, false)
+    // 顶部红色机械指示按钮与垫圈（ALARM 时向上弹出并亮红提示）
+    addCyl(g, 0.095, 0.095, 0.024, 18, screwMat, 0, bodyTopY + 0.056, 0.36, 0, 0, 0, false)
+    addCyl(g, 0.062, 0.062, isAlarm ? 0.075 : 0.032, 16, redIndMat, 0, bodyTopY + (isAlarm ? 0.088 : 0.066), 0.36, 0, 0, 0, false)
+
+    // 3. 米白色块状陶瓷绝缘外壳主体 + 略缩进圆润角边视觉
+    addBox(g, 1.06, bodyH, 1.12, ceramicMat, 0, bodyBotY + bodyH / 2, 0)
+
+    // 4. 正面 EATON BUSSMANN 170M2698 标签贴纸
+    addLabelDecal(
+      g,
+      0.86,
+      1.18,
+      0xf8fafc,
+      (ctx, dw, ch) => {
+        ctx.fillStyle = '#f8fafc'
+        ctx.fillRect(0, 0, dw, ch)
+        ctx.fillStyle = '#111827'
+        ctx.textAlign = 'center'
+        ctx.font = '900 36px sans-serif'
+        ctx.fillText('EATON', dw * 0.48, 44)
+        ctx.font = 'bold 20px sans-serif'
+        ctx.fillText('BUSSMANN', dw * 0.46, 70)
+        ctx.font = '15px sans-serif'
+        ctx.fillText('SERIES', dw * 0.62, 88)
+        ctx.font = 'bold 24px monospace'
+        ctx.fillText('170M2698', dw * 0.48, 118)
+        ctx.font = 'bold 17px sans-serif'
+        ctx.fillText('63A   690V~', dw * 0.5, 144)
+        ctx.font = '18px sans-serif'
+        ctx.fillText('High Speed', dw * 0.48, 174)
+        ctx.fillText('Full Range', dw * 0.48, 196)
+        ctx.font = '900 30px sans-serif'
+        ctx.fillText('EAC CE', dw * 0.48, 234)
+        // 熔断器 IEC 小图标
+        ctx.strokeStyle = '#111827'
+        ctx.lineWidth = 3
+        ctx.strokeRect(dw * 0.36, 248, 26, 10)
+        ctx.beginPath()
+        ctx.moveTo(dw * 0.24, 253)
+        ctx.lineTo(dw * 0.72, 253)
+        ctx.stroke()
+        ctx.font = 'bold 22px sans-serif'
+        ctx.fillText('DIN 00', dw * 0.48, 286)
+        ctx.font = 'bold 15px monospace'
+        ctx.fillText('2.3294mΩ(21°C)', dw * 0.48, 308)
+        ctx.fillText('INDIA', dw * 0.48, 328)
+        ctx.font = '13px monospace'
+        ctx.fillText('220303/OA003S', dw * 0.48, 346)
+      },
+      -0.02,
+      bodyBotY + bodyH / 2,
+      0.566,
+      256
+    )
+
+    // 右侧转折延伸认证贴纸（UKCA + 环保警示图标 + 电工安全标识）
+    const rightSticker = addLabelDecal(
+      g,
+      0.34,
+      1.18,
+      0xf8fafc,
+      (ctx, dw, ch) => {
+        ctx.fillStyle = '#f8fafc'
+        ctx.fillRect(0, 0, dw, ch)
+        ctx.fillStyle = '#111827'
+        ctx.textAlign = 'center'
+        ctx.font = '900 28px sans-serif'
+        ctx.fillText('UK', dw * 0.5, 52)
+        ctx.fillText('CA', dw * 0.5, 80)
+        // 禁止丢弃环保桶图标
+        ctx.strokeStyle = '#111827'
+        ctx.lineWidth = 3
+        ctx.strokeRect(dw * 0.28, 120, dw * 0.44, 48)
+        ctx.beginPath()
+        ctx.moveTo(dw * 0.2, 114)
+        ctx.lineTo(dw * 0.8, 174)
+        ctx.moveTo(dw * 0.8, 114)
+        ctx.lineTo(dw * 0.2, 174)
+        ctx.stroke()
+        ctx.fillRect(dw * 0.3, 184, dw * 0.4, 10)
+        // 八边形安全警示人像框
+        ctx.beginPath()
+        ctx.arc(dw * 0.5, 252, 28, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.fillRect(dw * 0.38, 240, dw * 0.24, 24)
+      },
+      0.535,
+      bodyBotY + bodyH / 2,
+      0.35,
+      128
+    )
+    rightSticker.rotation.y = Math.PI / 2
+
+    addFloatingLabel(g, node, baseTop + 2.38)
+  }
+
+  // ==================== 18A-13. 高压避雷器 (sym_hv_arrester, 三相红橙硅橡胶五伞裙金属帽氧化锌避雷器柱组) ====================
+  else if (node.type === 'sym_hv_arrester') {
+    const bodyRedMat = makeMat(0xd9381e, { metalness: 0.08, roughness: 0.24 })
+    const rimCapMat = makeMat(0xdedbd0, { metalness: 0.86, roughness: 0.18 })
+    const plateMat = makeMat(0x88929e, { metalness: 0.72, roughness: 0.34 })
+    const brassNutMat = makeMat(0xc5a86b, { metalness: 0.82, roughness: 0.26 })
+
+    const addThreadedEnd = (px, dir, yBase) => {
+      // 上下端部紧固垫片、双六角铜螺母与带螺纹环的全丝杆
+      addCyl(g, 0.175, 0.175, 0.016, 22, plateMat, px, yBase + dir * 0.008, 0, 0, 0, 0, false)
+      addCyl(g, 0.088, 0.088, 0.018, 18, brassNutMat, px, yBase + dir * 0.025, 0, 0, 0, 0, false)
+      addCyl(g, 0.072, 0.072, 0.042, 6, brassNutMat, px, yBase + dir * 0.056, 0)
+      addCyl(g, 0.072, 0.072, 0.042, 6, brassNutMat, px, yBase + dir * 0.104, 0)
+      addCyl(g, 0.036, 0.036, 0.26, 14, brassNutMat, px, yBase + dir * 0.13, 0)
+      for (const dy of [0.16, 0.185, 0.21, 0.235]) {
+        addCyl(g, 0.043, 0.043, 0.011, 14, brassNutMat, px, yBase + dir * dy, 0, 0, 0, 0, false)
+      }
+    }
+
+    for (const px of [-0.94, 0, 0.94]) {
+      // 1. 底部与顶部香槟银亮面金属端帽
+      addCyl(g, 0.195, 0.195, 0.1, 24, rimCapMat, px, baseTop + 0.3, 0)
+      addCyl(g, 0.195, 0.195, 0.1, 24, rimCapMat, px, baseTop + 1.89, 0)
+
+      // 2. 红橙色高光硅橡胶芯棒主体与 5 层宽碟形伞裙
+      addCyl(g, 0.185, 0.185, 1.56, 26, bodyRedMat, px, baseTop + 1.1, 0)
+      for (let si = 0; si < 5; si++) {
+        const sy = baseTop + 0.56 + si * 0.26
+        addCyl(g, 0.185, 0.4, 0.068, 28, bodyRedMat, px, sy, 0)
+        addCyl(g, 0.4, 0.382, 0.022, 28, bodyRedMat, px, sy - 0.045, 0)
+      }
+
+      // 3. 上下端螺纹导杆与双层六角黄铜螺母（下导杆直达 baseTop）
+      addThreadedEnd(px, 1, baseTop + 1.94)
+      addThreadedEnd(px, -1, baseTop + 0.26)
+    }
+
+    addFloatingLabel(g, node, baseTop + 2.42)
+  }
+
+  // ==================== 18B-0. 2D 一次设备电气符号：直线 (sym_line，3D 同步显示为一根线并支持手动调长宽高) ====================
+  else if (node.type === 'sym_line') {
+    const { isHoriz, len3d, w3d, h3d, elev3d } = resolveSymLine3DMetrics(node)
+    const rawColor = String(node.color || '').trim()
+    const lower = rawColor.toLowerCase()
+    const isDefaultInk = !lower || lower === '#334155' || lower === '#1e293b' || lower === '#0f172a'
+    const resolvedHex =
+      node.props?.status === 'ALARM'
+        ? '#ef4444'
+        : node.props?.status === 'STOPPED'
+          ? th.isDark
+            ? '#94a3b8'
+            : '#64748b'
+          : isDefaultInk
+            ? th.isDark
+              ? '#e2e8f0'
+              : '#1e293b'
+            : rawColor
+    const activeHex = props.selectedId === node.id ? '#facc15' : resolvedHex
+    const lineMat = makeMat(activeHex, {
+      metalness: 0,
+      roughness: 1,
+      emissive: activeHex,
+      emissiveIntensity: 0.92
+    })
+    const lineBasicMat = new THREE.LineBasicMaterial({ color: activeHex })
+    const dashPatterns = {
+      dashed: [0.55, 0.32],
+      dashdot: [0.72, 0.24, 0.2, 0.24],
+      dotted: [0.16, 0.26]
+    }
+    const pattern = dashPatterns[node.props?.dashStyle || 'solid']
+    const centerY = h3d <= 0.12 ? elev3d : elev3d + (h3d - 0.03) * 0.5
+    const segVerts = []
+    const addSegment = (a, b) => {
+      const segLen = b - a
+      if (segLen <= 0.01) return
+      const mid = (a + b) / 2
+      addBox(
+        g,
+        isHoriz ? segLen : w3d,
+        h3d,
+        isHoriz ? w3d : segLen,
+        lineMat,
+        isHoriz ? mid : 0,
+        centerY,
+        isHoriz ? 0 : mid,
+        false,
+        false
+      )
+      segVerts.push(isHoriz ? a : 0, centerY, isHoriz ? 0 : a, isHoriz ? b : 0, centerY, isHoriz ? 0 : b)
+    }
+
+    if (!pattern) {
+      addSegment(-len3d / 2, len3d / 2)
+    } else {
+      let cur = -len3d / 2
+      let idx = 0
+      while (cur < len3d / 2 - 0.02) {
+        const segLen = Math.min(pattern[idx % pattern.length], len3d / 2 - cur)
+        if (idx % 2 === 0 && segLen > 0.02) {
+          addSegment(cur, cur + segLen)
+        }
+        cur += segLen
+        idx++
+      }
+    }
+
+    if (segVerts.length > 0) {
+      const lineGeo = new THREE.BufferGeometry()
+      lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(segVerts, 3))
+      g.add(new THREE.LineSegments(lineGeo, lineBasicMat))
+    }
+
+    if (node.rotation) {
+      g.rotation.y = -((Number(node.rotation) || 0) * Math.PI) / 180
+    }
+    deviceSelectionMap.set(node.id, { barMat: lineMat, lineBasicMat, accentHex: resolvedHex })
+  }
+
   // ==================== 18B. 2D 一次设备标准电气符号 3D 立式铭牌单元 ====================
   else if (isPrimary2DSymbol(node.type)) {
     const spec = getNormalizedDeviceSpec(node) || { w: 1.65, d: 0.36, h: 1.85 }
@@ -3610,10 +5178,13 @@ const build3DDeviceGroup = (node) => {
       sym_dropout_fuse: 'FU',
       sym_fuse: 'FU',
       sym_arrester: 'F',
+      sym_hv_arrester: 'L',
       sym_reactor: 'L',
       sym_split_reactor: 'L',
       sym_ac_generator: 'G',
-      sym_two_winding_tx: 'T'
+      sym_two_winding_tx: 'T',
+      sym_other_load: '',
+      sym_kitchen_load: ''
     }
     const codeText = node.props?.symbolCode || defaultCodeTable[node.type] || ''
     const ink = node.props?.status === 'ALARM' ? '#dc2626' : isSw && isRunning ? '#dc2626' : '#1e293b'
@@ -3735,6 +5306,26 @@ const build3DDeviceGroup = (node) => {
           ctx.lineTo(cx, dh * 0.49)
           ctx.closePath()
           ctx.fill()
+        } else if (node.type === 'sym_hv_arrester') {
+          ctx.beginPath()
+          ctx.moveTo(cx, topY)
+          ctx.lineTo(cx, dh * 0.29)
+          ctx.moveTo(cx, dh * 0.49)
+          ctx.lineTo(cx, dh * 0.62)
+          ctx.moveTo(cx - dw * 0.14, dh * 0.62)
+          ctx.lineTo(cx + dw * 0.14, dh * 0.62)
+          ctx.moveTo(cx - dw * 0.09, dh * 0.66)
+          ctx.lineTo(cx + dw * 0.09, dh * 0.66)
+          ctx.moveTo(cx - dw * 0.04, dh * 0.7)
+          ctx.lineTo(cx + dw * 0.04, dh * 0.7)
+          ctx.stroke()
+          ctx.strokeRect(cx - dw * 0.085, dh * 0.18, dw * 0.17, dh * 0.31)
+          ctx.beginPath()
+          ctx.moveTo(cx - dw * 0.05, dh * 0.29)
+          ctx.lineTo(cx + dw * 0.05, dh * 0.29)
+          ctx.lineTo(cx, dh * 0.43)
+          ctx.closePath()
+          ctx.stroke()
         } else if (node.type === 'sym_reactor') {
           const r = dw * 0.18
           const ry = dh * 0.38
@@ -3801,23 +5392,110 @@ const build3DDeviceGroup = (node) => {
           ctx.beginPath()
           ctx.arc(cx, cy2, r, 0, Math.PI * 2)
           ctx.stroke()
+        } else if (node.type === 'sym_other_load') {
+          const bw = dw * 0.58
+          const bh = dh * 0.48
+          const bx = cx - bw / 2
+          const by = dh * 0.16
+          ctx.fillStyle = ink
+          ctx.beginPath()
+          ctx.roundRect(bx, by, bw, bh, dw * 0.06)
+          ctx.fill()
+          ctx.fillStyle = '#ffffff'
+          ctx.beginPath()
+          ctx.roundRect(bx + bw * 0.12, by + bh * 0.14, bw * 0.76, bh * 0.48, dw * 0.03)
+          ctx.fill()
+          ctx.fillStyle = ink
+          ctx.beginPath()
+          ctx.moveTo(cx - bw * 0.14, by + bh * 0.2)
+          ctx.lineTo(cx - bw * 0.28, by + bh * 0.38)
+          ctx.lineTo(cx - bw * 0.18, by + bh * 0.38)
+          ctx.lineTo(cx - bw * 0.22, by + bh * 0.54)
+          ctx.lineTo(cx - bw * 0.06, by + bh * 0.34)
+          ctx.lineTo(cx - bw * 0.16, by + bh * 0.34)
+          ctx.closePath()
+          ctx.fill()
+          ctx.strokeStyle = ink
+          ctx.lineWidth = lw * 0.85
+          ctx.beginPath()
+          ctx.arc(cx + bw * 0.14, by + bh * 0.44, bw * 0.14, Math.PI, 0, false)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(cx + bw * 0.13, by + bh * 0.46)
+          ctx.lineTo(cx + bw * 0.22, by + bh * 0.24)
+          ctx.stroke()
+          ctx.fillStyle = '#ffffff'
+          for (const dx of [-bw * 0.22, 0, bw * 0.22]) {
+            ctx.beginPath()
+            ctx.arc(cx + dx, by + bh * 0.8, bw * 0.052, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        } else if (node.type === 'sym_kitchen_load') {
+          const bw = dw * 0.56
+          const bh = dh * 0.24
+          const bx = cx - bw / 2
+          const by = dh * 0.4
+          ctx.strokeStyle = ink
+          ctx.lineWidth = lw * 0.9
+          ctx.strokeRect(bx, by, bw, bh)
+          ctx.fillStyle = ink
+          for (const dx of [-bw * 0.25, 0, bw * 0.25]) {
+            ctx.beginPath()
+            ctx.arc(cx + dx, by + bh * 0.5, bw * 0.055, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          ctx.beginPath()
+          ctx.moveTo(bx + bw * 0.2, by + bh)
+          ctx.lineTo(bx + bw * 0.2, by + bh + dh * 0.07)
+          ctx.moveTo(bx + bw * 0.8, by + bh)
+          ctx.lineTo(bx + bw * 0.8, by + bh + dh * 0.07)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(bx + bw * 0.2, by)
+          ctx.lineTo(bx + bw * 0.2, by - dh * 0.18)
+          ctx.arc(bx + bw * 0.32, by - dh * 0.18, bw * 0.12, Math.PI, 0, false)
+          ctx.lineTo(bx + bw * 0.44, by - dh * 0.14)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(cx + bw * 0.2, by - dh * 0.25)
+          ctx.lineTo(cx + bw * 0.04, by - dh * 0.13)
+          ctx.lineTo(cx + bw * 0.16, by - dh * 0.13)
+          ctx.lineTo(cx + bw * 0.1, by - dh * 0.03)
+          ctx.lineTo(cx + bw * 0.3, by - dh * 0.16)
+          ctx.lineTo(cx + bw * 0.18, by - dh * 0.16)
+          ctx.closePath()
+          ctx.fill()
         }
 
-        // 底部文字符号方框 [QF]/[QS]/[L]/[G]/[T]
-        const bw = dw * 0.36
-        const bh = dh * 0.15
-        const bx = cx - bw / 2
-        const by = dh * 0.78
-        ctx.fillStyle = '#ffffff'
-        ctx.fillRect(bx, by, bw, bh)
-        ctx.strokeStyle = ink
-        ctx.lineWidth = Math.max(2.5, dw * 0.012)
-        ctx.strokeRect(bx, by, bw, bh)
-        ctx.fillStyle = ink
-        ctx.font = `bold ${Math.round(dh * 0.1)}px Arial, sans-serif`
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(codeText, cx, by + bh * 0.52)
+        // 底部文字符号方框 [QF]/[QS]/[L]/[G]/[T] 或负荷标签
+        if (codeText) {
+          const bw = dw * 0.36
+          const bh = dh * 0.15
+          const bx = cx - bw / 2
+          const by = dh * 0.78
+          ctx.fillStyle = '#ffffff'
+          ctx.fillRect(bx, by, bw, bh)
+          ctx.strokeStyle = ink
+          ctx.lineWidth = Math.max(2.5, dw * 0.012)
+          ctx.strokeRect(bx, by, bw, bh)
+          ctx.fillStyle = ink
+          ctx.font = `bold ${Math.round(dh * 0.1)}px Arial, sans-serif`
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(codeText, cx, by + bh * 0.52)
+        } else {
+          const footer =
+            node.props?.activePower !== undefined
+              ? `${node.props.activePower} ${node.props?.unit || 'kW'}`
+              : node.name || ''
+          if (footer) {
+            ctx.fillStyle = ink
+            ctx.font = `bold ${Math.round(dh * 0.105)}px "Microsoft YaHei", sans-serif`
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'middle'
+            ctx.fillText(footer, cx, dh * 0.85)
+          }
+        }
       },
       0,
       panelMidY,
@@ -3828,7 +5506,690 @@ const build3DDeviceGroup = (node) => {
     addFloatingLabel(g, node, panelBaseY + ph + 0.55)
   }
 
-  // ==================== 19. PCS 变流器 / 直流汇流箱 / 智能电表 / 测点立柱 ====================
+  // ==================== 18F. 消防与应急联动设备 3D 组件群 (8类实体高精度模型) ====================
+  // 18F-1. 防爆感烟火灾探测器 (支架斜倾环形阶梯感烟腔体 + 径向进烟孔 + Ex铭牌 + LED指示珠)
+  else if (node.type === 'smoke_detector') {
+    const absWhite = makeMat(0xf1f5f9, { metalness: 0.08, roughness: 0.3 })
+    const absRim = makeMat(0xdce4ee, { metalness: 0.1, roughness: 0.38 })
+    const darkChamber = makeMat(0x0f172a, { metalness: 0.35, roughness: 0.55 })
+    const postMat = makeMat(0x64748b, { metalness: 0.72, roughness: 0.28 })
+    const alarmFlag = node.props?.status === 'ALARM'
+
+    // 底部防爆总线接线盒与不锈钢鹅颈安装支架
+    addBox(g, 0.56, 0.34, 0.46, postMat, 0, baseTop + 0.17, -0.18)
+    addCyl(g, 0.055, 0.065, 0.92, 12, postMat, 0, baseTop + 0.76, -0.22)
+    addCyl(g, 0.05, 0.05, 0.28, 12, postMat, 0, baseTop + 1.16, -0.1, Math.PI / 2, 0, 0)
+
+    const head = new THREE.Group()
+    head.position.set(0, baseTop + 1.18, 0.08)
+    head.rotation.x = 0.52 // 前倾 ~30° 便于 3D 俯视角度清晰辨识感烟腔与 Ex 标识
+    g.add(head)
+
+    // 外径安装底座与台阶感烟顶盖
+    addCyl(head, 0.68, 0.72, 0.18, 28, absRim, 0, 0.09, 0)
+    addCyl(head, 0.62, 0.66, 0.1, 28, absWhite, 0, 0.22, 0)
+    // 内缩深色进烟迷宫底腔 + 8 条放射隔筋
+    addCyl(head, 0.48, 0.48, 0.14, 24, darkChamber, 0, 0.28, 0)
+    for (let k = 0; k < 8; k++) {
+      const ang = (k * Math.PI) / 4
+      const rib = addBox(head, 0.075, 0.18, 0.24, absWhite, Math.sin(ang) * 0.39, 0.32, Math.cos(ang) * 0.39)
+      rib.rotation.y = ang
+    }
+    // 两侧突出卡扣护耳 + 中央圆形检测腔盖
+    for (const sx of [-1, 1]) {
+      addBox(head, 0.22, 0.14, 0.14, absWhite, sx * 0.46, 0.36, 0)
+    }
+    addCyl(head, 0.34, 0.36, 0.16, 24, absWhite, 0, 0.38, 0)
+    // Ex 防爆标识牌（贴附前斜上环面）
+    const exDecal = addLabelDecal(head, 0.22, 0.15, 0xe2e8f0, (ctx, dw, dh) => {
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.strokeStyle = '#64748b'
+      ctx.lineWidth = 6
+      ctx.strokeRect(3, 3, dw - 6, dh - 6)
+      ctx.fillStyle = '#dc2626'
+      ctx.font = `900 ${Math.round(dh * 0.7)}px Arial, sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('Ex', dw / 2, dh / 2 + 2)
+    }, -0.34, 0.29, -0.34, 128)
+    exDecal.rotation.x = -Math.PI / 2
+    exDecal.rotation.z = 0.5
+
+    // 底部状态指示 LED 珠
+    const ledMat = makeMat(alarmFlag ? 0xef4444 : isRunning ? 0x22c55e : 0x64748b, {
+      emissive: alarmFlag ? 0xef4444 : isRunning ? 0x22c55e : 0x000000,
+      emissiveIntensity: alarmFlag ? 1.4 : isRunning ? 0.85 : 0
+    })
+    addCyl(head, 0.065, 0.075, 0.08, 12, absRim, 0.22, 0.28, 0.46)
+    const ledDot = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 12), ledMat)
+    ledDot.position.set(0.22, 0.32, 0.46)
+    head.add(ledDot)
+    if (alarmFlag) pulseItems.push({ mat: ledMat, min: 0.4, max: 2.2, speed: 9.0 })
+
+    addFloatingLabel(g, node, baseTop + 1.9)
+  }
+
+  // 18F-2. 消防设备电源状态监控器 (立柜框架壁挂机箱 + 上黑面LCD与4x4键盘 + 门锁 + 喇叭孔 + 黑热敏打印机)
+  else if (node.type === 'fire_power_monitor') {
+    const shellMat = makeMat(0xe2e8f0, { metalness: 0.24, roughness: 0.36 })
+    const sideMat = makeMat(0xcbd5e1, { metalness: 0.28, roughness: 0.4 })
+    const bezelMat = makeMat(0x18181b, { metalness: 0.35, roughness: 0.45 })
+    const frameMat = makeMat(0x475569, { metalness: 0.65, roughness: 0.32 })
+    const w = 1.62
+    const h = 2.08
+    const d = 0.56
+    const standH = 0.28
+    const boxBase = baseTop + standH
+
+    // 底部安装支架立脚
+    for (const sx of [-0.54, 0.54]) {
+      addBox(g, 0.14, standH, 0.46, frameMat, sx, baseTop + standH / 2, 0)
+    }
+    // 浅灰箱体与右侧黑色门合页
+    addBox(g, w, h, d, sideMat, 0, boxBase + h / 2, 0)
+    addBox(g, w - 0.06, h - 0.06, 0.05, shellMat, 0, boxBase + h / 2, d / 2 + 0.015)
+    for (const hy of [0.36, 1.72]) {
+      addBox(g, 0.08, 0.16, 0.09, bezelMat, w / 2 + 0.02, boxBase + hy, d / 2)
+    }
+
+    // 上部嵌入式黑色监控显示屏与 4x4 薄膜按键面板贴图
+    addBox(g, w * 0.78, h * 0.32, 0.04, bezelMat, 0, boxBase + h * 0.72, d / 2 + 0.042)
+    addLabelDecal(g, w * 0.74, h * 0.29, 0x0f172a, (ctx, dw, dh) => {
+      ctx.fillStyle = '#18181b'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.fillStyle = '#0f172a'
+      ctx.strokeStyle = '#475569'
+      ctx.lineWidth = 4
+      ctx.fillRect(dw * 0.06, dh * 0.2, dw * 0.44, dh * 0.55)
+      ctx.strokeRect(dw * 0.06, dh * 0.2, dw * 0.44, dh * 0.55)
+      ctx.fillStyle = '#38bdf8'
+      ctx.fillRect(dw * 0.1, dh * 0.32, dw * 0.32, dh * 0.07)
+      ctx.fillStyle = '#22c55e'
+      ctx.fillRect(dw * 0.1, dh * 0.48, dw * 0.26, dh * 0.07)
+      ctx.strokeStyle = '#cbd5e1'
+      ctx.lineWidth = 2
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          ctx.strokeRect(dw * (0.56 + c * 0.095), dh * (0.12 + r * 0.175), dw * 0.072, dh * 0.12)
+        }
+      }
+      ctx.fillStyle = '#e2e8f0'
+      ctx.font = `bold ${Math.round(dh * 0.11)}px "Microsoft YaHei", sans-serif`
+      ctx.textAlign = 'center'
+      ctx.fillText('消防设备电源状态监控器', dw * 0.74, dh * 0.91)
+    }, 0, boxBase + h * 0.72, d / 2 + 0.064, 256)
+
+    // 左侧门锁把手 + 右下黑色热敏打印机
+    addBox(g, 0.12, 0.32, 0.06, makeMat(0x94a3b8, { metalness: 0.72 }), -w * 0.28, boxBase + h * 0.44, d / 2 + 0.05)
+    addBox(g, 0.06, 0.09, 0.07, makeMat(0x0284c7), -w * 0.28, boxBase + h * 0.41, d / 2 + 0.055)
+    addBox(g, 0.48, 0.26, 0.045, bezelMat, w * 0.2, boxBase + h * 0.22, d / 2 + 0.045)
+    addCyl(g, 0.025, 0.025, 0.05, 8, makeMat(statusHex, { emissive: statusHex, emissiveIntensity: 0.8 }), w * 0.02, boxBase + h * 0.29, d / 2 + 0.05, Math.PI / 2, 0, 0)
+
+    addFloatingLabel(g, node, boxBase + h + 0.6)
+  }
+
+  // 18F-3. 火灾报警控制柜 / 琴台式联动控制台 (梯形琴台机身 + 突出键盘桌沿 + 双门底座 + 主机屏与6排多线联动盘)
+  else if (node.type === 'fire_alarm_controller') {
+    const cabMat = makeMat(0xdce3ec, { metalness: 0.28, roughness: 0.36 })
+    const trimMat = makeMat(0x94a3b8, { metalness: 0.45, roughness: 0.38 })
+    const kickMat = makeMat(0x475569, { metalness: 0.55, roughness: 0.48 })
+    const panelDark = makeMat(0x0f172a, { metalness: 0.3, roughness: 0.42 })
+    const w = 3.55
+    const baseH = 1.05
+    const deskY = baseTop + 0.16 + baseH
+
+    // 底部踢脚底座 + 双门下机柜
+    addBox(g, w - 0.14, 0.16, 1.48, kickMat, 0, baseTop + 0.08, 0)
+    addBox(g, w, baseH, 1.38, cabMat, 0, baseTop + 0.16 + baseH / 2, -0.05)
+    for (const sx of [-0.84, 0.84]) {
+      addBox(g, 1.54, baseH - 0.12, 0.04, trimMat, sx, baseTop + 0.16 + baseH / 2, 0.65)
+      addBox(g, 0.06, 0.22, 0.06, kickMat, sx * 0.24, baseTop + 0.16 + baseH * 0.58, 0.68)
+    }
+
+    // 腰部突出全宽操作琴台桌沿
+    addBox(g, w + 0.24, 0.14, 1.88, cabMat, 0, deskY + 0.07, 0.18)
+    addBox(g, w + 0.26, 0.06, 1.9, trimMat, 0, deskY + 0.03, 0.18)
+
+    // 上部微后倾主机控制柜体
+    const turret = new THREE.Group()
+    turret.position.set(0, deskY + 0.14, -0.18)
+    turret.rotation.x = -0.12
+    g.add(turret)
+    const thH = 1.24
+    addBox(turret, w, thH, 0.94, cabMat, 0, thH / 2, 0)
+    addBox(turret, w - 0.12, thH - 0.12, 0.04, trimMat, 0, thH / 2, 0.48)
+
+    // 左半区主机屏幕+快捷键+总线盘贴图
+    addBox(turret, 1.56, thH - 0.18, 0.04, panelDark, -0.84, thH / 2, 0.49)
+    addLabelDecal(turret, 1.48, thH - 0.24, 0x1e293b, (ctx, dw, dh) => {
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.fillStyle = '#0f172a'
+      ctx.fillRect(dw * 0.04, dh * 0.06, dw * 0.58, dh * 0.44)
+      ctx.fillStyle = '#60a5fa'
+      ctx.fillRect(dw * 0.07, dh * 0.1, dw * 0.52, dh * 0.36)
+      ctx.fillStyle = '#334155'
+      ctx.fillRect(dw * 0.66, dh * 0.06, dw * 0.28, dh * 0.44)
+      ctx.fillStyle = '#ef4444'
+      ctx.fillRect(dw * 0.7, dh * 0.12, dw * 0.08, dh * 0.08)
+      ctx.fillStyle = '#f97316'
+      ctx.fillRect(dw * 0.82, dh * 0.12, dw * 0.08, dh * 0.08)
+      ctx.fillStyle = '#1e293b'
+      ctx.fillRect(dw * 0.04, dh * 0.56, dw * 0.9, dh * 0.14)
+      ctx.fillStyle = '#64748b'
+      ctx.fillRect(dw * 0.04, dh * 0.75, dw * 0.9, dh * 0.09)
+      ctx.fillRect(dw * 0.04, dh * 0.87, dw * 0.9, dh * 0.09)
+    }, -0.84, thH / 2, 0.515, 256)
+
+    // 右半区 6 排多线红绿联动状态指示矩阵贴图
+    addLabelDecal(turret, 1.54, thH - 0.22, 0x94a3b8, (ctx, dw, dh) => {
+      ctx.fillStyle = '#94a3b8'
+      ctx.fillRect(0, 0, dw, dh)
+      for (let r = 0; r < 6; r++) {
+        const y = dh * (0.04 + r * 0.156)
+        ctx.fillStyle = '#cbd5e1'
+        ctx.fillRect(dw * 0.03, y, dw * 0.94, dh * 0.13)
+        for (let c = 0; c < 8; c++) {
+          ctx.fillStyle = '#ef4444'
+          ctx.beginPath()
+          ctx.arc(dw * (0.08 + c * 0.114), y + dh * 0.065, dh * 0.025, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.fillStyle = '#16a34a'
+          ctx.beginPath()
+          ctx.arc(dw * (0.12 + c * 0.114), y + dh * 0.065, dh * 0.025, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+    }, 0.84, thH / 2, 0.515, 256)
+
+    addFloatingLabel(g, node, deskY + thH + 0.62)
+  }
+
+  // 18F-4. 消防声光警报器 (红背板 + 竖向/顶部FIRE标 + 鸣笛声栅 + 凸出棱镜红光爆闪罩)
+  else if (node.type === 'sound_light_alarm') {
+    const redMat = makeMat(0xdc2626, { metalness: 0.18, roughness: 0.34 })
+    const darkRed = makeMat(0x7f1d1d, { metalness: 0.22, roughness: 0.42 })
+    const postMat = makeMat(0x475569, { metalness: 0.7, roughness: 0.3 })
+    const alarmFlag = node.props?.status === 'ALARM'
+
+    addBox(g, 0.22, 0.42, 0.24, postMat, 0, baseTop + 0.21, -0.08)
+    const bodyBase = baseTop + 0.34
+    const bw = 1.42
+    const bh = 1.46
+    // 后背红色安装板 + 突出报警器主壳
+    addBox(g, bw, bh, 0.16, redMat, 0, bodyBase + bh / 2, -0.05)
+    addBox(g, bw * 0.72, bh * 0.9, 0.28, redMat, 0.14, bodyBase + bh / 2, 0.15)
+    // 顶部 FIRE 标识贴图
+    addLabelDecal(g, bw * 0.64, 0.22, 0xdc2626, (ctx, dw, dh) => {
+      ctx.fillStyle = '#dc2626'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.fillStyle = '#f8fafc'
+      ctx.font = `900 ${Math.round(dh * 0.72)}px Arial, sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('FIRE', dw * 0.48, dh * 0.54)
+    }, 0.14, bodyBase + bh * 0.85, 0.298, 128)
+    // 中部 5 道高声压出音栅格
+    addLouvers(g, 5, bw * 0.64, 0.036, 0.04, bodyBase + bh * 0.53, 0.068, 0.14, 0.295, darkRed, 'z')
+    // 底部宝石红半透明穹顶频闪灯罩
+    const domeMat = makeMat(0xef4444, {
+      metalness: 0.12,
+      roughness: 0.14,
+      transparent: true,
+      opacity: 0.9,
+      emissive: alarmFlag ? 0xff1e00 : isRunning ? 0x991b1b : 0x000000,
+      emissiveIntensity: alarmFlag ? 1.6 : isRunning ? 0.38 : 0.04
+    })
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.36, 20, 16), domeMat)
+    dome.scale.set(1.1, 0.88, 0.75)
+    dome.position.set(0.14, bodyBase + bh * 0.24, 0.28)
+    dome.castShadow = true
+    g.add(dome)
+    if (alarmFlag) pulseItems.push({ mat: domeMat, min: 0.35, max: 2.35, speed: 11.0 })
+
+    addFloatingLabel(g, node, bodyBase + bh + 0.58)
+  }
+
+  // 18F-5. 消防网络交换机 (1U 黑色金属机架机箱 + 左侧指示灯阵 + 右侧16口RJ45网口排)
+  else if (node.type === 'fire_network_switch') {
+    const chasMat = makeMat(0x1e293b, { metalness: 0.55, roughness: 0.36 })
+    const topMat = makeMat(0x27272a, { metalness: 0.45, roughness: 0.42 })
+    const earMat = makeMat(0x64748b, { metalness: 0.75, roughness: 0.28 })
+    const sw = 3.15
+    const sh = 0.46
+    const sd = 1.24
+
+    // 机架撑耳支架（抬升机箱方便识别前面板网口与指示灯）
+    for (const sx of [-sw / 2 - 0.05, sw / 2 + 0.05]) {
+      addBox(g, 0.12, 0.58, 0.36, earMat, sx, baseTop + 0.29, sd * 0.25)
+      addBox(g, 0.12, 0.58, 0.36, earMat, sx, baseTop + 0.29, -sd * 0.25)
+    }
+    const bodyY = baseTop + 0.34
+    addBox(g, sw, sh, sd, topMat, 0, bodyY + sh / 2, 0)
+    addBox(g, sw - 0.04, sh - 0.04, 0.05, chasMat, 0, bodyY + sh / 2, sd / 2 + 0.015)
+
+    // 前面板左牌与右侧 2x8 16口高清贴图
+    addLabelDecal(g, sw - 0.1, sh - 0.08, 0x18181b, (ctx, dw, dh) => {
+      ctx.fillStyle = '#18181b'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.fillStyle = '#f8fafc'
+      ctx.font = `900 ${Math.round(dh * 0.26)}px Arial, sans-serif`
+      ctx.fillText('TP-LINK', dw * 0.03, dh * 0.38)
+      ctx.fillStyle = '#eab308'
+      ctx.font = `bold ${Math.round(dh * 0.16)}px Arial, sans-serif`
+      ctx.fillText('16-PORT FIRE SWITCH', dw * 0.03, dh * 0.66)
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 6; c++) {
+          ctx.fillStyle = isRunning && r + c < 6 ? '#22c55e' : '#52525b'
+          ctx.beginPath()
+          ctx.arc(dw * (0.28 + c * 0.025), dh * (0.36 + r * 0.28), dh * 0.055, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fillRect(dw * 0.48, dh * 0.16, dw * 0.49, dh * 0.68)
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 8; c++) {
+          ctx.fillStyle = '#09090b'
+          ctx.fillRect(dw * (0.495 + c * 0.059), dh * (0.22 + r * 0.31), dw * 0.046, dh * 0.24)
+        }
+      }
+    }, 0, bodyY + sh / 2, sd / 2 + 0.045, 512)
+
+    addFloatingLabel(g, node, bodyY + sh + 0.55)
+  }
+
+  // 18F-6. 立式消防水泵 (深红铸铁底脚 + 蜗壳双侧法兰管道接口 + 透空联轴旋转轴 + 垂直散热筋电机 + 红色接线盒 + 顶风罩)
+  else if (node.type === 'fire_pump') {
+    const redMat = makeMat(0xdc2626, { metalness: 0.42, roughness: 0.32 })
+    const darkRed = makeMat(0x991b1b, { metalness: 0.48, roughness: 0.36 })
+    const finMat = makeMat(0xb91c1c, { metalness: 0.52, roughness: 0.34 })
+    const steelMat = makeMat(0xcbd5e1, { metalness: 0.78, roughness: 0.24 })
+    const capYellow = makeMat(0xfacc15, { metalness: 0.2, roughness: 0.4 })
+    const pipeAxisY = baseTop + 0.56
+
+    // 底部矩形固定底座
+    addBox(g, 1.38, 0.16, 1.32, darkRed, 0, baseTop + 0.08, 0)
+    // 中央涡壳与左右对称水平大口径法兰管口
+    addCyl(g, 0.64, 0.68, 0.52, 22, redMat, 0, pipeAxisY, 0)
+    addCyl(g, 0.26, 0.42, 0.92, 16, redMat, -0.78, pipeAxisY, 0, 0, 0, Math.PI / 2)
+    addCyl(g, 0.26, 0.42, 0.92, 16, redMat, 0.78, pipeAxisY, 0, 0, 0, -Math.PI / 2)
+    for (const sx of [-1.24, 1.24]) {
+      addCyl(g, 0.46, 0.46, 0.1, 18, darkRed, sx, pipeAxisY, 0, 0, 0, Math.PI / 2)
+    }
+    addCyl(g, 0.28, 0.28, 0.12, 14, capYellow, -1.27, pipeAxisY, 0, 0, 0, Math.PI / 2)
+
+    // 联轴支架 + 可旋转不锈钢立式水泵主轴 (axis: 'y')
+    const lanternY = pipeAxisY + 0.44
+    addCyl(g, 0.48, 0.52, 0.08, 18, darkRed, 0, pipeAxisY + 0.28, 0)
+    addCyl(g, 0.48, 0.48, 0.08, 18, darkRed, 0, lanternY + 0.26, 0)
+    for (const ang of [0.78, 2.36, 3.93, 5.5]) {
+      addBox(g, 0.1, 0.44, 0.1, darkRed, Math.cos(ang) * 0.36, lanternY, Math.sin(ang) * 0.36)
+    }
+    const shaft = new THREE.Group()
+    shaft.name = `spin_fp_${sanitizeId(node.id)}`
+    shaft.position.set(0, lanternY, 0)
+    addCyl(shaft, 0.11, 0.11, 0.42, 12, steelMat, 0, 0, 0)
+    addBox(shaft, 0.36, 0.08, 0.12, makeMat(0xfef08a), 0, 0, 0)
+    g.add(shaft)
+    if (isRunning) {
+      spinningParts.push({
+        mesh: shaft,
+        axis: 'y',
+        speed: 8.0,
+        svgKind: 'pump_coupling',
+        radius: 0.24,
+        bladeColor: '#fef08a',
+        hubColor: '#dc2626'
+      })
+    }
+
+    // 垂直重型散热肋电机主缸体 + 径向12片散热翅片 + 左右银色吊环
+    const motorBase = lanternY + 0.3
+    const motorH = 1.04
+    addCyl(g, 0.54, 0.54, motorH, 22, redMat, 0, motorBase + motorH / 2, 0)
+    for (let k = 0; k < 12; k++) {
+      const ang = (k * Math.PI * 2) / 12
+      const fin = addBox(g, 0.04, motorH - 0.08, 0.14, finMat, Math.sin(ang) * 0.56, motorBase + motorH / 2, Math.cos(ang) * 0.56)
+      fin.rotation.y = ang
+    }
+    for (const sx of [-1, 1]) {
+      const lug = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.028, 8, 16), steelMat)
+      lug.position.set(sx * 0.66, motorBase + motorH * 0.58, 0)
+      g.add(lug)
+    }
+
+    // 正面外凸红色防爆接线盒与橘白警示贴
+    addBox(g, 0.52, 0.48, 0.32, redMat, 0.12, motorBase + motorH * 0.34, 0.54)
+    addLabelDecal(g, 0.22, 0.28, 0xf8fafc, (ctx, dw, dh) => {
+      ctx.fillStyle = '#f8fafc'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.fillStyle = '#f97316'
+      ctx.fillRect(0, 0, dw * 0.32, dh)
+    }, 0.12, motorBase + motorH * 0.34, 0.706, 64)
+
+    // 顶部圆柱红电机风罩与银色参数铭牌
+    const capY = motorBase + motorH
+    addCyl(g, 0.55, 0.56, 0.52, 22, redMat, 0, capY + 0.26, 0)
+    addCyl(g, 0.52, 0.52, 0.04, 20, darkRed, 0, capY + 0.53, 0)
+    addLabelDecal(g, 0.42, 0.26, 0xf8fafc, (ctx, dw, dh) => {
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.fillStyle = '#0284c7'
+      ctx.fillRect(dw * 0.06, dh * 0.12, dw * 0.2, dh * 0.76)
+      ctx.fillStyle = '#334155'
+      ctx.fillRect(dw * 0.32, dh * 0.22, dw * 0.58, dh * 0.12)
+      ctx.fillRect(dw * 0.32, dh * 0.46, dw * 0.52, dh * 0.12)
+      ctx.fillRect(dw * 0.32, dh * 0.7, dw * 0.46, dh * 0.12)
+    }, 0.08, capY + 0.28, 0.565, 128)
+
+    addFloatingLabel(g, node, capY + 0.92)
+  }
+
+  // 18F-7. 安全出口应急疏散指示灯箱 (黑框双面发光绿标 + 上下拉丝银边框 + 奔跑小人与EXIT字样)
+  else if (node.type === 'exit_sign') {
+    const frameMat = makeMat(0x0f172a, { metalness: 0.45, roughness: 0.38 })
+    const aluMat = makeMat(0xdce4ee, { metalness: 0.76, roughness: 0.24 })
+    const sw = 3.05
+    const sh = 1.06
+    const sd = 0.22
+    const boxY = baseTop + 0.28
+
+    // 两根底座安装短立柱
+    for (const sx of [-1.02, 1.02]) {
+      addCyl(g, 0.045, 0.055, 0.3, 10, aluMat, sx, baseTop + 0.15, 0)
+    }
+    addBox(g, sw, sh, sd, frameMat, 0, boxY + sh / 2, 0)
+    addBox(g, sw + 0.04, 0.09, sd + 0.04, aluMat, 0, boxY + sh - 0.02, 0)
+    addBox(g, sw + 0.04, 0.09, sd + 0.04, aluMat, 0, boxY + 0.02, 0)
+
+    const glowActive = isRunning || node.props?.status === 'ALARM'
+    const drawSignFace = (ctx, dw, dh) => {
+      ctx.fillStyle = '#09090b'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.fillStyle = glowActive ? '#22c55e' : '#166534'
+      ctx.font = `900 ${Math.round(dh * 0.24)}px "Microsoft YaHei", sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('安全出口', dw * 0.21, dh * 0.52)
+      ctx.font = `800 ${Math.round(dh * 0.34)}px Arial, sans-serif`
+      ctx.fillText('EXIT', dw * 0.78, dh * 0.52)
+      // 绿框与奔跑指示图形
+      ctx.fillRect(dw * 0.4, dh * 0.12, dw * 0.2, dh * 0.76)
+      ctx.fillStyle = '#09090b'
+      ctx.fillRect(dw * 0.425, dh * 0.18, dw * 0.15, dh * 0.7)
+      ctx.fillStyle = glowActive ? '#22c55e' : '#166534'
+      ctx.beginPath()
+      ctx.arc(dw * 0.51, dh * 0.31, dh * 0.075, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillRect(dw * 0.46, dh * 0.42, dw * 0.08, dh * 0.24)
+      ctx.fillRect(dw * 0.44, dh * 0.66, dw * 0.04, dh * 0.16)
+      ctx.fillRect(dw * 0.52, dh * 0.62, dw * 0.045, dh * 0.2)
+    }
+    const frontFace = addLabelDecal(g, sw - 0.12, sh - 0.2, 0x22c55e, drawSignFace, 0, boxY + sh / 2, sd / 2 + 0.015, 512)
+    frontFace.material.emissive = new THREE.Color(glowActive ? 0x16a34a : 0x000000)
+    frontFace.material.emissiveMap = frontFace.material.map
+    frontFace.material.emissiveIntensity = glowActive ? 0.55 : 0
+
+    addFloatingLabel(g, node, boxY + sh + 0.55)
+  }
+
+  // 18F-8. 消火栓按钮 (红色斜面立桩盒 + 顶部"消火栓按钮"与动作/反馈灯 + 白色方形按压启泵面板)
+  else if (node.type === 'hydrant_button') {
+    const redMat = makeMat(0xdc2626, { metalness: 0.18, roughness: 0.34 })
+    const darkRed = makeMat(0x991b1b, { metalness: 0.24, roughness: 0.42 })
+    const postMat = makeMat(0x475569, { metalness: 0.7, roughness: 0.3 })
+    const alarmFlag = node.props?.status === 'ALARM'
+
+    addBox(g, 0.24, 0.42, 0.24, postMat, 0, baseTop + 0.21, -0.06)
+    const boxY = baseTop + 0.34
+    const bw = 1.46
+    const bh = 1.46
+    addBox(g, bw, bh, 0.34, darkRed, 0, boxY + bh / 2, 0)
+    addBox(g, bw - 0.08, bh - 0.08, 0.08, redMat, 0, boxY + bh / 2, 0.18)
+
+    // 顶部"消火栓按钮"牌及右侧 动作 / 反馈 LED
+    addLabelDecal(g, bw * 0.58, 0.28, 0xdc2626, (ctx, dw, dh) => {
+      ctx.fillStyle = '#dc2626'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.strokeStyle = '#7f1d1d'
+      ctx.lineWidth = 6
+      ctx.strokeRect(3, 3, dw - 6, dh - 6)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = `bold ${Math.round(dh * 0.56)}px "Microsoft YaHei", sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('消火栓按钮', dw / 2, dh / 2 + 2)
+    }, -0.08, boxY + bh * 0.8, 0.228, 256)
+
+    const actMat = makeMat(alarmFlag ? 0xfacc15 : 0x450a0a, { emissive: alarmFlag ? 0xfacc15 : 0x000000, emissiveIntensity: alarmFlag ? 1.5 : 0 })
+    const fbMat = makeMat(alarmFlag ? 0x22c55e : 0x450a0a, { emissive: alarmFlag ? 0x22c55e : 0x000000, emissiveIntensity: alarmFlag ? 1.2 : 0 })
+    addBox(g, 0.16, 0.07, 0.04, actMat, bw * 0.32, boxY + bh * 0.84, 0.225)
+    addBox(g, 0.16, 0.07, 0.04, fbMat, bw * 0.32, boxY + bh * 0.74, 0.225)
+    if (alarmFlag) pulseItems.push({ mat: actMat, min: 0.45, max: 2.0, speed: 8.5 })
+
+    // 下部白色按压面板与 → ● ← 按下启动标识贴图
+    addLabelDecal(g, bw * 0.74, bh * 0.44, 0xffffff, (ctx, dw, dh) => {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, dw, dh)
+      ctx.strokeStyle = '#7f1d1d'
+      ctx.lineWidth = 10
+      ctx.strokeRect(5, 5, dw - 10, dh - 10)
+      ctx.fillStyle = '#0f172a'
+      ctx.beginPath()
+      ctx.arc(dw / 2, dh * 0.42, dh * 0.095, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = '#0f172a'
+      ctx.lineWidth = 8
+      ctx.beginPath()
+      ctx.moveTo(dw * 0.18, dh * 0.42)
+      ctx.lineTo(dw * 0.38, dh * 0.42)
+      ctx.moveTo(dw * 0.82, dh * 0.42)
+      ctx.lineTo(dw * 0.62, dh * 0.42)
+      ctx.stroke()
+      ctx.font = `bold ${Math.round(dh * 0.2)}px "Microsoft YaHei", sans-serif`
+      ctx.textAlign = 'center'
+      ctx.fillText('按下启动', dw / 2, dh * 0.78)
+    }, 0, boxY + bh * 0.36, 0.23, 256)
+
+    addFloatingLabel(g, node, boxY + bh + 0.58)
+  }
+
+  // ==================== 18C. 三相四线智能远程电能表 (smart_meter, DTSY2329 型带翻盖与背光液晶屏) ====================
+  else if (node.type === 'smart_meter') {
+    const isAlarm = node.props?.status === 'ALARM'
+    const shellMat = makeMat(0xeef2f6, { metalness: 0.06, roughness: 0.28 })
+    const rimMat = makeMat(0xf8fafc, { metalness: 0.04, roughness: 0.24 })
+    const backMat = makeMat(0xcbd5e1, { metalness: 0.28, roughness: 0.4 })
+    const holeMat = makeMat(0x1e293b, { roughness: 0.72 })
+    const screwMat = makeMat(0x94a3b8, { metalness: 0.84, roughness: 0.22 })
+    const clearCoverMat = makeMat(0xffffff, {
+      metalness: 0.14,
+      roughness: 0.12,
+      transparent: true,
+      opacity: 0.34,
+    })
+    const alarmLedMat = makeMat(isAlarm ? 0xef4444 : 0x334155, {
+      emissive: isAlarm ? 0xef4444 : 0x000000,
+      emissiveIntensity: isAlarm ? 0.9 : 0,
+    })
+    const ctrlLedMat = makeMat(isRunning ? 0x22c55e : 0x475569, {
+      emissive: isRunning ? 0x22c55e : 0x000000,
+      emissiveIntensity: isRunning ? 0.85 : 0,
+    })
+    const pulseLedMat = makeMat(isRunning ? 0x38bdf8 : 0x475569, {
+      emissive: isRunning ? 0x38bdf8 : 0x000000,
+      emissiveIntensity: isRunning ? 0.85 : 0,
+    })
+
+    // 1. 背面导轨/挂墙安装背板与下部端子盒外壳
+    addBox(g, 1.7, 2.16, 0.18, backMat, 0, baseTop + 1.12, -0.26)
+    addBox(g, 1.62, 0.46, 0.56, shellMat, 0, baseTop + 0.23, -0.04)
+    addBox(g, 1.06, 0.42, 0.04, rimMat, 0, baseTop + 0.23, 0.26)
+    // 下部左右接线端子铅封螺钉槽
+    for (const sx of [-0.66, 0.66]) {
+      addBox(g, 0.09, 0.28, 0.02, holeMat, sx, baseTop + 0.23, 0.242, false, false)
+      addCyl(g, 0.036, 0.036, 0.025, 14, screwMat, sx, baseTop + 0.24, 0.248, Math.PI / 2, 0, 0, false)
+    }
+
+    // 2. 上部主体壳体与顶角螺钉盖帽
+    addBox(g, 1.64, 1.82, 0.62, shellMat, 0, baseTop + 1.35, -0.02)
+    for (const cx of [-0.7, 0.7]) {
+      addCyl(g, 0.055, 0.055, 0.02, 16, rimMat, cx, baseTop + 2.17, 0.295, Math.PI / 2, 0, 0, false)
+    }
+
+    // 3. 上半部内嵌液晶显示窗四边立体边框 + 液晶面板贴花（三相四线智能远程电能表）
+    const lcdY = baseTop + 1.77
+    addBox(g, 1.24, 0.06, 0.035, rimMat, 0, lcdY + 0.43, 0.305)
+    addBox(g, 1.24, 0.06, 0.035, rimMat, 0, lcdY - 0.43, 0.305)
+    addBox(g, 0.07, 0.88, 0.035, rimMat, -0.585, lcdY, 0.305)
+    addBox(g, 0.07, 0.88, 0.035, rimMat, 0.585, lcdY, 0.305)
+
+    const kwhNum = Number(node.props?.activePower ?? 540.5)
+    const lcdVal = Number.isFinite(kwhNum) ? kwhNum.toFixed(2).padStart(8, '0') : '00000.00'
+    addLabelDecal(
+      g,
+      1.1,
+      0.8,
+      0xe8edf3,
+      (ctx, dw, dh) => {
+        ctx.fillStyle = '#e8edf3'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.strokeStyle = '#cbd5e1'
+        ctx.lineWidth = 4
+        ctx.strokeRect(2, 2, dw - 4, dh - 4)
+
+        // 顶部中文标题
+        ctx.fillStyle = '#1e293b'
+        ctx.font = 'bold 21px "Microsoft YaHei", sans-serif'
+        ctx.textAlign = 'center'
+        ctx.fillText('三相四线智能远程电能表', dw * 0.5, 42)
+
+        // 中央天蓝色背光液晶屏
+        const sx = dw * 0.22
+        const sy = dh * 0.27
+        const sw = dw * 0.53
+        const sh = dh * 0.32
+        const grad = ctx.createLinearGradient(sx, sy, sx, sy + sh)
+        grad.addColorStop(0, '#93c5fd')
+        grad.addColorStop(1, '#bfdbfe')
+        ctx.fillStyle = grad
+        ctx.fillRect(sx, sy, sw, sh)
+        ctx.strokeStyle = '#1e293b'
+        ctx.lineWidth = 2.5
+        ctx.strokeRect(sx, sy, sw, sh)
+        ctx.fillStyle = '#0f172a'
+        ctx.font = '12px "Microsoft YaHei", sans-serif'
+        ctx.textAlign = 'left'
+        ctx.fillText('总', sx + 10, sy + 16)
+        ctx.textAlign = 'right'
+        ctx.fillText('电量 kWh', sx + sw - 8, sy + 16)
+        ctx.font = 'bold 34px monospace'
+        ctx.textAlign = 'center'
+        ctx.fillText(lcdVal, sx + sw * 0.5, sy + sh * 0.72)
+
+        // 左侧圆圈①与接线标识 + 液晶右下角单位
+        ctx.fillStyle = '#334155'
+        ctx.font = 'bold 14px sans-serif'
+        ctx.textAlign = 'left'
+        ctx.fillText('kWh', sx + sw + 6, sy + sh - 2)
+        ctx.textAlign = 'center'
+        ctx.fillText('①', dw * 0.13, sy + 20)
+        ctx.fillText('回', dw * 0.13, sy + 44)
+        ctx.fillText('Y', dw * 0.13, sy + 68)
+
+        // 右侧 LED 状态文字（告警 / 控闸 / 脉冲）
+        ctx.font = 'bold 12px "Microsoft YaHei", sans-serif'
+        ctx.textAlign = 'left'
+        ctx.fillText('告警', dw * 0.87, sy + 14)
+        ctx.fillText('控闸', dw * 0.87, sy + 42)
+        ctx.fillText('脉冲', dw * 0.87, sy + 70)
+
+        // 国标标准号 + 绿色 4G LTE 与无线蓝牙标识
+        ctx.fillStyle = '#475569'
+        ctx.font = '12px monospace'
+        ctx.textAlign = 'center'
+        ctx.fillText('GB/T17215.321-2021   GB/T18460.3-2001', dw * 0.5, dh * 0.74)
+        ctx.fillStyle = '#15803d'
+        ctx.font = 'italic bold 24px sans-serif'
+        ctx.textAlign = 'left'
+        ctx.fillText('4G LTE', dw * 0.14, dh * 0.89)
+        ctx.strokeStyle = '#334155'
+        ctx.lineWidth = 2.5
+        ctx.beginPath()
+        ctx.arc(dw * 0.76, dh * 0.86, 12, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(dw * 0.76, dh * 0.86, 18, -0.5, 0.5)
+        ctx.stroke()
+      },
+      0,
+      lcdY,
+      0.294,
+      384
+    )
+    // 三颗 3D 发光指示灯珠（告警、控闸、脉冲）
+    addCyl(g, 0.022, 0.022, 0.016, 12, alarmLedMat, 0.37, lcdY + 0.145, 0.298, Math.PI / 2, 0, 0, false)
+    addCyl(g, 0.022, 0.022, 0.016, 12, ctrlLedMat, 0.37, lcdY + 0.055, 0.298, Math.PI / 2, 0, 0, false)
+    addCyl(g, 0.022, 0.022, 0.016, 12, pulseLedMat, 0.37, lcdY - 0.035, 0.298, Math.PI / 2, 0, 0, false)
+
+    // 4. 中下部参数铭牌、双椭圆实体按键与透明铰链翻盖护罩
+    const panelY = baseTop + 0.88
+    addLabelDecal(
+      g,
+      1.32,
+      0.52,
+      0xe5ebf2,
+      (ctx, dw, dh) => {
+        ctx.fillStyle = '#e5ebf2'
+        ctx.fillRect(0, 0, dw, dh)
+        ctx.strokeStyle = '#cbd5e1'
+        ctx.lineWidth = 3
+        ctx.strokeRect(2, 2, dw - 4, dh - 4)
+        ctx.fillStyle = '#1e293b'
+        ctx.font = 'bold 16px "Microsoft YaHei", sans-serif'
+        ctx.textAlign = 'left'
+        ctx.fillText('DTSY2329型  3×220/380V  50Hz (RS485)', 18, 28)
+
+        // 中部资产条码区与二维码框
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(18, 42, dw * 0.56, 48)
+        ctx.fillStyle = '#334155'
+        for (let b = 0; b < 18; b++) {
+          ctx.fillRect(26 + b * 6, 48, b % 2 === 0 ? 3 : 2, 26)
+        }
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(dw * 0.58, 44, 44, 44)
+        ctx.fillStyle = '#f8fafc'
+        ctx.fillRect(dw * 0.58 + 6, 50, 12, 12)
+        ctx.fillRect(dw * 0.58 + 26, 50, 12, 12)
+        ctx.fillRect(dw * 0.58 + 6, 70, 12, 12)
+
+        // 底部品牌标志
+        ctx.fillStyle = '#2563eb'
+        ctx.fillRect(18, dh - 32, 16, 16)
+        ctx.fillStyle = '#0f172a'
+        ctx.font = 'bold 15px "Microsoft YaHei", sans-serif'
+        ctx.fillText('HONOCII  宏诺电气科技', 44, dh - 18)
+      },
+      -0.02,
+      panelY,
+      0.294,
+      384
+    )
+    // 右侧上下双枚白色椭圆按钮
+    addBox(g, 0.14, 0.1, 0.024, rimMat, 0.36, panelY + 0.055, 0.304)
+    addBox(g, 0.14, 0.1, 0.024, rimMat, 0.36, panelY - 0.065, 0.304)
+    // 透明保护翻盖 + 左侧铰链扣 + 右侧圆形铅封锁扣
+    addBox(g, 1.38, 0.55, 0.022, clearCoverMat, -0.02, panelY, 0.324, false, false)
+    addBox(g, 0.08, 0.18, 0.045, rimMat, -0.68, panelY, 0.315, false)
+    addCyl(g, 0.055, 0.055, 0.04, 16, rimMat, 0.58, panelY - 0.02, 0.322, Math.PI / 2, 0, 0, false)
+
+    addFloatingLabel(g, node, baseTop + 2.45)
+  }
+
+  // ==================== 19. PCS 变流器 / 直流汇流箱 / 测点立柱 ====================
   else {
     const cw = Math.min(Math.max(1.45, nw * 0.42), 2.1)
     const ch = node.type === 'sensor_node' ? 1.5 : 1.98
@@ -3884,10 +6245,37 @@ const getNodeStatusValStr = (node) => {
   if (isSwitchBreaker(node.type)) {
     return p.status === 'RUNNING' ? '合闸' : '分闸'
   }
+  if (node.type === 'smoke_detector') {
+    if (p.status === 'ALARM') return '火警告警!'
+    return p.smokeDensity !== undefined ? `${p.smokeDensity}${p.unit || '%obs/m'}` : '正常监视'
+  }
+  if (node.type === 'fire_alarm_controller') {
+    return p.onlinePoints !== undefined ? `在线 ${p.onlinePoints}${p.unit || '点'}` : '自动监控'
+  }
+  if (node.type === 'sound_light_alarm') {
+    if (p.status === 'ALARM') return `鸣响 ${p.soundDb ?? 96}${p.unit || 'dB'}`
+    return p.status === 'STOPPED' ? '已屏蔽' : '监视待命'
+  }
+  if (node.type === 'fire_network_switch') {
+    return p.activePorts !== undefined ? `${p.activePorts}/${p.portCount ?? 16}口` : '环网在线'
+  }
+  if (node.type === 'fire_pump') {
+    const pw = p.activePower !== undefined ? `${p.activePower}${p.unit || 'kW'}` : '待命'
+    const pr = p.pressure !== undefined ? `${p.pressure}MPa` : ''
+    return pr ? `${pw} · ${pr}` : pw
+  }
+  if (node.type === 'exit_sign') {
+    return p.batteryPct !== undefined ? `备电 ${Math.round(p.batteryPct)}%` : '主电常亮'
+  }
+  if (node.type === 'hydrant_button') {
+    if (p.status === 'ALARM') return '已启泵!'
+    return p.pressure !== undefined ? `${p.pressure}${p.unit || 'MPa'}` : '正常巡检'
+  }
   if (p.activePower !== undefined) {
     return `${p.activePower}${p.unit || 'kW'}`
   }
   if (isPrimary2DSymbol(node.type)) {
+    if (node.type === 'sym_line') return ''
     if (p.current !== undefined) return `${p.current}${p.unit || 'A'}`
     if (p.leakageCurrent !== undefined) return `${p.leakageCurrent}${p.unit || 'mA'}`
     return p.symbolCode || ''
@@ -3898,23 +6286,70 @@ const getNodeStatusValStr = (node) => {
   return ''
 }
 
+const LIGHT_3D_TAG_COLORS = {
+  '#eab308': '#b45309',
+  '#facc15': '#b45309',
+  '#22c55e': '#15803d',
+  '#06b6d4': '#0e7490',
+  '#fbbf24': '#d97706',
+  '#4ade80': '#16a34a',
+  '#38bdf8': '#0284c7',
+  '#f59e0b': '#d97706',
+  '#22d3ee': '#0891b2'
+}
+
+const get3DTagValColor = (accent, isDark = false) => {
+  if (isDark) return accent
+  return LIGHT_3D_TAG_COLORS[String(accent || '').toLowerCase()] || accent
+}
+
+const syncFloatingTagElement = (div, node, isDarkThemeScene, isZone = false) => {
+  if (!div || !node) return
+  const accent = node.props?.status === 'ALARM' ? '#ef4444' : node.color || '#0284c7'
+  const valColor = get3DTagValColor(accent, isDarkThemeScene)
+  const { nameSize, valueSize } = resolveNodeFontSizes(node, props.canvasConfig)
+
+  if (isZone) {
+    div.style.borderColor = accent
+    div.style.fontSize = `${nameSize}px`
+    div.textContent = node.name || ''
+    return
+  }
+
+  let nameEl = div.querySelector('.tag-name')
+  if (!nameEl) {
+    nameEl = document.createElement('span')
+    nameEl.className = 'tag-name'
+    div.appendChild(nameEl)
+  }
+  nameEl.style.fontSize = `${nameSize}px`
+  nameEl.textContent = node.name || ''
+
+  const valStr = getNodeStatusValStr(node)
+  let valEl = div.querySelector('.tag-val')
+  if (valStr) {
+    if (!valEl) {
+      valEl = document.createElement('span')
+      valEl.className = 'tag-val'
+      div.appendChild(valEl)
+    }
+    valEl.style.color = valColor
+    valEl.style.fontSize = `${valueSize}px`
+    valEl.textContent = valStr
+  } else if (valEl) {
+    valEl.remove()
+  }
+}
+
 const addFloatingLabel = (group, node, _yHeight, isZone = false) => {
   const div = document.createElement('div')
   div.className = isZone ? 'scada-3d-zone-tag' : 'scada-3d-node-tag'
-  const accent = node.props?.status === 'ALARM' ? '#ef4444' : node.color || '#0284c7'
-  div.style.borderColor = accent
-
-  if (isZone) {
-    div.textContent = node.name
-  } else {
-    const valStr = getNodeStatusValStr(node)
-    div.innerHTML = `<span class="tag-name">${node.name}</span>${valStr ? `<span class="tag-val" style="color:${accent}">${valStr}</span>` : ''}`
-  }
+  syncFloatingTagElement(div, node, getTheme().isDark, isZone)
 
   // 设备名称固定放置在设备前下方底座处，不再顶在设备头顶遮挡视图
   const [, plinthD] = getNodePlinthFootprint(node)
   const labelY = 0.12
-  const zOffset = isZone ? 0 : ['busbar', 'busbar_v'].includes(node.type) ? 0.88 : plinthD * 0.5 + 0.92
+  const zOffset = isZone ? 0 : plinthD * 0.5 + 0.92
 
   const label = new CSS2DObject(div)
   label.position.set(0, labelY, zOffset)
@@ -3929,35 +6364,90 @@ const build3DEdgeGroup = (edge) => {
 
   const p1 = getPortWorldPos(srcNode, edge.sourcePort)
   const p2 = getPortWorldPos(tgtNode, edge.targetPort)
-  const midX = (p1.x + p2.x) / 2
-  const midZ = (p1.z + p2.z) / 2
+  const bendRatio = Math.max(0.08, Math.min(0.92, Number(edge.bendOffset ?? 0.5)))
+  const midX = p1.x + (p2.x - p1.x) * bendRatio
+  const midZ = p1.z + (p2.z - p1.z) * bendRatio
   const pipeY = 0.55
+  const isGridAerial = srcNode.type === 'grid_source' || tgtNode.type === 'grid_source'
+  const runY = isGridAerial ? Math.max(pipeY, p1.y ?? pipeY, p2.y ?? pipeY, 3.92) : pipeY
 
   const isVerticalFirst =
-    (edge.sourcePort && (edge.sourcePort.startsWith('top') || edge.sourcePort.startsWith('bottom'))) ||
-    Math.abs(p2.z - p1.z) > Math.abs(p2.x - p1.x)
+    edge.orthoDir === 'v'
+      ? true
+      : edge.orthoDir === 'h'
+        ? false
+        : (edge.sourcePort && (edge.sourcePort.startsWith('top') || edge.sourcePort.startsWith('bottom'))) ||
+          Math.abs(p2.z - p1.z) > Math.abs(p2.x - p1.x)
 
   const pts = []
-  if ((p1.y ?? pipeY) > pipeY + 0.05) {
-    pts.push(new THREE.Vector3(p1.x, p1.y, p1.z))
-  }
-  if (isVerticalFirst) {
-    pts.push(
-      new THREE.Vector3(p1.x, pipeY, p1.z),
-      new THREE.Vector3(p1.x, pipeY, midZ),
-      new THREE.Vector3(p2.x, pipeY, midZ),
-      new THREE.Vector3(p2.x, pipeY, p2.z)
-    )
+  if (edge.lineType === 'straight') {
+    if (isGridAerial) {
+      const p1y = p1.y ?? runY
+      const p2y = p2.y ?? runY
+      const spanSag = Math.abs(p1y - p2y) < 0.25 ? -0.22 : Math.max(0.35, (runY - Math.min(p1y, p2y)) * 0.55)
+      const steps = 14
+      for (let si = 0; si <= steps; si++) {
+        const t = si / steps
+        pts.push(
+          new THREE.Vector3(
+            p1.x + (p2.x - p1.x) * t,
+            p1y + (p2y - p1y) * t + Math.sin(Math.PI * t) * spanSag,
+            p1.z + (p2.z - p1.z) * t
+          )
+        )
+      }
+    } else {
+      if ((p1.y ?? pipeY) > pipeY + 0.05) pts.push(new THREE.Vector3(p1.x, p1.y, p1.z))
+      pts.push(new THREE.Vector3(p1.x, pipeY, p1.z), new THREE.Vector3(p2.x, pipeY, p2.z))
+      if ((p2.y ?? pipeY) > pipeY + 0.05) pts.push(new THREE.Vector3(p2.x, p2.y, p2.z))
+    }
+  } else if (edge.lineType === 'bezier') {
+    const tension = Math.max(0.1, Math.min(1, Number(edge.curveTension ?? 0.5)))
+    const startY = isGridAerial ? (p1.y ?? runY) : pipeY
+    const endY = isGridAerial ? (p2.y ?? runY) : pipeY
+    const ctrlY = isGridAerial ? runY : pipeY
+    if (!isGridAerial && (p1.y ?? pipeY) > pipeY + 0.05) {
+      pts.push(new THREE.Vector3(p1.x, p1.y, p1.z))
+    }
+    const pStart = new THREE.Vector3(p1.x, startY, p1.z)
+    const pEnd = new THREE.Vector3(p2.x, endY, p2.z)
+    let c1, c2
+    if (isVerticalFirst) {
+      const dz = (p2.z - p1.z) * tension
+      c1 = new THREE.Vector3(p1.x, ctrlY, p1.z + dz)
+      c2 = new THREE.Vector3(p2.x, ctrlY, p2.z - dz)
+    } else {
+      const dx = (p2.x - p1.x) * tension
+      c1 = new THREE.Vector3(p1.x + dx, ctrlY, p1.z)
+      c2 = new THREE.Vector3(p2.x - dx, ctrlY, p2.z)
+    }
+    const bez = new THREE.CubicBezierCurve3(pStart, c1, c2, pEnd)
+    pts.push(...bez.getPoints(16))
+    if (!isGridAerial && (p2.y ?? pipeY) > pipeY + 0.05) {
+      pts.push(new THREE.Vector3(p2.x, p2.y, p2.z))
+    }
   } else {
-    pts.push(
-      new THREE.Vector3(p1.x, pipeY, p1.z),
-      new THREE.Vector3(midX, pipeY, p1.z),
-      new THREE.Vector3(midX, pipeY, p2.z),
-      new THREE.Vector3(p2.x, pipeY, p2.z)
-    )
-  }
-  if ((p2.y ?? pipeY) > pipeY + 0.05) {
-    pts.push(new THREE.Vector3(p2.x, p2.y, p2.z))
+    if (Math.abs((p1.y ?? runY) - runY) > 0.05) {
+      pts.push(new THREE.Vector3(p1.x, p1.y, p1.z))
+    }
+    if (isVerticalFirst) {
+      pts.push(
+        new THREE.Vector3(p1.x, runY, p1.z),
+        new THREE.Vector3(p1.x, runY, midZ),
+        new THREE.Vector3(p2.x, runY, midZ),
+        new THREE.Vector3(p2.x, runY, p2.z)
+      )
+    } else {
+      pts.push(
+        new THREE.Vector3(p1.x, runY, p1.z),
+        new THREE.Vector3(midX, runY, p1.z),
+        new THREE.Vector3(midX, runY, p2.z),
+        new THREE.Vector3(p2.x, runY, p2.z)
+      )
+    }
+    if (Math.abs((p2.y ?? runY) - runY) > 0.05) {
+      pts.push(new THREE.Vector3(p2.x, p2.y, p2.z))
+    }
   }
 
   const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1)
@@ -3982,9 +6472,11 @@ const build3DEdgeGroup = (edge) => {
   addCyl(g, tubeRadius * 1.55, tubeRadius * 1.55, 0.16, 10, collarMat, p1.x, p1.y ?? pipeY, p1.z)
   addCyl(g, tubeRadius * 1.55, tubeRadius * 1.55, 0.16, 10, collarMat, p2.x, p2.y ?? pipeY, p2.z)
 
-  // 中段管架支墩，增强工业管道落地真实感
-  const midPt = curve.getPointAt(0.5)
-  addCyl(g, 0.055, 0.075, pipeY, 8, makeMat(0x64748b, { metalness: 0.65 }), midPt.x, pipeY / 2, midPt.z)
+  // 中段管架支墩（仅地面走线生成，外部电网架空空中线不落柱）
+  if (!isGridAerial) {
+    const midPt = curve.getPointAt(0.5)
+    addCyl(g, 0.055, 0.075, pipeY, 8, makeMat(0x64748b, { metalness: 0.65 }), midPt.x, pipeY / 2, midPt.z)
+  }
 
   const medium = inferEdgeMedium(edge, srcNode, tgtNode)
   edgeCurvesForExport.push({
@@ -3994,14 +6486,17 @@ const build3DEdgeGroup = (edge) => {
     color: '#' + edgeColor.getHexString()
   })
 
-  if (edge.animated) {
+  const flowSym = edge.flowSymbol || (medium === 'ac' ? 'arrow' : medium === 'signal' ? 'dot' : 'orb')
+  if (edge.animated && flowSym !== 'none') {
     const spd = edge.speed === 'fast' ? 0.55 : edge.speed === 'slow' ? 0.22 : 0.36
     const dir = edge.direction === 'reverse' ? -1 : 1
     for (let k = 0; k < 2; k++) {
       const geo =
-        medium === 'dc'
+        flowSym === 'arrow'
           ? new THREE.BoxGeometry(tubeRadius * 2.1, tubeRadius * 2.1, tubeRadius * 3.8)
-          : new THREE.SphereGeometry(tubeRadius * 1.65, 10, 10)
+          : flowSym === 'dot'
+            ? new THREE.SphereGeometry(tubeRadius * 1.15, 8, 8)
+            : new THREE.SphereGeometry(tubeRadius * 1.65, 10, 10)
       const orb = new THREE.Mesh(geo, makeMat(0xffffff, { emissive: edgeColor, emissiveIntensity: 1.4 }))
       g.add(orb)
       edgeParticleItems.push({
@@ -4025,6 +6520,9 @@ const updateSelectionVisuals = () => {
       const col = new THREE.Color(isSel ? 0xfacc15 : item.accentHex)
       item.barMat.color.copy(col)
       item.barMat.emissive.copy(col)
+    }
+    if (item.lineBasicMat) {
+      item.lineBasicMat.color.set(isSel ? 0xfacc15 : item.accentHex)
     }
   })
   edgeVisualMap.forEach((item, id) => {
@@ -4063,33 +6561,12 @@ const updateDoorTargets = () => {
 
 const updateDynamicNodeReadouts = () => {
   const nodeMap = new Map(props.nodes.map((n) => [n.id, n]))
+  const isDarkThemeScene = getTheme().isDark
   for (const item of labelTargets) {
     const latest = nodeMap.get(item.nodeId)
     if (!latest) continue
     item.node = latest
-    const div = item.div
-    if (!div) continue
-    const accent = latest.props?.status === 'ALARM' ? '#ef4444' : latest.color || '#0284c7'
-    div.style.borderColor = accent
-    if (item.isZone) {
-      div.textContent = latest.name
-    } else {
-      const valStr = getNodeStatusValStr(latest)
-      const nameEl = div.querySelector('.tag-name')
-      if (nameEl) nameEl.textContent = latest.name
-      let valEl = div.querySelector('.tag-val')
-      if (valStr) {
-        if (!valEl) {
-          valEl = document.createElement('span')
-          valEl.className = 'tag-val'
-          div.appendChild(valEl)
-        }
-        valEl.style.color = accent
-        valEl.textContent = valStr
-      } else if (valEl) {
-        valEl.remove()
-      }
-    }
+    syncFloatingTagElement(item.div, latest, isDarkThemeScene, item.isZone)
   }
 }
 
@@ -4097,6 +6574,7 @@ const rebuildSceneFromCanvas = () => {
   if (!devicesGroup || !zonesGroup || !edgesGroup) return
   needsRebuild = false
   spinningParts.length = 0
+  pulseItems.length = 0
   doorAnimItems.length = 0
   edgeParticleItems.length = 0
   pickableMeshes.length = 0
@@ -4240,6 +6718,7 @@ const initThree = () => {
   resizeObserver.observe(el)
 
   const clock = new THREE.Clock()
+  let animElapsed = 0
   animateLoopFn = () => {
     if (!props.active) {
       animFrameId = null
@@ -4247,11 +6726,17 @@ const initThree = () => {
     }
     animFrameId = requestAnimationFrame(animateLoopFn)
     const dt = Math.min(clock.getDelta(), 0.05)
+    animElapsed += dt
 
     for (const item of spinningParts) {
       if (item.axis === 'z') item.mesh.rotation.z -= dt * item.speed
       else if (item.axis === 'x') item.mesh.rotation.x += dt * item.speed
       else item.mesh.rotation.y += dt * item.speed
+    }
+
+    for (const pi of pulseItems) {
+      const wave = 0.5 + 0.5 * Math.sin(animElapsed * pi.speed)
+      pi.mat.emissiveIntensity = pi.min + (pi.max - pi.min) * wave
     }
 
     let doorsMoving = false
@@ -4692,47 +7177,62 @@ const build3DSvgString = () => {
   const interactiveLabels = []
   const hudGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g')
   hudGroup.setAttribute('id', 'scada-3d-hud-labels')
+  const haloStroke = th.isDark ? '#0c172b' : '#ffffff'
   for (const item of labelTargets) {
     if (item.isZone) continue
     const worldPos = toWorld(item.node.x + item.node.width / 2, item.node.y + item.node.height / 2)
     const labelZ = worldPos.z + (item.zOffset || 0)
     const p = projectPt(worldPos.x, item.yHeight, labelZ)
     if (p.z > 1) continue
-    const text = getNodeLabelText(item.node)
-    const boxW = Math.max(108, text.length * 11.4 + 24)
+    const valStr = getNodeStatusValStr(item.node)
     const accent = item.node.props?.status === 'ALARM' ? '#ef4444' : item.node.color || '#0284c7'
+    const valColor = get3DTagValColor(accent, th.isDark)
+    const { nameSize, valueSize } = resolveNodeFontSizes(item.node, props.canvasConfig)
     interactiveLabels.push({
       p: [Number(worldPos.x.toFixed(2)), Number(item.yHeight.toFixed(2)), Number(labelZ.toFixed(2))],
-      text,
-      bw: Math.round(boxW),
-      accent
+      name: item.node.name || '',
+      val: valStr,
+      valColor,
+      accent,
+      nameFontSize: nameSize,
+      valueFontSize: valueSize
     })
 
     const gTag = document.createElementNS('http://www.w3.org/2000/svg', 'g')
     gTag.setAttribute('transform', `translate(${p.x}, ${p.y})`)
 
-    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-    rect.setAttribute('x', String(-boxW / 2))
-    rect.setAttribute('y', '-12')
-    rect.setAttribute('width', String(boxW))
-    rect.setAttribute('height', '24')
-    rect.setAttribute('rx', '12')
-    rect.setAttribute('fill', th.tagBg)
-    rect.setAttribute('fill-opacity', String(th.tagOpacity))
-    rect.setAttribute('stroke', accent)
-    rect.setAttribute('stroke-width', '1.4')
+    const nameY = valStr ? String(-Math.max(3, Math.round(valueSize * 0.35))) : '4'
+    const valY = String(Math.max(9, Math.round(valueSize * 0.95)))
 
-    const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text')
-    txt.setAttribute('x', '0')
-    txt.setAttribute('y', '4')
-    txt.setAttribute('fill', th.tagText)
-    txt.setAttribute('font-size', '12')
-    txt.setAttribute('font-weight', 'bold')
-    txt.setAttribute('text-anchor', 'middle')
-    txt.textContent = text
+    const txtName = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+    txtName.setAttribute('x', '0')
+    txtName.setAttribute('y', nameY)
+    txtName.setAttribute('fill', th.tagText)
+    txtName.setAttribute('stroke', haloStroke)
+    txtName.setAttribute('stroke-width', '3')
+    txtName.setAttribute('paint-order', 'stroke')
+    txtName.setAttribute('font-size', String(nameSize))
+    txtName.setAttribute('font-weight', 'bold')
+    txtName.setAttribute('text-anchor', 'middle')
+    txtName.textContent = item.node.name || ''
+    gTag.appendChild(txtName)
 
-    gTag.appendChild(rect)
-    gTag.appendChild(txt)
+    if (valStr) {
+      const txtVal = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+      txtVal.setAttribute('x', '0')
+      txtVal.setAttribute('y', valY)
+      txtVal.setAttribute('fill', valColor)
+      txtVal.setAttribute('stroke', haloStroke)
+      txtVal.setAttribute('stroke-width', '3')
+      txtVal.setAttribute('paint-order', 'stroke')
+      txtVal.setAttribute('font-size', String(valueSize))
+      txtVal.setAttribute('font-weight', 'bold')
+      txtVal.setAttribute('font-family', 'monospace')
+      txtVal.setAttribute('text-anchor', 'middle')
+      txtVal.textContent = valStr
+      gTag.appendChild(txtVal)
+    }
+
     hudGroup.appendChild(gTag)
   }
 
@@ -4817,9 +7317,10 @@ const export3DPng = () => {
   ctx.drawImage(renderer.domElement, 0, 0)
 
   const projVec = new THREE.Vector3()
-  ctx.font = 'bold 13px "Microsoft YaHei", sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  const haloColor = th.isDark ? 'rgba(11, 20, 38, 0.92)' : 'rgba(255, 255, 255, 0.94)'
   for (const item of labelTargets) {
     if (item.isZone) continue
     const worldPos = toWorld(item.node.x + item.node.width / 2, item.node.y + item.node.height / 2)
@@ -4827,19 +7328,27 @@ const export3DPng = () => {
     if (projVec.z > 1) continue
     const sx = (projVec.x * 0.5 + 0.5) * w
     const sy = (-projVec.y * 0.5 + 0.5) * h
-    const text = getNodeLabelText(item.node)
-    const metrics = ctx.measureText(text)
-    const bw = metrics.width + 24
-    const bh = 26
-    ctx.fillStyle = th.isDark ? 'rgba(11, 20, 38, 0.92)' : 'rgba(255, 255, 255, 0.94)'
-    ctx.strokeStyle = item.node.color || '#0284c7'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.roundRect(sx - bw / 2, sy - bh / 2, bw, bh, 13)
-    ctx.fill()
-    ctx.stroke()
+    const valStr = getNodeStatusValStr(item.node)
+    const accent = item.node.props?.status === 'ALARM' ? '#ef4444' : item.node.color || '#0284c7'
+    const valColor = get3DTagValColor(accent, th.isDark)
+    const { nameSize, valueSize } = resolveNodeFontSizes(item.node, props.canvasConfig)
+    const nPx = Math.max(9, Math.round(nameSize * 1.15))
+    const vPx = Math.max(9, Math.round(valueSize * 1.15))
+    const nameY = valStr ? sy - Math.max(7, Math.round((nPx + vPx) * 0.3)) : sy
+    const valY = sy + Math.max(8, Math.round(vPx * 0.68))
+
+    ctx.strokeStyle = haloColor
+    ctx.lineWidth = 3.5
+    ctx.font = `bold ${nPx}px "Microsoft YaHei", sans-serif`
+    ctx.strokeText(item.node.name || '', sx, nameY)
     ctx.fillStyle = th.tagText
-    ctx.fillText(text, sx, sy + 1)
+    ctx.fillText(item.node.name || '', sx, nameY)
+    if (valStr) {
+      ctx.font = `bold ${vPx}px "Microsoft YaHei", sans-serif`
+      ctx.strokeText(valStr, sx, valY)
+      ctx.fillStyle = valColor
+      ctx.fillText(valStr, sx, valY)
+    }
   }
 
   off.toBlob((blob) => {
@@ -4949,18 +7458,24 @@ const export3DGlb = async () => {
 const buildInteractive3DHtmlString = async () => {
   const buffer = await buildGlbArrayBuffer()
   const glbBase64 = uint8ToBase64(new Uint8Array(buffer))
+  const isDarkStandalone = sceneTheme.value === 'cyber'
   const labels = labelTargets
     .filter((it) => !it.isZone)
     .map((it) => {
       const wp = toWorld(it.node.x + it.node.width / 2, it.node.y + it.node.height / 2)
       const valText = getNodeStatusValStr(it.node)
+      const accent = it.node.props?.status === 'ALARM' ? '#ef4444' : it.node.color || '#0284c7'
+      const { nameSize, valueSize } = resolveNodeFontSizes(it.node, props.canvasConfig)
       return {
         x: Number(wp.x.toFixed(2)),
         y: Number(it.yHeight.toFixed(2)),
         z: Number((wp.z + (it.zOffset || 0)).toFixed(2)),
         name: it.node.name,
         val: valText,
-        accent: it.node.props?.status === 'ALARM' ? '#ef4444' : it.node.color || '#0284c7'
+        accent,
+        valColor: get3DTagValColor(accent, isDarkStandalone),
+        nameFontSize: nameSize,
+        valueFontSize: valueSize
       }
     })
 
@@ -4996,6 +7511,12 @@ const buildInteractive3DHtmlString = async () => {
       if (p.level !== undefined) metrics.push({ k: '液位高度', v: `${p.level}%` })
       if (p.temperature !== undefined) metrics.push({ k: '实时温度', v: `${p.temperature}℃` })
       if (p.supplyTemp !== undefined) metrics.push({ k: '供/回水温', v: `${p.supplyTemp}℃ / ${p.returnTemp ?? '-'}℃` })
+      if (p.smokeDensity !== undefined) metrics.push({ k: '烟雾浓度', v: `${p.smokeDensity} %obs/m` })
+      if (p.onlinePoints !== undefined) metrics.push({ k: '在线点位', v: `${p.onlinePoints} 点 (${p.activeLoops ?? 8} 回路)` })
+      if (p.soundDb !== undefined) metrics.push({ k: '报警声压', v: `${p.soundDb} dB` })
+      if (p.activePorts !== undefined) metrics.push({ k: '网口在线', v: `${p.activePorts}/${p.portCount ?? 16} 口` })
+      if (p.batteryPct !== undefined) metrics.push({ k: '备电电量', v: `${p.batteryPct}%` })
+      if (p.pressure !== undefined) metrics.push({ k: '管网水压', v: `${p.pressure} MPa` })
       if (p.windSpeed !== undefined) metrics.push({ k: '实时风速', v: `${p.windSpeed} m/s` })
       if (p.irradiance !== undefined) metrics.push({ k: '太阳辐照度', v: `${p.irradiance} W/m²` })
       return {
@@ -5047,12 +7568,13 @@ const buildInteractive3DHtmlString = async () => {
     #labels-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
     .node-tag {
       position: absolute; top: 0; left: 0;
-      display: flex; align-items: center; gap: 6px;
-      padding: 2px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; white-space: nowrap;
-      border: 1.4px solid #0284c7; background: rgba(255,255,255,0.93); color: #0f172a;
-      box-shadow: 0 3px 10px rgba(15,23,42,0.16);
+      display: flex; flex-direction: column; align-items: center; gap: 1px;
+      padding: 0; border-radius: 0; font-size: 11px; font-weight: 700; line-height: 1.25; white-space: nowrap;
+      border: none; background: transparent; color: #0f172a; text-align: center;
+      box-shadow: none;
+      text-shadow: 0 1px 2px rgba(255,255,255,0.95), 0 0 6px rgba(255,255,255,0.9);
     }
-    .theme-cyber .node-tag { background: rgba(8,15,32,0.9); color: #f1f5f9; box-shadow: 0 3px 10px rgba(0,0,0,0.48); }
+    .theme-cyber .node-tag { background: transparent; color: #f1f5f9; box-shadow: none; text-shadow: 0 1px 3px rgba(2,6,23,0.96), 0 0 6px rgba(2,6,23,0.9); }
     .t-val { font-family: monospace; }
     .top-bar {
       position: fixed; top: 14px; left: 16px; right: 16px; z-index: 10;
@@ -5201,6 +7723,12 @@ const getSceneStructureSignature = () => {
         p.truckPosition,
         p.springCharged,
         p.orientation,
+        p.lineWidth,
+        p.dashStyle,
+        p.length3d,
+        p.width3d,
+        p.height3d,
+        p.elevation3d,
         p.chargeMode,
         p.soc !== undefined ? Math.round(Number(p.soc)) : '',
         p.level !== undefined ? Math.round(Number(p.level)) : ''
@@ -5208,7 +7736,26 @@ const getSceneStructureSignature = () => {
     })
     .join(';')
   const eSig = props.edges
-    .map((e) => [e.id, e.source, e.sourcePort, e.target, e.targetPort, e.color, e.width, e.animated ? 1 : 0, e.direction, e.speed, e.medium].join('|'))
+    .map((e) =>
+      [
+        e.id,
+        e.source,
+        e.sourcePort,
+        e.target,
+        e.targetPort,
+        e.lineType,
+        e.orthoDir,
+        e.bendOffset,
+        e.curveTension,
+        e.flowSymbol,
+        e.color,
+        e.width,
+        e.animated ? 1 : 0,
+        e.direction,
+        e.speed,
+        e.medium
+      ].join('|')
+    )
     .join(';')
   return `${nSig}||${eSig}`
 }
@@ -5245,7 +7792,20 @@ watch(
 )
 
 watch(
-  () => props.nodes.map((n) => `${n.id}:${n.name}:${n.color}:${getNodeStatusValStr(n)}`).join('|'),
+  () =>
+    props.nodes
+      .map(
+        (n) =>
+          `${n.id}:${n.name}:${n.color}:${n.props?.nameFontSize ?? ''}:${n.props?.valueFontSize ?? ''}:${n.props?.fontSize ?? ''}:${getNodeStatusValStr(n)}`
+      )
+      .join('|'),
+  () => {
+    if (props.active && !needsRebuild) updateDynamicNodeReadouts()
+  }
+)
+
+watch(
+  () => [props.canvasConfig?.nameFontSize, props.canvasConfig?.valueFontSize],
   () => {
     if (props.active && !needsRebuild) updateDynamicNodeReadouts()
   }
@@ -5457,23 +8017,32 @@ onBeforeUnmount(() => {
 
 <style>
 .scada-3d-node-tag {
-  background: rgba(255, 255, 255, 0.93);
-  border: 1.4px solid #0284c7;
-  border-radius: 12px;
-  padding: 2px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
   color: #0f172a;
   font-size: 11px;
   font-weight: 700;
+  line-height: 1.25;
   white-space: nowrap;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.18);
+  gap: 1px;
+  text-align: center;
+  box-shadow: none;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.95), 0 0 6px rgba(255, 255, 255, 0.9);
 }
 .theme-cyber .scada-3d-node-tag {
-  background: rgba(8, 15, 32, 0.9);
+  background: transparent;
   color: #f1f5f9;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  box-shadow: none;
+  text-shadow: 0 1px 3px rgba(2, 6, 23, 0.96), 0 0 6px rgba(2, 6, 23, 0.9);
+}
+.scada-3d-node-tag .tag-name,
+.scada-3d-node-tag .tag-val {
+  line-height: 1.25;
 }
 .scada-3d-node-tag .tag-val {
   font-family: monospace;

@@ -170,8 +170,19 @@ window.initScadaStandalone3D = function initScadaStandalone3D(payload) {
     payload.labels.forEach((lb) => {
       const div = document.createElement('div')
       div.className = 'node-tag'
-      div.style.borderColor = lb.accent || '#0284c7'
-      div.innerHTML = `<span class="t-name">${lb.name}</span>${lb.val ? `<span class="t-val" style="color:${lb.accent || '#0284c7'}">${lb.val}</span>` : ''}`
+      const nameSpan = document.createElement('span')
+      nameSpan.className = 't-name'
+      nameSpan.textContent = lb.name || ''
+      if (lb.nameFontSize) nameSpan.style.fontSize = `${lb.nameFontSize}px`
+      div.appendChild(nameSpan)
+      if (lb.val) {
+        const valSpan = document.createElement('span')
+        valSpan.className = 't-val'
+        valSpan.style.color = lb.valColor || lb.accent || '#0284c7'
+        if (lb.valueFontSize) valSpan.style.fontSize = `${lb.valueFontSize}px`
+        valSpan.textContent = lb.val
+        div.appendChild(valSpan)
+      }
       labelsHost.appendChild(div)
       labelEls.push({ el: div, pos: new THREE.Vector3(lb.x, lb.y, lb.z) })
     })

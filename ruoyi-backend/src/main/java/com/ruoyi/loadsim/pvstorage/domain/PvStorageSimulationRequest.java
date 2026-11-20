@@ -84,6 +84,8 @@ public class PvStorageSimulationRequest implements Serializable {
         private Double scaleFactor = 1.0;
         /** FILE_UPLOAD 模式下上传或粘贴的逐时数值序列 */
         private List<Double> customSeries;
+        /** BUILTIN_STRATEGY 模式下的内置曲线参数（支持 D列/F列 24h曲线 与 AE列 光伏辐照参数） */
+        private BuiltinCurveParams builtinParams;
 
         public SourceConfig() {}
         public SourceConfig(String sourceMode) { this.sourceMode = sourceMode; }
@@ -98,6 +100,50 @@ public class PvStorageSimulationRequest implements Serializable {
         public void setScaleFactor(Double scaleFactor) { this.scaleFactor = scaleFactor; }
         public List<Double> getCustomSeries() { return customSeries; }
         public void setCustomSeries(List<Double> customSeries) { this.customSeries = customSeries; }
+        public BuiltinCurveParams getBuiltinParams() { return builtinParams; }
+        public void setBuiltinParams(BuiltinCurveParams builtinParams) { this.builtinParams = builtinParams; }
+    }
+
+    /**
+     * 内置曲线参数配置（用于 D列基础负荷 / F列扩展负荷 / AE列光伏基准曲线）
+     */
+    public static class BuiltinCurveParams implements Serializable {
+        private static final long serialVersionUID = 1L;
+        /** 工作日 24 小时典型负荷 (kW) */
+        private double[] workdayProfile24h;
+        /** 非工作日 24 小时典型负荷 (kW) */
+        private double[] nonWorkdayProfile24h;
+
+        /** AE列 光伏内置曲线参数 */
+        private Double pvPeakRatio = 0.72;
+        private Double pvSeasonBase = 0.78;
+        private Double pvSeasonAmp = 0.17;
+        private Double pvWeatherBase = 0.82;
+        private Double pvWeatherAmp = 0.14;
+        private Double pvBellExp = 1.35;
+        private Double pvSunriseBase = 6.5;
+        private Double pvSunsetBase = 18.0;
+
+        public double[] getWorkdayProfile24h() { return workdayProfile24h; }
+        public void setWorkdayProfile24h(double[] workdayProfile24h) { this.workdayProfile24h = workdayProfile24h; }
+        public double[] getNonWorkdayProfile24h() { return nonWorkdayProfile24h; }
+        public void setNonWorkdayProfile24h(double[] nonWorkdayProfile24h) { this.nonWorkdayProfile24h = nonWorkdayProfile24h; }
+        public Double getPvPeakRatio() { return pvPeakRatio; }
+        public void setPvPeakRatio(Double pvPeakRatio) { this.pvPeakRatio = pvPeakRatio; }
+        public Double getPvSeasonBase() { return pvSeasonBase; }
+        public void setPvSeasonBase(Double pvSeasonBase) { this.pvSeasonBase = pvSeasonBase; }
+        public Double getPvSeasonAmp() { return pvSeasonAmp; }
+        public void setPvSeasonAmp(Double pvSeasonAmp) { this.pvSeasonAmp = pvSeasonAmp; }
+        public Double getPvWeatherBase() { return pvWeatherBase; }
+        public void setPvWeatherBase(Double pvWeatherBase) { this.pvWeatherBase = pvWeatherBase; }
+        public Double getPvWeatherAmp() { return pvWeatherAmp; }
+        public void setPvWeatherAmp(Double pvWeatherAmp) { this.pvWeatherAmp = pvWeatherAmp; }
+        public Double getPvBellExp() { return pvBellExp; }
+        public void setPvBellExp(Double pvBellExp) { this.pvBellExp = pvBellExp; }
+        public Double getPvSunriseBase() { return pvSunriseBase; }
+        public void setPvSunriseBase(Double pvSunriseBase) { this.pvSunriseBase = pvSunriseBase; }
+        public Double getPvSunsetBase() { return pvSunsetBase; }
+        public void setPvSunsetBase(Double pvSunsetBase) { this.pvSunsetBase = pvSunsetBase; }
     }
 
     public static class ExtLoadSource extends SourceConfig {

@@ -74,17 +74,17 @@
       <!-- 区域标题胶囊 -->
       <rect
         x="14"
-        y="-13"
-        :width="Math.max(128, node.name.length * 13 + 28)"
-        height="25"
-        rx="12.5"
+        :y="-zonePillH / 2"
+        :width="zonePillW"
+        :height="zonePillH"
+        :rx="zonePillH / 2"
         :fill="hudBg"
         :stroke="strokeColor"
         stroke-width="1.5"
       />
       <circle cx="27" cy="-0.5" r="4.2" :fill="strokeColor" />
       <circle cx="27" cy="-0.5" r="2" fill="#ffffff" fill-opacity="0.65" />
-      <text x="38" y="3.5" :fill="textColor" font-size="11.5" font-weight="bold">
+      <text x="38" :y="Number((nameFs * 0.34).toFixed(1))" :fill="textColor" :font-size="nameFs" font-weight="bold">
         {{ node.name }}
       </text>
     </g>
@@ -96,7 +96,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 200 155"
+      viewBox="0 0 200 172"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -198,16 +199,14 @@
       <polygon points="154,88 161,96.5 148,102.5" fill="#facc15" stroke="#0f172a" stroke-width="0.8" />
       <polyline points="154.2,91.5 152.8,95 155.2,94.5 153.6,98" fill="none" stroke="#0f172a" stroke-width="0.9" />
 
-      <!-- 悬浮 HUD 信息铭牌 -->
-      <rect x="14" y="122" width="172" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="27" cy="136.5" r="4" :fill="statusColor" />
-      <text x="36" y="135" :fill="textColor" font-size="11" font-weight="bold">
-        {{ node.name }}
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="100" :y="stackedY(140, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
       </text>
-      <text x="176" y="136" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
+      <text x="100" :y="stackedY(140, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="36" y="146" :fill="subTextColor" font-size="8.8">
+      <text x="100" :y="stackedY(140, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         {{ node.props?.voltage || '10kV/0.4kV' }} · {{ node.props?.temperature ?? 24 }}℃
       </text>
     </svg>
@@ -219,7 +218,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 185 145"
+      viewBox="0 0 185 158"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -298,14 +298,14 @@
       <!-- 玻璃斜向高光 -->
       <polygon points="56,53 74,50 58,88 40,91" fill="#ffffff" fill-opacity="0.2" />
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="12" y="112" width="161" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="25" cy="126.5" r="4" :fill="statusColor" />
-      <text x="34" y="125" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="163" y="126" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="92.5" :y="stackedY(125, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="92.5" :y="stackedY(125, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="34" y="136" :fill="subTextColor" font-size="8.8">
+      <text x="92.5" :y="stackedY(125, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         辐照 {{ node.props?.irradiance ?? 860 }}W/m² · 日发 {{ node.props?.dailyEnergy ?? 3820 }}kWh
       </text>
     </svg>
@@ -317,7 +317,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 170 165"
+      viewBox="0 0 170 178"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -374,307 +375,148 @@
         </g>
       </g>
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="10" y="132" width="150" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="23" cy="146.5" r="4" :fill="statusColor" />
-      <text x="32" y="145" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="150" y="146" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="85" :y="stackedY(146, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="85" :y="stackedY(146, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="32" y="156" :fill="subTextColor" font-size="8.8">
+      <text x="85" :y="stackedY(146, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         风速 {{ node.props?.windSpeed ?? 7.8 }}m/s · {{ node.props?.rpm ?? 18 }}rpm
       </text>
     </svg>
 
-    <!-- ==================== 4B. 2.5D 撬装式变流储能一体舱 (bess_skid) ==================== -->
+    <!-- ==================== 4B. 变流储能一体舱 2D 电气符号 (bess_skid) ==================== -->
     <svg
       v-else-if="node.type === 'bess_skid'"
       x="0"
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 225 148"
+      viewBox="0 0 225 162"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
-      <defs>
-        <linearGradient :id="`${uid}_skidWhite`" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#f8fafc" />
-          <stop offset="100%" stop-color="#dbe2ea" />
-        </linearGradient>
-        <linearGradient :id="`${uid}_skidSide`" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#e2e8f0" />
-          <stop offset="100%" stop-color="#cbd5e1" />
-        </linearGradient>
-        <linearGradient :id="`${uid}_skidBase`" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#475569" />
-          <stop offset="100%" stop-color="#1e293b" />
-        </linearGradient>
-      </defs>
+      <!-- 透明点击热区，保证白底细线 2D 符号轻松选中 -->
+      <rect x="0" y="0" width="225" height="162" fill="transparent" />
 
-      <!-- 底座投影 -->
-      <polygon points="10,105 128,117 216,100 105,88" :fill="shadowColor" :fill-opacity="shadowOpacity" transform="translate(0, 4)" />
+      <!-- 顶部中心接入引线短桩 -->
+      <line
+        x1="112.5"
+        y1="0"
+        x2="112.5"
+        y2="5"
+        :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')"
+        stroke-width="1.6"
+        stroke-linecap="square"
+      />
+      <!-- 正方形外框与左上至右下对角分隔线 -->
+      <rect
+        x="56.5"
+        y="5"
+        width="112"
+        height="112"
+        fill="none"
+        :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')"
+        stroke-width="1.6"
+      />
+      <line
+        x1="56.5"
+        y1="5"
+        x2="168.5"
+        y2="117"
+        :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')"
+        stroke-width="1.5"
+      />
+      <!-- 右上角交流正弦波浪符号 (~) -->
+      <path
+        d="M 123 33 C 127 18, 136 18, 140 31 C 144 44, 153 44, 157 29"
+        fill="none"
+        :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')"
+        stroke-width="3.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <!-- 左下角直流水平短横线符号 (—) -->
+      <line
+        x1="70"
+        y1="93"
+        x2="104"
+        y2="93"
+        :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')"
+        stroke-width="3.4"
+        stroke-linecap="round"
+      />
 
-      <!-- 底部共用重型钢制撬装底座 -->
-      <polygon points="13,100 128,112 213,95 213,100 128,117 13,105" :fill="`url(#${uid}_skidBase)`" stroke="#334155" stroke-width="0.9" />
-      <polygon points="13,100 104,84 213,95 128,112" fill="#64748b" />
-
-      <!-- 左侧 1# 后排 PCS 变流控制柜 -->
-      <g>
-        <polygon points="16,30 34,27 34,101 16,99" :fill="`url(#${uid}_skidWhite)`" stroke="#475569" stroke-width="1" />
-        <polygon points="34,27 48,30 48,101 34,101" :fill="`url(#${uid}_skidSide)`" stroke="#64748b" stroke-width="0.9" />
-        <!-- 顶部百叶风帽与面板按钮 -->
-        <polygon points="15,28 34,24.5 49,28 34,31" fill="#334155" />
-        <rect x="17.5" y="30" width="15" height="6" fill="#475569" />
-        <line x1="18.5" y1="32" x2="31.5" y2="32" stroke="#94a3b8" stroke-width="0.8" />
-        <line x1="18.5" y1="34" x2="31.5" y2="34" stroke="#94a3b8" stroke-width="0.8" />
-        <circle cx="22" cy="43" r="1.4" fill="#0284c7" />
-        <circle cx="22" cy="50" r="1" :fill="statusColor" />
-        <circle cx="25.5" cy="50" r="1" fill="#eab308" />
-        <circle cx="29" cy="50" r="1" fill="#ef4444" />
-        <circle cx="27" cy="57" r="2.2" fill="#facc15" />
-        <circle cx="27" cy="57" r="1.2" fill="#dc2626" />
-      </g>
-
-      <!-- 左侧 2# 主 PCS 变流控制柜（含双侧挂空调冷机） -->
-      <g>
-        <!-- 正面与暗灰框架 -->
-        <polygon points="44,24 72,21 72,107 44,105" :fill="`url(#${uid}_skidWhite)`" stroke="#334155" stroke-width="1.1" />
-        <!-- 侧面 -->
-        <polygon points="72,21 114,25 114,105 72,107" :fill="`url(#${uid}_skidSide)`" stroke="#475569" stroke-width="1" />
-        <!-- 顶部散热风帽 -->
-        <polygon points="43,22 72,18.5 115,23 72,27" fill="#334155" />
-        <rect x="46" y="24" width="24" height="7" fill="#475569" />
-        <line x1="48" y1="26.5" x2="68" y2="25.5" stroke="#cbd5e1" stroke-width="0.8" />
-        <line x1="48" y1="29" x2="68" y2="28" stroke="#cbd5e1" stroke-width="0.8" />
-        <!-- 侧面顶部排风格栅 -->
-        <polygon points="75,24 111,27 111,33 75,30.5" fill="#475569" />
-        <line x1="77" y1="26.5" x2="109" y2="29" stroke="#cbd5e1" stroke-width="0.8" />
-        <line x1="77" y1="29" x2="109" y2="31.5" stroke="#cbd5e1" stroke-width="0.8" />
-        <!-- 正面面板细节：蓝logo、红黄绿指示灯、急停旋钮、门锁 -->
-        <circle cx="52" cy="40" r="2" fill="#2563eb" />
-        <line x1="56" y1="40" x2="66" y2="39.5" stroke="#64748b" stroke-width="1" />
-        <circle cx="51" cy="48" r="1.2" :fill="statusColor" />
-        <circle cx="56" cy="48" r="1.2" fill="#f59e0b" />
-        <circle cx="61" cy="48" r="1.2" fill="#ef4444" />
-        <circle cx="53" cy="56" r="1.8" fill="#1e293b" />
-        <circle cx="61" cy="56" r="2.7" fill="#facc15" />
-        <circle cx="61" cy="56" r="1.5" fill="#dc2626" />
-        <line x1="45" y1="68" x2="71" y2="68" stroke="#cbd5e1" stroke-width="0.9" />
-        <rect x="47" y="45" width="1.8" height="6" rx="0.8" fill="#334155" />
-        <rect x="47" y="79" width="1.8" height="6" rx="0.8" fill="#334155" />
-
-        <!-- 侧面 2 台外挂式机柜空调单元 -->
-        <g v-for="(ax, idx) in [76, 94]" :key="`pcs_ac_${idx}`">
-          <polygon :points="`${ax},38 ${ax+12},39 ${ax+12},88 ${ax},88`" fill="#f8fafc" stroke="#475569" stroke-width="0.9" />
-          <polygon :points="`${ax+12},39 ${ax+15},40.5 ${ax+15},86.5 ${ax+12},88`" fill="#cbd5e1" stroke="#475569" stroke-width="0.6" />
-          <rect :x="ax+2" y="54" width="8.5" height="6" rx="0.6" fill="#334155" />
-          <line :x1="ax+2" y1="57" x2="ax+10.5" y2="57" stroke="#94a3b8" stroke-width="0.6" />
-          <circle :cx="ax+6.2" cy="77" r="4.2" fill="#334155" stroke="#94a3b8" stroke-width="0.7" />
-          <circle :cx="ax+6.2" cy="77" r="2.6" fill="#64748b" />
-          <circle :cx="ax+6.2" cy="77" r="1" fill="#e2e8f0" />
-        </g>
-      </g>
-
-      <!-- 中段集装箱过渡壁与顶部液冷/风道罩壳 -->
-      <polygon points="114,22 126,18 126,104 114,104" fill="#cbd5e1" stroke="#475569" stroke-width="0.9" />
-      <g stroke="#94a3b8" stroke-width="1">
-        <line x1="117" y1="30" x2="117" y2="100" />
-        <line x1="120" y1="29" x2="120" y2="100" />
-        <line x1="123" y1="28" x2="123" y2="100" />
-      </g>
-      <polygon points="103,14 126,17 126,32 103,29" fill="#e2e8f0" stroke="#475569" stroke-width="0.9" />
-
-      <!-- 右侧：集装箱式电池储能舱 (4扇百叶对开门 + 外部立式锁杆 + ISO角件) -->
-      <g>
-        <polygon points="124,13 210,20 210,96 124,106" :fill="`url(#${uid}_skidWhite)`" stroke="#475569" stroke-width="1.15" />
-        <!-- ISO 顶部四角角件 -->
-        <rect x="122" y="11" width="6" height="5" fill="#cbd5e1" stroke="#475569" stroke-width="0.7" />
-        <rect x="205" y="18" width="5.5" height="4.5" fill="#cbd5e1" stroke="#475569" stroke-width="0.7" />
-        <!-- 顶部边缘饰条 -->
-        <polygon points="124,13 210,20 210,24 124,17" fill="#cbd5e1" stroke="#64748b" stroke-width="0.6" />
-
-        <!-- 4 扇集装箱门及百叶散热窗 -->
-        <g v-for="(dx, di) in [129, 149, 169, 189]" :key="`bdoor_${di}`">
-          <rect :x="dx" :y="22 + di * 1.4" width="17" :height="75 - di * 2.2" fill="#f8fafc" stroke="#64748b" stroke-width="0.8" />
-          <!-- 上下两组百叶进排风栅 -->
-          <g fill="#64748b">
-            <rect :x="dx + 2.5" :y="45 + di * 1" width="12" height="1.5" rx="0.4" />
-            <rect :x="dx + 2.5" :y="48.5 + di * 1" width="12" height="1.5" rx="0.4" />
-            <rect :x="dx + 2.5" :y="52 + di * 1" width="12" height="1.5" rx="0.4" />
-            <rect :x="dx + 2.5" :y="70 + di * 0.6" width="12" height="1.5" rx="0.4" />
-            <rect :x="dx + 2.5" :y="73.5 + di * 0.6" width="12" height="1.5" rx="0.4" />
-            <rect :x="dx + 2.5" :y="77 + di * 0.6" width="12" height="1.5" rx="0.4" />
-          </g>
-          <!-- 垂直锁杆与银色把手 -->
-          <line :x1="dx + 14.5" :y1="21 + di * 1.4" :x2="dx + 14.5" :y2="96 - di * 1" stroke="#94a3b8" stroke-width="1.2" />
-          <rect :x="dx + 12.5" :y="60 + di * 0.8" width="4" height="2.2" rx="0.6" fill="#475569" />
-        </g>
-        <!-- 首扇门蓝色品牌徽标 -->
-        <circle cx="137.5" cy="33" r="3" fill="#1d4ed8" />
-        <circle cx="137.5" cy="33" r="1.4" fill="#ffffff" fill-opacity="0.8" />
-      </g>
-
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="14" y="117" width="197" height="28" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="27" cy="131" r="4" :fill="statusColor" />
-      <text x="36" y="129.5" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="200" y="130.5" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="112.5" :y="stackedY(131, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="112.5" :y="stackedY(131, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="36" y="140.5" :fill="subTextColor" font-size="8.6">
+      <text x="112.5" :y="stackedY(131, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         SOC {{ node.props?.soc ?? 82 }}% · {{ node.props?.chargeMode === 'CHARGE' ? '充电' : node.props?.chargeMode === 'STANDBY' ? '待机' : '放电' }} · PCS+BESS一体撬
       </text>
     </svg>
 
-    <!-- ==================== 4C. 堆叠式模块化储能电池塔 (stacked_battery) ==================== -->
+    <!-- ==================== 4C. 堆叠式模块化储能电池塔 2D 图标 (stacked_battery) ==================== -->
     <svg
       v-else-if="node.type === 'stacked_battery'"
       x="0"
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 145 172"
+      viewBox="0 0 145 184"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
-      <defs>
-        <linearGradient :id="`${uid}_stkFront`" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#ffffff" />
-          <stop offset="10%" stop-color="#f1f5f9" />
-          <stop offset="84%" stop-color="#e2e8f0" />
-          <stop offset="100%" stop-color="#cbd5e1" />
-        </linearGradient>
-        <linearGradient :id="`${uid}_stkSide`" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#cbd5e1" />
-          <stop offset="100%" stop-color="#94a3b8" />
-        </linearGradient>
-        <linearGradient :id="`${uid}_stkTop`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#f8fafc" />
-          <stop offset="100%" stop-color="#cbd5e1" />
-        </linearGradient>
-        <linearGradient :id="`${uid}_stkBaseDark`" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#0f172a" />
-          <stop offset="100%" stop-color="#334155" />
-        </linearGradient>
-      </defs>
+      <!-- 透明点击热区，保证图标边界轻松点选与拖拽 -->
+      <rect x="0" y="0" width="145" height="184" fill="transparent" />
 
-      <!-- 白底强对比接地底座垫与双层环境阴影 -->
-      <ellipse cx="73" cy="136.5" rx="48" ry="6.2" fill="#94a3b8" opacity="0.28" />
-      <rect x="29" y="133.5" width="88" height="4" rx="2" fill="#cbd5e1" stroke="#64748b" stroke-width="0.7" />
-      <rect x="33" y="134.5" width="14" height="2" rx="0.8" fill="#1e293b" opacity="0.7" />
-      <rect x="87" y="134.5" width="14" height="2" rx="0.8" fill="#1e293b" opacity="0.7" />
-
-      <!-- 底部桥拱镂空底座支架 -->
-      <polygon points="100,120 113,116.5 113,131.5 100,135" :fill="`url(#${uid}_stkSide)`" stroke="#475569" stroke-width="1" stroke-linejoin="round" />
-      <!-- 拱洞内部深黑散热腔与肋片 -->
-      <polygon points="44,126 90,126 92.5,135 41.5,135" :fill="`url(#${uid}_stkBaseDark)`" />
-      <g stroke="#64748b" stroke-width="0.95" opacity="0.85">
-        <line x1="48" y1="126.8" x2="48" y2="134.5" />
-        <line x1="55" y1="126.8" x2="55" y2="134.5" />
-        <line x1="62" y1="126.8" x2="62" y2="134.5" />
-        <line x1="69" y1="126.8" x2="69" y2="134.5" />
-        <line x1="76" y1="126.8" x2="76" y2="134.5" />
-        <line x1="83" y1="126.8" x2="83" y2="134.5" />
-      </g>
-      <!-- 前侧桥拱白框裙围 -->
-      <path
-        d="M33,120 L100,120 L100,135.2 L89.5,135.2 L86,127 L47,127 L43.5,135.2 L33,135.2 Z"
-        :fill="`url(#${uid}_stkFront)`"
-        stroke="#475569"
-        stroke-width="1.05"
-        stroke-linejoin="round"
-      />
-      <line x1="34" y1="121.2" x2="99" y2="121.2" stroke="#ffffff" stroke-width="0.9" />
-
-      <!-- 3层堆叠式珍珠白 LFP 电池模组箱体 (由下至上) -->
-      <g v-for="(topY, mIdx) in [93, 66, 39]" :key="mIdx">
-        <!-- 前面板 -->
-        <rect x="33" :y="topY" width="67" height="27" rx="1" :fill="`url(#${uid}_stkFront)`" stroke="#475569" stroke-width="1.05" />
-        <!-- 左侧立体高光棱边 + 顶部拼接高光 -->
-        <line x1="34.4" :y1="topY + 1" x2="34.4" :y2="topY + 26" stroke="#ffffff" stroke-width="1.3" opacity="0.95" />
-        <line x1="34.4" :y1="topY + 1.1" x2="99" :y2="topY + 1.1" stroke="#ffffff" stroke-width="1" />
-        <!-- 模块间深色卡缝阴影槽 -->
-        <line x1="33.5" :y1="topY + 26.7" x2="99.5" :y2="topY + 26.7" stroke="#64748b" stroke-width="1.1" />
-        <!-- 右侧 2.5D 阴影侧面板 -->
-        <polygon
-          :points="`100,${topY} 113,${topY - 3.5} 113,${topY + 23.5} 100,${topY + 27}`"
-          :fill="`url(#${uid}_stkSide)`"
-          stroke="#475569"
-          stroke-width="1"
-          stroke-linejoin="round"
+      <g>
+        <!-- 顶部电池正极凸头 -->
+        <rect
+          x="60.5"
+          y="7.5"
+          width="24"
+          height="9"
+          rx="1"
+          :fill="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')"
         />
-        <!-- 侧棱沉孔安装螺钉 -->
-        <circle cx="96.5" :cy="topY + 3.4" r="1.1" fill="#94a3b8" stroke="#475569" stroke-width="0.55" />
-        <circle cx="96.5" :cy="topY + 23.2" r="1.1" fill="#94a3b8" stroke="#475569" stroke-width="0.55" />
-        <circle cx="106" :cy="topY + 1.5" r="1.1" fill="#cbd5e1" stroke="#475569" stroke-width="0.55" />
-        <circle cx="106" :cy="topY + 21.2" r="1.1" fill="#cbd5e1" stroke="#475569" stroke-width="0.55" />
+        <!-- 粗黑圆角矩形电池外框 -->
+        <rect
+          x="41.5"
+          y="17"
+          width="62"
+          height="118"
+          rx="9.5"
+          :fill="isLight ? '#ffffff' : '#0b152a'"
+          :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')"
+          stroke-width="7.5"
+        />
+        <!-- 内部自上而下 5 格水平堆叠实心电芯条 -->
+        <rect
+          v-for="(by, bi) in [25.5, 46.5, 67.5, 88.5, 109.5]"
+          :key="`stk_bar_${bi}`"
+          x="50"
+          :y="by"
+          width="45"
+          height="16.5"
+          rx="1"
+          :fill="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')"
+        />
       </g>
 
-      <!-- 顶部主控 BMS 机头箱体 -->
-      <!-- 顶盖 2.5D 透视斜顶面（微阴灰描深边确保白底轮廓锐利） -->
-      <polygon points="33,11 46,7.5 113,7.5 100,11" :fill="`url(#${uid}_stkTop)`" stroke="#475569" stroke-width="1.05" stroke-linejoin="round" />
-      <!-- BMS 前面板 -->
-      <rect x="33" y="11" width="67" height="28" rx="1" :fill="`url(#${uid}_stkFront)`" stroke="#475569" stroke-width="1.05" />
-      <line x1="34.4" y1="12" x2="34.4" y2="38" stroke="#ffffff" stroke-width="1.3" />
-      <!-- BMS 右侧 2.5D 面板 -->
-      <polygon points="100,11 113,7.5 113,35.5 100,39" :fill="`url(#${uid}_stkSide)`" stroke="#475569" stroke-width="1" stroke-linejoin="round" />
-
-      <!-- BMS 左上角红色品牌微标 -->
-      <g transform="translate(37.5, 14)">
-        <rect x="0" y="0" width="13.5" height="2.6" rx="1" fill="#dc2626" />
-        <rect x="0" y="3.5" width="8.5" height="1.5" rx="0.7" fill="#ef4444" />
-      </g>
-
-      <!-- BMS 居中黑底玻璃 OLED 显示屏与动态环形 SOC 仪表 -->
-      <rect x="51" y="17.2" width="31" height="16.2" rx="2.8" fill="#0f172a" stroke="#64748b" stroke-width="1" />
-      <circle cx="54.8" cy="20.6" r="0.8" :fill="statusColor" />
-      <circle cx="54.8" cy="23.6" r="0.8" fill="#38bdf8" />
-      <circle cx="54.8" cy="26.6" r="0.8" fill="#38bdf8" />
-      <circle cx="54.8" cy="29.6" r="0.8" :fill="isAlarmVisual ? '#ef4444' : '#64748b'" />
-      <circle cx="66.5" cy="25.3" r="5.5" fill="#020617" stroke="#1e293b" stroke-width="1.7" />
-      <circle
-        cx="66.5"
-        cy="25.3"
-        r="5.5"
-        fill="none"
-        :stroke="isAlarmVisual ? '#ef4444' : '#38bdf8'"
-        stroke-width="1.7"
-        stroke-linecap="round"
-        stroke-dasharray="34.56"
-        :stroke-dashoffset="34.56 * (1 - Math.max(0, Math.min(100, Number(node.props?.soc ?? 100))) / 100)"
-        transform="rotate(-90 66.5 25.3)"
-      />
-      <text x="66.5" y="26.9" fill="#f8fafc" font-size="4.6" font-weight="bold" text-anchor="middle">
-        {{ Math.round(node.props?.soc ?? 100) }}%
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="72.5" :y="stackedY(153, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
       </text>
-      <circle cx="77.5" cy="21.8" r="0.85" fill="#94a3b8" />
-      <circle cx="77.5" cy="25.3" r="0.85" fill="#38bdf8" />
-      <circle cx="77.5" cy="28.8" r="0.85" fill="#94a3b8" />
-
-      <!-- 右上角凹陷接口仓：黑色(-极)与醒目橙红(+极) 90°直角 HV DC 快插 -->
-      <polygon points="97.5,11.8 112.5,8 112.5,31.2 97.5,35" fill="#334155" stroke="#1e293b" stroke-width="0.8" stroke-linejoin="round" />
-      <polygon points="98.5,12.5 108,10 108,29.5 98.5,32" fill="#1e293b" />
-      <!-- 左上黑色(-) HV 90° 弯头快插 -->
-      <path d="M99.5,11.5 L105.5,11.5 L105.5,19.8 L104,19.8 L104,23.8 L101,23.8 L101,19.8 L99.5,19.8 Z" fill="#0f172a" stroke="#64748b" stroke-width="0.55" />
-      <!-- COM/CAN 圆形接口 -->
-      <circle cx="109.2" cy="13.5" r="1.4" fill="#0f172a" stroke="#94a3b8" stroke-width="0.6" />
-      <circle cx="109.2" cy="17.5" r="1.2" fill="#0f172a" stroke="#94a3b8" stroke-width="0.55" />
-      <!-- 右下橙红(+) HV 90° 弯头快插（带锁扣微突出底沿） -->
-      <path d="M105.5,19.8 L112,19.8 L112,29.5 L110.2,29.5 L110.2,34.5 L107.2,34.5 L107.2,29.5 L105.5,29.5 Z" fill="#ea580c" stroke="#9a3412" stroke-width="0.65" />
-      <rect x="106.5" y="21.5" width="4.4" height="2" rx="0.5" fill="#fb923c" opacity="0.6" />
-
-      <!-- 运行状态呼吸光条 -->
-      <rect v-if="isRunning" x="42" y="119.2" width="50" height="1.5" rx="0.7" fill="#0284c7" opacity="0.8">
-        <animate attributeName="opacity" values="0.35;0.95;0.35" dur="2.2s" repeatCount="indefinite" />
-      </rect>
-
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="4" y="141" width="137" height="28" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.35" />
-      <circle cx="16" cy="155" r="3.8" :fill="statusColor" />
-      <text x="24" y="153.5" :fill="textColor" font-size="10.2" font-weight="bold">{{ node.name }}</text>
-      <text x="132" y="154" :fill="strokeColor" font-size="10.5" font-weight="bold" text-anchor="end">
+      <text x="72.5" :y="stackedY(153, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="24" y="164" :fill="subTextColor" font-size="8.2">
+      <text x="72.5" :y="stackedY(153, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         SOC {{ Math.round(node.props?.soc ?? 100) }}% · {{ node.props?.chargeMode === 'CHARGE' ? '充电' : node.props?.chargeMode === 'STANDBY' ? '待机' : '放电' }} · {{ node.props?.modules || 3 }}层叠放
       </text>
     </svg>
@@ -686,7 +528,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 155 172"
+      viewBox="0 0 155 184"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -783,14 +626,14 @@
         <text x="64" y="109" fill="#94a3b8" font-size="4.6" font-weight="bold">PCS-100kW · 点击Pack查电芯</text>
       </template>
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="4" y="141" width="147" height="28" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.35" />
-      <circle cx="16.5" cy="155" r="3.8" :fill="statusColor" />
-      <text x="24.5" y="153.5" :fill="textColor" font-size="10.2" font-weight="bold">{{ node.name }}</text>
-      <text x="142" y="154" :fill="strokeColor" font-size="10.5" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="77.5" :y="stackedY(152, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="77.5" :y="stackedY(152, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="24.5" y="164" :fill="subTextColor" font-size="8.2">
+      <text x="77.5" :y="stackedY(152, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         SOC {{ Math.round(node.props?.soc ?? 88) }}% · {{ node.props?.capacity ?? 215 }}kWh工商业柜
       </text>
     </svg>
@@ -802,7 +645,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 235 148"
+      viewBox="0 0 235 160"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -900,14 +744,14 @@
         </template>
       </g>
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="14" y="117" width="207" height="28" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.35" />
-      <circle cx="27" cy="131" r="3.8" :fill="statusColor" />
-      <text x="36" y="129.5" :fill="textColor" font-size="10.8" font-weight="bold">{{ node.name }}</text>
-      <text x="210" y="130" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="117.5" :y="stackedY(128, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="117.5" :y="stackedY(128, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="36" y="139.5" :fill="subTextColor" font-size="8.4">
+      <text x="117.5" :y="stackedY(128, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         SOC {{ Math.round(node.props?.soc ?? 85) }}% · {{ node.props?.capacity ?? 5015 }}kWh全液冷储能舱
       </text>
     </svg>
@@ -919,7 +763,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 230 148"
+      viewBox="0 0 230 160"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <!-- 地面投影 + 黑钢底框与起吊环 -->
@@ -1006,14 +851,14 @@
         </template>
       </g>
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="12" y="117" width="206" height="28" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.35" />
-      <circle cx="25" cy="131" r="3.8" :fill="statusColor" />
-      <text x="34" y="129.5" :fill="textColor" font-size="10.8" font-weight="bold">{{ node.name }}</text>
-      <text x="207" y="130" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="115" :y="stackedY(128, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="115" :y="stackedY(128, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="34" y="139.5" :fill="subTextColor" font-size="8.4">
+      <text x="115" :y="stackedY(128, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         SOC {{ Math.round(node.props?.soc ?? 79) }}% · 双挂式空调温控储能舱
       </text>
     </svg>
@@ -1025,7 +870,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 225 148"
+      viewBox="0 0 225 160"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <!-- 地面投影 + 重型灰白工业框架方舱 -->
@@ -1095,188 +941,104 @@
       <polygon points="194.8,54 198,60 191.5,60" fill="#facc15" stroke="#0f172a" stroke-width="0.5" />
       <rect x="189.5" y="75" width="10.5" height="11" rx="0.8" fill="#f1f5f9" stroke="#64748b" stroke-width="0.7" />
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="14" y="117" width="197" height="28" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.35" />
-      <circle cx="27" cy="131" r="3.8" :fill="statusColor" />
-      <text x="36" y="129.5" :fill="textColor" font-size="10.8" font-weight="bold">{{ node.name }}</text>
-      <text x="200" y="130" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="112.5" :y="stackedY(128, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="112.5" :y="stackedY(128, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="36" y="139.5" :fill="subTextColor" font-size="8.4">
+      <text x="112.5" :y="stackedY(128, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         SOC {{ Math.round(node.props?.soc ?? 84) }}% · {{ node.props?.clusters ?? 6 }}簇开放电池方舱
       </text>
     </svg>
 
-    <!-- ==================== 4H. 单簇液冷储能电池架 (battery_rack) ==================== -->
+    <!-- ==================== 4H. 液冷储能电池簇 2D 电气符号 (battery_rack) ==================== -->
     <svg
       v-else-if="node.type === 'battery_rack'"
       x="0"
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 135 180"
+      viewBox="0 0 135 192"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
-      <!-- 地面投影 + 四角螺栓地脚支架 -->
-      <ellipse cx="70" cy="144" rx="44" ry="5.5" fill="#94a3b8" opacity="0.3" />
-      <!-- 左侧 2.5D 机架灰白钢板侧壁 -->
-      <polygon points="22,15 44,10 44,142 22,135" fill="#cbd5e1" stroke="#475569" stroke-width="0.95" stroke-linejoin="round" />
-      <line x1="33" y1="12.5" x2="33" y2="138" stroke="#94a3b8" stroke-width="0.6" />
-      <!-- 地脚底耳 -->
-      <path d="M20,134 L25,134 L25,137 L18,137 Z M41,141 L50,141 L50,144 L39,144 Z M105,139 L114,139 L114,142 L103,142 Z" fill="#94a3b8" stroke="#475569" stroke-width="0.6" />
+      <!-- 透明点击热区，保证细线 2D 符号轻松点选与拖拽 -->
+      <rect x="0" y="0" width="135" height="192" fill="transparent" />
 
-      <!-- 开放式前框架（银灰内壁+深灰腔底） -->
-      <polygon points="44,10 112,12 112,140 44,142" fill="#e2e8f0" stroke="#475569" stroke-width="1" />
-      <rect x="46.5" y="13" width="63" height="124" fill="#334155" stroke="#475569" stroke-width="0.7" />
+      <g :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')" fill="none">
+        <!-- 顶部引线短桩 -->
+        <line x1="67.5" y1="0" x2="67.5" y2="4.5" stroke-width="1.2" />
 
-      <!-- 顶部高压控制盒（绿灯、液晶屏、蓝色隔离开关旋钮、右红黑端子） -->
-      <rect x="48.5" y="15" width="54" height="11" rx="0.8" fill="#f1f5f9" stroke="#64748b" stroke-width="0.6" />
-      <circle cx="62" cy="18.2" r="1.1" fill="#22c55e" />
-      <circle cx="65.5" cy="18.2" r="1.1" fill="#22c55e" />
-      <rect x="61" y="21" width="6" height="2.4" fill="#0f172a" />
-      <ellipse cx="75" cy="20.5" rx="4.2" ry="2.2" fill="#2563eb" stroke="#1e3a8a" stroke-width="0.5" />
-      <rect x="92" y="15.8" width="2.2" height="5.5" fill="#dc2626" />
-      <rect x="95.5" y="16.5" width="2.2" height="5" fill="#0f172a" />
+        <!-- 上段 3 组电池长短极板与虚线串联连接 -->
+        <line x1="39.5" y1="5" x2="95.5" y2="5" stroke-width="3.2" stroke-linecap="butt" />
+        <line x1="55.5" y1="14" x2="79.5" y2="14" stroke-width="3.4" stroke-linecap="round" />
+        <line x1="67.5" y1="14" x2="67.5" y2="30" stroke-width="1.1" stroke-dasharray="3 2.5" />
 
-      <!-- 左侧垂直 Red(+) / Black(-) 高压直流总线管线 -->
-      <line x1="48.5" y1="20" x2="48.5" y2="128" stroke="#dc2626" stroke-width="1.3" />
-      <line x1="50.5" y1="24" x2="50.5" y2="132" stroke="#0f172a" stroke-width="1.1" />
+        <line x1="39.5" y1="30" x2="95.5" y2="30" stroke-width="3.2" stroke-linecap="butt" />
+        <line x1="55.5" y1="39" x2="79.5" y2="39" stroke-width="3.4" stroke-linecap="round" />
+        <line x1="67.5" y1="39" x2="67.5" y2="55" stroke-width="1.1" stroke-dasharray="3 2.5" />
 
-      <!-- 8层液冷储能电池插箱 Pack（可独立点击查看电芯温度/电压/SOC，带红黑端子、橙色MSD、高压三角、黑管线） -->
-      <g
-        v-for="idx in 8"
-        :key="`bpack${idx}`"
-        :style="isDoorOpen ? 'cursor: pointer' : ''"
-        @mousedown="isDoorOpen ? $event.stopPropagation() : undefined"
-        @click="isDoorOpen ? ($event.stopPropagation(), triggerInspectPack(1, idx)) : undefined"
-      >
-        <rect
-          x="52"
-          :y="27.5 + (idx - 1) * 13.5"
-          width="50.5"
-          height="11.2"
-          rx="0.7"
-          fill="#f8fafc"
-          :stroke="isAlarmVisual && idx === 2 ? '#ef4444' : '#475569'"
-          :stroke-width="isAlarmVisual && idx === 2 ? 1.15 : 0.65"
-        />
-        <rect x="52.5" :y="29.5 + (idx - 1) * 13.5" width="4.2" height="2" fill="#0f172a" />
-        <rect x="52.5" :y="32.2 + (idx - 1) * 13.5" width="4.2" height="2" fill="#dc2626" />
-        <rect x="58" :y="30 + (idx - 1) * 13.5" width="3.8" height="3.2" rx="0.5" fill="#f97316" />
-        <rect x="58.5" :y="34.2 + (idx - 1) * 13.5" width="3" height="2.6" fill="#1e293b" />
-        <polygon
-          :points="`74,${29.5 + (idx - 1) * 13.5} 76.2,${33.5 + (idx - 1) * 13.5} 71.8,${33.5 + (idx - 1) * 13.5}`"
-          fill="#facc15"
-          stroke="#0f172a"
-          stroke-width="0.35"
-        />
-        <line x1="65" :y1="36.5 + (idx - 1) * 13.5" x2="94" :y2="36.5 + (idx - 1) * 13.5" stroke="#1e293b" stroke-width="0.9" />
+        <line x1="39.5" y1="55" x2="95.5" y2="55" stroke-width="3.2" stroke-linecap="butt" />
+        <line x1="55.5" y1="64" x2="79.5" y2="64" stroke-width="3.4" stroke-linecap="round" />
+        <line x1="67.5" y1="64" x2="67.5" y2="76" stroke-width="1.1" stroke-dasharray="3 2.5" />
+
+        <!-- 中段 3 颗纵排空心菱形省略标记 (◇) -->
+        <polygon points="67.5,83.6 71.7,86 67.5,88.4 63.3,86" stroke-width="1.05" />
+        <polygon points="67.5,94.6 71.7,97 67.5,99.4 63.3,97" stroke-width="1.05" />
+        <polygon points="67.5,105.6 71.7,108 67.5,110.4 63.3,108" stroke-width="1.05" />
+
+        <!-- 下段 2 组电池长短极板与虚线串联连接 -->
+        <line x1="39.5" y1="114" x2="95.5" y2="114" stroke-width="3.2" stroke-linecap="butt" />
+        <line x1="55.5" y1="122" x2="79.5" y2="122" stroke-width="3.4" stroke-linecap="round" />
+        <line x1="67.5" y1="122" x2="67.5" y2="136" stroke-width="1.1" stroke-dasharray="3 2.5" />
+
+        <line x1="39.5" y1="136" x2="95.5" y2="136" stroke-width="3.2" stroke-linecap="butt" />
+        <line x1="55.5" y1="144" x2="79.5" y2="144" stroke-width="3.4" stroke-linecap="round" />
       </g>
 
-      <!-- 右侧垂直液冷供水(橙红)与回水(钴蓝)集分主管路 -->
-      <line x1="104.8" y1="20" x2="104.8" y2="134" stroke="#2563eb" stroke-width="1.8" stroke-linecap="round" />
-      <line x1="107.6" y1="20" x2="107.6" y2="134" stroke="#ea580c" stroke-width="2.1" stroke-linecap="round" />
-
-      <!-- 机架柜门：开门时翻折于左侧铰链；关门时为带半透明暗色视窗与通风冲孔网的前门 -->
-      <g v-if="isDoorOpen">
-        <polygon points="31,14 44,10 44,142 31,146" fill="#e2e8f0" fill-opacity="0.92" stroke="#475569" stroke-width="0.9" />
-        <polygon points="34,24 41,22 41,126 34,129" fill="#0f172a" fill-opacity="0.28" stroke="#64748b" stroke-width="0.6" />
-      </g>
-      <g v-else>
-        <polygon points="44,10 112,12 112,140 44,142" fill="#f1f5f9" fill-opacity="0.92" stroke="#475569" stroke-width="1.1" />
-        <rect x="52" y="20" width="52" height="92" rx="2" fill="#0f172a" fill-opacity="0.56" stroke="#64748b" stroke-width="0.9" />
-        <g stroke="#475569" stroke-width="1" opacity="0.85">
-          <line v-for="v in 5" :key="`rk_v${v}`" x1="56" :y1="118 + (v - 1) * 3.5" x2="100" :y2="118 + (v - 1) * 3.5" />
-        </g>
-        <rect x="106" y="68" width="2.8" height="14" rx="1" fill="#0f172a" />
-      </g>
-
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="3" y="149" width="129" height="28" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.35" />
-      <circle cx="15" cy="163" r="3.8" :fill="statusColor" />
-      <text x="23" y="161.5" :fill="textColor" font-size="10" font-weight="bold">{{ node.name }}</text>
-      <text x="124" y="162" :fill="strokeColor" font-size="10.2" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="67.5" :y="stackedY(160, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="67.5" :y="stackedY(160, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="23" y="172" :fill="subTextColor" font-size="8">
+      <text x="67.5" :y="stackedY(160, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         SOC {{ Math.round(node.props?.soc ?? 91) }}% · {{ node.props?.voltage || '1331.2V' }} · 8层液冷簇
       </text>
     </svg>
 
-    <!-- ==================== 4I. LFP 方形铝壳储能电芯 (lfp_cell) ==================== -->
+    <!-- ==================== 4I. LFP 储能电芯 2D 电气符号 (lfp_cell) ==================== -->
     <svg
       v-else-if="node.type === 'lfp_cell'"
       x="0"
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 140 152"
+      viewBox="0 0 140 164"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
-      <defs>
-        <linearGradient :id="`${uid}_cellBody`" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#4e61e2" />
-          <stop offset="55%" stop-color="#3646b8" />
-          <stop offset="100%" stop-color="#273493" />
-        </linearGradient>
-        <linearGradient :id="`${uid}_cellSide`" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#586ce8" />
-          <stop offset="100%" stop-color="#2e3ca8" />
-        </linearGradient>
-      </defs>
+      <!-- 透明点击热区，保证细线 2D 符号轻松点选与拖拽 -->
+      <rect x="0" y="0" width="140" height="164" fill="transparent" />
 
-      <!-- 地面投影 -->
-      <ellipse cx="70" cy="112" rx="44" ry="8" fill="#94a3b8" opacity="0.32" />
-
-      <!-- 2.5D 钴蓝绝缘膜方壳单体电芯主体 -->
-      <!-- 左侧厚实 2.5D 窄立面 -->
-      <polygon points="34,27 52,37 52,113 34,99" :fill="`url(#${uid}_cellSide)`" stroke="#1e293b" stroke-width="1" stroke-linejoin="round" />
-      <line x1="39" y1="30" x2="39" y2="103" stroke="#6376f2" stroke-width="0.9" opacity="0.7" />
-      <!-- 右宽正立面 -->
-      <polygon points="52,37 106,20 106,94 52,113" :fill="`url(#${uid}_cellBody)`" stroke="#1e293b" stroke-width="1" stroke-linejoin="round" />
-
-      <!-- 深炭黑顶部盖板底座 -->
-      <polygon points="34,27 88,11 106,20 52,37" fill="#1e293b" stroke="#0f172a" stroke-width="1" stroke-linejoin="round" />
-      <polygon points="34,27 52,37 52,39.5 34,29.5" fill="#334155" />
-      <polygon points="52,37 106,20 106,22.5 52,39.5" fill="#0f172a" />
-
-      <!-- 顶盖三件套：左金色正极柱(+) · 居中银白色防爆阀 · 右银灰负极柱(-) -->
-      <!-- 左侧黄铜/金色正极极柱 -->
-      <ellipse cx="52" cy="27.5" rx="6.2" ry="3.2" fill="#d97706" stroke="#facc15" stroke-width="0.9" />
-      <ellipse cx="52" cy="26.8" rx="2.6" ry="1.3" fill="#94a3b8" />
-      <!-- 正极符号微标 -->
-      <text x="58.5" y="45" fill="#fde047" font-size="8" font-weight="bold">+</text>
-      <!-- 居中银白色长圆防爆阀 -->
-      <g transform="translate(70, 22) rotate(-17)">
-        <rect x="-5" y="-2.2" width="10" height="4.4" rx="2.2" fill="#e2e8f0" stroke="#64748b" stroke-width="0.6" />
-        <line x1="-2.5" y1="0" x2="2.5" y2="0" stroke="#94a3b8" stroke-width="0.6" />
-      </g>
-      <!-- 右侧银灰负极极柱 -->
-      <ellipse cx="88" cy="16.8" rx="6.2" ry="3.2" fill="#64748b" stroke="#cbd5e1" stroke-width="0.9" />
-      <ellipse cx="88" cy="16.2" rx="2.6" ry="1.3" fill="#1e293b" />
-      <text x="95" y="34" fill="#cbd5e1" font-size="9" font-weight="bold">−</text>
-
-      <!-- 电芯侧面白色简洁电量指示丝印与电压标识（点击可查看单电芯详情） -->
-      <g
-        transform="translate(78, 66) rotate(-18)"
-        style="cursor: pointer"
-        @mousedown.stop
-        @click.stop="triggerInspectPack(1, 1)"
-      >
-        <rect x="-15" y="-6" width="30" height="11" rx="2" fill="#0f172a" fill-opacity="0.35" stroke="#93c5fd" stroke-width="0.6" />
-        <text x="0" y="1.5" fill="#f8fafc" font-size="6.2" font-weight="bold" text-anchor="middle">
-          {{ node.props?.voltage || '3.28V' }} · {{ Math.round(node.props?.soc ?? 95) }}%
-        </text>
+      <g :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#e2e8f0')" fill="none">
+        <!-- 左侧较短竖直电极极板 -->
+        <line x1="59" y1="39" x2="59" y2="83" stroke-width="4.4" stroke-linecap="round" />
+        <!-- 右侧较长竖直电极极板 -->
+        <line x1="81" y1="12" x2="81" y2="110" stroke-width="4.4" stroke-linecap="butt" />
       </g>
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="6" y="119" width="128" height="28" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.35" />
-      <circle cx="18" cy="133" r="3.8" :fill="statusColor" />
-      <text x="26" y="131.5" :fill="textColor" font-size="10.2" font-weight="bold">{{ node.name }}</text>
-      <text x="125" y="132" :fill="strokeColor" font-size="10.2" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="70" :y="stackedY(132, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="70" :y="stackedY(132, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="26" y="141.5" :fill="subTextColor" font-size="8.2">
+      <text x="70" :y="stackedY(132, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         {{ node.props?.voltage || '3.28V' }} · SOC {{ Math.round(node.props?.soc ?? 95) }}% · LFP方壳电芯
       </text>
     </svg>
@@ -1288,7 +1050,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 185 152"
+      viewBox="0 0 185 166"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -1360,14 +1123,14 @@
       <line x1="73" y1="86" x2="96" y2="86" stroke="#64748b" stroke-width="1.5" />
       <line x1="73" y1="91" x2="96" y2="91" stroke="#64748b" stroke-width="1.5" />
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="12" y="120" width="161" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="25" cy="134.5" r="4" :fill="statusColor" />
-      <text x="34" y="133" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="163" y="134" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="92.5" :y="stackedY(135, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="92.5" :y="stackedY(135, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="34" y="144" :fill="subTextColor" font-size="8.8">
+      <text x="92.5" :y="stackedY(135, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         在充 {{ node.props?.activeGuns ?? 6 }}/{{ node.props?.totalGuns ?? 8 }} 枪 · 直流快充桩
       </text>
     </svg>
@@ -1379,7 +1142,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 200 152"
+      viewBox="0 0 200 166"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -1462,14 +1226,14 @@
       <line x1="150" y1="84" x2="174" y2="75" stroke="#38bdf8" stroke-width="4.2" stroke-linecap="round" />
       <circle cx="155" cy="82" r="2.8" fill="#cbd5e1" />
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="10" y="119" width="180" height="30" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="23" cy="134" r="4" :fill="statusColor" />
-      <text x="32" y="132" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="180" y="133" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="100" :y="stackedY(135, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="100" :y="stackedY(135, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="32" y="143" :fill="isLight ? '#dc2626' : '#fca5a5'" font-size="8.8">
+      <text x="100" :y="stackedY(135, 3)" :fill="isLight ? '#dc2626' : '#fca5a5'" :font-size="subFs" text-anchor="middle">
         COP {{ node.props?.cop ?? 3.85 }} · 供{{ node.props?.supplyTemp ?? 49 }}℃ / 回{{ node.props?.returnTemp ?? 41 }}℃
       </text>
     </svg>
@@ -1481,7 +1245,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 175 155"
+      viewBox="0 0 175 168"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -1566,14 +1331,14 @@
         <rect :x="lx - 2.2" :y="34 - li * 1.5" width="4.4" height="5.2" rx="0.6" fill="#e2e8f0" stroke="#475569" stroke-width="0.6" />
       </g>
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="8" y="121" width="159" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="21" cy="135.5" r="4" :fill="statusColor" />
-      <text x="29" y="134" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="157" y="135" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="87.5" :y="stackedY(136, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="87.5" :y="stackedY(136, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kVA' }}
       </text>
-      <text x="29" y="145" :fill="subTextColor" font-size="8.6">
+      <text x="87.5" :y="stackedY(136, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         {{ node.props?.voltage || '10/0.4kV' }} · 负载 {{ node.props?.loadRate ?? 65 }}% · 油温 {{ node.props?.oilTemp ?? 56 }}℃
       </text>
     </svg>
@@ -1585,7 +1350,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 150 162"
+      viewBox="0 0 150 175"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -1695,14 +1461,14 @@
         In {{ node.props?.ratedCurrent ?? 63 }}A
       </text>
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="8" y="128" width="134" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="21" cy="142.5" r="4" :fill="statusColor" />
-      <text x="29" y="141" :fill="textColor" font-size="10.5" font-weight="bold">{{ node.name }}</text>
-      <text x="133" y="142" :fill="strokeColor" font-size="10.5" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="75" :y="stackedY(142, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="75" :y="stackedY(142, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.residualCurrent ?? 2.4) }}mA
       </text>
-      <text x="29" y="152" :fill="subTextColor" font-size="8.6">
+      <text x="75" :y="stackedY(142, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         {{ isAlarmVisual ? '漏电脱扣' : isRunning ? '合闸导通' : '分闸断开' }} · {{ formatNum(node.props?.current ?? 38.5) }}A
       </text>
     </svg>
@@ -1714,7 +1480,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 186 172"
+      viewBox="0 0 186 184"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -1831,14 +1598,14 @@
       <circle cx="114" cy="123" r="5" fill="#1e293b" stroke="#f8fafc" stroke-width="1" />
       <circle cx="114" cy="123" r="2.2" fill="#94a3b8" />
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="8" y="136" width="170" height="30" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="21" cy="151" r="4" :fill="statusColor" />
-      <text x="30" y="149" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="169" y="150" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="93" :y="stackedY(150, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="93" :y="stackedY(150, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.current ?? 420.5) }}{{ node.props?.unit || 'A' }}
       </text>
-      <text x="30" y="160" :fill="subTextColor" font-size="8.6">
+      <text x="93" :y="stackedY(150, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         {{ node.props?.voltage || '10kV' }} · {{ isAlarmVisual ? '故障跳闸' : isRunning ? '合闸' : '分闸' }} · {{ node.props?.truckPosition === 'TEST' ? '试验位' : '工作位' }}
       </text>
     </svg>
@@ -1850,7 +1617,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 240 154"
+      viewBox="0 0 240 168"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -1986,15 +1754,15 @@
         <rect x="24.5" y="77.2" width="5.2" height="2.4" rx="0.4" fill="#ef4444" />
       </g>
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="14" y="121" width="212" height="29" rx="14.5" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="27" cy="135.5" r="4" :fill="statusColor" />
-      <text x="36" y="134" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="215" y="135" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
-        {{ formatNum(node.props?.current ?? 840.5) }}A
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="120" :y="stackedY(134, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
       </text>
-      <text x="36" y="145" :fill="subTextColor" font-size="8.6">
-        {{ node.props?.voltage || '10kV' }} · {{ node.props?.cabinets || 5 }}面中置柜 · {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
+      <text x="120" :y="stackedY(134, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
+      </text>
+      <text x="120" :y="stackedY(134, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        {{ node.props?.voltage || '10kV' }} · {{ node.props?.cabinets || 5 }}面中置柜 · {{ formatNum(node.props?.current ?? 840.5) }}A
       </text>
     </svg>
 
@@ -2021,21 +1789,15 @@
       <rect :x="w - 40" y="3" width="12" height="28" rx="3" fill="#e2e8f0" stroke="#64748b" stroke-width="1" />
       <circle :cx="w - 34" cy="7.5" r="1.4" fill="#475569" />
       <circle :cx="w - 34" cy="26.5" r="1.4" fill="#475569" />
-      <!-- 居中玻璃铭牌 -->
-      <rect
-        :x="w / 2 - Math.min(135, Math.max(72, (w - 86) / 2))"
-        :y="h / 2 - 11"
-        :width="Math.min(270, Math.max(144, w - 86))"
-        height="22"
-        rx="11"
-        :fill="hudBg"
-        :stroke="strokeColor"
-        stroke-width="1.4"
-      />
-      <circle :cx="w / 2 - Math.min(135, Math.max(72, (w - 86) / 2)) + 14" :cy="h / 2" r="3.5" :fill="statusColor" />
-      <text :x="w / 2 + 5" :y="h / 2 + 4" :fill="textColor" font-size="11" font-weight="bold" text-anchor="middle">
-        {{ node.name }} · {{ node.props?.voltage || '0.4kV' }}
-      </text>
+      <!-- 母线名称与电压（换行无外框展示） -->
+      <template v-if="!isStencilNode">
+        <text :x="w / 2" :y="stackedAboveY(-5, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+          <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+        </text>
+        <text :x="w / 2" :y="stackedAboveY(-5, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+          {{ node.props?.voltage || '0.4kV' }}
+        </text>
+      </template>
     </g>
 
     <!-- ==================== 9B. 3D 竖向发光主母线 (busbar_v) ==================== -->
@@ -2053,12 +1815,15 @@
       <!-- 上下绝缘子卡扣 -->
       <rect :x="w / 2 - 11" y="24" width="22" height="9" rx="3" fill="#e2e8f0" stroke="#64748b" stroke-width="1" />
       <rect :x="w / 2 - 11" :y="h - 33" width="22" height="9" rx="3" fill="#e2e8f0" stroke="#64748b" stroke-width="1" />
-      <!-- 顶部母线标题铭牌 -->
-      <rect :x="w / 2 - 86" y="-22" width="172" height="22" rx="11" :fill="hudBg" :stroke="strokeColor" stroke-width="1.3" />
-      <circle :cx="w / 2 - 74" cy="-11" r="3.5" :fill="statusColor" />
-      <text :x="w / 2 + 4" y="-7" :fill="strokeColor" font-size="10.5" font-weight="bold" text-anchor="middle">
-        {{ node.name }} · {{ node.props?.voltage || '380V' }}
-      </text>
+      <!-- 顶部母线名称与电压（换行无外框展示） -->
+      <template v-if="!isStencilNode">
+        <text :x="w / 2" :y="stackedAboveY(-7, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+          <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+        </text>
+        <text :x="w / 2" :y="stackedAboveY(-7, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+          {{ node.props?.voltage || '380V' }}
+        </text>
+      </template>
     </g>
 
     <!-- ==================== 10. 3D 智能电表终端 (smart_meter) ==================== -->
@@ -2068,7 +1833,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 175 120"
+      viewBox="0 0 175 132"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -2118,8 +1884,11 @@
       <rect x="118" y="73" width="22" height="10" rx="2.5" fill="#e0f2fe" stroke="#0284c7" stroke-width="0.9" />
       <text x="129" y="80.5" fill="#0369a1" font-size="6.5" font-weight="bold" text-anchor="middle">OK</text>
 
-      <text x="87" y="110" :fill="textColor" font-size="11.2" font-weight="bold" text-anchor="middle">
-        {{ node.name }}
+      <text x="87.5" :y="stackedY(113, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="87.5" :y="stackedY(113, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ formatNum(node.props?.activePower) }} {{ node.props?.unit || 'kW' }}
       </text>
     </svg>
 
@@ -2130,7 +1899,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 175 148"
+      viewBox="0 0 175 168"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <ellipse cx="87" cy="112" rx="48" ry="15" :fill="shadowColor" :fill-opacity="shadowOpacity" />
@@ -2196,13 +1966,16 @@
         </circle>
       </g>
 
-      <rect x="10" y="116" width="155" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="23" cy="130.5" r="4" :fill="statusColor" />
-      <text x="32" y="129" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="155" y="130" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="87.5" :y="stackedY(137, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="87.5" :y="stackedY(137, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="32" y="140" :fill="subTextColor" font-size="8.8">电压 {{ node.props?.voltage || '10kV' }}</text>
+      <text x="87.5" :y="stackedY(137, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        电压 {{ node.props?.voltage || '10kV' }}
+      </text>
     </svg>
 
     <!-- ==================== 12. 3D 保温蓄能水箱 (water_tank) ==================== -->
@@ -2212,7 +1985,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 175 152"
+      viewBox="0 0 175 168"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -2275,14 +2049,14 @@
       <!-- 视窗玻璃高光条 -->
       <rect x="97" y="50" width="4" height="50" rx="2" fill="#ffffff" fill-opacity="0.35" />
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="10" y="119" width="155" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="23" cy="133.5" r="4" :fill="statusColor" />
-      <text x="32" y="132" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="155" y="133" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="87.5" :y="stackedY(137, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="87.5" :y="stackedY(137, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ node.props?.temperature ?? 47.6 }}℃
       </text>
-      <text x="32" y="143" :fill="subTextColor" font-size="8.8">
+      <text x="87.5" :y="stackedY(137, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         容积 {{ node.props?.volume ?? 120 }}m³ · 蓄能中
       </text>
     </svg>
@@ -2294,7 +2068,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 155 138"
+      viewBox="0 0 155 152"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -2337,14 +2112,16 @@
           <circle cx="0" cy="0" r="5" fill="#f8fafc" stroke="#334155" stroke-width="1.2" />
         </g>
       </g>
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="8" y="104" width="139" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="20" cy="118.5" r="3.8" :fill="statusColor" />
-      <text x="28" y="117" :fill="textColor" font-size="10.5" font-weight="bold">{{ node.name }}</text>
-      <text x="139" y="118" :fill="strokeColor" font-size="10.5" font-weight="bold" text-anchor="end">
-        {{ node.props?.flowRate ?? 68 }}m³/h
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="77.5" :y="stackedY(120, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
       </text>
-      <text x="28" y="128" :fill="subTextColor" font-size="8.5">{{ formatNum(node.props?.activePower ?? 18.5) }}kW</text>
+      <text x="77.5" :y="stackedY(120, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ formatNum(node.props?.activePower ?? 18.5) }}{{ node.props?.unit || 'kW' }}
+      </text>
+      <text x="77.5" :y="stackedY(120, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        流量 {{ node.props?.flowRate ?? 68 }}m³/h
+      </text>
     </svg>
 
     <!-- ==================== 14. 3D 电动调节阀 (valve) ==================== -->
@@ -2355,6 +2132,7 @@
       :width="w"
       :height="h"
       viewBox="0 0 140 120"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -2391,9 +2169,11 @@
           :fill="statusColor"
         />
       </g>
-      <rect x="8" y="84" width="124" height="26" rx="13" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <text x="70" y="101" :fill="textColor" font-size="10.5" font-weight="bold" text-anchor="middle">
-        {{ node.name }} ({{ node.props?.opening ?? 85 }}%)
+      <text x="70" :y="stackedY(101, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="70" :y="stackedY(101, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        开度 {{ node.props?.opening ?? 85 }}%
       </text>
     </svg>
 
@@ -2404,7 +2184,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 200 156"
+      viewBox="0 0 200 168"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -2501,14 +2282,14 @@
       <polygon points="52,78 68,84.5 68,97 52,90.5" fill="#38bdf8" fill-opacity="0.85" />
       <polygon points="44,74 75,86.5 70,90 39,77.5" fill="#f8fafc" stroke="#334155" stroke-width="0.9" />
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="10" y="120" width="180" height="31" rx="15" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="23" cy="135.5" r="4" :fill="statusColor" />
-      <text x="32" y="133.5" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="180" y="134.5" :fill="strokeColor" font-size="11.5" font-weight="bold" text-anchor="end">
-        电{{ formatNum(node.props?.activePower) }}kW
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="100" :y="stackedY(135, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
       </text>
-      <text x="32" y="145" :fill="isLight ? '#e11d48' : '#fb7185'" font-size="8.8">
+      <text x="100" :y="stackedY(135, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        电{{ formatNum(node.props?.activePower) }}{{ node.props?.unit || 'kW' }}
+      </text>
+      <text x="100" :y="stackedY(135, 3)" :fill="isLight ? '#e11d48' : '#fb7185'" :font-size="subFs" text-anchor="middle">
         热{{ formatNum(node.props?.thermalPower ?? 320) }}kW · 室温{{ node.props?.indoorTemp ?? 22.5 }}℃
       </text>
     </svg>
@@ -2520,7 +2301,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 145 125"
+      viewBox="0 0 145 126"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -2572,11 +2354,12 @@
         {{ isRunning ? '开启' : '关闭' }}
       </text>
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="8" y="94" width="129" height="27" rx="13" :fill="hudBg" :stroke="isRunning ? '#22c55e' : '#ef4444'" stroke-width="1.4" />
-      <circle cx="21" cy="107.5" r="3.8" :fill="isRunning ? '#22c55e' : '#ef4444'" />
-      <text x="30" y="111" :fill="textColor" font-size="10.5" font-weight="bold">
-        {{ node.name }} · {{ isRunning ? '开' : '关' }}
+      <!-- 详细信息（名称与状态换行居中展示，无外框） -->
+      <text x="72.5" :y="stackedY(106, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="isRunning ? '#22c55e' : '#ef4444'" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="72.5" :y="stackedY(106, 2)" :fill="isRunning ? (isLight ? '#16a34a' : '#4ade80') : '#ef4444'" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ isRunning ? '开启导通' : '关闭截断' }}
       </text>
     </svg>
 
@@ -2624,20 +2407,12 @@
       <circle :cx="w - 30" :cy="h / 2 + 2" r="7" fill="none" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="1.5 2" />
       <line :x1="w - 30" :y1="h / 2 + 2" :x2="w - 24" :y2="h / 2 - 4" stroke="#0284c7" stroke-width="1.7" stroke-linecap="round" />
 
-      <!-- 居中 HUD 参数胶囊 -->
-      <rect
-        :x="w / 2 - Math.min(94, Math.max(60, (w - 96) / 2))"
-        :y="h / 2 - 12"
-        :width="Math.min(188, Math.max(120, w - 96))"
-        height="26"
-        rx="13"
-        :fill="hudBg"
-        :stroke="strokeColor"
-        stroke-width="1.4"
-      />
-      <circle :cx="w / 2 - Math.min(94, Math.max(60, (w - 96) / 2)) + 13" :cy="h / 2 + 1" r="3.5" :fill="statusColor" />
-      <text :x="w / 2 + 5" :y="h / 2 + 5" :fill="textColor" font-size="10.5" font-weight="bold" text-anchor="middle">
-        {{ node.name }} · {{ node.props?.temperature ?? 48.2 }}℃ / {{ node.props?.pressure ?? 0.45 }}MPa
+      <!-- 详细信息（名称与参数换行居中展示，无外框） -->
+      <text :x="w / 2" :y="h / 2 - Math.max(1, Number((valFs * 0.14).toFixed(1)))" fill="#0f172a" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text :x="w / 2" :y="h / 2 + Math.max(11, Number((valFs * 0.96).toFixed(1)))" fill="#0369a1" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ node.props?.temperature ?? 48.2 }}℃ / {{ node.props?.pressure ?? 0.45 }}MPa
       </text>
     </g>
 
@@ -2648,7 +2423,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 185 145"
+      viewBox="0 0 185 162"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -2701,14 +2477,15 @@
       <circle cx="126" cy="54" r="5" fill="#ef4444" stroke="#ffffff" stroke-width="0.9" />
       <circle cx="126" cy="80" r="5" fill="#38bdf8" stroke="#ffffff" stroke-width="0.9" />
 
-      <rect x="10" y="112" width="165" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="23" cy="126.5" r="4" :fill="statusColor" />
-      <text x="32" y="125" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="165" y="126" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
-        {{ node.props?.primaryTemp ?? 52 }}→{{ node.props?.secondaryTemp ?? 46 }}℃
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="92.5" :y="stackedY(130, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
       </text>
-      <text x="32" y="136" :fill="subTextColor" font-size="8.8">
-        换热功率 {{ formatNum(node.props?.activePower ?? 620) }}kW
+      <text x="92.5" :y="stackedY(130, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ formatNum(node.props?.activePower ?? 620) }}{{ node.props?.unit || 'kW' }}
+      </text>
+      <text x="92.5" :y="stackedY(130, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        温差 {{ node.props?.primaryTemp ?? 52 }}→{{ node.props?.secondaryTemp ?? 46 }}℃
       </text>
     </svg>
 
@@ -2719,7 +2496,8 @@
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 185 152"
+      viewBox="0 0 185 166"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
@@ -2821,149 +2599,629 @@
         <line x1="0" y1="-19" x2="0" y2="19" stroke="#cbd5e1" stroke-width="0.8" opacity="0.65" />
       </g>
 
-      <rect x="10" y="118" width="165" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="23" cy="132.5" r="4" :fill="statusColor" />
-      <text x="32" y="131" :fill="textColor" font-size="11" font-weight="bold">{{ node.name }}</text>
-      <text x="165" y="132" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
-        出水 {{ node.props?.outletTemp ?? 29.5 }}℃
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="92.5" :y="stackedY(134, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
       </text>
-      <text x="32" y="142" :fill="subTextColor" font-size="8.8">
-        风机 {{ formatNum(node.props?.activePower ?? 15) }}kW · 喷淋泵 {{ isRunning ? '运行' : '停止' }}
+      <text x="92.5" :y="stackedY(134, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        风机 {{ formatNum(node.props?.activePower ?? 15) }}{{ node.props?.unit || 'kW' }}
+      </text>
+      <text x="92.5" :y="stackedY(134, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        出水 {{ node.props?.outletTemp ?? 29.5 }}℃ · 喷淋泵 {{ isRunning ? '运行' : '停止' }}
       </text>
     </svg>
 
-    <!-- ==================== 20B. 组串式光伏并网逆变器 (string_inverter) ==================== -->
+    <!-- ==================== 20B. 组串式光伏并网逆变器 2D 视图 (string_inverter) ==================== -->
     <svg
       v-else-if="node.type === 'string_inverter'"
       x="0"
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 160 178"
+      viewBox="0 0 130 150"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
-      <defs>
-        <linearGradient :id="`${uid}_strShell`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#ffffff" />
-          <stop offset="60%" stop-color="#f1f5f9" />
-          <stop offset="100%" stop-color="#cbd5e1" />
-        </linearGradient>
-        <linearGradient :id="`${uid}_strHmi`" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#334155" />
-          <stop offset="100%" stop-color="#1e293b" />
-        </linearGradient>
-      </defs>
+      <!-- 透明点击热区，保证透明背景细线 2D 符号轻松点选与拖拽 -->
+      <rect x="0" y="0" width="130" height="150" fill="transparent" />
 
-      <!-- 底座投影 -->
-      <ellipse cx="80" cy="141" rx="56" ry="9" :fill="shadowColor" :fill-opacity="shadowOpacity" />
-
-      <!-- 底部接线端子组（左侧 MC4 直流端子 + 中间直流开关/通讯口 + 右侧大号防水交流格兰头） -->
-      <g fill="#1e293b" stroke="#475569" stroke-width="0.7">
-        <rect x="35" y="125" width="5" height="9" rx="1" />
-        <rect x="42" y="125" width="5" height="9" rx="1" />
-        <rect x="52" y="125" width="6" height="12" rx="1.5" />
-        <polygon points="66,125 78,125 76,133 68,133" fill="#334155" />
-        <rect x="83" y="125" width="7" height="14" rx="2" />
-        <rect x="95" y="125" width="9" height="17" rx="2" />
-        <rect x="94" y="138" width="11" height="4" rx="1" fill="#0f172a" />
-        <rect x="108" y="125" width="9" height="17" rx="2" />
-        <rect x="107" y="138" width="11" height="4" rx="1" fill="#0f172a" />
-      </g>
-
-      <!-- 两侧不锈钢 U 型搬运把手与左下侧直流隔离开关旋钮 -->
-      <path d="M 27 57 L 21 57 Q 19 57 19 59 L 19 75 Q 19 77 21 77 L 27 77" fill="none" stroke="#cbd5e1" stroke-width="2.6" />
-      <path d="M 133 57 L 139 57 Q 141 57 141 59 L 141 75 Q 141 77 139 77 L 133 77" fill="none" stroke="#cbd5e1" stroke-width="2.6" />
-      <polygon points="27,98 22,99.5 22,108 27,109.5" fill="#1e293b" stroke="#475569" stroke-width="0.8" />
-
-      <!-- 银白圆角铝合金外壳主体 -->
-      <rect x="29" y="15" width="104" height="113" rx="8" fill="#64748b" fill-opacity="0.4" />
-      <rect x="27" y="13" width="106" height="113" rx="8" :fill="`url(#${uid}_strShell)`" stroke="#94a3b8" stroke-width="1.3" />
-
-      <!-- 12 颗外圈内六角面板固定螺钉 -->
-      <g fill="#334155" stroke="#cbd5e1" stroke-width="0.5">
-        <circle cx="80" cy="17.5" r="1.7" />
-        <circle cx="43" cy="121.5" r="1.7" />
-        <circle cx="80" cy="121.5" r="1.7" />
-        <circle cx="117" cy="121.5" r="1.7" />
-        <circle cx="31.5" cy="24" r="1.7" />
-        <circle cx="31.5" cy="54" r="1.7" />
-        <circle cx="31.5" cy="84" r="1.7" />
-        <circle cx="31.5" cy="113" r="1.7" />
-        <circle cx="128.5" cy="24" r="1.7" />
-        <circle cx="128.5" cy="54" r="1.7" />
-        <circle cx="128.5" cy="84" r="1.7" />
-        <circle cx="128.5" cy="113" r="1.7" />
-      </g>
-
-      <!-- 中央暗灰跑道型 HMI 显示与按键控制岛 -->
-      <rect x="52" y="54" width="56" height="22" rx="11" :fill="`url(#${uid}_strHmi)`" stroke="#475569" stroke-width="1" />
-      <!-- 左侧 4 颗状态指示灯 -->
-      <circle cx="59" cy="60.5" r="1.4" :fill="statusColor" />
-      <circle cx="59" cy="64" r="1.4" :fill="isRunning ? '#22c55e' : '#64748b'" />
-      <circle cx="59" cy="67.5" r="1.4" fill="#38bdf8" />
-      <circle cx="59" cy="71" r="1.2" :fill="isAlarmVisual ? '#ef4444' : '#64748b'" />
-      <!-- 中央 LCD 液晶屏 -->
-      <rect x="67" y="58.5" width="24" height="13" rx="1.5" fill="#09111e" stroke="#64748b" stroke-width="0.7" />
-      <text x="79" y="67" fill="#38bdf8" font-size="6.8" font-weight="bold" font-family="monospace" text-anchor="middle">
-        {{ formatNum(node.props?.activePower ?? 96.8) }}kW
+      <!-- 透明背景纯线条对角 DC / AC 方形主图元（深色画布为纯白线，浅色画布/组件栏自适应深色线） -->
+      <rect
+        x="22"
+        y="9"
+        width="86"
+        height="86"
+        rx="3"
+        fill="none"
+        :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#ffffff')"
+        stroke-width="2.2"
+      />
+      <line
+        x1="22"
+        y1="95"
+        x2="108"
+        y2="9"
+        :stroke="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#ffffff')"
+        stroke-width="2.0"
+      />
+      <text
+        x="48"
+        y="44"
+        :fill="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#ffffff')"
+        font-size="25"
+        font-weight="800"
+        text-anchor="middle"
+      >
+        DC
       </text>
-      <!-- 右侧菱形四向导航按键 -->
-      <circle cx="99" cy="61" r="1.6" fill="#94a3b8" />
-      <circle cx="99" cy="69" r="1.6" fill="#94a3b8" />
-      <circle cx="95.5" cy="65" r="1.6" fill="#94a3b8" />
-      <circle cx="102.5" cy="65" r="1.6" fill="#94a3b8" />
+      <text
+        x="82"
+        y="80"
+        :fill="isAlarmVisual ? '#dc2626' : (isLight ? '#0f172a' : '#ffffff')"
+        font-size="25"
+        font-weight="800"
+        text-anchor="middle"
+      >
+        AC
+      </text>
+      <!-- 右上角实时状态灯 -->
+      <circle
+        cx="101"
+        cy="16"
+        r="3.4"
+        :fill="statusColor"
+        :stroke="isLight ? '#0f172a' : '#ffffff'"
+        stroke-width="1"
+      />
 
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="8" y="145" width="144" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="21" cy="159.5" r="4" :fill="statusColor" />
-      <text x="30" y="158" :fill="textColor" font-size="10.8" font-weight="bold">{{ node.name }}</text>
-      <text x="143" y="159" :fill="strokeColor" font-size="11" font-weight="bold" text-anchor="end">
+      <!-- 详细信息（名称与实时主数值换行居中展示，无外框） -->
+      <text x="65" :y="stackedY(114, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="65" :y="stackedY(114, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
         {{ formatNum(node.props?.activePower ?? 96.8) }}{{ node.props?.unit || 'kW' }}
       </text>
-      <text x="30" y="169" :fill="subTextColor" font-size="8.6">
+      <text x="65" :y="stackedY(114, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
         DC {{ formatNum(node.props?.dcPower ?? 98.4) }}kW · 效 {{ node.props?.efficiency ?? 98.6 }}%
       </text>
     </svg>
 
-    <!-- ==================== 20C. 平面图标准 DC/AC 逆变符号 (dc_ac_inverter) ==================== -->
+    <!-- ==================== 20A. 防爆感烟火灾探测器 (smoke_detector) ==================== -->
     <svg
-      v-else-if="node.type === 'dc_ac_inverter'"
+      v-else-if="node.type === 'smoke_detector'"
       x="0"
       y="0"
       :width="w"
       :height="h"
-      viewBox="0 0 130 140"
+      viewBox="0 0 140 156"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
-        <linearGradient :id="`${uid}_symOrange`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#fb923c" />
-          <stop offset="55%" stop-color="#f97316" />
-          <stop offset="100%" stop-color="#ea580c" />
+        <radialGradient :id="`${uid}_smokeOuter`" cx="38%" cy="32%" r="68%">
+          <stop offset="0%" stop-color="#ffffff" />
+          <stop offset="68%" stop-color="#e2e8f0" />
+          <stop offset="100%" stop-color="#cbd5e1" />
+        </radialGradient>
+        <radialGradient :id="`${uid}_smokeCap`" cx="36%" cy="32%" r="70%">
+          <stop offset="0%" stop-color="#ffffff" />
+          <stop offset="72%" stop-color="#f1f5f9" />
+          <stop offset="100%" stop-color="#cbd5e1" />
+        </radialGradient>
+      </defs>
+      <!-- 白色防爆圆形壳体 + 阴影底环 -->
+      <circle cx="72" cy="56" r="46" :fill="shadowColor" :fill-opacity="shadowOpacity" />
+      <circle cx="70" cy="54" r="46" :fill="`url(#${uid}_smokeOuter)`" stroke="#94a3b8" stroke-width="1.2" />
+      <circle cx="70" cy="54" r="40" fill="none" stroke="#e2e8f0" stroke-width="1.1" />
+      <!-- Do Not Paint 顶部微浮雕提示文字弧线 -->
+      <text x="70" y="19" fill="#94a3b8" font-size="5.5" font-weight="bold" text-anchor="middle" letter-spacing="0.4">Do Not Paint</text>
+      <!-- Ex 防爆认证红字银底铭牌 -->
+      <g transform="translate(46, 33) rotate(-35)">
+        <rect x="-7" y="-5" width="14" height="10" rx="1" fill="#e2e8f0" stroke="#64748b" stroke-width="0.6" />
+        <text x="0" y="2.8" fill="#dc2626" font-size="7.5" font-weight="900" text-anchor="middle">Ex</text>
+      </g>
+      <!-- 环形黑色迷宫进烟百叶槽 -->
+      <circle cx="70" cy="54" r="29" fill="#1e293b" stroke="#64748b" stroke-width="1.4" />
+      <g stroke="#e2e8f0" stroke-width="4.2" stroke-linecap="butt">
+        <line x1="70" y1="22" x2="70" y2="86" />
+        <line x1="38" y1="54" x2="102" y2="54" />
+        <line x1="47.5" y1="31.5" x2="92.5" y2="76.5" />
+        <line x1="92.5" y1="31.5" x2="47.5" y2="76.5" />
+      </g>
+      <!-- 两侧卡扣肋条与感烟上盖 -->
+      <rect x="33" y="49.5" width="16" height="9" rx="2" fill="#f8fafc" stroke="#94a3b8" stroke-width="0.9" />
+      <rect x="37" y="52.3" width="8" height="3.4" rx="1" fill="#0f172a" />
+      <rect x="91" y="49.5" width="16" height="9" rx="2" fill="#f8fafc" stroke="#94a3b8" stroke-width="0.9" />
+      <rect x="95" y="52.3" width="8" height="3.4" rx="1" fill="#0f172a" />
+      <circle cx="70" cy="54" r="22" :fill="`url(#${uid}_smokeCap)`" stroke="#cbd5e1" stroke-width="1.2" />
+      <circle cx="70" cy="54" r="19" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1" />
+      <!-- 底部巡检/火警指示灯珠 -->
+      <circle cx="83" cy="79" r="3.4" fill="#cbd5e1" stroke="#64748b" stroke-width="0.8" />
+      <circle
+        cx="83"
+        cy="79"
+        r="2.1"
+        :fill="isAlarmVisual ? '#ef4444' : isRunning ? '#22c55e' : '#64748b'"
+        :class="{ 'scada-alarm-pulse': isAlarmVisual }"
+      />
+      <!-- 详细信息 -->
+      <text x="70" :y="stackedY(115, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="70" :y="stackedY(115, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ isAlarmVisual ? '火警告警触发' : `${formatNum(node.props?.smokeDensity ?? 0.02, 2)}${node.props?.unit || '%obs/m'}` }}
+      </text>
+      <text x="70" :y="stackedY(115, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        {{ node.props?.badgeText || 'Ex防爆感烟探头' }} · {{ node.props?.temperature ?? 24.5 }}℃
+      </text>
+    </svg>
+
+    <!-- ==================== 20B. 消防设备电源状态监控器 (fire_power_monitor) ==================== -->
+    <svg
+      v-else-if="node.type === 'fire_power_monitor'"
+      x="0"
+      y="0"
+      :width="w"
+      :height="h"
+      viewBox="0 0 146 188"
+      style="overflow: visible"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <defs>
+        <linearGradient :id="`${uid}_fpmBody`" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#f1f5f9" />
+          <stop offset="60%" stop-color="#e2e8f0" />
+          <stop offset="100%" stop-color="#cbd5e1" />
         </linearGradient>
       </defs>
-
-      <!-- 外框投影 -->
-      <rect x="24" y="12" width="86" height="86" rx="4" :fill="shadowColor" :fill-opacity="shadowOpacity" />
-      <!-- 橙白对角 DC / AC 方形主图元 -->
-      <polygon points="22,9 108,9 22,95" :fill="`url(#${uid}_symOrange)`" />
-      <polygon points="108,9 108,95 22,95" fill="#ffffff" />
-      <line x1="22" y1="95" x2="108" y2="9" stroke="#ea580c" stroke-width="2.4" />
-      <rect x="22" y="9" width="86" height="86" rx="3" fill="none" stroke="#f97316" stroke-width="2.6" />
-      <text x="48" y="44" fill="#ffffff" font-size="25" font-weight="800" text-anchor="middle">DC</text>
-      <text x="82" y="80" fill="#ea580c" font-size="25" font-weight="800" text-anchor="middle">AC</text>
-      <!-- 右上角实时状态灯 -->
-      <circle cx="101" cy="16" r="3.6" :fill="statusColor" stroke="#ffffff" stroke-width="1" />
-
-      <!-- 悬浮 HUD 铭牌 -->
-      <rect x="6" y="104" width="118" height="29" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.4" />
-      <circle cx="18" cy="118.5" r="3.8" :fill="statusColor" />
-      <text x="26" y="117" :fill="textColor" font-size="10.2" font-weight="bold">{{ node.name }}</text>
-      <text x="116" y="118" :fill="strokeColor" font-size="10.5" font-weight="bold" text-anchor="end">
-        {{ formatNum(node.props?.activePower ?? 386.4) }}{{ node.props?.unit || 'kW' }}
+      <!-- 3D 柜体侧面厚度与背阴影 -->
+      <polygon points="118,12 128,16 128,136 118,142" fill="#cbd5e1" stroke="#64748b" stroke-width="0.9" />
+      <rect x="20" y="10" width="98" height="132" rx="2" :fill="`url(#${uid}_fpmBody)`" stroke="#64748b" stroke-width="1.2" />
+      <!-- 右侧黑色金属合页 -->
+      <rect x="115.5" y="24" width="6.5" height="10" rx="1" fill="#18181b" />
+      <rect x="115.5" y="114" width="6.5" height="10" rx="1" fill="#18181b" />
+      <!-- 上部黑色综合监控面板 -->
+      <rect x="28" y="22" width="82" height="42" rx="1.5" fill="#18181b" stroke="#334155" stroke-width="0.9" />
+      <!-- 液晶显示屏及上下状态灯 -->
+      <rect x="33" y="30" width="38" height="22" rx="1" fill="#334155" stroke="#475569" stroke-width="0.8" />
+      <rect x="35" y="32" width="34" height="18" fill="#0f172a" />
+      <line x1="38" y1="38" x2="64" y2="38" stroke="#38bdf8" stroke-width="1.3" />
+      <line x1="38" y1="43" x2="58" y2="43" stroke="#22c55e" stroke-width="1.1" />
+      <circle cx="37" cy="26.5" r="1.1" :fill="statusColor" />
+      <circle cx="43" cy="26.5" r="1.1" fill="#22c55e" />
+      <circle cx="49" cy="26.5" r="1.1" :fill="isAlarmVisual ? '#ef4444' : '#64748b'" />
+      <circle cx="55" cy="26.5" r="1.1" fill="#facc15" />
+      <!-- 右侧 4x4 按键矩阵 -->
+      <g fill="none" stroke="#cbd5e1" stroke-width="0.6">
+        <template v-for="r in 4" :key="`fpr${r}`">
+          <rect
+            v-for="c in 4"
+            :key="`fpc${c}`"
+            :x="76 + (c - 1) * 7.5"
+            :y="25 + (r - 1) * 7.2"
+            width="5.6"
+            height="4.8"
+            rx="0.6"
+          />
+        </template>
+      </g>
+      <text x="90" y="60.5" fill="#cbd5e1" font-size="3.7" text-anchor="middle">消防设备电源状态监控器</text>
+      <!-- 左侧银色立式门锁把手 -->
+      <rect x="31" y="75" width="9" height="22" rx="4.5" fill="#cbd5e1" stroke="#64748b" stroke-width="0.9" />
+      <circle cx="35.5" cy="89" r="2.2" fill="#0284c7" />
+      <!-- 左下方蜂窝孔状声响喇叭孔 -->
+      <g fill="#1e293b">
+        <circle cx="43" cy="116" r="1" />
+        <circle cx="39" cy="112" r="0.9" />
+        <circle cx="47" cy="112" r="0.9" />
+        <circle cx="39" cy="120" r="0.9" />
+        <circle cx="47" cy="120" r="0.9" />
+        <circle cx="36" cy="116" r="0.9" />
+        <circle cx="50" cy="116" r="0.9" />
+        <circle cx="43" cy="109" r="0.9" />
+        <circle cx="43" cy="123" r="0.9" />
+      </g>
+      <!-- 右下方嵌入式黑色微型热敏打印机 -->
+      <rect x="74" y="108" width="30" height="17" rx="1" fill="#18181b" stroke="#3f3f46" stroke-width="0.8" />
+      <line x1="78" y1="115" x2="100" y2="115" stroke="#64748b" stroke-width="1" />
+      <circle cx="77.5" cy="111.5" r="1" :fill="statusColor" />
+      <!-- 详细信息 -->
+      <text x="73" :y="stackedY(155, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
       </text>
-      <text x="26" y="128" :fill="subTextColor" font-size="8.4">
-        效 {{ node.props?.efficiency ?? 98.2 }}% · {{ isRunning ? '并网运行' : '停机' }}
+      <text x="73" :y="stackedY(155, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ formatNum(node.props?.activePower ?? 26.8) }}{{ node.props?.unit || 'kW' }}
+      </text>
+      <text x="73" :y="stackedY(155, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        {{ node.props?.voltage || 'AC 380/220V' }} · {{ formatNum(node.props?.current ?? 42.5) }}A
+      </text>
+    </svg>
+
+    <!-- ==================== 20C. 火灾报警控制柜/琴台联动柜 (fire_alarm_controller) ==================== -->
+    <svg
+      v-else-if="node.type === 'fire_alarm_controller'"
+      x="0"
+      y="0"
+      :width="w"
+      :height="h"
+      viewBox="0 0 195 194"
+      style="overflow: visible"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <defs>
+        <linearGradient :id="`${uid}_facShell`" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#e5e7eb" />
+          <stop offset="100%" stop-color="#cbd5e1" />
+        </linearGradient>
+      </defs>
+      <!-- 上部琴台双开仪表主机箱 -->
+      <polygon points="24,14 171,14 177,82 18,82" :fill="`url(#${uid}_facShell)`" stroke="#64748b" stroke-width="1.2" />
+      <!-- 左半区：CRT/LCD消防主机屏 + 按键组 + 总线盘 -->
+      <rect x="27" y="19" width="67" height="58" rx="1" fill="#e2e8f0" stroke="#64748b" stroke-width="0.9" />
+      <rect x="30" y="22" width="37" height="23" rx="1" fill="#0f172a" stroke="#334155" stroke-width="1" />
+      <rect x="32" y="24" width="33" height="19" fill="#60a5fa" fill-opacity="0.75" />
+      <line x1="34" y1="29" x2="62" y2="29" stroke="#0f172a" stroke-width="1" stroke-opacity="0.5" />
+      <line x1="34" y1="34" x2="58" y2="34" stroke="#0f172a" stroke-width="1" stroke-opacity="0.4" />
+      <!-- 主机键盘与紧急功能钮 -->
+      <g>
+        <rect x="70" y="22" width="21" height="23" fill="#d1d5db" stroke="#9ca3af" stroke-width="0.5" />
+        <rect x="72" y="24" width="4" height="3" fill="#1e293b" />
+        <rect x="78" y="24" width="4" height="3" fill="#1e293b" />
+        <rect x="84" y="24" width="4" height="3" fill="#1e293b" />
+        <rect x="72" y="29" width="4" height="3" fill="#f97316" />
+        <rect x="78" y="29" width="4" height="3" fill="#ef4444" />
+        <rect x="84" y="29" width="4" height="3" fill="#1e293b" />
+        <rect x="72" y="34" width="16" height="8" rx="1" fill="#334155" />
+      </g>
+      <!-- 主机下部两排多回路指示卡板 -->
+      <rect x="30" y="48" width="61" height="8" fill="#1e293b" />
+      <circle cx="35" cy="52" r="1.2" :fill="statusColor" />
+      <circle cx="42" cy="52" r="1.2" fill="#facc15" />
+      <circle cx="49" cy="52" r="1.2" fill="#22c55e" />
+      <rect x="30" y="59" width="61" height="6.5" fill="#94a3b8" stroke="#475569" stroke-width="0.5" />
+      <rect x="30" y="68" width="61" height="6.5" fill="#94a3b8" stroke="#475569" stroke-width="0.5" />
+      <!-- 右半区：6排红绿联动手动/直启指示灯矩阵 -->
+      <rect x="100" y="19" width="68" height="58" rx="1" fill="#94a3b8" stroke="#475569" stroke-width="0.9" />
+      <g v-for="r in 6" :key="`facr${r}`">
+        <rect x="102" :y="21 + (r - 1) * 9" width="64" height="7.2" fill="#cbd5e1" stroke="#64748b" stroke-width="0.4" />
+        <template v-for="c in 8" :key="`facc${c}`">
+          <circle :cx="106 + (c - 1) * 7.6" :cy="24.6 + (r - 1) * 9" r="1.15" :fill="isAlarmVisual && r === 1 ? '#ef4444' : '#ef4444'" />
+          <circle :cx="109 + (c - 1) * 7.6" :cy="24.6 + (r - 1) * 9" r="1.15" fill="#16a34a" />
+        </template>
+      </g>
+      <!-- 中部突出琴台操作桌沿 -->
+      <polygon points="8,82 187,82 190,91 5,91" fill="#e2e8f0" stroke="#64748b" stroke-width="1" />
+      <rect x="5" y="91" width="185" height="6" fill="#94a3b8" stroke="#475569" stroke-width="0.9" />
+      <!-- 下部双开设备箱体与斜踢脚线底座 -->
+      <rect x="23" y="97" width="149" height="41" fill="#d1d5db" stroke="#64748b" stroke-width="1" />
+      <rect x="27" y="100" width="69" height="35" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.8" />
+      <rect x="99" y="100" width="69" height="35" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.8" />
+      <rect x="87" y="110" width="3" height="10" rx="0.6" fill="#475569" />
+      <rect x="105" y="110" width="3" height="10" rx="0.6" fill="#475569" />
+      <polygon points="23,138 172,138 176,149 19,149" fill="#94a3b8" stroke="#475569" stroke-width="1" />
+      <!-- 详细信息 -->
+      <text x="97.5" :y="stackedY(162, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="97.5" :y="stackedY(162, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        在线 {{ node.props?.onlinePoints ?? 1248 }}{{ node.props?.unit || '点' }}
+      </text>
+      <text x="97.5" :y="stackedY(162, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        {{ node.props?.activeLoops ?? 8 }}回路 · 故障 {{ node.props?.faultPoints ?? 0 }} · {{ isAlarmVisual ? '火警联动' : isRunning ? '自动监控' : '待机' }}
+      </text>
+    </svg>
+
+    <!-- ==================== 20D. 消防声光警报器 (sound_light_alarm) ==================== -->
+    <svg
+      v-else-if="node.type === 'sound_light_alarm'"
+      x="0"
+      y="0"
+      :width="w"
+      :height="h"
+      viewBox="0 0 130 156"
+      style="overflow: visible"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <defs>
+        <linearGradient :id="`${uid}_slaRed`" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#ef4444" />
+          <stop offset="65%" stop-color="#dc2626" />
+          <stop offset="100%" stop-color="#991b1b" />
+        </linearGradient>
+        <radialGradient :id="`${uid}_slaDome`" cx="38%" cy="34%" r="68%">
+          <stop offset="0%" stop-color="#fca5a5" />
+          <stop offset="35%" stop-color="#ef4444" />
+          <stop offset="75%" stop-color="#b91c1c" />
+          <stop offset="100%" stop-color="#7f1d1d" />
+        </radialGradient>
+      </defs>
+      <!-- 红色安装底板与阴影 -->
+      <rect x="20" y="12" width="94" height="94" rx="10" :fill="shadowColor" :fill-opacity="shadowOpacity" />
+      <rect x="17" y="9" width="94" height="94" rx="10" :fill="`url(#${uid}_slaRed)`" stroke="#991b1b" stroke-width="1.3" />
+      <!-- 左侧纵向 FIRE 文字 -->
+      <text x="29" y="50" fill="#f8fafc" font-size="8.2" font-weight="900" text-anchor="middle">F</text>
+      <text x="29" y="60" fill="#f8fafc" font-size="8.2" font-weight="900" text-anchor="middle">I</text>
+      <text x="29" y="70" fill="#f8fafc" font-size="8.2" font-weight="900" text-anchor="middle">R</text>
+      <text x="29" y="80" fill="#f8fafc" font-size="8.2" font-weight="900" text-anchor="middle">E</text>
+      <!-- 突出主机壳体 -->
+      <rect x="38" y="13" width="66" height="86" rx="8" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.2" />
+      <text x="72" y="25.5" fill="#f8fafc" font-size="9.5" font-weight="900" text-anchor="middle" letter-spacing="0.8">FIRE</text>
+      <circle cx="94" cy="22" r="3.2" fill="#e2e8f0" stroke="#1e293b" stroke-width="0.6" />
+      <!-- 中部横向高分贝鸣笛栅格槽 -->
+      <g stroke="#450a0a" stroke-width="1.8" stroke-linecap="round">
+        <line x1="43" y1="30" x2="99" y2="30" />
+        <line x1="43" y1="34" x2="99" y2="34" />
+        <line x1="43" y1="38" x2="99" y2="38" />
+        <line x1="43" y1="42" x2="99" y2="42" />
+        <line x1="43" y1="46" x2="99" y2="46" />
+        <line x1="43" y1="50" x2="99" y2="50" />
+      </g>
+      <!-- 底部宝石红棱镜透光频闪灯罩 -->
+      <circle
+        v-if="isAlarmVisual"
+        cx="71"
+        cy="75"
+        r="27"
+        fill="#ef4444"
+        fill-opacity="0.32"
+        class="scada-alarm-pulse"
+      />
+      <ellipse cx="71" cy="75" rx="27" ry="20" :fill="`url(#${uid}_slaDome)`" stroke="#7f1d1d" stroke-width="1.3" />
+      <!-- 棱镜菱格纹理与高光 -->
+      <path d="M 48 75 Q 71 63 94 75 M 51 82 Q 71 71 91 82 M 56 66 L 86 84 M 86 66 L 56 84" fill="none" stroke="#450a0a" stroke-opacity="0.35" stroke-width="0.9" />
+      <path d="M 56 62 Q 71 57 82 63" fill="none" stroke="#ffffff" stroke-opacity="0.72" stroke-width="2" stroke-linecap="round" />
+      <!-- 详细信息 -->
+      <text x="65" :y="stackedY(119, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="65" :y="stackedY(119, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ isAlarmVisual ? `鸣响 ${node.props?.soundDb ?? 96}${node.props?.unit || 'dB'}` : isRunning ? '监视待命' : '已屏蔽' }}
+      </text>
+      <text x="65" :y="stackedY(119, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        声压 {{ node.props?.soundDb ?? 96 }}dB · {{ node.props?.code || 'SLA-01' }}
+      </text>
+    </svg>
+
+    <!-- ==================== 20E. 消防网络交换机 (fire_network_switch) ==================== -->
+    <svg
+      v-else-if="node.type === 'fire_network_switch'"
+      x="0"
+      y="0"
+      :width="w"
+      :height="h"
+      viewBox="0 0 196 124"
+      style="overflow: visible"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <defs>
+        <linearGradient :id="`${uid}_swTop`" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#3f3f46" />
+          <stop offset="100%" stop-color="#18181b" />
+        </linearGradient>
+      </defs>
+      <!-- 1U 黑色金属外壳透视顶盖与前面板 -->
+      <polygon points="24,18 172,18 184,45 12,45" :fill="`url(#${uid}_swTop)`" stroke="#09090b" stroke-width="1" />
+      <text x="98" y="33" fill="#52525b" font-size="6.5" font-weight="800" text-anchor="middle" letter-spacing="2.5">TP-LINK</text>
+      <rect x="12" y="45" width="172" height="27" rx="1.8" fill="#18181b" stroke="#3f3f46" stroke-width="1.1" />
+      <rect x="15" y="47.5" width="166" height="22" rx="1" fill="#27272a" stroke="#52525b" stroke-width="0.6" />
+      <!-- 左侧品牌标识与指示灯点阵 -->
+      <text x="20" y="56" fill="#f8fafc" font-size="6.2" font-weight="800">TP-LINK</text>
+      <text x="20" y="64" fill="#eab308" font-size="4.1">16-Port Fire Net</text>
+      <g>
+        <template v-for="r in 2" :key="`swlr${r}`">
+          <circle
+            v-for="c in 6"
+            :key="`swlc${c}`"
+            :cx="56 + (c - 1) * 4.2"
+            :cy="54 + (r - 1) * 8"
+            r="1.1"
+            :fill="isAlarmVisual && c === 6 ? '#ef4444' : isRunning && (c + r) <= 7 ? '#22c55e' : '#52525b'"
+          />
+        </template>
+      </g>
+      <!-- 右侧白底 2x8 16口 RJ45 网口阵列 -->
+      <rect x="90" y="50" width="84" height="17" rx="1" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.7" />
+      <g>
+        <template v-for="r in 2" :key="`swpr${r}`">
+          <g v-for="c in 8" :key="`swpc${c}`">
+            <rect
+              :x="93 + (c - 1) * 9.8"
+              :y="51.6 + (r - 1) * 7.6"
+              width="7.8"
+              height="6"
+              rx="0.5"
+              fill="#09090b"
+            />
+            <rect
+              :x="94.5 + (c - 1) * 9.8"
+              :y="52.4 + (r - 1) * 7.6"
+              width="4.8"
+              height="1.6"
+              fill="#fbbf24"
+              fill-opacity="0.7"
+            />
+          </g>
+        </template>
+      </g>
+      <!-- 详细信息 -->
+      <text x="98" :y="stackedY(87, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="98" :y="stackedY(87, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        在线 {{ node.props?.activePorts ?? 14 }}/{{ node.props?.portCount ?? 16 }}口
+      </text>
+      <text x="98" :y="stackedY(87, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        吞吐 {{ formatNum(node.props?.throughput ?? 860, 0) }}{{ node.props?.unit || 'Mbps' }} · 消防环网
+      </text>
+    </svg>
+
+    <!-- ==================== 20F. 立式消防水泵 (fire_pump) ==================== -->
+    <svg
+      v-else-if="node.type === 'fire_pump'"
+      x="0"
+      y="0"
+      :width="w"
+      :height="h"
+      viewBox="0 0 160 188"
+      style="overflow: visible"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <defs>
+        <linearGradient :id="`${uid}_fpRedCyl`" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#b91c1c" />
+          <stop offset="28%" stop-color="#f87171" />
+          <stop offset="65%" stop-color="#dc2626" />
+          <stop offset="100%" stop-color="#991b1b" />
+        </linearGradient>
+        <linearGradient :id="`${uid}_fpVolute`" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#ef4444" />
+          <stop offset="60%" stop-color="#dc2626" />
+          <stop offset="100%" stop-color="#991b1b" />
+        </linearGradient>
+      </defs>
+      <!-- 底部矩形安装底脚 -->
+      <rect x="55" y="124" width="50" height="9" rx="1.5" fill="#991b1b" stroke="#450a0a" stroke-width="1" />
+      <!-- 左右对称扩张蜗壳进出水通道 -->
+      <polygon points="28,92 60,96 60,122 28,124" :fill="`url(#${uid}_fpVolute)`" stroke="#7f1d1d" stroke-width="1" />
+      <polygon points="100,96 132,92 132,124 100,122" :fill="`url(#${uid}_fpVolute)`" stroke="#7f1d1d" stroke-width="1" />
+      <!-- 两侧圆盘法兰与保护盖 -->
+      <rect x="20" y="84" width="9" height="47" rx="3" fill="#dc2626" stroke="#7f1d1d" stroke-width="1" />
+      <ellipse cx="20" cy="107.5" rx="3.5" ry="15" fill="#facc15" stroke="#0284c7" stroke-width="1.5" />
+      <rect x="131" y="84" width="9" height="47" rx="3" fill="#dc2626" stroke="#7f1d1d" stroke-width="1" />
+      <ellipse cx="140" cy="107.5" rx="3.5" ry="15" fill="#b91c1c" stroke="#7f1d1d" stroke-width="1" />
+      <!-- 中央圆形泵壳与联轴支架 -->
+      <circle cx="80" cy="108" r="21" :fill="`url(#${uid}_fpRedCyl)`" stroke="#7f1d1d" stroke-width="1.2" />
+      <rect x="61" y="75" width="38" height="14" rx="2" fill="#b91c1c" stroke="#7f1d1d" stroke-width="1" />
+      <rect x="71" y="77" width="18" height="9" rx="1" fill="#450a0a" />
+      <!-- 电机散热片主缸体 + 吊耳 -->
+      <circle cx="48" cy="48" r="4.2" fill="none" stroke="#94a3b8" stroke-width="2" />
+      <circle cx="112" cy="48" r="4.2" fill="none" stroke="#94a3b8" stroke-width="2" />
+      <rect x="52" y="30" width="56" height="45" rx="2" :fill="`url(#${uid}_fpRedCyl)`" stroke="#7f1d1d" stroke-width="1.1" />
+      <g stroke="#7f1d1d" stroke-width="1.4" opacity="0.65">
+        <line x1="57" y1="32" x2="57" y2="73" />
+        <line x1="63" y1="32" x2="63" y2="73" />
+        <line x1="69" y1="32" x2="69" y2="73" />
+        <line x1="91" y1="32" x2="91" y2="73" />
+        <line x1="97" y1="32" x2="97" y2="73" />
+        <line x1="103" y1="32" x2="103" y2="73" />
+      </g>
+      <!-- 前凸出红色电机接线盒 -->
+      <rect x="75" y="48" width="27" height="23" rx="2" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.1" />
+      <rect x="85" y="53" width="8" height="12" rx="0.8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.5" />
+      <circle cx="78" cy="51" r="1" fill="#e2e8f0" />
+      <circle cx="99" cy="51" r="1" fill="#e2e8f0" />
+      <circle cx="78" cy="68" r="1" fill="#e2e8f0" />
+      <circle cx="99" cy="68" r="1" fill="#e2e8f0" />
+      <!-- 顶部电机风罩与银色铭牌 -->
+      <rect x="52" y="10" width="56" height="22" rx="4" :fill="`url(#${uid}_fpRedCyl)`" stroke="#7f1d1d" stroke-width="1.1" />
+      <rect x="76" y="13" width="16" height="11" rx="1" fill="#f8fafc" stroke="#94a3b8" stroke-width="0.7" />
+      <rect x="70" y="14" width="5" height="9" rx="0.5" fill="#0284c7" />
+      <circle cx="96" cy="17" r="2.6" fill="#334155" stroke="#e2e8f0" stroke-width="0.6" />
+      <circle cx="101" cy="28" r="3" :fill="statusColor" stroke="#ffffff" stroke-width="0.8" />
+      <!-- 详细信息 -->
+      <text x="80" :y="stackedY(150, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="80" :y="stackedY(150, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ formatNum(node.props?.activePower ?? 45.2) }}{{ node.props?.unit || 'kW' }}
+      </text>
+      <text x="80" :y="stackedY(150, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        扬程 {{ node.props?.pressure ?? 0.85 }}MPa · {{ node.props?.flowRate ?? 108 }}m³/h
+      </text>
+    </svg>
+
+    <!-- ==================== 20G. 安全出口应急指示灯 (exit_sign) ==================== -->
+    <svg
+      v-else-if="node.type === 'exit_sign'"
+      x="0"
+      y="0"
+      :width="w"
+      :height="h"
+      viewBox="0 0 196 128"
+      style="overflow: visible"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <!-- 顶部细电源线 -->
+      <path d="M 28 21 C 38 9, 72 8, 92 17" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round" />
+      <!-- 主灯箱黑壳与阴影 -->
+      <rect x="18" y="23" width="164" height="58" rx="3" :fill="shadowColor" :fill-opacity="shadowOpacity" />
+      <rect x="16" y="21" width="164" height="58" rx="3" fill="#09090b" stroke="#3f3f46" stroke-width="1.2" />
+      <!-- 上下拉丝银铝合金边框条 -->
+      <rect x="20" y="20" width="156" height="5.5" rx="1.2" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.6" />
+      <rect x="20" y="75" width="156" height="5.5" rx="1.2" fill="#cbd5e1" stroke="#94a3b8" stroke-width="0.6" />
+      <!-- 翠绿发光字与安全门奔跑人矢量图标 -->
+      <g :fill="isRunning || isAlarmVisual ? '#22c55e' : '#166534'">
+        <text x="45" y="55" font-size="11.5" font-weight="900" text-anchor="middle">安全出口</text>
+        <text x="148" y="56" font-size="16" font-weight="800" text-anchor="middle" letter-spacing="0.5">EXIT</text>
+        <!-- 门框 -->
+        <path d="M 76 72 L 76 29 L 116 29 L 116 72 L 109 72 L 109 36 L 83 36 L 83 72 Z" />
+        <!-- 奔跑小人 -->
+        <circle cx="99" cy="41.5" r="3.2" />
+        <path d="M 96 46 L 104 49 L 110 47 L 111 50 L 103 52 L 99 50 L 96 57 L 104 61 L 101 70 L 97 69 L 99 62 L 93 58 L 89 67 L 80 65 L 81 62 L 87 63 L 91 53 L 86 50 L 84 55 L 81 54 L 84 46 Z" />
+      </g>
+      <!-- 右下角三颗指示灯 (主电/充电/故障) -->
+      <circle cx="155" cy="69.5" r="1.6" :fill="isRunning ? '#22c55e' : '#334155'" />
+      <circle cx="161" cy="69.5" r="1.6" fill="#eab308" />
+      <circle cx="167" cy="69.5" r="1.6" :fill="isAlarmVisual ? '#ef4444' : '#334155'" />
+      <!-- 详细信息 -->
+      <text x="98" :y="stackedY(94, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="98" :y="stackedY(94, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        备电 {{ Math.round(node.props?.batteryPct ?? 100) }}{{ node.props?.unit || '%' }}
+      </text>
+      <text x="98" :y="stackedY(94, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        {{ isAlarmVisual ? '应急强启点亮' : isRunning ? '主电常亮' : '关闭' }} · {{ node.props?.voltage || 'DC 36V' }}
+      </text>
+    </svg>
+
+    <!-- ==================== 20H. 消火栓手动启泵按钮 (hydrant_button) ==================== -->
+    <svg
+      v-else-if="node.type === 'hydrant_button'"
+      x="0"
+      y="0"
+      :width="w"
+      :height="h"
+      viewBox="0 0 130 156"
+      style="overflow: visible"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <defs>
+        <linearGradient :id="`${uid}_hbBody`" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#dc2626" />
+          <stop offset="16%" stop-color="#ef4444" />
+          <stop offset="84%" stop-color="#dc2626" />
+          <stop offset="100%" stop-color="#991b1b" />
+        </linearGradient>
+      </defs>
+      <!-- 红色方形斜面壳体 -->
+      <rect x="22" y="13" width="90" height="92" rx="3" :fill="shadowColor" :fill-opacity="shadowOpacity" />
+      <rect x="20" y="10" width="90" height="92" rx="3" :fill="`url(#${uid}_hbBody)`" stroke="#991b1b" stroke-width="1.2" />
+      <!-- 上部"消火栓按钮"凹槽标牌 -->
+      <rect x="37" y="18" width="56" height="17" rx="1.2" fill="#dc2626" stroke="#991b1b" stroke-width="0.9" />
+      <text x="65" y="29.5" fill="#ffffff" font-size="8.6" font-weight="bold" text-anchor="middle">消火栓按钮</text>
+      <!-- 右上角动作与反馈指示灯窗 -->
+      <rect x="93" y="18" width="7" height="3.6" rx="0.6" :fill="isAlarmVisual ? '#facc15' : '#450a0a'" stroke="#7f1d1d" stroke-width="0.5" />
+      <text x="102" y="21.2" fill="#ffffff" font-size="4.4">动作</text>
+      <rect x="93" y="25" width="7" height="3.6" rx="0.6" :fill="isAlarmVisual ? '#22c55e' : '#450a0a'" stroke="#7f1d1d" stroke-width="0.5" />
+      <text x="102" y="28.2" fill="#ffffff" font-size="4.4">反馈</text>
+      <!-- 下部白色按压面板与对称箭头图标 -->
+      <rect x="31" y="46" width="68" height="44" rx="1.8" fill="#ffffff" stroke="#7f1d1d" stroke-width="1.8" />
+      <circle cx="65" cy="63" r="4" fill="#111827" />
+      <line x1="42" y1="63" x2="55" y2="63" stroke="#111827" stroke-width="2.4" />
+      <polygon points="58,63 53,59.5 53,66.5" fill="#111827" />
+      <line x1="88" y1="63" x2="75" y2="63" stroke="#111827" stroke-width="2.4" />
+      <polygon points="72,63 77,59.5 77,66.5" fill="#111827" />
+      <text x="65" y="81" fill="#334155" font-size="7.6" font-weight="bold" text-anchor="middle">按下启动</text>
+      <!-- 详细信息 -->
+      <text x="65" :y="stackedY(119, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text x="65" :y="stackedY(119, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ isAlarmVisual ? '已按下 · 动作反馈' : isRunning ? '正常巡检' : '停用' }}
+      </text>
+      <text x="65" :y="stackedY(119, 3)" :fill="subTextColor" :font-size="subFs" text-anchor="middle">
+        管网水压 {{ node.props?.pressure ?? 0.62 }}{{ node.props?.unit || 'MPa' }}
       </text>
     </svg>
 
@@ -2973,8 +3231,8 @@
       <rect x="0" y="0" :width="w" :height="h" rx="14" :fill="hudBg" :stroke="strokeColor" stroke-width="1.6" />
       <circle cx="17" :cy="h / 2" r="9" :fill="panelInnerFill" :stroke="strokeColor" stroke-width="1.2" />
       <circle cx="17" :cy="h / 2" r="4.5" :fill="statusColor" />
-      <text x="31" :y="h / 2 - 3" :fill="subTextColor" font-size="10">{{ node.name }}</text>
-      <text x="31" :y="h / 2 + 12" :fill="strokeColor" font-size="13.5" font-weight="bold" font-family="monospace">
+      <text x="31" :y="h / 2 - Math.max(3, Number((valFs * 0.22).toFixed(1)))" :fill="subTextColor" :font-size="nameFs">{{ node.name }}</text>
+      <text x="31" :y="h / 2 + Math.max(10, Number((valFs * 0.88).toFixed(1)))" :fill="strokeColor" :font-size="valFs" font-weight="bold" font-family="monospace">
         {{ formatNum(node.props?.activePower ?? 48.6) }} {{ node.props?.unit || '℃' }}
       </text>
     </g>
@@ -2983,25 +3241,25 @@
     <g v-else-if="node.type === 'telemetry_panel'">
       <rect x="3" y="5" :width="w" :height="h" rx="8" :fill="shadowColor" :fill-opacity="shadowOpacity" />
       <rect x="0" y="0" :width="w" :height="h" rx="8" :fill="hudBg" :stroke="strokeColor" stroke-width="1.8" />
-      <rect x="6" y="6" :width="w - 12" height="24" rx="4" :fill="strokeColor" fill-opacity="0.14" />
-      <circle cx="17" cy="18" r="4" :fill="statusColor" />
-      <text x="27" y="22" :fill="strokeColor" font-size="12" font-weight="bold">{{ node.name }}</text>
+      <rect x="6" y="6" :width="w - 12" :height="teleHeaderH" rx="4" :fill="strokeColor" fill-opacity="0.14" />
+      <circle cx="17" :cy="6 + teleHeaderH / 2" r="4" :fill="statusColor" />
+      <text x="27" :y="6 + teleHeaderH / 2 + nameFs * 0.35" :fill="strokeColor" :font-size="nameFs" font-weight="bold">{{ node.name }}</text>
 
       <g v-for="(row, idx) in (node.props?.rows || [])" :key="idx">
         <line
           v-if="idx > 0"
           x1="10"
-          :y1="33 + idx * 23"
+          :y1="teleStartRowY + idx * teleRowStep - Math.round(teleRowStep * 0.65)"
           :x2="w - 10"
-          :y2="33 + idx * 23"
+          :y2="teleStartRowY + idx * teleRowStep - Math.round(teleRowStep * 0.65)"
           :stroke="subTextColor"
           stroke-opacity="0.18"
           stroke-width="0.8"
         />
-        <text x="12" :y="48 + idx * 23" :fill="subTextColor" font-size="11">
+        <text x="12" :y="teleStartRowY + idx * teleRowStep" :fill="subTextColor" :font-size="Math.max(8.5, Number((valFs * 0.9).toFixed(1)))">
           {{ row.label }}:
         </text>
-        <text :x="w - 12" :y="48 + idx * 23" :fill="adaptColor(row.color) || strokeColor" font-size="12" font-weight="bold" text-anchor="end" font-family="monospace">
+        <text :x="w - 12" :y="teleStartRowY + idx * teleRowStep" :fill="adaptColor(row.color) || strokeColor" :font-size="valFs" font-weight="bold" text-anchor="end" font-family="monospace">
           {{ row.value }}
         </text>
       </g>
@@ -3012,7 +3270,7 @@
       <rect x="2" y="4" :width="w" :height="h" rx="8" :fill="shadowColor" :fill-opacity="shadowOpacity" />
       <rect x="0" y="0" :width="w" :height="h" rx="8" :fill="hudBg" :stroke="strokeColor" stroke-width="1.6" />
       <rect x="12" y="12" width="6" :height="Math.max(18, h - 24)" rx="3" :fill="strokeColor" />
-      <text v-if="node.props?.showTitle !== false" x="28" :y="h / 2 + 6" :fill="textColor" font-size="17" font-weight="bold">
+      <text v-if="node.props?.showTitle !== false" x="28" :y="h / 2 + nameFs * 0.35" :fill="textColor" :font-size="nameFs" font-weight="bold">
         {{ node.name }}
       </text>
       <g
@@ -3021,8 +3279,8 @@
         :transform="`translate(${(node.props?.showTitle === false ? 28 : 420) + idx * 195}, 10)`"
       >
         <rect width="182" :height="Math.max(24, h - 20)" rx="5" :fill="panelInnerFill" :stroke="panelBorder" stroke-width="1.1" />
-        <text x="10" :y="(h - 20) / 2 + 4" :fill="subTextColor" font-size="11">{{ item.label }}:</text>
-        <text x="172" :y="(h - 20) / 2 + 4" :fill="adaptColor(item.color) || strokeColor" font-size="12.5" font-weight="bold" text-anchor="end" font-family="monospace">
+        <text x="10" :y="(h - 20) / 2 + 4" :fill="subTextColor" :font-size="Math.max(8.5, Number((valFs * 0.88).toFixed(1)))">{{ item.label }}:</text>
+        <text x="172" :y="(h - 20) / 2 + 4" :fill="adaptColor(item.color) || strokeColor" :font-size="valFs" font-weight="bold" text-anchor="end" font-family="monospace">
           {{ item.value }}
         </text>
       </g>
@@ -3034,12 +3292,12 @@
       <rect x="0" y="0" :width="w" :height="h" rx="10" :fill="hudBg" :stroke="strokeColor" stroke-width="1.6" />
       <rect x="0" y="0" width="6" :height="h" rx="3" :fill="strokeColor" />
       <circle :cx="w - 14" cy="14" r="3.5" :fill="statusColor" />
-      <text x="16" y="24" :fill="subTextColor" font-size="11">
+      <text x="16" :y="Math.max(20, Math.round(nameFs + 12))" :fill="subTextColor" :font-size="nameFs">
         {{ node.name }} · {{ node.props?.subtitle || '实时指标' }}
       </text>
-      <text x="16" y="54" :fill="strokeColor" font-size="22" font-weight="bold" font-family="monospace">
+      <text x="16" :y="Math.max(50, Math.round(nameFs + 14 + valFs * 1.15))" :fill="strokeColor" :font-size="valFs" font-weight="bold" font-family="monospace">
         {{ formatNum(node.props?.activePower) }}
-        <tspan font-size="12" :fill="textColor">{{ node.props?.unit || '' }}</tspan>
+        <tspan :font-size="Math.max(9, Number((valFs * 0.55).toFixed(1)))" :fill="textColor">{{ node.props?.unit || '' }}</tspan>
       </text>
     </g>
 
@@ -3047,9 +3305,9 @@
     <g v-else-if="node.type === 'text_label'">
       <text
         :x="w / 2"
-        :y="h / 2 + 6"
+        :y="h / 2 + nameFs * 0.34"
         :fill="strokeColor"
-        :font-size="node.props?.fontSize || 18"
+        :font-size="nameFs"
         font-weight="bold"
         text-anchor="middle"
         letter-spacing="1.2"
@@ -3060,22 +3318,21 @@
 
     <!-- ==================== 18. 外部导入的自定义 SVG 图元 (custom_svg) ==================== -->
     <g v-else-if="node.type === 'custom_svg'">
-      <ellipse :cx="w / 2" :cy="h - 24" :rx="w * 0.36" ry="10" :fill="strokeColor" fill-opacity="0.16" :stroke="strokeColor" stroke-opacity="0.5" />
+      <ellipse :cx="w / 2" :cy="h - 32" :rx="w * 0.36" ry="10" :fill="strokeColor" fill-opacity="0.16" :stroke="strokeColor" stroke-opacity="0.5" />
       <svg
         x="6"
         y="4"
         :width="Math.max(20, w - 12)"
-        :height="Math.max(20, h - 34)"
+        :height="Math.max(20, h - 40)"
         :viewBox="node.props?.viewBox || '0 0 100 100'"
         preserveAspectRatio="xMidYMid meet"
         v-html="node.props?.svgInner || ''"
       />
-      <rect x="4" :y="h - 26" :width="w - 8" height="24" rx="12" :fill="hudBg" :stroke="strokeColor" stroke-width="1.3" />
-      <text :x="w / 2" :y="h - 10" :fill="textColor" font-size="11" font-weight="bold" text-anchor="middle">
-        {{ node.name }}
-        <tspan v-if="node.props?.activePower" :fill="strokeColor">
-          · {{ formatNum(node.props.activePower) }}{{ node.props?.unit || 'kW' }}
-        </tspan>
+      <text :x="w / 2" :y="stackedY(h - 19, 1)" :fill="textColor" :font-size="nameFs" font-weight="bold" text-anchor="middle">
+        <tspan :fill="statusColor" :font-size="dotFs">● </tspan>{{ node.name }}
+      </text>
+      <text v-if="node.props?.activePower !== undefined" :x="w / 2" :y="stackedY(h - 19, 2)" :fill="valueTextColor" :font-size="valFs" font-weight="bold" text-anchor="middle">
+        {{ formatNum(node.props.activePower) }}{{ node.props?.unit || 'kW' }}
       </text>
     </g>
 
@@ -3092,9 +3349,9 @@
       <text
         v-if="node.props?.showTitle !== false"
         :x="w / 2"
-        y="20"
+        :y="Math.max(18, Math.round(nameFs + 8))"
         :fill="textColor"
-        font-size="11.5"
+        :font-size="nameFs"
         font-weight="600"
         text-anchor="middle"
       >{{ node.name }}</text>
@@ -3144,10 +3401,10 @@
         :x="gaugeData.cx"
         :y="gaugeData.cy + gaugeData.r * 0.62"
         :fill="gaugeInAlarm ? '#ef4444' : textColor"
-        font-size="16"
+        :font-size="valFs"
         font-weight="700"
         text-anchor="middle"
-      >{{ formatNum(gaugeData.val, 1) }} <tspan font-size="11" :fill="subTextColor">{{ node.props?.unit || '%' }}</tspan></text>
+      >{{ formatNum(gaugeData.val, 1) }} <tspan :font-size="Math.max(8, Number((valFs * 0.68).toFixed(1)))" :fill="subTextColor">{{ node.props?.unit || '%' }}</tspan></text>
       <text :x="gaugeData.cx - gaugeData.r * 0.72" :y="h - 10" :fill="subTextColor" font-size="9" text-anchor="middle">{{ gaugeData.min }}</text>
       <text :x="gaugeData.cx + gaugeData.r * 0.72" :y="h - 10" :fill="subTextColor" font-size="9" text-anchor="middle">{{ gaugeData.max }}</text>
     </g>
@@ -3164,8 +3421,8 @@
       <!-- 顶部标题栏与当前读数 -->
       <rect x="0" y="0" :width="w" height="28" rx="10" :fill="adaptColor(node.color || '#0891b2')" fill-opacity="0.1" />
       <circle cx="14" cy="14" r="4" :fill="isAlarmVisual ? '#ef4444' : statusColor" />
-      <text x="24" y="18" :fill="textColor" font-size="11.5" font-weight="600">{{ node.name }}</text>
-      <text :x="w - 10" y="18" :fill="isAlarmVisual ? '#ef4444' : strokeColor" font-size="12" font-weight="700" text-anchor="end">
+      <text x="24" :y="Math.max(18, Math.round(14 + nameFs * 0.35))" :fill="textColor" :font-size="nameFs" font-weight="600">{{ node.name }}</text>
+      <text :x="w - 10" :y="Math.max(18, Math.round(14 + valFs * 0.35))" :fill="isAlarmVisual ? '#ef4444' : strokeColor" :font-size="valFs" font-weight="700" text-anchor="end">
         {{ formatNum(trendData.latestVal, 1) }} {{ node.props?.unit || 'kW' }}
       </text>
 
@@ -3228,6 +3485,22 @@
       />
     </g>
 
+    <!-- ==================== 2D 一次设备电气符号：直线 (sym_line，纯单线显示) ==================== -->
+    <g v-else-if="node.type === 'sym_line'">
+      <!-- 透明命中热区，保证细直线在画布上轻松点选与拖拽 -->
+      <rect x="0" y="0" :width="w" :height="h" fill="transparent" />
+      <line
+        :x1="symIsHoriz ? (isStencilNode ? 10 : 0) : w / 2"
+        :y1="symIsHoriz ? h / 2 : (isStencilNode ? 6 : 0)"
+        :x2="symIsHoriz ? (isStencilNode ? w - 10 : w) : w / 2"
+        :y2="symIsHoriz ? h / 2 : (isStencilNode ? h - 6 : h)"
+        :stroke="symInkColor"
+        :stroke-width="isStencilNode ? Math.max(5, Number(node.props?.lineWidth) || 3.2) : Number(node.props?.lineWidth) || 3.2"
+        :stroke-dasharray="symLineDashArray"
+        stroke-linecap="round"
+      />
+    </g>
+
     <!-- ==================== 2D 一次设备标准电气符号 (12项：QF/QS/QL/Q/FU/F/L/G/T) ==================== -->
     <svg
       v-else-if="isPrimary2DSym"
@@ -3236,6 +3509,7 @@
       :width="w"
       :height="h"
       viewBox="0 0 136 104"
+      style="overflow: visible"
       preserveAspectRatio="xMidYMid meet"
     >
       <!-- 透明点击热区，保证细线条 2D 符号在白底画布上轻松点选与拖拽 -->
@@ -3365,7 +3639,7 @@
         <rect x="56" y="21" width="24" height="62" fill="none" stroke-width="3.2" />
       </g>
 
-      <!-- 8. 避雷器 (F) -->
+      <!-- 8. 低压避雷器 (F) -->
       <g
         v-else-if="node.type === 'sym_arrester'"
         :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
@@ -3378,6 +3652,24 @@
         <rect x="56" y="21" width="24" height="62" fill="none" stroke-width="3.2" />
         <polygon points="61,44 75,44 68,62" :fill="symInkColor" stroke="none" />
         <line x1="68" y1="83" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
+      </g>
+
+      <!-- 8B. 高压避雷器 (L) -->
+      <g
+        v-else-if="node.type === 'sym_hv_arrester'"
+        :transform="symIsHoriz ? 'rotate(90 68 52)' : undefined"
+        fill="none"
+        :stroke="symInkColor"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+      >
+        <line x1="68" :y1="symLeadTopY" x2="68" y2="32" stroke-width="2.8" />
+        <rect x="56" y="20" width="24" height="44" fill="none" stroke-width="2.8" />
+        <polygon points="61,32 75,32 68,54" fill="none" stroke-width="2.4" />
+        <line x1="68" y1="64" x2="68" y2="85" stroke-width="2.8" />
+        <line x1="48" y1="85" x2="88" y2="85" stroke-width="2.8" />
+        <line x1="55" y1="92" x2="81" y2="92" stroke-width="2.8" />
+        <line x1="62" y1="99" x2="74" y2="99" stroke-width="2.8" />
       </g>
 
       <!-- 9. 电抗器 (L) -->
@@ -3471,18 +3763,118 @@
         <line x1="68" y1="83" x2="68" :y2="symLeadBotY" stroke-width="3.2" />
       </g>
 
+      <!-- 13. 其它负荷 (sym_other_load) -->
+      <g v-else-if="node.type === 'sym_other_load'">
+        <g :transform="isStencilNode || !symShowLabel ? 'translate(68, 52) scale(1.22)' : 'translate(68, 35) scale(1.02)'">
+          <rect x="-25" y="-22" width="50" height="44" rx="6" :fill="symInkColor" />
+          <rect x="-19" y="-16" width="38" height="22" rx="3" :fill="symCanvasBg" />
+          <!-- 左侧闪电图标 -->
+          <path d="M -8 -14 L -15 -4.5 L -10 -4.5 L -12 3.5 L -4 -6.5 L -9 -6.5 Z" :fill="symInkColor" />
+          <!-- 右侧表盘弧线与指针 -->
+          <path
+            d="M -1 -1 A 8.5 8.5 0 0 1 15 -1"
+            fill="none"
+            :stroke="symInkColor"
+            stroke-width="2.6"
+            stroke-linecap="round"
+          />
+          <line x1="6.5" y1="0.8" x2="10.8" y2="-10.2" :stroke="symInkColor" stroke-width="2.5" stroke-linecap="round" />
+          <!-- 底部三颗指示点 -->
+          <circle cx="-11" cy="14" r="2.6" :fill="symCanvasBg" />
+          <circle cx="0" cy="14" r="2.6" :fill="symCanvasBg" />
+          <circle cx="11" cy="14" r="2.6" :fill="symCanvasBg" />
+        </g>
+        <text
+          v-if="!isStencilNode && symShowLabel"
+          x="68"
+          y="79"
+          text-anchor="middle"
+          :fill="textColor"
+          :font-size="nameFs"
+          font-weight="600"
+        >
+          {{ node.name }}
+        </text>
+        <text
+          v-if="!isStencilNode && symShowLabel && node.props?.activePower !== undefined"
+          x="68"
+          y="96"
+          text-anchor="middle"
+          :fill="symInkColor"
+          :font-size="valFs"
+          font-weight="700"
+        >
+          {{ formatNum(node.props.activePower) }} {{ node.props?.unit || 'kW' }}
+        </text>
+      </g>
+
+      <!-- 14. 办公楼厨房用电 (sym_kitchen_load) -->
+      <g v-else-if="node.type === 'sym_kitchen_load'">
+        <g :transform="isStencilNode || !symShowLabel ? 'translate(68, 52) scale(1.22)' : 'translate(68, 33) scale(1.0)'">
+          <!-- 下部厨电柜框与底脚 -->
+          <rect
+            x="-22"
+            y="-3"
+            width="44"
+            height="19"
+            rx="2"
+            fill="none"
+            :stroke="symInkColor"
+            stroke-width="2.8"
+            stroke-linejoin="round"
+          />
+          <circle cx="-10.5" cy="6.5" r="2.5" :fill="symInkColor" />
+          <circle cx="0" cy="6.5" r="2.5" :fill="symInkColor" />
+          <circle cx="10.5" cy="6.5" r="2.5" :fill="symInkColor" />
+          <line x1="-13.5" y1="16" x2="-13.5" y2="21.5" :stroke="symInkColor" stroke-width="2.8" stroke-linecap="round" />
+          <line x1="13.5" y1="16" x2="13.5" y2="21.5" :stroke="symInkColor" stroke-width="2.8" stroke-linecap="round" />
+          <!-- 左上弯曲水龙头/排气管 -->
+          <path
+            d="M -13.5 -3 L -13.5 -18 A 5.5 5.5 0 0 1 -2.5 -18 L -2.5 -14.5"
+            fill="none"
+            :stroke="symInkColor"
+            stroke-width="2.8"
+            stroke-linecap="round"
+          />
+          <!-- 右上闪电标志 -->
+          <path d="M 10 -25 L 2 -14 L 8 -14 L 5 -5 L 15 -16.5 L 9.5 -16.5 Z" :fill="symInkColor" />
+        </g>
+        <text
+          v-if="!isStencilNode && symShowLabel"
+          x="68"
+          y="75"
+          text-anchor="middle"
+          :fill="textColor"
+          :font-size="nameFs"
+          font-weight="600"
+        >
+          {{ node.name }}
+        </text>
+        <text
+          v-if="!isStencilNode && symShowLabel && node.props?.activePower !== undefined"
+          x="68"
+          y="94"
+          text-anchor="middle"
+          :fill="symInkColor"
+          :font-size="valFs"
+          font-weight="700"
+        >
+          {{ formatNum(node.props.activePower) }} {{ node.props?.unit || 'kW' }}
+        </text>
+      </g>
+
       <!-- 配套标准文字符号框 [QF]/[QS]/[QL]/[Q]/[FU]/[F]/[L]/[G]/[T] 与设备名称 -->
-      <g v-if="symShowLabel || isStencilNode" style="pointer-events: none">
+      <g v-if="(symShowLabel || isStencilNode) && !['sym_other_load', 'sym_kitchen_load'].includes(node.type)" style="pointer-events: none">
         <!-- A. 分裂电抗器：竖向放下方中心空档，横向放右侧分支空档 -->
         <template v-if="node.type === 'sym_split_reactor'">
           <template v-if="symIsHoriz">
             <text
               v-if="!isStencilNode"
               x="108"
-              y="43"
+              :y="43 - Math.max(0, (nameFs - 9.5) * 0.4)"
               text-anchor="middle"
               :fill="textColor"
-              font-size="8.8"
+              :font-size="nameFs"
               font-weight="600"
             >
               {{ node.name }}
@@ -3512,10 +3904,10 @@
             <text
               v-if="!isStencilNode"
               x="68"
-              y="77"
+              :y="77 - Math.max(0, (nameFs - 9.5) * 0.4)"
               text-anchor="middle"
               :fill="textColor"
-              font-size="9.2"
+              :font-size="nameFs"
               font-weight="600"
             >
               {{ node.name }}
@@ -3549,10 +3941,10 @@
             <text
               v-if="!isStencilNode"
               x="114"
-              y="40"
+              :y="40 - Math.max(0, (nameFs - 9.5) * 0.4)"
               text-anchor="middle"
               :fill="textColor"
-              font-size="9"
+              :font-size="nameFs"
               font-weight="600"
             >
               {{ node.name }}
@@ -3582,10 +3974,10 @@
             <text
               v-if="!isStencilNode"
               x="68"
-              y="79"
+              :y="79 - Math.max(0, (nameFs - 9.5) * 0.4)"
               text-anchor="middle"
               :fill="textColor"
-              font-size="9.5"
+              :font-size="nameFs"
               font-weight="600"
             >
               {{ node.name }}
@@ -3638,13 +4030,13 @@
           <text
             v-if="!isStencilNode"
             x="43"
-            y="93.4"
+            :y="90 + nameFs * 0.36"
             text-anchor="start"
             :fill="textColor"
-            font-size="8.6"
+            :font-size="nameFs"
             font-weight="600"
           >
-            {{ node.name }}{{ isPrimary2DSwitchNode ? (isRunning ? '·合' : '·分') : '' }}
+            {{ node.name }}<tspan v-if="isPrimary2DSwitchNode" :font-size="valFs" :fill="isRunning ? '#dc2626' : subTextColor">{{ isRunning ? '·合' : '·分' }}</tspan>
           </text>
         </template>
 
@@ -3653,19 +4045,33 @@
             <text
               v-if="symNameLines.length === 1"
               x="114"
-              y="36"
+              :y="36 - Math.max(0, (nameFs - 9.5) * 0.4)"
               text-anchor="middle"
               :fill="textColor"
-              font-size="9.5"
+              :font-size="nameFs"
               font-weight="600"
             >
               {{ symNameLines[0] }}
             </text>
             <template v-else-if="symNameLines.length >= 2">
-              <text x="114" y="25.5" text-anchor="middle" :fill="textColor" font-size="9" font-weight="600">
+              <text
+                x="114"
+                :y="36.5 - Math.max(0, (nameFs - 9.5) * 0.35) - Math.max(10.5, nameFs * 1.15)"
+                text-anchor="middle"
+                :fill="textColor"
+                :font-size="nameFs"
+                font-weight="600"
+              >
                 {{ symNameLines[0] }}
               </text>
-              <text x="114" y="36.5" text-anchor="middle" :fill="textColor" font-size="9" font-weight="600">
+              <text
+                x="114"
+                :y="36.5 - Math.max(0, (nameFs - 9.5) * 0.35)"
+                text-anchor="middle"
+                :fill="textColor"
+                :font-size="nameFs"
+                font-weight="600"
+              >
                 {{ symNameLines[1] }}
               </text>
             </template>
@@ -3686,10 +4092,10 @@
           <text
             v-if="!isStencilNode && isPrimary2DSwitchNode"
             x="114"
-            y="72.5"
+            :y="61 + Math.max(11, Number((valFs * 1.18).toFixed(1)))"
             text-anchor="middle"
             :fill="isRunning ? '#dc2626' : subTextColor"
-            font-size="8.6"
+            :font-size="valFs"
             font-weight="700"
           >
             {{ isRunning ? '合闸' : '分闸' }}
@@ -3701,7 +4107,7 @@
     <!-- 兜底通用图元 -->
     <g v-else>
       <rect x="0" y="0" :width="w" :height="h" rx="10" :fill="hudBg" :stroke="strokeColor" stroke-width="2" />
-      <text :x="w / 2" :y="h / 2 + 4" :fill="textColor" font-size="12" text-anchor="middle">{{ node.name }}</text>
+      <text :x="w / 2" :y="h / 2 + nameFs * 0.35" :fill="textColor" :font-size="nameFs" text-anchor="middle">{{ node.name }}</text>
     </g>
 
     <!-- ==================== 全局告警视觉脉冲与越限角标 ==================== -->
@@ -3753,7 +4159,13 @@
 
 <script setup>
 import { computed } from 'vue'
-import { hasCabinetDoor, isPrimary2DSymbol, isPrimary2DSwitch } from './scadaSymbols'
+import {
+  DEFAULT_NODE_FONT_CONFIG,
+  hasCabinetDoor,
+  isPrimary2DSymbol,
+  isPrimary2DSwitch,
+  resolveNodeFontSizes
+} from './scadaSymbols'
 
 const props = defineProps({
   node: {
@@ -3767,6 +4179,14 @@ const props = defineProps({
   isAlarming: {
     type: Boolean,
     default: false
+  },
+  defaultNameFontSize: {
+    type: Number,
+    default: DEFAULT_NODE_FONT_CONFIG.nameFontSize
+  },
+  defaultValueFontSize: {
+    type: Number,
+    default: DEFAULT_NODE_FONT_CONFIG.valueFontSize
   }
 })
 
@@ -3777,7 +4197,7 @@ const isDoorOpen = computed(() => {
   return ['battery_rack', 'bess_rack_container'].includes(props.node.type)
 })
 
-const hasDoor = computed(() => hasCabinetDoor(props.node.type))
+const hasDoor = computed(() => hasCabinetDoor(props.node.type) && props.node.type !== 'battery_rack')
 
 const triggerInspectPack = (clusterIdx = 1, packIdx = 1) => {
   emit('inspect-pack', { node: props.node, clusterIdx, packIdx })
@@ -3817,6 +4237,64 @@ const strokeColor = computed(() => {
   return adaptColor(props.node.color || '#0284c7')
 })
 
+const LIGHT_TEXT_DARKEN_MAP = {
+  '#eab308': '#b45309',
+  '#facc15': '#b45309',
+  '#22c55e': '#15803d',
+  '#06b6d4': '#0e7490',
+  '#fbbf24': '#d97706',
+  '#4ade80': '#16a34a',
+  '#38bdf8': '#0284c7',
+  '#f59e0b': '#d97706',
+  '#22d3ee': '#0891b2'
+}
+
+const valueTextColor = computed(() => {
+  const base = strokeColor.value
+  if (!isLight.value) return base
+  return LIGHT_TEXT_DARKEN_MAP[String(base).toLowerCase()] || base
+})
+
+const nodeFonts = computed(() =>
+  resolveNodeFontSizes(props.node, {
+    nameFontSize: props.defaultNameFontSize,
+    valueFontSize: props.defaultValueFontSize
+  })
+)
+const nameFs = computed(() => nodeFonts.value.nameSize)
+const valFs = computed(() => nodeFonts.value.valueSize)
+const dotFs = computed(() => Number(Math.max(6.5, nameFs.value * 0.76).toFixed(1)))
+const subFs = computed(() => Number(Math.max(7.2, valFs.value * 0.76).toFixed(1)))
+
+const stackedY = (baseY1, line = 1) => {
+  const n = nameFs.value
+  const v = valFs.value
+  const s = subFs.value
+  const y1 = baseY1 + Math.max(0, (n - 11) * 0.72)
+  if (line === 1) return Number(y1.toFixed(1))
+  const y2 = y1 + Math.max(11, n * 0.25 + v * 0.96)
+  if (line === 2) return Number(y2.toFixed(1))
+  const y3 = y2 + Math.max(10, v * 0.22 + s * 1.1)
+  return Number(y3.toFixed(1))
+}
+
+const stackedAboveY = (baseY2, line = 2) => {
+  const n = nameFs.value
+  const v = valFs.value
+  const y2 = baseY2 - Math.max(0, (v - 11) * 0.22)
+  if (line === 2) return Number(y2.toFixed(1))
+  const y1 = y2 - Math.max(11, n * 0.25 + v * 0.96)
+  return Number(y1.toFixed(1))
+}
+
+const zonePillH = computed(() => Math.max(25, Math.round(nameFs.value * 2.15)))
+const zonePillW = computed(() =>
+  Math.max(128, Math.round(String(props.node.name || '').length * nameFs.value * 1.15 + 32))
+)
+const teleHeaderH = computed(() => Math.max(24, Math.round(nameFs.value + 12)))
+const teleRowStep = computed(() => Math.max(23, Math.round(valFs.value * 1.75)))
+const teleStartRowY = computed(() => 6 + teleHeaderH.value + Math.max(18, Math.round(valFs.value + 6)))
+
 const hudBg = computed(() => (isLight.value ? 'rgba(255,255,255,0.96)' : 'rgba(9, 17, 34, 0.92)'))
 const panelFill = computed(() => (isLight.value ? '#ffffff' : '#111c33'))
 const panelInnerFill = computed(() => (isLight.value ? '#f8fafc' : '#091122'))
@@ -3846,10 +4324,21 @@ const PRIMARY_2D_DEFAULT_CODES = {
   sym_dropout_fuse: 'FU',
   sym_fuse: 'FU',
   sym_arrester: 'F',
+  sym_hv_arrester: 'L',
   sym_reactor: 'L',
   sym_split_reactor: 'L',
   sym_ac_generator: 'G',
-  sym_two_winding_tx: 'T'
+  sym_two_winding_tx: 'T',
+  sym_line: '',
+  sym_other_load: '',
+  sym_kitchen_load: ''
+}
+
+const SYM_LINE_DASH_MAP = {
+  solid: undefined,
+  dashed: '8 4',
+  dashdot: '10 5 3 5',
+  dotted: '3 5'
 }
 
 const isPrimary2DSym = computed(() => isPrimary2DSymbol(props.node.type))
@@ -3857,6 +4346,7 @@ const isPrimary2DSwitchNode = computed(() => isPrimary2DSwitch(props.node.type))
 const isStencilNode = computed(() => String(props.node.id || '').startsWith('stencil_'))
 const symIsHoriz = computed(() => props.node.props?.orientation === 'horizontal')
 const symShowLabel = computed(() => props.node.props?.showLabel !== false)
+const symLineDashArray = computed(() => SYM_LINE_DASH_MAP[props.node.props?.dashStyle || 'solid'])
 const symLeadTopY = computed(() => (symIsHoriz.value ? -16 : 0))
 const symLeadBotY = computed(() => (symIsHoriz.value ? 120 : 104))
 const symBladeTransform = computed(() => (isRunning.value ? 'rotate(0 68 68)' : 'rotate(-43 68 68)'))

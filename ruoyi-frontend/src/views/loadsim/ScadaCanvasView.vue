@@ -325,15 +325,26 @@
       <!-- 2. 中间：原生 SVG 交互画布 + 底部项目时序仿真控制栏 -->
       <main class="scada-stage-wrapper">
         <!-- 连线操作提示横幅 -->
-        <div v-if="connectingState.active" class="connecting-banner">
+        <div v-if="connectingState.active" class="connecting-banner" @mousedown.stop>
           <span>
-            正在从 <strong>{{ connectingState.sourceNode?.name }}</strong> 拉出连线，请点击目标图元锚点 · 线型:
+            正在从 <strong>{{ connectingState.sourceNode?.name }}</strong> 拉出连线 · 介质:
           </span>
-          <el-radio-group v-model="defaultEdgeMedium" size="small" @mousedown.stop>
-            <el-radio-button value="auto">自动</el-radio-button>
-            <el-radio-button value="ac">交流电 AC</el-radio-button>
-            <el-radio-button value="dc">直流电 DC</el-radio-button>
-          </el-radio-group>
+          <el-select v-model="defaultEdgeMedium" size="small" style="width: 112px">
+            <el-option v-for="m in EDGE_MEDIA" :key="m.value" :label="m.label" :value="m.value" />
+          </el-select>
+          <span>路径:</span>
+          <el-select v-model="defaultEdgeLineType" size="small" style="width: 96px">
+            <el-option label="正交折线" value="ortho" />
+            <el-option label="平滑曲线" value="bezier" />
+            <el-option label="直线" value="straight" />
+          </el-select>
+          <span>线型:</span>
+          <el-select v-model="defaultEdgeDashStyle" size="small" style="width: 84px">
+            <el-option label="实线" value="solid" />
+            <el-option label="虚线" value="dashed" />
+            <el-option label="点划线" value="dashdot" />
+            <el-option label="点线" value="dotted" />
+          </el-select>
           <el-button size="small" link type="warning" @click="cancelConnecting">取消</el-button>
         </div>
 
@@ -526,6 +537,7 @@
                   />
                   <!-- 管道外护套 / 直流连续底线 -->
                   <path
+                    v-if="edge.showSheath !== false"
                     :d="computeEdgePath(edge)"
                     fill="none"
                     :stroke="selectedEdge?.id === edge.id ? '#facc15' : edge.color || '#0284c7'"
@@ -534,18 +546,19 @@
                     stroke-linejoin="round"
                     stroke-linecap="round"
                   />
-                  <!-- 动态潮流/水流亮核脉冲线（区分 AC 交变双脉冲 vs DC 定向直流脉冲） -->
+                  <!-- 动态潮流/水流亮核脉冲线（支持实线/虚线/点划线/点线自由调节） -->
                   <path
                     :d="computeEdgePath(edge)"
                     fill="none"
                     :stroke="selectedEdge?.id === edge.id ? '#facc15' : edge.color || '#0284c7'"
                     :stroke-width="Number(edge.width) || 3"
+                    :stroke-dasharray="getEdgeDashArray(edge)"
                     stroke-linejoin="round"
                     stroke-linecap="round"
                     :class="getEdgeFlowClass(edge)"
                   />
-                  <!-- 直流电 (DC)：沿轨迹方向前进的定向箭头粒子 -->
-                  <g v-if="edge.animated && resolveEdgeMedium(edge) === 'dc'">
+                  <!-- 定向箭头粒子 -->
+                  <g v-if="edge.animated && resolveEdgeFlowSymbol(edge) === 'arrow'">
                     <polygon
                       points="-6,-4.2 6.5,0 -6,4.2 -2.6,0"
                       fill="#ffffff"
@@ -564,8 +577,8 @@
                       />
                     </polygon>
                   </g>
-                  <!-- 交流电 (AC)：交变双环光波能量球 -->
-                  <g v-else-if="edge.animated && resolveEdgeMedium(edge) === 'ac'">
+                  <!-- 交变双环光波能量球 -->
+                  <g v-else-if="edge.animated && resolveEdgeFlowSymbol(edge) === 'orb'">
                     <g>
                       <circle r="5.2" fill="none" :stroke="edge.color || '#0284c7'" stroke-opacity="0.5" stroke-width="1.3" />
                       <circle r="3.4" fill="#ffffff" :stroke="edge.color || '#0284c7'" stroke-width="2" />
@@ -579,9 +592,9 @@
                       />
                     </g>
                   </g>
-                  <!-- 水流/信号介质：流线型圆粒子 -->
+                  <!-- 流线型圆粒子 -->
                   <circle
-                    v-else-if="edge.animated"
+                    v-else-if="edge.animated && resolveEdgeFlowSymbol(edge) === 'dot'"
                     :r="resolveEdgeMedium(edge) === 'signal' ? 2.6 : 3.8"
                     fill="#ffffff"
                     :stroke="edge.color || '#0284c7'"
@@ -668,6 +681,7 @@
                   class="scada-node-wrapper"
                   :style="{ cursor: mode === 'edit' ? (node.locked ? 'not-allowed' : 'move') : 'pointer' }"
                   @mousedown.stop="onNodeMouseDown($event, node)"
+                  @mouseup="onNodeMouseUp($event, node)"
                   @click.stop="onNodeClick(node)"
                   @dblclick.stop="onNodeDblClick(node)"
                   @mouseenter="hoverNode = node"
@@ -678,6 +692,8 @@
                     :node="node"
                     :theme="canvasConfig.theme"
                     :is-alarming="alarmingNodeIdSet.has(node.id)"
+                    :default-name-font-size="canvasConfig.nameFontSize"
+                    :default-value-font-size="canvasConfig.valueFontSize"
                     @toggle-door="handleToggleDoor"
                     @inspect-pack="handleInspectPack"
                   />
@@ -727,7 +743,7 @@
                       :key="port.id"
                       :cx="port.rx * node.width"
                       :cy="port.ry * node.height"
-                      :r="connectingState.active || isNodeSelected(node.id) ? 5.5 : 4"
+                      :r="connectingState.active || isNodeSelected(node.id) ? (node.type === 'sym_line' ? 4.8 : 5.5) : 4"
                       class="scada-port-dot"
                       :fill="canvasConfig.theme === 'dark' ? '#0f172a' : '#ffffff'"
                       :stroke="canvasConfig.theme === 'dark' ? '#38bdf8' : '#0284c7'"
@@ -739,8 +755,25 @@
                 </g>
               </g>
 
-              <!-- 4. 编辑模式对齐辅助线与矩形框选框 -->
+              <!-- 4. 编辑模式对齐辅助线、直线吸着环与矩形框选框 -->
               <g v-if="mode === 'edit'" class="scada-editor-only">
+                <g v-if="connectingState.active && connectingState.snapLine" style="pointer-events: none">
+                  <circle
+                    :cx="connectingState.snapLine.x"
+                    :cy="connectingState.snapLine.y"
+                    r="8"
+                    fill="#38bdf8"
+                    fill-opacity="0.22"
+                    stroke="#0ea5e9"
+                    stroke-width="2"
+                  />
+                  <circle
+                    :cx="connectingState.snapLine.x"
+                    :cy="connectingState.snapLine.y"
+                    r="3.2"
+                    fill="#0284c7"
+                  />
+                </g>
                 <line
                   v-if="alignGuides.x !== null"
                   :x1="alignGuides.x"
@@ -907,6 +940,67 @@
               <el-form-item label="设备名称">
                 <el-input v-model="selectedNode.name" @change="recordHistory" />
               </el-form-item>
+              <el-form-item v-if="selectedNode.type !== 'text_label'" label="名称字号">
+                <div class="font-slider-row">
+                  <el-slider
+                    v-model="selectedNameFontSizeModel"
+                    :min="7"
+                    :max="32"
+                    :step="1"
+                    style="flex: 1; margin: 0 8px 0 2px"
+                    @change="recordHistory"
+                  />
+                  <el-input-number
+                    v-model="selectedNameFontSizeModel"
+                    :min="6"
+                    :max="42"
+                    :step="1"
+                    controls-position="right"
+                    style="width: 72px; flex-shrink: 0"
+                    @change="recordHistory"
+                  />
+                </div>
+              </el-form-item>
+              <el-form-item
+                v-if="!['text_label', 'zone_platform'].includes(selectedNode.type)"
+                label="数值字号"
+              >
+                <div class="font-slider-row">
+                  <el-slider
+                    v-model="selectedValueFontSizeModel"
+                    :min="7"
+                    :max="36"
+                    :step="1"
+                    style="flex: 1; margin: 0 8px 0 2px"
+                    @change="recordHistory"
+                  />
+                  <el-input-number
+                    v-model="selectedValueFontSizeModel"
+                    :min="6"
+                    :max="42"
+                    :step="1"
+                    controls-position="right"
+                    style="width: 72px; flex-shrink: 0"
+                    @change="recordHistory"
+                  />
+                </div>
+              </el-form-item>
+              <div v-if="hasNodeCustomFontSize || selectedIds.length >= 2" class="font-size-actions">
+                <el-button
+                  v-if="hasNodeCustomFontSize"
+                  link
+                  type="primary"
+                  size="small"
+                  @click="resetSelectedNodeFontSize"
+                >恢复全局字号</el-button>
+                <el-button
+                  v-if="selectedIds.length >= 2"
+                  link
+                  type="success"
+                  size="small"
+                  @click="applySelectedFontSizeToMulti"
+                >应用字号到已选 {{ selectedIds.length }} 项</el-button>
+              </div>
               <el-form-item label="设备编号">
                 <el-input v-model="selectedNode.props.code" placeholder="如 PDS-01 / HP-01" @change="recordHistory" />
               </el-form-item>
@@ -1175,19 +1269,122 @@
                   <el-input-number v-model="selectedNode.props.flowRate" :precision="1" :step="5" style="width: 100%" />
                 </el-form-item>
               </template>
+              <template v-if="selectedNode.type === 'smoke_detector'">
+                <el-form-item label="烟雾浓度(%obs/m)">
+                  <el-input-number v-model="selectedNode.props.smokeDensity" :precision="2" :min="0" :step="0.05" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="环境温度(℃)">
+                  <el-input-number v-model="selectedNode.props.temperature" :precision="1" :step="0.5" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'fire_power_monitor'">
+                <el-form-item label="监测电压">
+                  <el-input v-model="selectedNode.props.voltage" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="监测电流(A)">
+                  <el-input-number v-model="selectedNode.props.current" :precision="1" :min="0" :step="2" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'fire_alarm_controller'">
+                <el-form-item label="总线回路数">
+                  <el-input-number v-model="selectedNode.props.activeLoops" :min="1" :max="64" :step="1" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="在线监测点数">
+                  <el-input-number v-model="selectedNode.props.onlinePoints" :min="0" :step="20" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="故障点位数">
+                  <el-input-number v-model="selectedNode.props.faultPoints" :min="0" :step="1" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'sound_light_alarm'">
+                <el-form-item label="声压级(dB)">
+                  <el-input-number v-model="selectedNode.props.soundDb" :min="60" :max="125" :step="1" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'fire_network_switch'">
+                <el-form-item label="总端口数">
+                  <el-input-number v-model="selectedNode.props.portCount" :min="4" :max="48" :step="4" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="在线端口数">
+                  <el-input-number v-model="selectedNode.props.activePorts" :min="0" :max="selectedNode.props.portCount || 48" :step="1" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="吞吐速率(Mbps)">
+                  <el-input-number v-model="selectedNode.props.throughput" :min="0" :step="20" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'fire_pump'">
+                <el-form-item label="额定功率(kW)">
+                  <el-input-number v-model="selectedNode.props.ratedPower" :precision="1" :min="1" :step="5" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="消防流量(m³/h)">
+                  <el-input-number v-model="selectedNode.props.flowRate" :precision="1" :min="0" :step="5" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="管网扬程压(MPa)">
+                  <el-input-number v-model="selectedNode.props.pressure" :precision="2" :min="0" :step="0.05" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'exit_sign'">
+                <el-form-item label="备电电量(%)">
+                  <el-slider v-model="selectedNode.props.batteryPct" :min="0" :max="100" @change="recordHistory" />
+                </el-form-item>
+                <el-form-item label="供电电压">
+                  <el-input v-model="selectedNode.props.voltage" @change="recordHistory" />
+                </el-form-item>
+              </template>
+              <template v-if="selectedNode.type === 'hydrant_button'">
+                <el-form-item label="联动水压(MPa)">
+                  <el-input-number v-model="selectedNode.props.pressure" :precision="2" :min="0" :step="0.05" style="width: 100%" @change="recordHistory" />
+                </el-form-item>
+              </template>
               <template v-if="isPrimary2DSymbol(selectedNode.type)">
-                <el-form-item label="布置方向">
-                  <el-radio-group v-model="selectedNode.props.orientation" @change="recordHistory">
+                <el-form-item v-if="!['sym_other_load', 'sym_kitchen_load'].includes(selectedNode.type)" label="布置方向">
+                  <el-radio-group v-model="selectedNode.props.orientation" @change="onPrimary2DOrientationChange(selectedNode)">
                     <el-radio-button value="vertical">垂直</el-radio-button>
                     <el-radio-button value="horizontal">水平</el-radio-button>
                   </el-radio-group>
                 </el-form-item>
-                <el-form-item label="符号文字符号">
-                  <el-input v-model="selectedNode.props.symbolCode" placeholder="QF / QS / QL / FU / L / G / T" @change="recordHistory" />
-                </el-form-item>
-                <el-form-item label="显示名称与符号框">
-                  <el-switch v-model="selectedNode.props.showLabel" active-text="显示" inactive-text="纯符号" @change="recordHistory" />
-                </el-form-item>
+                <template v-if="selectedNode.type === 'sym_line'">
+                  <el-form-item label="线条粗细">
+                    <el-slider v-model="selectedNode.props.lineWidth" :min="1.5" :max="10" :step="0.5" @change="recordHistory" />
+                  </el-form-item>
+                  <el-form-item label="线条样式">
+                    <el-select v-model="selectedNode.props.dashStyle" style="width: 100%" @change="recordHistory">
+                      <el-option label="连续实线" value="solid" />
+                      <el-option label="标准虚线" value="dashed" />
+                      <el-option label="工业点划线" value="dashdot" />
+                      <el-option label="密集点线" value="dotted" />
+                    </el-select>
+                  </el-form-item>
+                  <div class="section-title">3D 空间尺寸与高度 (m)</div>
+                  <el-form-item label="3D 长度(长)">
+                    <div class="inline-inputs">
+                      <el-input-number v-model="selectedNode.props.length3d" :min="0.2" :max="80" :step="0.2" :precision="2" controls-position="right" style="flex: 1" @change="recordHistory" />
+                      <el-button size="small" @click="syncSymLineLength3D(selectedNode)">同2D</el-button>
+                    </div>
+                  </el-form-item>
+                  <el-form-item label="3D 宽度(宽)">
+                    <el-input-number v-model="selectedNode.props.width3d" :min="0.01" :max="10" :step="0.02" :precision="2" style="width: 100%" @change="recordHistory" />
+                  </el-form-item>
+                  <el-form-item label="3D 高度(高)">
+                    <el-input-number v-model="selectedNode.props.height3d" :min="0.01" :max="10" :step="0.02" :precision="2" style="width: 100%" @change="recordHistory" />
+                  </el-form-item>
+                  <el-form-item label="3D 离地(Y)">
+                    <el-input-number v-model="selectedNode.props.elevation3d" :min="0" :max="20" :step="0.05" :precision="2" style="width: 100%" @change="recordHistory" />
+                  </el-form-item>
+                </template>
+                <template v-else-if="selectedNode.type === 'sym_other_load' || selectedNode.type === 'sym_kitchen_load'">
+                  <el-form-item label="显示名称与数值">
+                    <el-switch v-model="selectedNode.props.showLabel" active-text="显示" inactive-text="纯符号" @change="recordHistory" />
+                  </el-form-item>
+                </template>
+                <template v-else>
+                  <el-form-item label="符号文字符号">
+                    <el-input v-model="selectedNode.props.symbolCode" placeholder="QF / QS / QL / FU / L / G / T" @change="recordHistory" />
+                  </el-form-item>
+                  <el-form-item label="显示名称与符号框">
+                    <el-switch v-model="selectedNode.props.showLabel" active-text="显示" inactive-text="纯符号" @change="recordHistory" />
+                  </el-form-item>
+                </template>
                 <el-form-item v-if="selectedNode.props.voltage !== undefined" label="电压等级">
                   <el-input v-model="selectedNode.props.voltage" @change="recordHistory" />
                 </el-form-item>
@@ -1241,7 +1438,7 @@
                   <el-input-number v-model="selectedNode.props.operations" :min="0" :step="1" style="width: 100%" />
                 </el-form-item>
               </template>
-              <template v-if="['string_inverter', 'dc_ac_inverter'].includes(selectedNode.type)">
+              <template v-if="selectedNode.type === 'string_inverter'">
                 <el-form-item v-if="selectedNode.props.dcPower !== undefined" label="直流输入(kW)">
                   <el-input-number v-model="selectedNode.props.dcPower" :precision="1" :step="10" style="width: 100%" />
                 </el-form-item>
@@ -1251,7 +1448,7 @@
                 <el-form-item label="转换效率(%)">
                   <el-input-number v-model="selectedNode.props.efficiency" :precision="1" :min="80" :max="100" :step="0.1" style="width: 100%" />
                 </el-form-item>
-                <el-form-item v-if="selectedNode.type === 'string_inverter'" label="日发电量(kWh)">
+                <el-form-item label="日发电量(kWh)">
                   <el-input-number v-model="selectedNode.props.dailyEnergy" :precision="1" :step="20" style="width: 100%" />
                 </el-form-item>
               </template>
@@ -1361,10 +1558,30 @@
                 />
               </el-form-item>
               <el-form-item label="连线路径">
-                <el-select v-model="selectedEdge.lineType" style="width: 100%" @change="recordHistory">
+                <el-select v-model="selectedEdge.lineType" style="width: 100%" @change="onEdgeLineTypeChange(selectedEdge)">
                   <el-option label="正交折线 (工业母线/管道)" value="ortho" />
                   <el-option label="平滑贝塞尔曲线" value="bezier" />
                   <el-option label="点对点直线" value="straight" />
+                </el-select>
+              </el-form-item>
+              <el-form-item v-if="selectedEdge.lineType === 'ortho' || selectedEdge.lineType === 'bezier'" :label="selectedEdge.lineType === 'ortho' ? '折线走向' : '曲线引出'">
+                <el-radio-group v-model="selectedEdge.orthoDir" @change="recordHistory">
+                  <el-radio-button value="v">{{ selectedEdge.lineType === 'ortho' ? '先竖后横' : '竖向引出' }}</el-radio-button>
+                  <el-radio-button value="h">{{ selectedEdge.lineType === 'ortho' ? '先横后竖' : '水平引出' }}</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item v-if="selectedEdge.lineType === 'ortho'" label="折点位置">
+                <el-slider v-model="selectedEdge.bendOffset" :min="0.1" :max="0.9" :step="0.05" @change="recordHistory" />
+              </el-form-item>
+              <el-form-item v-if="selectedEdge.lineType === 'bezier'" label="弯曲弧度">
+                <el-slider v-model="selectedEdge.curveTension" :min="0.1" :max="1" :step="0.05" @change="recordHistory" />
+              </el-form-item>
+              <el-form-item label="线条样式">
+                <el-select v-model="selectedEdge.dashStyle" style="width: 100%" @change="recordHistory">
+                  <el-option label="连续实线" value="solid" />
+                  <el-option label="标准虚线" value="dashed" />
+                  <el-option label="工业点划线" value="dashdot" />
+                  <el-option label="密集点线" value="dotted" />
                 </el-select>
               </el-form-item>
               <el-form-item label="管线颜色">
@@ -1384,8 +1601,23 @@
               <el-form-item label="线条粗细">
                 <el-slider v-model="selectedEdge.width" :min="1.5" :max="10" :step="0.5" @change="recordHistory" />
               </el-form-item>
+              <el-form-item label="外层护套">
+                <el-switch
+                  :model-value="selectedEdge.showSheath !== false"
+                  active-text="显示半透明管道护套"
+                  @change="(val) => { selectedEdge.showSheath = val; recordHistory() }"
+                />
+              </el-form-item>
               <el-form-item label="流动动画">
                 <el-switch v-model="selectedEdge.animated" active-text="开启潮流/水流动态效果" @change="recordHistory" />
+              </el-form-item>
+              <el-form-item v-if="selectedEdge.animated" label="流动粒子">
+                <el-select v-model="selectedEdge.flowSymbol" style="width: 100%" @change="recordHistory">
+                  <el-option label="双环光球" value="orb" />
+                  <el-option label="定向箭头" value="arrow" />
+                  <el-option label="流线圆点" value="dot" />
+                  <el-option label="无粒子(仅线流动)" value="none" />
+                </el-select>
               </el-form-item>
               <el-form-item v-if="selectedEdge.animated" label="流动方向">
                 <el-radio-group v-model="selectedEdge.direction" @change="recordHistory">
@@ -1401,7 +1633,7 @@
                 </el-radio-group>
               </el-form-item>
               <div class="edge-medium-tip">
-                <strong>流动区分：</strong>交流电 (AC) 采用交变双脉冲与波动光球；直流电 (DC) 采用连续底轨与定向箭头粒子。
+                <strong>提示：</strong>路径折线走向、虚实线型与流动粒子样式均已支持独立手动调整。
               </div>
               <div v-if="canScadaRemove" style="margin-top: 14px">
                 <el-button type="danger" plain size="small" style="width: 100%" @click="deleteSelected">
@@ -1456,12 +1688,90 @@
               <el-form-item label="网格步长">
                 <el-input-number v-model="canvasConfig.gridSize" :min="10" :max="50" :step="5" style="width: 100%" />
               </el-form-item>
-              <el-form-item label="默认连线">
+              <div class="section-title">新建连线默认参数</div>
+              <el-form-item label="默认介质">
                 <el-select v-model="defaultEdgeMedium" style="width: 100%">
-                  <el-option label="自动识别 (AC/DC/热力)" value="auto" />
                   <el-option v-for="m in EDGE_MEDIA" :key="m.value" :label="m.label" :value="m.value" />
                 </el-select>
               </el-form-item>
+              <el-form-item label="默认路径">
+                <el-select v-model="defaultEdgeLineType" style="width: 100%">
+                  <el-option label="正交折线" value="ortho" />
+                  <el-option label="平滑贝塞尔曲线" value="bezier" />
+                  <el-option label="点对点直线" value="straight" />
+                </el-select>
+              </el-form-item>
+              <el-form-item v-if="defaultEdgeLineType !== 'straight'" :label="defaultEdgeLineType === 'ortho' ? '默认走向' : '默认引出'">
+                <el-radio-group v-model="defaultEdgeOrthoDir">
+                  <el-radio-button value="v">{{ defaultEdgeLineType === 'ortho' ? '先竖后横' : '竖向引出' }}</el-radio-button>
+                  <el-radio-button value="h">{{ defaultEdgeLineType === 'ortho' ? '先横后竖' : '水平引出' }}</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="默认线型">
+                <el-select v-model="defaultEdgeDashStyle" style="width: 100%">
+                  <el-option label="连续实线" value="solid" />
+                  <el-option label="标准虚线" value="dashed" />
+                  <el-option label="工业点划线" value="dashdot" />
+                  <el-option label="密集点线" value="dotted" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="默认粒子">
+                <el-select v-model="defaultEdgeFlowSymbol" style="width: 100%">
+                  <el-option label="双环光球" value="orb" />
+                  <el-option label="定向箭头" value="arrow" />
+                  <el-option label="流线圆点" value="dot" />
+                  <el-option label="无粒子(仅线流动)" value="none" />
+                </el-select>
+              </el-form-item>
+
+              <div class="section-title">设备名称与数值全局字号</div>
+              <el-form-item label="名称字号">
+                <div class="font-slider-row">
+                  <el-slider
+                    v-model="canvasConfig.nameFontSize"
+                    :min="7"
+                    :max="32"
+                    :step="1"
+                    style="flex: 1; margin: 0 8px 0 2px"
+                    @change="recordHistory"
+                  />
+                  <el-input-number
+                    v-model="canvasConfig.nameFontSize"
+                    :min="6"
+                    :max="36"
+                    :step="1"
+                    controls-position="right"
+                    style="width: 72px; flex-shrink: 0"
+                    @change="recordHistory"
+                  />
+                </div>
+              </el-form-item>
+              <el-form-item label="数值字号">
+                <div class="font-slider-row">
+                  <el-slider
+                    v-model="canvasConfig.valueFontSize"
+                    :min="7"
+                    :max="32"
+                    :step="1"
+                    style="flex: 1; margin: 0 8px 0 2px"
+                    @change="recordHistory"
+                  />
+                  <el-input-number
+                    v-model="canvasConfig.valueFontSize"
+                    :min="6"
+                    :max="36"
+                    :step="1"
+                    controls-position="right"
+                    style="width: 72px; flex-shrink: 0"
+                    @change="recordHistory"
+                  />
+                </div>
+              </el-form-item>
+              <div v-if="anyNodeHasCustomFontSize" class="font-size-actions" style="margin-bottom: 10px">
+                <el-button link type="primary" size="small" @click="resetAllNodesCustomFontSize">
+                  重置单图元字号，统一跟随全局设置
+                </el-button>
+              </div>
 
               <div class="section-title">快速添加核心组态设备</div>
               <div class="quick-add-tags">
@@ -1813,7 +2123,11 @@ import {
   hasCabinetDoor,
   buildPackTelemetry,
   PRIMARY_2D_SWITCH_TYPES,
-  isPrimary2DSymbol
+  isPrimary2DSymbol,
+  resolveSymLinePortRatio,
+  resolveBusbarEdgePortRatio,
+  DEFAULT_NODE_FONT_CONFIG,
+  resolveNodeFontSizes
 } from './scada/scadaSymbols'
 import ScadaSymbolNode from './scada/ScadaSymbolNode.vue'
 import Scada3DScene from './scada/Scada3DScene.vue'
@@ -1868,7 +2182,7 @@ watch(
 const leftPanelTab = ref('symbols') // 'symbols' | 'layers'
 const layerKeyword = ref('')
 const stencilKeyword = ref('')
-const activeCategories = ref(['core_energy', 'power_primary', 'power_symbols_2d', 'hvac_load', 'widgets'])
+const activeCategories = ref(['core_energy', 'power_primary', 'power_symbols_2d', 'hvac_load', 'fire_safety', 'widgets'])
 const pointerMode = ref('pan') // 'pan' | 'marquee'
 const hoverNode = ref(null)
 
@@ -1894,11 +2208,17 @@ const canvasConfig = reactive({
   theme: 'light',
   bgColor: '#ffffff',
   showGrid: true,
-  gridSize: 20
+  gridSize: 20,
+  nameFontSize: DEFAULT_NODE_FONT_CONFIG.nameFontSize,
+  valueFontSize: DEFAULT_NODE_FONT_CONFIG.valueFontSize
 })
 
 const isDarkTheme = ref(false)
-const defaultEdgeMedium = ref('auto')
+const defaultEdgeMedium = ref('ac')
+const defaultEdgeLineType = ref('ortho')
+const defaultEdgeOrthoDir = ref('v')
+const defaultEdgeDashStyle = ref('dashed')
+const defaultEdgeFlowSymbol = ref('orb')
 const nodes = ref([])
 const edges = ref([])
 
@@ -1922,8 +2242,32 @@ const selectedType = ref(null) // 'node' | 'edge' | null
 
 const isNodeSelected = (id) => selectedType.value === 'node' && (selectedIds.value.includes(id) || selectedId.value === id)
 
+const ensureSymLine3DProps = (node) => {
+  if (!node || node.type !== 'sym_line') return
+  if (!node.props) node.props = {}
+  const isVert = node.props.orientation === 'vertical'
+  const fallbackLen = Number((((isVert ? node.height : node.width) || 140) * 0.042).toFixed(2))
+  if (!(Number(node.props.length3d) > 0)) node.props.length3d = Math.max(0.2, fallbackLen)
+  if (!(Number(node.props.width3d) > 0)) node.props.width3d = 0.05
+  if (!(Number(node.props.height3d) > 0)) node.props.height3d = 0.03
+  if (node.props.elevation3d == null || node.props.elevation3d === '') node.props.elevation3d = 0.55
+}
+
+const syncSymLineLength3D = (node) => {
+  if (!node || node.type !== 'sym_line') return
+  if (!node.props) node.props = {}
+  const isVert = node.props.orientation === 'vertical'
+  const spanPx = Number(isVert ? node.height : node.width) || 140
+  node.props.length3d = Math.max(0.2, Number((spanPx * 0.042).toFixed(2)))
+  recordHistory()
+}
+
 const setNodeSelection = (ids) => {
   const clean = Array.from(new Set(ids.filter(Boolean)))
+  if (clean.length === 1) {
+    const target = nodes.value.find((n) => n.id === clean[0])
+    if (target?.type === 'sym_line') ensureSymLine3DProps(target)
+  }
   selectedIds.value = clean
   selectedId.value = clean[0] || null
   selectedType.value = clean.length > 0 ? 'node' : null
@@ -1941,6 +2285,85 @@ const selectedNode = computed(() =>
 const selectedEdge = computed(() =>
   selectedType.value === 'edge' ? edges.value.find((e) => e.id === selectedId.value) || null : null
 )
+
+const selectedNodeFonts = computed(() =>
+  selectedNode.value ? resolveNodeFontSizes(selectedNode.value, canvasConfig) : { ...DEFAULT_NODE_FONT_CONFIG }
+)
+
+const hasNodeCustomFontSize = computed(() => {
+  const p = selectedNode.value?.props
+  return Boolean(p && (p.nameFontSize != null || p.valueFontSize != null))
+})
+
+const anyNodeHasCustomFontSize = computed(() =>
+  nodes.value.some((n) => n?.props && (n.props.nameFontSize != null || n.props.valueFontSize != null))
+)
+
+const updateSelectedNodeFontField = (field, rawVal) => {
+  const node = selectedNode.value
+  if (!node) return
+  if (!node.props) node.props = {}
+  const n = Number(rawVal)
+  if (!Number.isFinite(n) || n <= 0) {
+    delete node.props[field]
+    return
+  }
+  node.props[field] = Number(Math.max(6, Math.min(42, n)).toFixed(1))
+}
+
+const selectedNameFontSizeModel = computed({
+  get: () => selectedNodeFonts.value.nameSize,
+  set: (val) => updateSelectedNodeFontField('nameFontSize', val)
+})
+
+const selectedValueFontSizeModel = computed({
+  get: () => selectedNodeFonts.value.valueSize,
+  set: (val) => updateSelectedNodeFontField('valueFontSize', val)
+})
+
+const resetSelectedNodeFontSize = () => {
+  const node = selectedNode.value
+  if (!node?.props) return
+  delete node.props.nameFontSize
+  delete node.props.valueFontSize
+  recordHistory()
+}
+
+const applySelectedFontSizeToMulti = () => {
+  if (selectedIds.value.length < 2 || !selectedNode.value) return
+  const { nameSize, valueSize } = selectedNodeFonts.value
+  const idSet = new Set(selectedIds.value)
+  nodes.value.forEach((n) => {
+    if (!idSet.has(n.id)) return
+    if (!n.props) n.props = {}
+    if (n.type === 'text_label') {
+      n.props.fontSize = nameSize
+    } else {
+      n.props.nameFontSize = nameSize
+      if (n.type !== 'zone_platform') {
+        n.props.valueFontSize = valueSize
+      }
+    }
+  })
+  recordHistory()
+  ElMessage.success(`已将字号（名称 ${nameSize} / 数值 ${valueSize}）应用到所选 ${selectedIds.value.length} 项`)
+}
+
+const resetAllNodesCustomFontSize = () => {
+  let changed = 0
+  nodes.value.forEach((n) => {
+    if (!n?.props) return
+    if (n.props.nameFontSize != null || n.props.valueFontSize != null) {
+      delete n.props.nameFontSize
+      delete n.props.valueFontSize
+      changed++
+    }
+  })
+  if (changed > 0) {
+    recordHistory()
+    ElMessage.success(`已重置 ${changed} 个图元的独立字号，统一跟随全局配置`)
+  }
+}
 
 // 视口缩放与平移
 const viewportRef = ref(null)
@@ -1998,6 +2421,12 @@ const getNodeMonitoredMetric = (node) => {
   if (p.value !== undefined && p.value !== '') return { label: '测点读数', val: Number(p.value), unit: p.unit || '' }
   if (p.activePower !== undefined && p.activePower !== '') return { label: '实时功率', val: Number(p.activePower), unit: p.unit || 'kW' }
   if (node.type === 'rccb' && p.residualCurrent !== undefined && p.residualCurrent !== '') return { label: '剩余电流', val: Number(p.residualCurrent), unit: 'mA' }
+  if (node.type === 'smoke_detector' && p.smokeDensity !== undefined && p.smokeDensity !== '') return { label: '烟雾浓度', val: Number(p.smokeDensity), unit: '%obs/m' }
+  if (node.type === 'sound_light_alarm' && p.soundDb !== undefined && p.soundDb !== '') return { label: '声压级', val: Number(p.soundDb), unit: 'dB' }
+  if (node.type === 'fire_alarm_controller' && p.onlinePoints !== undefined && p.onlinePoints !== '') return { label: '在线点数', val: Number(p.onlinePoints), unit: '点' }
+  if (node.type === 'fire_network_switch' && p.activePorts !== undefined && p.activePorts !== '') return { label: '在线端口', val: Number(p.activePorts), unit: '口' }
+  if (node.type === 'exit_sign' && p.batteryPct !== undefined && p.batteryPct !== '') return { label: '备电电量', val: Number(p.batteryPct), unit: '%' }
+  if (node.type === 'hydrant_button' && p.pressure !== undefined && p.pressure !== '') return { label: '管网水压', val: Number(p.pressure), unit: 'MPa' }
   if (p.current !== undefined && p.current !== '') return { label: '运行电流', val: Number(p.current), unit: p.unit || 'A' }
   if (p.loadRate !== undefined && p.loadRate !== '') return { label: '负载率', val: Number(p.loadRate), unit: '%' }
   if (p.supplyTemp !== undefined && p.supplyTemp !== '') return { label: '供水温度', val: Number(p.supplyTemp), unit: '℃' }
@@ -2113,7 +2542,8 @@ const connectingState = reactive({
   startX: 0,
   startY: 0,
   currX: 0,
-  currY: 0
+  currY: 0,
+  snapLine: null
 })
 
 // 撤销/重做历史栈与持久化状态管理
@@ -2288,6 +2718,18 @@ const recordHistory = (skipAutoSave = false) => {
   if (!skipAutoSave) scheduleAutoSave()
 }
 
+const applyCanvasConfigPatch = (patch = {}, resetFontsToDefault = false) => {
+  Object.assign(canvasConfig, patch)
+  const fallbackName = resetFontsToDefault
+    ? DEFAULT_NODE_FONT_CONFIG.nameFontSize
+    : (canvasConfig.nameFontSize ?? DEFAULT_NODE_FONT_CONFIG.nameFontSize)
+  const fallbackVal = resetFontsToDefault
+    ? DEFAULT_NODE_FONT_CONFIG.valueFontSize
+    : (canvasConfig.valueFontSize ?? DEFAULT_NODE_FONT_CONFIG.valueFontSize)
+  canvasConfig.nameFontSize = Number(patch?.nameFontSize) > 0 ? Number(patch.nameFontSize) : fallbackName
+  canvasConfig.valueFontSize = Number(patch?.valueFontSize) > 0 ? Number(patch.valueFontSize) : fallbackVal
+}
+
 const applySnapshot = (snapshotInput, markDirtyAfterHydrate = false) => {
   isHydratingSnapshot = true
   try {
@@ -2298,7 +2740,7 @@ const applySnapshot = (snapshotInput, markDirtyAfterHydrate = false) => {
       !Array.isArray(parsed.customDiagrams) &&
       (!parsed.byTemplate || typeof parsed.byTemplate !== 'object')
 
-    Object.assign(canvasConfig, parsed.canvas || {})
+    applyCanvasConfigPatch(parsed.canvas || {}, true)
     isDarkTheme.value = canvasConfig.theme !== 'light'
     nodes.value = migrateLegacyNodes(parsed.nodes)
     edges.value = Array.isArray(parsed.edges) ? parsed.edges : []
@@ -2404,7 +2846,7 @@ const loadTemplate = (templateId, silent = false) => {
   activeTemplateSnapshotId = templateId
   if (templateId === 'blank' || !PRESET_TEMPLATE_ID_SET.has(templateId)) {
     const customMeta = customDiagrams.value.find((d) => d.id === templateId)
-    canvasConfig.title = customMeta?.name || '新建源网荷储组态画布'
+    applyCanvasConfigPatch({ title: customMeta?.name || '新建源网荷储组态画布' }, true)
     nodes.value = []
     edges.value = []
     clearSelection()
@@ -2414,7 +2856,7 @@ const loadTemplate = (templateId, silent = false) => {
   }
   const tpl = PRESET_TEMPLATES.find((t) => t.id === templateId) || PRESET_TEMPLATES[0]
   const copy = JSON.parse(JSON.stringify(tpl))
-  Object.assign(canvasConfig, copy.canvas)
+  applyCanvasConfigPatch(copy.canvas || {}, true)
   isDarkTheme.value = canvasConfig.theme !== 'light'
   nodes.value = copy.nodes
   edges.value = copy.edges
@@ -2578,6 +3020,8 @@ const confirmCreateDiagram = () => {
       canvasConfig.theme = useDark ? 'dark' : 'light'
       canvasConfig.bgColor = useDark ? '#0b1220' : '#ffffff'
       canvasConfig.showGrid = !useDark
+      canvasConfig.nameFontSize = DEFAULT_NODE_FONT_CONFIG.nameFontSize
+      canvasConfig.valueFontSize = DEFAULT_NODE_FONT_CONFIG.valueFontSize
       isDarkTheme.value = useDark
       nodes.value = []
       edges.value = []
@@ -2988,6 +3432,15 @@ const getResizeHandles = (node) => [
 ]
 
 const onNodeMouseDown = (e, node) => {
+  if (connectingState.active && node.type === 'sym_line' && connectingState.sourceNode?.id !== node.id && svgRootRef.value) {
+    const pt = screenToCanvas(e.clientX, e.clientY)
+    const snap = computeSymLineSnap(node, pt) || connectingState.snapLine
+    if (snap) {
+      onPortMouseUp(e, node, { id: snap.portId })
+      return
+    }
+  }
+
   if (e.shiftKey) {
     if (selectedType.value !== 'node') {
       setNodeSelection([node.id])
@@ -3091,6 +3544,27 @@ const selectEdge = (edge) => {
   if (!edge.medium) {
     edge.medium = resolveEdgeMedium(edge)
   }
+  if (!edge.lineType) {
+    edge.lineType = 'ortho'
+  }
+  if (!edge.orthoDir) {
+    edge.orthoDir = resolveEdgeOrthoDir(edge)
+  }
+  if (edge.bendOffset == null) {
+    edge.bendOffset = 0.5
+  }
+  if (edge.curveTension == null) {
+    edge.curveTension = 0.5
+  }
+  if (!edge.dashStyle) {
+    edge.dashStyle = resolveEdgeDashStyle(edge)
+  }
+  if (!edge.flowSymbol) {
+    edge.flowSymbol = resolveEdgeFlowSymbol(edge)
+  }
+  if (edge.showSheath === undefined) {
+    edge.showSheath = true
+  }
   selectedIds.value = []
   selectedId.value = edge.id
   selectedType.value = 'edge'
@@ -3103,6 +3577,45 @@ const onEdgeMediumChange = (edge) => {
     edge.showMediumBadge = true
   }
   edge.color = meta.defaultColor
+  recordHistory()
+}
+
+const onEdgeLineTypeChange = (edge) => {
+  if (!edge) return
+  if (!edge.orthoDir) {
+    edge.orthoDir = resolveEdgeOrthoDir(edge)
+  }
+  if (edge.bendOffset == null) {
+    edge.bendOffset = 0.5
+  }
+  if (edge.curveTension == null) {
+    edge.curveTension = 0.5
+  }
+  recordHistory()
+}
+
+const onPrimary2DOrientationChange = (node) => {
+  if (!node) return
+  if (node.type === 'sym_line') {
+    const prevW = Number(node.width) || 140
+    const prevH = Number(node.height) || 40
+    const cx = node.x + prevW / 2
+    const cy = node.y + prevH / 2
+    node.width = Math.max(40, prevH)
+    node.height = Math.max(26, prevW)
+    node.x = Math.max(0, Math.round(cx - node.width / 2))
+    node.y = Math.max(0, Math.round(cy - node.height / 2))
+    const isVert = node.props?.orientation === 'vertical'
+    const remap = isVert ? { left: 'top', right: 'bottom' } : { top: 'left', bottom: 'right' }
+    for (const edge of edges.value) {
+      if (edge.source === node.id && remap[edge.sourcePort]) {
+        edge.sourcePort = remap[edge.sourcePort]
+      }
+      if (edge.target === node.id && remap[edge.targetPort]) {
+        edge.targetPort = remap[edge.targetPort]
+      }
+    }
+  }
   recordHistory()
 }
 
@@ -3137,8 +3650,10 @@ const onViewportMouseDown = (e) => {
 const onViewportMouseMove = (e) => {
   if (connectingState.active && svgRootRef.value) {
     const pt = screenToCanvas(e.clientX, e.clientY)
-    connectingState.currX = pt.x
-    connectingState.currY = pt.y
+    const snap = findNearestSymLineSnap(pt)
+    connectingState.snapLine = snap
+    connectingState.currX = snap ? snap.x : pt.x
+    connectingState.currY = snap ? snap.y : pt.y
     return
   }
 
@@ -3204,6 +3719,11 @@ const onViewportMouseMove = (e) => {
       dragState.node.y = dragState.origY + (dragState.origH - nh)
       dragState.node.height = nh
     }
+    if (dragState.node.type === 'sym_line') {
+      const isVert = dragState.node.props?.orientation === 'vertical'
+      const spanPx = isVert ? dragState.node.height : dragState.node.width
+      dragState.node.props.length3d = Math.max(0.2, Number((spanPx * 0.042).toFixed(2)))
+    }
     return
   }
 
@@ -3214,6 +3734,11 @@ const onViewportMouseMove = (e) => {
 }
 
 const onViewportMouseUp = () => {
+  if (connectingState.active && connectingState.snapLine) {
+    const snap = connectingState.snapLine
+    onPortMouseUp(null, snap.node, { id: snap.portId })
+    return
+  }
   if (marqueeState.active) {
     const { x, y, w, h } = marqueeRect.value
     if (w > 6 && h > 6) {
@@ -3247,12 +3772,92 @@ const onViewportMouseUp = () => {
 
 // ==================== 端口连线与正交路径算法 ====================
 const getPortPosition = (node, portId) => {
-  const ports = getNodePorts(node)
-  const found = ports.find((p) => p.id === portId) || ports[0]
-  return {
-    x: Math.round(node.x + found.rx * node.width),
-    y: Math.round(node.y + found.ry * node.height)
+  let found
+  if (node.type === 'sym_line') {
+    found = resolveSymLinePortRatio(node, portId)
+  } else {
+    const ports = getNodePorts(node)
+    found = ports.find((p) => p.id === portId) || (node.type === 'busbar' ? resolveBusbarEdgePortRatio(portId) : null) || ports[0]
   }
+  let px = node.x + found.rx * node.width
+  let py = node.y + found.ry * node.height
+  if (node.type === 'sym_line' && node.rotation) {
+    const cx = node.x + node.width / 2
+    const cy = node.y + node.height / 2
+    const rad = (Number(node.rotation) * Math.PI) / 180
+    const cos = Math.cos(rad)
+    const sin = Math.sin(rad)
+    const dx = px - cx
+    const dy = py - cy
+    px = cx + dx * cos - dy * sin
+    py = cy + dx * sin + dy * cos
+  }
+  return {
+    x: Math.round(px),
+    y: Math.round(py)
+  }
+}
+
+const computeSymLineSnap = (node, pt) => {
+  const w = Number(node.width) || 140
+  const h = Number(node.height) || 40
+  const cx = node.x + w / 2
+  const cy = node.y + h / 2
+  const rad = -((Number(node.rotation) || 0) * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const dx = pt.x - cx
+  const dy = pt.y - cy
+  const lx = w / 2 + dx * cos - dy * sin
+  const ly = h / 2 + dx * sin + dy * cos
+  const isVert = node.props?.orientation === 'vertical'
+  const span = isVert ? h : w
+  const posAlong = isVert ? ly : lx
+  const distPerp = Math.abs(isVert ? lx - w / 2 : ly - h / 2)
+  if (posAlong < -12 || posAlong > span + 12 || distPerp > 24) {
+    return null
+  }
+  let t = Math.max(0, Math.min(1, posAlong / Math.max(1, span)))
+  if (t <= 0.025) t = 0
+  else if (t >= 0.975) t = 1
+  else if (Math.abs(t - 0.5) <= 0.02) t = 0.5
+  const portId =
+    t === 0
+      ? isVert
+        ? 'top'
+        : 'left'
+      : t === 1
+        ? isVert
+          ? 'bottom'
+          : 'right'
+        : t === 0.5
+          ? 'center'
+          : `at-${Math.round(t * 10000)}`
+  const worldPt = getPortPosition(node, portId)
+  return { node, portId, x: worldPt.x, y: worldPt.y, dist: distPerp }
+}
+
+const findNearestSymLineSnap = (pt) => {
+  let best = null
+  for (const n of visibleNodes.value) {
+    if (n.type !== 'sym_line' || n.id === connectingState.sourceNode?.id) continue
+    const hit = computeSymLineSnap(n, pt)
+    if (hit && (!best || hit.dist < best.dist)) {
+      best = hit
+    }
+  }
+  return best
+}
+
+const onNodeMouseUp = (e, node) => {
+  if (!connectingState.active || node.type !== 'sym_line' || connectingState.sourceNode?.id === node.id) {
+    return
+  }
+  e.stopPropagation()
+  const pt = svgRootRef.value ? screenToCanvas(e.clientX, e.clientY) : null
+  const snap = (pt && computeSymLineSnap(node, pt)) || connectingState.snapLine
+  const portId = snap?.portId || (node.props?.orientation === 'vertical' ? 'top' : 'center')
+  onPortMouseUp(e, node, { id: portId })
 }
 
 const onPortMouseDown = (e, node, port) => {
@@ -3265,6 +3870,7 @@ const onPortMouseDown = (e, node, port) => {
   connectingState.startY = pos.y
   connectingState.currX = pos.x
   connectingState.currY = pos.y
+  connectingState.snapLine = null
 }
 
 const onPortMouseUp = (e, targetNode, targetPort) => {
@@ -3273,10 +3879,7 @@ const onPortMouseUp = (e, targetNode, targetPort) => {
     cancelConnecting()
     return
   }
-  const medium =
-    defaultEdgeMedium.value !== 'auto'
-      ? defaultEdgeMedium.value
-      : inferEdgeMedium({ targetPort: targetPort.id }, connectingState.sourceNode, targetNode)
+  const medium = defaultEdgeMedium.value || 'ac'
   const medMeta = getEdgeMediumMeta(medium)
   const newEdge = {
     id: `edge_${Date.now()}`,
@@ -3284,7 +3887,13 @@ const onPortMouseUp = (e, targetNode, targetPort) => {
     sourcePort: connectingState.sourcePort,
     target: targetNode.id,
     targetPort: targetPort.id,
-    lineType: 'ortho',
+    lineType: defaultEdgeLineType.value || 'ortho',
+    orthoDir: defaultEdgeOrthoDir.value || 'v',
+    bendOffset: 0.5,
+    curveTension: 0.5,
+    dashStyle: defaultEdgeDashStyle.value || 'dashed',
+    flowSymbol: defaultEdgeFlowSymbol.value || 'orb',
+    showSheath: true,
     medium,
     showMediumBadge: medium === 'ac' || medium === 'dc',
     color: medMeta.defaultColor || connectingState.sourceNode.color || '#0284c7',
@@ -3305,6 +3914,7 @@ const cancelConnecting = () => {
   connectingState.active = false
   connectingState.sourceNode = null
   connectingState.sourcePort = null
+  connectingState.snapLine = null
 }
 
 const computeEdgePoints = (edge) => {
@@ -3319,32 +3929,105 @@ const computeEdgePoints = (edge) => {
   }
 }
 
+const EDGE_DASH_ARRAYS = {
+  solid: undefined,
+  dashed: '8 4',
+  dashdot: '10 5 3 5',
+  dotted: '3 5'
+}
+
+const EDGE_FLOW_SYMBOLS = new Set(['orb', 'arrow', 'dot', 'none'])
+
+const resolveEdgeOrthoDir = (edge, pts) => {
+  if (edge?.orthoDir === 'v' || edge?.orthoDir === 'h') return edge.orthoDir
+  if (edge?.sourcePort && (edge.sourcePort.startsWith('top') || edge.sourcePort.startsWith('bottom'))) {
+    return 'v'
+  }
+  const pair = pts || (edge?.source && edge?.target ? computeEdgePoints(edge) : null)
+  if (pair) {
+    return Math.abs(pair.p2.y - pair.p1.y) > Math.abs(pair.p2.x - pair.p1.x) ? 'v' : 'h'
+  }
+  return defaultEdgeOrthoDir.value || 'v'
+}
+
+const resolveEdgeDashStyle = (edge) => {
+  if (edge?.dashStyle && Object.prototype.hasOwnProperty.call(EDGE_DASH_ARRAYS, edge.dashStyle)) {
+    return edge.dashStyle
+  }
+  if (!edge?.animated) return 'solid'
+  const med = resolveEdgeMedium(edge)
+  if (med === 'ac') return 'dashdot'
+  if (med === 'signal') return 'dotted'
+  return 'dashed'
+}
+
+const getEdgeDashArray = (edge) => EDGE_DASH_ARRAYS[resolveEdgeDashStyle(edge)]
+
+const resolveEdgeFlowSymbol = (edge) => {
+  if (edge?.flowSymbol && EDGE_FLOW_SYMBOLS.has(edge.flowSymbol)) {
+    return edge.flowSymbol
+  }
+  const med = resolveEdgeMedium(edge)
+  if (med === 'ac') return 'arrow'
+  if (med === 'signal') return 'dot'
+  return 'orb'
+}
+
+const computeEdgeBezierControls = (edge, p1, p2) => {
+  const tension = Math.max(0.1, Math.min(1, Number(edge.curveTension ?? 0.5)))
+  const dir = resolveEdgeOrthoDir(edge, { p1, p2 })
+  if (dir === 'v') {
+    const dy = (p2.y - p1.y) * tension
+    return { c1: { x: p1.x, y: p1.y + dy }, c2: { x: p2.x, y: p2.y - dy } }
+  }
+  const dx = (p2.x - p1.x) * tension
+  return { c1: { x: p1.x + dx, y: p1.y }, c2: { x: p2.x - dx, y: p2.y } }
+}
+
 const computeEdgePath = (edge) => {
   const { p1, p2 } = computeEdgePoints(edge)
   if (edge.lineType === 'straight') {
     return `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`
   }
   if (edge.lineType === 'bezier') {
-    const dx = Math.abs(p2.x - p1.x) * 0.5
-    const dy = Math.abs(p2.y - p1.y) * 0.5
-    return `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y - dy * 0.2}, ${p2.x} ${p2.y}`
+    const { c1, c2 } = computeEdgeBezierControls(edge, p1, p2)
+    return `M ${p1.x} ${p1.y} C ${Math.round(c1.x)} ${Math.round(c1.y)}, ${Math.round(c2.x)} ${Math.round(c2.y)}, ${p2.x} ${p2.y}`
   }
-  // 默认工业正交折线 (ortho)
-  const isVerticalFirst =
-    (edge.sourcePort && (edge.sourcePort.startsWith('top') || edge.sourcePort.startsWith('bottom'))) ||
-    Math.abs(p2.y - p1.y) > Math.abs(p2.x - p1.x)
-  if (isVerticalFirst) {
-    const midY = Math.round((p1.y + p2.y) / 2)
+  const bend = Math.max(0.1, Math.min(0.9, Number(edge.bendOffset ?? 0.5)))
+  const dir = resolveEdgeOrthoDir(edge, { p1, p2 })
+  if (dir === 'v') {
+    const midY = Math.round(p1.y + (p2.y - p1.y) * bend)
     return `M ${p1.x} ${p1.y} L ${p1.x} ${midY} L ${p2.x} ${midY} L ${p2.x} ${p2.y}`
   }
-  const midX = Math.round((p1.x + p2.x) / 2)
+  const midX = Math.round(p1.x + (p2.x - p1.x) * bend)
   return `M ${p1.x} ${p1.y} L ${midX} ${p1.y} L ${midX} ${p2.y} L ${p2.x} ${p2.y}`
 }
 
 const computeEdgeMidpoint = (edge) => {
   const { p1, p2 } = computeEdgePoints(edge)
+  if (edge.lineType === 'straight') {
+    return {
+      x: Math.round((p1.x + p2.x) / 2),
+      y: Math.round((p1.y + p2.y) / 2)
+    }
+  }
+  if (edge.lineType === 'bezier') {
+    const { c1, c2 } = computeEdgeBezierControls(edge, p1, p2)
+    return {
+      x: Math.round((p1.x + 3 * c1.x + 3 * c2.x + p2.x) / 8),
+      y: Math.round((p1.y + 3 * c1.y + 3 * c2.y + p2.y) / 8)
+    }
+  }
+  const bend = Math.max(0.1, Math.min(0.9, Number(edge.bendOffset ?? 0.5)))
+  const dir = resolveEdgeOrthoDir(edge, { p1, p2 })
+  if (dir === 'v') {
+    return {
+      x: Math.round((p1.x + p2.x) / 2),
+      y: Math.round(p1.y + (p2.y - p1.y) * bend)
+    }
+  }
   return {
-    x: Math.round((p1.x + p2.x) / 2),
+    x: Math.round(p1.x + (p2.x - p1.x) * bend),
     y: Math.round((p1.y + p2.y) / 2)
   }
 }
@@ -3395,11 +4078,15 @@ const getEdgePillData = (edge) => {
 
 const getEdgeFlowClass = (edge) => {
   if (!edge.animated) return ''
-  const med = resolveEdgeMedium(edge)
+  const dashStyle = resolveEdgeDashStyle(edge)
+  if (dashStyle === 'solid') return ''
   const dir = edge.direction === 'reverse' ? 'reverse' : 'forward'
   const spd = edge.speed || 'normal'
-  if (med === 'ac' || med === 'dc' || med === 'signal') {
-    return `scada-edge-flow-${med}-${dir}-${spd}`
+  if (dashStyle === 'dashdot') {
+    return `scada-edge-flow-ac-${dir}-${spd}`
+  }
+  if (dashStyle === 'dotted') {
+    return `scada-edge-flow-signal-${dir}-${spd}`
   }
   return `scada-edge-flow-${dir}-${spd}`
 }
@@ -3716,30 +4403,30 @@ const SVG_FLOW_ANIMATION_CSS = `
   @keyframes scada-flow-dc-reverse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 18; } }
   @keyframes scada-flow-sig-forward { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
   @keyframes scada-flow-sig-reverse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 16; } }
-  .scada-edge-flow-forward-slow { stroke-dasharray: 8 4; animation: scada-flow-forward 1.6s linear infinite; }
-  .scada-edge-flow-forward-normal { stroke-dasharray: 8 4; animation: scada-flow-forward 0.9s linear infinite; }
-  .scada-edge-flow-forward-fast { stroke-dasharray: 8 4; animation: scada-flow-forward 0.45s linear infinite; }
-  .scada-edge-flow-reverse-slow { stroke-dasharray: 8 4; animation: scada-flow-reverse 1.6s linear infinite; }
-  .scada-edge-flow-reverse-normal { stroke-dasharray: 8 4; animation: scada-flow-reverse 0.9s linear infinite; }
-  .scada-edge-flow-reverse-fast { stroke-dasharray: 8 4; animation: scada-flow-reverse 0.45s linear infinite; }
-  .scada-edge-flow-ac-forward-slow { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 1.6s linear infinite; }
-  .scada-edge-flow-ac-forward-normal { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 0.9s linear infinite; }
-  .scada-edge-flow-ac-forward-fast { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 0.48s linear infinite; }
-  .scada-edge-flow-ac-reverse-slow { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 1.6s linear infinite; }
-  .scada-edge-flow-ac-reverse-normal { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 0.9s linear infinite; }
-  .scada-edge-flow-ac-reverse-fast { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 0.48s linear infinite; }
-  .scada-edge-flow-dc-forward-slow { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 1.5s linear infinite; }
-  .scada-edge-flow-dc-forward-normal { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 0.85s linear infinite; }
-  .scada-edge-flow-dc-forward-fast { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 0.44s linear infinite; }
-  .scada-edge-flow-dc-reverse-slow { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 1.5s linear infinite; }
-  .scada-edge-flow-dc-reverse-normal { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 0.85s linear infinite; }
-  .scada-edge-flow-dc-reverse-fast { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 0.44s linear infinite; }
-  .scada-edge-flow-signal-forward-slow { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 1.6s linear infinite; }
-  .scada-edge-flow-signal-forward-normal { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 0.95s linear infinite; }
-  .scada-edge-flow-signal-forward-fast { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 0.55s linear infinite; }
-  .scada-edge-flow-signal-reverse-slow { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 1.6s linear infinite; }
-  .scada-edge-flow-signal-reverse-normal { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 0.95s linear infinite; }
-  .scada-edge-flow-signal-reverse-fast { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 0.55s linear infinite; }
+  .scada-edge-flow-forward-slow { animation: scada-flow-forward 1.6s linear infinite; }
+  .scada-edge-flow-forward-normal { animation: scada-flow-forward 0.9s linear infinite; }
+  .scada-edge-flow-forward-fast { animation: scada-flow-forward 0.45s linear infinite; }
+  .scada-edge-flow-reverse-slow { animation: scada-flow-reverse 1.6s linear infinite; }
+  .scada-edge-flow-reverse-normal { animation: scada-flow-reverse 0.9s linear infinite; }
+  .scada-edge-flow-reverse-fast { animation: scada-flow-reverse 0.45s linear infinite; }
+  .scada-edge-flow-ac-forward-slow { animation: scada-flow-ac-forward 1.6s linear infinite; }
+  .scada-edge-flow-ac-forward-normal { animation: scada-flow-ac-forward 0.9s linear infinite; }
+  .scada-edge-flow-ac-forward-fast { animation: scada-flow-ac-forward 0.48s linear infinite; }
+  .scada-edge-flow-ac-reverse-slow { animation: scada-flow-ac-reverse 1.6s linear infinite; }
+  .scada-edge-flow-ac-reverse-normal { animation: scada-flow-ac-reverse 0.9s linear infinite; }
+  .scada-edge-flow-ac-reverse-fast { animation: scada-flow-ac-reverse 0.48s linear infinite; }
+  .scada-edge-flow-dc-forward-slow { animation: scada-flow-dc-forward 1.5s linear infinite; }
+  .scada-edge-flow-dc-forward-normal { animation: scada-flow-dc-forward 0.85s linear infinite; }
+  .scada-edge-flow-dc-forward-fast { animation: scada-flow-dc-forward 0.44s linear infinite; }
+  .scada-edge-flow-dc-reverse-slow { animation: scada-flow-dc-reverse 1.5s linear infinite; }
+  .scada-edge-flow-dc-reverse-normal { animation: scada-flow-dc-reverse 0.85s linear infinite; }
+  .scada-edge-flow-dc-reverse-fast { animation: scada-flow-dc-reverse 0.44s linear infinite; }
+  .scada-edge-flow-signal-forward-slow { animation: scada-flow-sig-forward 1.6s linear infinite; }
+  .scada-edge-flow-signal-forward-normal { animation: scada-flow-sig-forward 0.95s linear infinite; }
+  .scada-edge-flow-signal-forward-fast { animation: scada-flow-sig-forward 0.55s linear infinite; }
+  .scada-edge-flow-signal-reverse-slow { animation: scada-flow-sig-reverse 1.6s linear infinite; }
+  .scada-edge-flow-signal-reverse-normal { animation: scada-flow-sig-reverse 0.95s linear infinite; }
+  .scada-edge-flow-signal-reverse-fast { animation: scada-flow-sig-reverse 0.55s linear infinite; }
 `
 
 // ==================== 整图专业 SVG 源码直载与测点编辑 ====================
@@ -4218,18 +4905,16 @@ const applyHourlySimulation = (hour) => {
     } else if (node.type === 'cooling_tower') {
       node.props.activePower = Number((14.0 * factor).toFixed(1))
       node.props.outletTemp = Number((27.5 + factor * 2.2).toFixed(1))
-    } else if (['string_inverter', 'dc_ac_inverter'].includes(node.type)) {
-      const k = node.type === 'string_inverter' ? pvFactor : factor
-      const eff = Number(node.props.efficiency || 98.2) / 100
-      if (realPt && node.type === 'string_inverter') {
+    } else if (node.type === 'string_inverter') {
+      const eff = Number(node.props.efficiency || 98.6) / 100
+      if (realPt) {
         node.props.dcPower = Number(Number(realPt.pvPowerKw || 0).toFixed(1))
         node.props.activePower = Number((node.props.dcPower * eff).toFixed(1))
       } else if (node.props.dcPower !== undefined) {
-        const baseDc = node.type === 'string_inverter' ? 115 : 420
-        node.props.dcPower = Number((baseDc * k).toFixed(1))
+        node.props.dcPower = Number((115 * pvFactor).toFixed(1))
         node.props.activePower = Number((node.props.dcPower * eff).toFixed(1))
       } else {
-        node.props.activePower = Number((420 * k).toFixed(1))
+        node.props.activePower = Number((115 * eff * pvFactor).toFixed(1))
       }
     } else if (node.type === 'manifold') {
       node.props.temperature = Number((node.color === '#38bdf8' ? 39.5 + factor * 1.6 : 46.2 + factor * 1.8).toFixed(1))
@@ -4258,6 +4943,11 @@ const applyHourlySimulation = (hour) => {
     } else if (['sym_fuse', 'sym_reactor', 'sym_split_reactor'].includes(node.type)) {
       const baseI = node.type === 'sym_split_reactor' ? 420 : node.type === 'sym_reactor' ? 315 : 68
       node.props.current = node.props.status === 'RUNNING' ? Number((baseI * factor).toFixed(1)) : 0
+    } else if (node.type === 'sym_other_load' || node.type === 'sym_kitchen_load') {
+      if (node.props.activePower !== undefined) {
+        const baseLoad = node.type === 'sym_kitchen_load' ? 120 : 80
+        node.props.activePower = node.props.status === 'RUNNING' ? Number((baseLoad * factor).toFixed(1)) : 0
+      }
     } else if (node.type === 'sym_ac_generator' || node.type === 'sym_two_winding_tx') {
       const rated = Number(node.props.ratedPower || 1250)
       node.props.activePower = Number((rated * Math.min(0.92, Math.max(0.32, factor * 0.78))).toFixed(1))
@@ -4780,6 +5470,18 @@ onBeforeUnmount(() => {
   gap: 6px;
   width: 100%;
 }
+.font-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.font-size-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: -6px 0 8px;
+}
 .color-picker-row {
   display: flex;
   align-items: center;
@@ -4884,30 +5586,30 @@ onBeforeUnmount(() => {
   from { stroke-dashoffset: 0; }
   to { stroke-dashoffset: 16; }
 }
-.scada-edge-flow-forward-slow { stroke-dasharray: 8 4; animation: scada-flow-forward 1.6s linear infinite; }
-.scada-edge-flow-forward-normal { stroke-dasharray: 8 4; animation: scada-flow-forward 0.9s linear infinite; }
-.scada-edge-flow-forward-fast { stroke-dasharray: 8 4; animation: scada-flow-forward 0.45s linear infinite; }
-.scada-edge-flow-reverse-slow { stroke-dasharray: 8 4; animation: scada-flow-reverse 1.6s linear infinite; }
-.scada-edge-flow-reverse-normal { stroke-dasharray: 8 4; animation: scada-flow-reverse 0.9s linear infinite; }
-.scada-edge-flow-reverse-fast { stroke-dasharray: 8 4; animation: scada-flow-reverse 0.45s linear infinite; }
-.scada-edge-flow-ac-forward-slow { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 1.6s linear infinite; }
-.scada-edge-flow-ac-forward-normal { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 0.9s linear infinite; }
-.scada-edge-flow-ac-forward-fast { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-forward 0.48s linear infinite; }
-.scada-edge-flow-ac-reverse-slow { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 1.6s linear infinite; }
-.scada-edge-flow-ac-reverse-normal { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 0.9s linear infinite; }
-.scada-edge-flow-ac-reverse-fast { stroke-dasharray: 10 5 3 5; animation: scada-flow-ac-reverse 0.48s linear infinite; }
-.scada-edge-flow-dc-forward-slow { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 1.5s linear infinite; }
-.scada-edge-flow-dc-forward-normal { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 0.85s linear infinite; }
-.scada-edge-flow-dc-forward-fast { stroke-dasharray: 12 6; animation: scada-flow-dc-forward 0.44s linear infinite; }
-.scada-edge-flow-dc-reverse-slow { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 1.5s linear infinite; }
-.scada-edge-flow-dc-reverse-normal { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 0.85s linear infinite; }
-.scada-edge-flow-dc-reverse-fast { stroke-dasharray: 12 6; animation: scada-flow-dc-reverse 0.44s linear infinite; }
-.scada-edge-flow-signal-forward-slow { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 1.6s linear infinite; }
-.scada-edge-flow-signal-forward-normal { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 0.95s linear infinite; }
-.scada-edge-flow-signal-forward-fast { stroke-dasharray: 3 5; animation: scada-flow-sig-forward 0.55s linear infinite; }
-.scada-edge-flow-signal-reverse-slow { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 1.6s linear infinite; }
-.scada-edge-flow-signal-reverse-normal { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 0.95s linear infinite; }
-.scada-edge-flow-signal-reverse-fast { stroke-dasharray: 3 5; animation: scada-flow-sig-reverse 0.55s linear infinite; }
+.scada-edge-flow-forward-slow { animation: scada-flow-forward 1.6s linear infinite; }
+.scada-edge-flow-forward-normal { animation: scada-flow-forward 0.9s linear infinite; }
+.scada-edge-flow-forward-fast { animation: scada-flow-forward 0.45s linear infinite; }
+.scada-edge-flow-reverse-slow { animation: scada-flow-reverse 1.6s linear infinite; }
+.scada-edge-flow-reverse-normal { animation: scada-flow-reverse 0.9s linear infinite; }
+.scada-edge-flow-reverse-fast { animation: scada-flow-reverse 0.45s linear infinite; }
+.scada-edge-flow-ac-forward-slow { animation: scada-flow-ac-forward 1.6s linear infinite; }
+.scada-edge-flow-ac-forward-normal { animation: scada-flow-ac-forward 0.9s linear infinite; }
+.scada-edge-flow-ac-forward-fast { animation: scada-flow-ac-forward 0.48s linear infinite; }
+.scada-edge-flow-ac-reverse-slow { animation: scada-flow-ac-reverse 1.6s linear infinite; }
+.scada-edge-flow-ac-reverse-normal { animation: scada-flow-ac-reverse 0.9s linear infinite; }
+.scada-edge-flow-ac-reverse-fast { animation: scada-flow-ac-reverse 0.48s linear infinite; }
+.scada-edge-flow-dc-forward-slow { animation: scada-flow-dc-forward 1.5s linear infinite; }
+.scada-edge-flow-dc-forward-normal { animation: scada-flow-dc-forward 0.85s linear infinite; }
+.scada-edge-flow-dc-forward-fast { animation: scada-flow-dc-forward 0.44s linear infinite; }
+.scada-edge-flow-dc-reverse-slow { animation: scada-flow-dc-reverse 1.5s linear infinite; }
+.scada-edge-flow-dc-reverse-normal { animation: scada-flow-dc-reverse 0.85s linear infinite; }
+.scada-edge-flow-dc-reverse-fast { animation: scada-flow-dc-reverse 0.44s linear infinite; }
+.scada-edge-flow-signal-forward-slow { animation: scada-flow-sig-forward 1.6s linear infinite; }
+.scada-edge-flow-signal-forward-normal { animation: scada-flow-sig-forward 0.95s linear infinite; }
+.scada-edge-flow-signal-forward-fast { animation: scada-flow-sig-forward 0.55s linear infinite; }
+.scada-edge-flow-signal-reverse-slow { animation: scada-flow-sig-reverse 1.6s linear infinite; }
+.scada-edge-flow-signal-reverse-normal { animation: scada-flow-sig-reverse 0.95s linear infinite; }
+.scada-edge-flow-signal-reverse-fast { animation: scada-flow-sig-reverse 0.55s linear infinite; }
 
 /* HMI 增强组件样式：告警脉冲按钮、左侧图元/图层切页、多选浮动工具栏、展示悬停栏 */
 @keyframes toolbarAlarmGlow {

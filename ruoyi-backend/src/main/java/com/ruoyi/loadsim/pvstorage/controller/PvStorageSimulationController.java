@@ -35,6 +35,7 @@ import java.util.Map;
 public class PvStorageSimulationController {
 
     private static final String MODULE_KEY = "PV_STORAGE";
+    private static final String MODULE_KEY_BUILTIN = "PV_BUILTIN_CURVES";
 
     private final PvEss8760EngineService engineService;
     private final HourlySeriesProviderRegistry providerRegistry;
@@ -225,6 +226,12 @@ public class PvStorageSimulationController {
         Map<String, Object> cfg = new LinkedHashMap<>();
         cfg.put("tariffConfig", TouTariffConfig.createDefault());
         cfg.put("heatPumpConfig", HeatPumpStrategyConfig.createDefault());
+
+        PvStorageSimulationRequest.BuiltinCurveParams baseBuiltin = new PvStorageSimulationRequest.BuiltinCurveParams();
+        baseBuiltin.setWorkdayProfile24h(com.ruoyi.loadsim.pvstorage.service.provider.BaseLoadProvider.DEFAULT_WORKDAY_PROFILE.clone());
+        baseBuiltin.setNonWorkdayProfile24h(com.ruoyi.loadsim.pvstorage.service.provider.BaseLoadProvider.DEFAULT_NON_WORKDAY_PROFILE.clone());
+        cfg.put("baseLoadBuiltinDefault", baseBuiltin);
+        cfg.put("pvBuiltinDefault", new PvStorageSimulationRequest.BuiltinCurveParams());
         return AjaxResult.success(cfg);
     }
 
@@ -253,6 +260,44 @@ public class PvStorageSimulationController {
         String username = auth != null ? auth.getName() : "admin";
         moduleConfigService.savePayload(projectId, MODULE_KEY, config, result, username);
         return AjaxResult.success("光伏情况测算方案已保存");
+    }
+
+    /**
+     * 读取指定项目已保存的各分组内置曲线参数配置
+     */
+    @GetMapping("/builtin-curves")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
+    public AjaxResult getBuiltinCurves(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
+        return AjaxResult.success(moduleConfigService.getSavedPayload(projectId, MODULE_KEY_BUILTIN));
+    }
+
+    /**
+     * 保存指定项目的各分组内置曲线参数配置
+     */
+    @PostMapping("/builtin-curves/save")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
+    @Log(title = "内置曲线参数管理", businessType = BusinessType.UPDATE)
+    public AjaxResult saveBuiltinCurves(@RequestBody Map<String, Object> body) {
+        Long projectId = body != null && body.get("projectId") != null
+                ? Long.valueOf(String.valueOf(body.get("projectId")))
+                : 1L;
+        Object config = body != null ? body.get("config") : null;
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String username = auth != null ? auth.getName() : "admin";
+        moduleConfigService.savePayload(projectId, MODULE_KEY_BUILTIN, config, null, username);
+        return AjaxResult.success("内置曲线参数已保存");
+    }
+
+    /**
+     * 预览内置曲线 8760 汇总与典型日曲线（支持按目标年总电量等比例校准）
+     */
+    @PostMapping("/builtin-curves/preview")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
+    public AjaxResult previewBuiltinCurve(
+            @RequestParam(value = "category", defaultValue = "BASE_LOAD") String category,
+            @RequestParam(value = "targetAnnualEnergyKwh", required = false) Double targetAnnualEnergyKwh,
+            @RequestBody(required = false) PvStorageSimulationRequest request) {
+        return AjaxResult.success(engineService.previewBuiltinSeries(request, category, targetAnnualEnergyKwh));
     }
 
     private ResponseEntity<byte[]> buildExcelResponse(byte[] bytes, int year) throws Exception {

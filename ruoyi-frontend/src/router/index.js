@@ -74,6 +74,12 @@ const routes = [
     meta: { title: '光伏出力数据管理', icon: 'Upload', perm: ['loadsim:pvdata:view', 'loadsim:pvstorage:view'] }
   },
   {
+    path: '/pv/builtin-curves',
+    name: 'BuiltinCurveConfig',
+    component: () => import('@/views/loadsim/BuiltinCurveConfigView.vue'),
+    meta: { title: '内置曲线参数管理', icon: 'SetUp', perm: 'loadsim:pvstorage:view' }
+  },
+  {
     path: '/loadsim/rooftop-pv',
     name: 'RooftopPvEvaluation',
     component: () => import('@/views/loadsim/RooftopPvEvaluationView.vue'),

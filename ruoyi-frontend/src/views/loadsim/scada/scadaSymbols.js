@@ -47,10 +47,14 @@ export const PRIMARY_2D_SYMBOL_TYPES = new Set([
   'sym_dropout_fuse',
   'sym_fuse',
   'sym_arrester',
+  'sym_hv_arrester',
   'sym_reactor',
   'sym_split_reactor',
   'sym_ac_generator',
-  'sym_two_winding_tx'
+  'sym_two_winding_tx',
+  'sym_line',
+  'sym_other_load',
+  'sym_kitchen_load'
 ])
 
 export function isPrimary2DSymbol(type) {
@@ -59,6 +63,71 @@ export function isPrimary2DSymbol(type) {
 
 export function isPrimary2DSwitch(type) {
   return PRIMARY_2D_SWITCH_TYPES.has(type)
+}
+
+export const DEFAULT_NODE_FONT_CONFIG = {
+  nameFontSize: 11,
+  valueFontSize: 12
+}
+
+export const WIDGET_FONT_BASELINES = {
+  sensor_node: { name: 10, value: 13.5 },
+  telemetry_panel: { name: 12, value: 12 },
+  header_banner: { name: 17, value: 12.5 },
+  data_card: { name: 11, value: 22 },
+  gauge_meter: { name: 11.5, value: 16 },
+  trend_chart: { name: 11.5, value: 12 },
+  zone_platform: { name: 11.5, value: null },
+  text_label: { name: 18, value: null }
+}
+
+const clampScadaFontSize = (val, fallback = 11, min = 6, max = 48) => {
+  const n = Number(val)
+  if (!Number.isFinite(n) || n <= 0) return fallback
+  return Number(Math.max(min, Math.min(max, n)).toFixed(1))
+}
+
+export function getNodeFontBaselines(type) {
+  if (WIDGET_FONT_BASELINES[type]) return WIDGET_FONT_BASELINES[type]
+  if (isPrimary2DSymbol(type)) return { name: 9.5, value: 9 }
+  return {
+    name: DEFAULT_NODE_FONT_CONFIG.nameFontSize,
+    value: DEFAULT_NODE_FONT_CONFIG.valueFontSize
+  }
+}
+
+/**
+ * 解析节点最终渲染的设备名称字号与实时数值字号（单图元单独配置优先，其次继承画布全局默认）
+ */
+export function resolveNodeFontSizes(node, globalConfig = DEFAULT_NODE_FONT_CONFIG) {
+  const type = node?.type || ''
+  const p = node?.props || {}
+  const gName = clampScadaFontSize(globalConfig?.nameFontSize, DEFAULT_NODE_FONT_CONFIG.nameFontSize)
+  const gVal = clampScadaFontSize(globalConfig?.valueFontSize, DEFAULT_NODE_FONT_CONFIG.valueFontSize)
+
+  if (type === 'text_label') {
+    const fs = clampScadaFontSize(p.fontSize ?? p.nameFontSize, 18)
+    return { nameSize: fs, valueSize: fs }
+  }
+
+  const base = getNodeFontBaselines(type)
+  const isCustomBase = Boolean(WIDGET_FONT_BASELINES[type] || isPrimary2DSymbol(type))
+  const nameSize =
+    p.nameFontSize != null && p.nameFontSize !== ''
+      ? clampScadaFontSize(p.nameFontSize, base.name)
+      : isCustomBase
+        ? clampScadaFontSize(base.name + (gName - DEFAULT_NODE_FONT_CONFIG.nameFontSize), base.name)
+        : gName
+
+  const valFallback = base.value ?? gVal
+  const valueSize =
+    p.valueFontSize != null && p.valueFontSize !== ''
+      ? clampScadaFontSize(p.valueFontSize, valFallback)
+      : isCustomBase && base.value != null
+        ? clampScadaFontSize(base.value + (gVal - DEFAULT_NODE_FONT_CONFIG.valueFontSize), base.value)
+        : gVal
+
+  return { nameSize, valueSize }
 }
 
 /**
@@ -148,9 +217,26 @@ export function inferEdgeMedium(edge, srcNode = null, tgtNode = null) {
 
   const srcT = srcNode?.type
   const tgtT = tgtNode?.type
-  const thermalTypes = new Set(['water_tank', 'water_pump', 'heat_exchanger', 'cooling_tower', 'manifold', 'valve', 'onoff_valve'])
+  const involvesElectricOnly = new Set([
+    'busbar',
+    'busbar_v',
+    'rccb',
+    'vcb_breaker',
+    'smart_meter',
+    'oil_transformer',
+    'hv_switchgear'
+  ])
+  const thermalTypes = new Set([
+    'water_tank',
+    'water_pump',
+    'fire_pump',
+    'heat_exchanger',
+    'cooling_tower',
+    'manifold',
+    'valve',
+    'onoff_valve'
+  ])
   if (thermalTypes.has(srcT) || thermalTypes.has(tgtT)) {
-    const involvesElectricOnly = new Set(['busbar', 'busbar_v', 'rccb', 'vcb_breaker', 'smart_meter', 'oil_transformer', 'hv_switchgear'])
     if (
       involvesElectricOnly.has(srcT) ||
       involvesElectricOnly.has(tgtT) ||
@@ -164,7 +250,28 @@ export function inferEdgeMedium(edge, srcNode = null, tgtNode = null) {
     return 'hot_water'
   }
 
-  const invTypes = new Set(['dc_ac_inverter', 'string_inverter'])
+  const fireSignalTypes = new Set([
+    'smoke_detector',
+    'fire_power_monitor',
+    'fire_alarm_controller',
+    'sound_light_alarm',
+    'fire_network_switch',
+    'exit_sign',
+    'hydrant_button'
+  ])
+  if (fireSignalTypes.has(srcT) || fireSignalTypes.has(tgtT)) {
+    if (
+      involvesElectricOnly.has(srcT) ||
+      involvesElectricOnly.has(tgtT) ||
+      PRIMARY_2D_SYMBOL_TYPES.has(srcT) ||
+      PRIMARY_2D_SYMBOL_TYPES.has(tgtT)
+    ) {
+      return 'ac'
+    }
+    return 'signal'
+  }
+
+  const invTypes = new Set(['string_inverter'])
   const busIsDc = [srcNode, tgtNode].some(
     (n) => (n?.type === 'busbar' || n?.type === 'busbar_v') && `${n?.name || ''} ${n?.props?.code || ''}`.toUpperCase().includes('DC')
   )
@@ -446,6 +553,298 @@ export const SYMBOL_CATEGORIES = [
     ]
   },
   {
+    key: 'power_symbols_2d',
+    title: '2D 一次设备电气符号',
+    items: [
+      {
+        type: 'sym_qf',
+        name: '断路器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'QF-01',
+          symbolCode: 'QF',
+          status: 'STOPPED', // STOPPED=分闸(标准符号态), RUNNING=合闸导通, ALARM=故障跳闸
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 1250,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_qs',
+        name: '隔离开关',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'QS-01',
+          symbolCode: 'QS',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 630,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_ql',
+        name: '负荷开关',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'QL-01',
+          symbolCode: 'QL',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 630,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_fuse_ql',
+        name: '熔断器式负荷开关',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'Q-01',
+          symbolCode: 'Q',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 125,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_fuse_qs',
+        name: '熔断器式隔离开关',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'Q-02',
+          symbolCode: 'Q',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '0.4kV',
+          ratedCurrent: 250,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_dropout_fuse',
+        name: '跌落式熔断器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'FU-01',
+          symbolCode: 'FU',
+          status: 'STOPPED',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 100,
+          current: 0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_fuse',
+        name: '熔断器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'FU-02',
+          symbolCode: 'FU',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          ratedCurrent: 100,
+          current: 68.5,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_arrester',
+        name: '低压避雷器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'F-01',
+          symbolCode: 'F',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          leakageCurrent: 0.35,
+          unit: 'mA'
+        }
+      },
+      {
+        type: 'sym_hv_arrester',
+        name: '高压避雷器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'F-02',
+          symbolCode: 'L',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          leakageCurrent: 0.25,
+          unit: 'mA'
+        }
+      },
+      {
+        type: 'sym_reactor',
+        name: '电抗器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'L-01',
+          symbolCode: 'L',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          reactancePct: 6.0,
+          current: 315.0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_split_reactor',
+        name: '分裂电抗器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'L-02',
+          symbolCode: 'L',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10kV',
+          reactancePct: 8.0,
+          current: 420.0,
+          unit: 'A'
+        }
+      },
+      {
+        type: 'sym_ac_generator',
+        name: '交流发电机',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'G-01',
+          symbolCode: 'G',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10.5kV',
+          ratedPower: 1500,
+          activePower: 1120,
+          frequency: 50.0,
+          unit: 'kW'
+        }
+      },
+      {
+        type: 'sym_two_winding_tx',
+        name: '双绕组变压器',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'T-01',
+          symbolCode: 'T',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '10/0.4kV',
+          ratedPower: 1250,
+          activePower: 820,
+          loadRate: 65.6,
+          unit: 'kVA'
+        }
+      },
+      {
+        type: 'sym_line',
+        name: '直线',
+        defaultWidth: 140,
+        defaultHeight: 40,
+        color: '#334155',
+        defaultProps: {
+          code: '',
+          symbolCode: '',
+          status: 'RUNNING',
+          orientation: 'horizontal',
+          showLabel: false,
+          lineWidth: 3.2,
+          dashStyle: 'solid',
+          length3d: 5.88,
+          width3d: 0.05,
+          height3d: 0.03,
+          elevation3d: 0.55
+        }
+      },
+      {
+        type: 'sym_other_load',
+        name: '其它负荷',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'LOAD-01',
+          symbolCode: '',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '380V'
+        }
+      },
+      {
+        type: 'sym_kitchen_load',
+        name: '办公楼厨房用电',
+        defaultWidth: 136,
+        defaultHeight: 104,
+        color: '#334155',
+        defaultProps: {
+          code: 'KIT-01',
+          symbolCode: '',
+          status: 'RUNNING',
+          orientation: 'vertical',
+          showLabel: true,
+          voltage: '380V',
+          activePower: 120,
+          unit: 'kW'
+        }
+      }
+    ]
+  },
+  {
     key: 'power_primary',
     title: '电力一次与配网图元',
     items: [
@@ -591,244 +990,6 @@ export const SYMBOL_CATEGORIES = [
           efficiency: 98.6,
           dailyEnergy: 482.5,
           unit: 'kW'
-        }
-      },
-      {
-        type: 'dc_ac_inverter',
-        name: 'DC/AC 逆变符号',
-        defaultWidth: 118,
-        defaultHeight: 126,
-        color: '#f97316',
-        defaultProps: {
-          code: 'DC-AC',
-          status: 'RUNNING',
-          dcPower: 393.5,
-          activePower: 386.4,
-          efficiency: 98.2,
-          unit: 'kW'
-        }
-      }
-    ]
-  },
-  {
-    key: 'power_symbols_2d',
-    title: '2D 一次设备电气符号',
-    items: [
-      {
-        type: 'sym_qf',
-        name: '断路器',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'QF-01',
-          symbolCode: 'QF',
-          status: 'STOPPED', // STOPPED=分闸(标准符号态), RUNNING=合闸导通, ALARM=故障跳闸
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10kV',
-          ratedCurrent: 1250,
-          current: 0,
-          unit: 'A'
-        }
-      },
-      {
-        type: 'sym_qs',
-        name: '隔离开关',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'QS-01',
-          symbolCode: 'QS',
-          status: 'STOPPED',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10kV',
-          ratedCurrent: 630,
-          current: 0,
-          unit: 'A'
-        }
-      },
-      {
-        type: 'sym_ql',
-        name: '负荷开关',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'QL-01',
-          symbolCode: 'QL',
-          status: 'STOPPED',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10kV',
-          ratedCurrent: 630,
-          current: 0,
-          unit: 'A'
-        }
-      },
-      {
-        type: 'sym_fuse_ql',
-        name: '熔断器式负荷开关',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'Q-01',
-          symbolCode: 'Q',
-          status: 'STOPPED',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10kV',
-          ratedCurrent: 125,
-          current: 0,
-          unit: 'A'
-        }
-      },
-      {
-        type: 'sym_fuse_qs',
-        name: '熔断器式隔离开关',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'Q-02',
-          symbolCode: 'Q',
-          status: 'STOPPED',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '0.4kV',
-          ratedCurrent: 250,
-          current: 0,
-          unit: 'A'
-        }
-      },
-      {
-        type: 'sym_dropout_fuse',
-        name: '跌落式熔断器',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'FU-01',
-          symbolCode: 'FU',
-          status: 'STOPPED',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10kV',
-          ratedCurrent: 100,
-          current: 0,
-          unit: 'A'
-        }
-      },
-      {
-        type: 'sym_fuse',
-        name: '熔断器',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'FU-02',
-          symbolCode: 'FU',
-          status: 'RUNNING',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10kV',
-          ratedCurrent: 100,
-          current: 68.5,
-          unit: 'A'
-        }
-      },
-      {
-        type: 'sym_arrester',
-        name: '避雷器',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'F-01',
-          symbolCode: 'F',
-          status: 'RUNNING',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10kV',
-          leakageCurrent: 0.35,
-          unit: 'mA'
-        }
-      },
-      {
-        type: 'sym_reactor',
-        name: '电抗器',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'L-01',
-          symbolCode: 'L',
-          status: 'RUNNING',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10kV',
-          reactancePct: 6.0,
-          current: 315.0,
-          unit: 'A'
-        }
-      },
-      {
-        type: 'sym_split_reactor',
-        name: '分裂电抗器',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'L-02',
-          symbolCode: 'L',
-          status: 'RUNNING',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10kV',
-          reactancePct: 8.0,
-          current: 420.0,
-          unit: 'A'
-        }
-      },
-      {
-        type: 'sym_ac_generator',
-        name: '交流发电机',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'G-01',
-          symbolCode: 'G',
-          status: 'RUNNING',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10.5kV',
-          ratedPower: 1500,
-          activePower: 1120,
-          frequency: 50.0,
-          unit: 'kW'
-        }
-      },
-      {
-        type: 'sym_two_winding_tx',
-        name: '双绕组变压器',
-        defaultWidth: 136,
-        defaultHeight: 104,
-        color: '#334155',
-        defaultProps: {
-          code: 'T-01',
-          symbolCode: 'T',
-          status: 'RUNNING',
-          orientation: 'vertical',
-          showLabel: true,
-          voltage: '10/0.4kV',
-          ratedPower: 1250,
-          activePower: 820,
-          loadRate: 65.6,
-          unit: 'kVA'
         }
       }
     ]
@@ -986,6 +1147,135 @@ export const SYMBOL_CATEGORIES = [
     ]
   },
   {
+    key: 'fire_safety',
+    title: '消防与应急联动设备',
+    items: [
+      {
+        type: 'smoke_detector',
+        name: '防爆感烟探测器',
+        defaultWidth: 124,
+        defaultHeight: 136,
+        color: '#0ea5e9',
+        defaultProps: {
+          code: 'SD-01',
+          status: 'RUNNING',
+          smokeDensity: 0.02,
+          temperature: 24.5,
+          unit: '%obs/m',
+          badgeText: 'Ex防爆感烟探头'
+        }
+      },
+      {
+        type: 'fire_power_monitor',
+        name: '消防电源监控器',
+        defaultWidth: 146,
+        defaultHeight: 186,
+        color: '#0284c7',
+        defaultProps: {
+          code: 'FPM-01',
+          status: 'RUNNING',
+          activePower: 26.8,
+          voltage: 'AC 380/220V',
+          current: 42.5,
+          unit: 'kW',
+          badgeText: '消防设备电源状态监控器'
+        }
+      },
+      {
+        type: 'fire_alarm_controller',
+        name: '火灾报警控制柜',
+        defaultWidth: 195,
+        defaultHeight: 192,
+        color: '#e11d48',
+        defaultProps: {
+          code: 'FAC-01',
+          status: 'RUNNING',
+          activeLoops: 8,
+          onlinePoints: 1248,
+          faultPoints: 0,
+          unit: '点',
+          badgeText: '琴台式消防联动控制器'
+        }
+      },
+      {
+        type: 'sound_light_alarm',
+        name: '消防声光警报器',
+        defaultWidth: 124,
+        defaultHeight: 146,
+        color: '#dc2626',
+        defaultProps: {
+          code: 'SLA-01',
+          status: 'RUNNING',
+          soundDb: 96,
+          unit: 'dB',
+          badgeText: '壁挂式火灾声光警报器'
+        }
+      },
+      {
+        type: 'fire_network_switch',
+        name: '消防网络交换机',
+        defaultWidth: 196,
+        defaultHeight: 106,
+        color: '#0284c7',
+        defaultProps: {
+          code: 'SW-01',
+          status: 'RUNNING',
+          portCount: 16,
+          activePorts: 14,
+          throughput: 860,
+          unit: 'Mbps',
+          badgeText: '16口消防应急通讯交换机'
+        }
+      },
+      {
+        type: 'fire_pump',
+        name: '立式消防水泵',
+        defaultWidth: 160,
+        defaultHeight: 186,
+        color: '#dc2626',
+        defaultProps: {
+          code: 'FP-01',
+          status: 'RUNNING',
+          ratedPower: 55.0,
+          activePower: 45.2,
+          flowRate: 108.0,
+          pressure: 0.85,
+          unit: 'kW',
+          badgeText: '立式离心消防主泵'
+        }
+      },
+      {
+        type: 'exit_sign',
+        name: '安全出口指示灯',
+        defaultWidth: 196,
+        defaultHeight: 116,
+        color: '#16a34a',
+        defaultProps: {
+          code: 'EX-01',
+          status: 'RUNNING',
+          batteryPct: 100,
+          voltage: 'DC 36V',
+          unit: '%',
+          badgeText: '安全出口应急疏散灯'
+        }
+      },
+      {
+        type: 'hydrant_button',
+        name: '消火栓按钮',
+        defaultWidth: 124,
+        defaultHeight: 146,
+        color: '#dc2626',
+        defaultProps: {
+          code: 'HB-01',
+          status: 'RUNNING',
+          pressure: 0.62,
+          unit: 'MPa',
+          badgeText: '消火栓手动启泵按钮'
+        }
+      }
+    ]
+  },
+  {
     key: 'widgets',
     title: '看板指标与基础图形',
     items: [
@@ -1104,21 +1394,72 @@ export const SYMBOL_CATEGORIES = [
   }
 ]
 
+export function resolveSymLinePortRatio(node, portId) {
+  const isVert = node?.props?.orientation === 'vertical'
+  if (portId === 'center') return { rx: 0.5, ry: 0.5 }
+  if (portId === 'top' || portId === 'left') {
+    return isVert ? { rx: 0.5, ry: 0 } : { rx: 0, ry: 0.5 }
+  }
+  if (portId === 'bottom' || portId === 'right') {
+    return isVert ? { rx: 0.5, ry: 1 } : { rx: 1, ry: 0.5 }
+  }
+  if (typeof portId === 'string' && portId.startsWith('at-')) {
+    const t = Math.max(0, Math.min(1, Number(portId.slice(3)) / 10000))
+    return Number.isFinite(t) ? (isVert ? { rx: 0.5, ry: t } : { rx: t, ry: 0.5 }) : { rx: 0.5, ry: 0.5 }
+  }
+  return { rx: 0.5, ry: 0.5 }
+}
+
+const BUSBAR_LEGACY_TOP_PORTS = [
+  { id: 'top-1', rx: 0.15, ry: 0 },
+  { id: 'top-2', rx: 0.38, ry: 0 },
+  { id: 'top-3', rx: 0.62, ry: 0 },
+  { id: 'top-4', rx: 0.85, ry: 0 }
+]
+
+const BUSBAR_LEGACY_BOTTOM_PORTS = [
+  { id: 'bottom-1', rx: 0.12, ry: 1 },
+  { id: 'bottom-2', rx: 0.3, ry: 1 },
+  { id: 'bottom-3', rx: 0.5, ry: 1 },
+  { id: 'bottom-4', rx: 0.7, ry: 1 },
+  { id: 'bottom-5', rx: 0.88, ry: 1 }
+]
+
+function buildDenseBusbarRowPorts(prefix, ry, legacyPorts, spanW) {
+  const minGap = Math.max(0.025, 16 / Math.max(80, spanW))
+  const slots = Math.max(10, Math.min(36, Math.round(spanW / 24)))
+  const list = legacyPorts.map((p) => ({ ...p }))
+  for (let i = 1; i < slots; i++) {
+    const rx = Number((i / slots).toFixed(4))
+    if (rx < 0.04 || rx > 0.96) continue
+    if (list.some((p) => Math.abs(p.rx - rx) < minGap)) continue
+    list.push({ id: `${prefix}-at-${Math.round(rx * 10000)}`, rx, ry })
+  }
+  return list.sort((a, b) => a.rx - b.rx)
+}
+
+export function resolveBusbarEdgePortRatio(portId) {
+  if (typeof portId !== 'string') return null
+  if (portId.startsWith('top-at-')) {
+    const rx = Math.max(0, Math.min(1, Number(portId.slice(7)) / 10000))
+    return Number.isFinite(rx) ? { rx, ry: 0 } : null
+  }
+  if (portId.startsWith('bottom-at-')) {
+    const rx = Math.max(0, Math.min(1, Number(portId.slice(10)) / 10000))
+    return Number.isFinite(rx) ? { rx, ry: 1 } : null
+  }
+  return null
+}
+
 /**
  * 获取每个图元的四向连接锚点（相对节点宽高比例 0~1）
  */
 export function getNodePorts(node) {
   if (node.type === 'busbar') {
+    const spanW = Number(node?.width) || 260
     return [
-      { id: 'top-1', rx: 0.15, ry: 0 },
-      { id: 'top-2', rx: 0.38, ry: 0 },
-      { id: 'top-3', rx: 0.62, ry: 0 },
-      { id: 'top-4', rx: 0.85, ry: 0 },
-      { id: 'bottom-1', rx: 0.12, ry: 1 },
-      { id: 'bottom-2', rx: 0.3, ry: 1 },
-      { id: 'bottom-3', rx: 0.5, ry: 1 },
-      { id: 'bottom-4', rx: 0.7, ry: 1 },
-      { id: 'bottom-5', rx: 0.88, ry: 1 },
+      ...buildDenseBusbarRowPorts('top', 0, BUSBAR_LEGACY_TOP_PORTS, spanW),
+      ...buildDenseBusbarRowPorts('bottom', 1, BUSBAR_LEGACY_BOTTOM_PORTS, spanW),
       { id: 'left', rx: 0, ry: 0.5 },
       { id: 'right', rx: 1, ry: 0.5 }
     ]
@@ -1146,6 +1487,30 @@ export function getNodePorts(node) {
       { id: 'left', rx: 0, ry: 0.5 },
       { id: 'right', rx: 1, ry: 0.5 }
     ]
+  }
+  if (node.type === 'sym_line') {
+    const isVert = node.props?.orientation === 'vertical'
+    const spanPx = isVert ? Number(node.height) || 40 : Number(node.width) || 140
+    const halfSegs = Math.max(2, Math.min(40, Math.round(spanPx / 32)))
+    const segs = halfSegs * 2
+    const ports = []
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs
+      const id =
+        i === 0
+          ? isVert
+            ? 'top'
+            : 'left'
+          : i === segs
+            ? isVert
+              ? 'bottom'
+              : 'right'
+            : i === halfSegs
+              ? 'center'
+              : `at-${Math.round(t * 10000)}`
+      ports.push(isVert ? { id, rx: 0.5, ry: t } : { id, rx: t, ry: 0.5 })
+    }
+    return ports
   }
   if (node.type === 'sym_split_reactor') {
     if (node.props?.orientation === 'horizontal') {
@@ -1873,7 +2238,7 @@ export const PRESET_TEMPLATES = [
       },
       {
         id: 'p_pcs',
-        type: 'dc_ac_inverter',
+        type: 'string_inverter',
         name: '储能双向变流器',
         x: 578,
         y: 530,
@@ -1881,7 +2246,7 @@ export const PRESET_TEMPLATES = [
         height: 126,
         rotation: 0,
         color: '#f97316',
-        props: { code: 'PCS-500', status: 'RUNNING', activePower: 180, efficiency: 98.5, unit: 'kW' }
+        props: { code: 'PCS-500', status: 'RUNNING', dcPower: 183, activePower: 180, efficiency: 98.5, unit: 'kW' }
       },
       {
         id: 'p_ess',
@@ -2219,7 +2584,7 @@ export const PRESET_TEMPLATES = [
       { id: 's_title', type: 'text_label', name: '风光储充一体化智慧超充微网组态监控图', x: 460, y: 20, width: 560, height: 40, rotation: 0, color: '#059669', props: { code: 'HDR', status: 'RUNNING', fontSize: 21 } },
       { id: 's_pv', type: 'pv_array', name: '车棚光伏阵列', x: 80, y: 145, width: 175, height: 142, rotation: 0, color: '#f59e0b', props: { code: 'PV-600kWp', status: 'RUNNING', ratedPower: 600, activePower: 485, irradiance: 890, dailyEnergy: 3120, unit: 'kW' } },
       { id: 's_wind', type: 'wind_turbine', name: '园区微风发电', x: 350, y: 135, width: 165, height: 155, rotation: 0, color: '#06b6d4', props: { code: 'WT-200kW', status: 'RUNNING', ratedPower: 200, activePower: 145, windSpeed: 7.4, rpm: 21, unit: 'kW' } },
-      { id: 's_pcs', type: 'dc_ac_inverter', name: '光储一体变流器', x: 695, y: 150, width: 124, height: 132, rotation: 0, color: '#f97316', props: { code: 'PCS-800', status: 'RUNNING', activePower: 630, efficiency: 98.6, unit: 'kW' } },
+      { id: 's_pcs', type: 'string_inverter', name: '光储一体变流器', x: 695, y: 150, width: 124, height: 132, rotation: 0, color: '#f97316', props: { code: 'PCS-800', status: 'RUNNING', dcPower: 640, activePower: 630, efficiency: 98.6, unit: 'kW' } },
       {
         id: 's_ess',
         type: 'liquid_bess_container',

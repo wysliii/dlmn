@@ -480,13 +480,22 @@ export function attachInteractive3DSvgBehavior(svgEl, underLayer, hudGroup, payl
     }
 
     labelRefs = [];
+    var haloStroke = D.th.isDark ? '#0c172b' : '#ffffff';
     for(var i=0;i<D.labels.length;i++){
       var lb = D.labels[i];
+      var nFs = Number(lb.nameFontSize) || 11.5;
+      var vFs = Number(lb.valueFontSize) || 11.5;
+      var nameY = lb.val ? -Math.max(3, Math.round(vFs * 0.35)) : 4;
+      var valY = Math.max(9, Math.round(vFs * 0.95));
       var g = mk('g');
-      g.appendChild(mk('rect', { x:-lb.bw/2, y:-12, width:lb.bw, height:24, rx:12, fill:D.th.tagBg, 'fill-opacity':D.th.tagOp, stroke:lb.accent, 'stroke-width':'1.4' }));
-      var t = mk('text', { x:0, y:4, fill:D.th.tagTxt, 'font-size':12, 'font-weight':'bold', 'text-anchor':'middle' });
-      t.textContent = lb.text;
+      var t = mk('text', { x:0, y:nameY, fill:D.th.tagTxt, stroke:haloStroke, 'stroke-width':'3', 'paint-order':'stroke', 'font-size':nFs, 'font-weight':'bold', 'text-anchor':'middle' });
+      t.textContent = lb.name !== undefined ? lb.name : (lb.text || '');
       g.appendChild(t);
+      if(lb.val){
+        var tv = mk('text', { x:0, y:valY, fill:lb.valColor || lb.accent || D.th.tagTxt, stroke:haloStroke, 'stroke-width':'3', 'paint-order':'stroke', 'font-size':vFs, 'font-weight':'bold', 'font-family':'monospace', 'text-anchor':'middle' });
+        tv.textContent = lb.val;
+        g.appendChild(tv);
+      }
       gLabels.appendChild(g);
       labelRefs.push({ el: g, p: lb.p });
     }

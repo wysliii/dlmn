@@ -823,6 +823,91 @@ public class PvEss8760EngineService {
         }
     }
 
+    /**
+     * 预览指定分类的 8760 内置曲线，并支持按目标年总电量 (kWh) 等比例校准
+     */
+    public Map<String, Object> previewBuiltinSeries(
+            PvStorageSimulationRequest req,
+            String category,
+            Double targetAnnualEnergyKwh) {
+        if (req == null) {
+            req = new PvStorageSimulationRequest();
+        }
+        Long projectId = req.getProjectId() != null && req.getProjectId() > 0 ? req.getProjectId() : 1L;
+        int simYear = req.getSimYear() != null ? req.getSimYear() : 2026;
+        TouTariffConfig tariffConfig = req.getTariffConfig() != null
+                ? req.getTariffConfig() : buildProjectDefaultTariff(projectId);
+        HeatPumpStrategyConfig hpConfig = req.getHeatPumpConfig() != null
+                ? req.getHeatPumpConfig() : HeatPumpStrategyConfig.createDefault();
+        Map<LocalDate, String> calendarMap = loadCalendarMap(projectId, simYear, req.getHolidayOverrides());
+        List<LocalDateTime> timeSlots = buildTimeSlots(simYear, req.getTimestamps());
+
+        SimulationRequestContext ctx = new SimulationRequestContext(
+                req, projectId, simYear, timeSlots, calendarMap, tariffConfig, hpConfig);
+
+        String cat = category != null ? category.trim().toUpperCase() : "BASE_LOAD";
+        double[] rawSeries;
+        if ("HEAT_PUMP_LOAD".equals(cat)) {
+            rawSeries = providerRegistry.resolveHeatPumpLoad(ctx);
+        } else if ("PV_BASELINE".equals(cat)) {
+            rawSeries = providerRegistry.resolvePvBaseline(ctx);
+        } else if ("OTHER_LOAD".equals(cat)) {
+            rawSeries = providerRegistry.resolveOtherLoad(ctx);
+        } else {
+            rawSeries = providerRegistry.resolveBaseLoad(ctx);
+        }
+
+        double rawAnnualKwh = 0.0;
+        double rawPeakKw = 0.0;
+        for (double v : rawSeries) {
+            rawAnnualKwh += v;
+            if (v > rawPeakKw) rawPeakKw = v;
+        }
+
+        double calibrationRatio = 1.0;
+        if (targetAnnualEnergyKwh != null && targetAnnualEnergyKwh > 0 && rawAnnualKwh > 1e-9) {
+            calibrationRatio = targetAnnualEnergyKwh / rawAnnualKwh;
+        }
+
+        double[] calibrated = new double[rawSeries.length];
+        double calibratedAnnualKwh = 0.0;
+        double calibratedPeakKw = 0.0;
+        double[] monthlyKwh = new double[12];
+        double[] typical24h = new double[24];
+        int[] typicalCnt = new int[24];
+
+        for (int i = 0; i < rawSeries.length; i++) {
+            double val = rawSeries[i] * calibrationRatio;
+            calibrated[i] = val;
+            calibratedAnnualKwh += val;
+            if (val > calibratedPeakKw) calibratedPeakKw = val;
+            if (i < timeSlots.size()) {
+                LocalDateTime dt = timeSlots.get(i);
+                monthlyKwh[dt.getMonthValue() - 1] += val;
+                int h = dt.getHour();
+                typical24h[h] += val;
+                typicalCnt[h]++;
+            }
+        }
+        for (int h = 0; h < 24; h++) {
+            if (typicalCnt[h] > 0) {
+                typical24h[h] /= typicalCnt[h];
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("category", cat);
+        out.put("totalHours", rawSeries.length);
+        out.put("rawAnnualKwh", rawAnnualKwh);
+        out.put("rawPeakKw", rawPeakKw);
+        out.put("calibrationRatio", calibrationRatio);
+        out.put("calibratedAnnualKwh", calibratedAnnualKwh);
+        out.put("calibratedPeakKw", calibratedPeakKw);
+        out.put("monthlyKwh", monthlyKwh);
+        out.put("typical24h", typical24h);
+        return out;
+    }
+
     private TouTariffConfig buildProjectDefaultTariff(Long projectId) {
         TouTariffConfig cfg = TouTariffConfig.createDefault();
         if (projectMapper != null && projectId != null) {

@@ -257,6 +257,15 @@ export const pvStorageApi = {
   },
   getDataSources: (projectId) => http.get('/pv-storage/data-sources', { params: { projectId } }),
   getDefaultConfig: () => http.get('/pv-storage/default-config'),
+  getBuiltinCurves: (projectId) => http.get('/pv-storage/builtin-curves', { params: { projectId } }),
+  saveBuiltinCurves: (data) => http.post('/pv-storage/builtin-curves/save', data),
+  previewBuiltinCurve: (category, targetAnnualEnergyKwh, data) =>
+    http.post('/pv-storage/builtin-curves/preview', data, {
+      params: {
+        category,
+        ...(targetAnnualEnergyKwh ? { targetAnnualEnergyKwh } : {})
+      }
+    }),
   getSaved: (projectId, config = {}) =>
     http.get('/pv-storage/saved', { params: { projectId }, ...config }),
   save: (data, config = {}) => http.post('/pv-storage/save', data, config)

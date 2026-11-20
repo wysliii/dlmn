@@ -67,7 +67,22 @@ public class ExtensibleOtherLoadProvider implements HourlySeriesProvider {
                 continue;
             }
             double scale = ext.getScaleFactor() != null ? ext.getScaleFactor() : 1.0;
-            if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
+            if ("BUILTIN_STRATEGY".equalsIgnoreCase(mode)) {
+                PvStorageSimulationRequest.BuiltinCurveParams bp = ext.getBuiltinParams();
+                if (bp != null) {
+                    double[] wd = bp.getWorkdayProfile24h();
+                    double[] nwd = bp.getNonWorkdayProfile24h();
+                    List<java.time.LocalDateTime> slots = context.getTimeSlots();
+                    for (int i = 0; i < Math.min(len, slots.size()); i++) {
+                        java.time.LocalDateTime dt = slots.get(i);
+                        boolean isWd = context.isWorkday(dt.toLocalDate());
+                        double[] prof = isWd ? wd : (nwd != null && nwd.length == 24 ? nwd : wd);
+                        if (prof != null && prof.length == 24) {
+                            totalOther[i] += prof[dt.getHour()] * scale;
+                        }
+                    }
+                }
+            } else if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
                 if (ext.getCustomSeries() != null && !ext.getCustomSeries().isEmpty()) {
                     double[] part = SimulationRequestContext.alignSeries(ext.getCustomSeries(), len, scale);
                     addInPlace(totalOther, part);

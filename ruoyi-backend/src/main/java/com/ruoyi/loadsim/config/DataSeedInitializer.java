@@ -520,6 +520,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(2007L, "光储荷情况测算", 4000L, 3, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
             seeds.add(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
             seeds.add(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
+            seeds.add(buildMenu(4002L, "内置曲线参数管理", 4000L, 4, "/pv/builtin-curves", "loadsim/BuiltinCurveConfigView", "C", "loadsim:pvstorage:view", "SetUp"));
 
             // 一级菜单 5：组态画布中心
             seeds.add(buildMenu(3000L, "组态画布中心", 0L, 5, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
@@ -644,6 +645,10 @@ public class DataSeedInitializer implements CommandLineRunner {
                 menuMapper.insert(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
                 grantEditMenuToExistingNonViewerRoles(2008L, 20081L, "loadsim:rooftop:edit");
             }
+            if (!menuExistsInDbIncludingDeleted(4002L)) {
+                menuMapper.insert(buildMenu(4002L, "内置曲线参数管理", 4000L, 4, "/pv/builtin-curves", "loadsim/BuiltinCurveConfigView", "C", "loadsim:pvstorage:view", "SetUp"));
+                grantMenuIfRoleHasAnyRequired(4002L, "loadsim:pvstorage:view", Arrays.asList(2007L, 4000L));
+            }
             updateMenuParentAndOrderIfPresent(100L, 0L, 6, null);
             if (!menuExistsInDbIncludingDeleted(1022L)) {
                 menuMapper.insert(buildMenu(1022L, "角色删除", 102L, 2, "", "", "F", "system:role:remove", "#"));
@@ -702,7 +707,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     1000L, 2001L, 20011L, 20012L, 2009L, 20091L, 2005L, 20051L,
                     2000L, 2002L, 20021L, 2003L, 20031L, 2004L, 20041L, 20042L, 2006L, 20061L,
                     5000L, 5001L, 50011L, 5002L, 50021L,
-                    4000L, 4001L, 40011L, 2007L, 20071L, 20072L, 2008L, 20081L,
+                    4000L, 4001L, 40011L, 4002L, 2007L, 20071L, 20072L, 2008L, 20081L,
                     3000L, 3001L
             ));
 
@@ -715,7 +720,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     1000L, 2001L, 2009L, 20091L, 2005L,
                     2000L, 2002L, 2003L, 2004L, 20042L, 2006L,
                     5000L, 5001L, 5002L,
-                    4000L, 4001L, 2007L, 20072L, 2008L,
+                    4000L, 4001L, 4002L, 2007L, 20072L, 2008L,
                     3000L
             ));
         }
