@@ -483,8 +483,8 @@ export function attachInteractive3DSvgBehavior(svgEl, underLayer, hudGroup, payl
     var haloStroke = D.th.isDark ? '#0c172b' : '#ffffff';
     for(var i=0;i<D.labels.length;i++){
       var lb = D.labels[i];
-      var nFs = Number(lb.nameFontSize) || 11.5;
-      var vFs = Number(lb.valueFontSize) || 11.5;
+      var nFs = Number(lb.nameFontSize) || 13;
+      var vFs = Number(lb.valueFontSize) || 13;
       var nameY = lb.val ? -Math.max(3, Math.round(vFs * 0.35)) : 4;
       var valY = Math.max(9, Math.round(vFs * 0.95));
       var g = mk('g');

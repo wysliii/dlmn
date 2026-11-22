@@ -109,6 +109,16 @@
           @change="handleThemeToggle"
         />
         <el-button
+          v-if="canScadaEdit"
+          size="small"
+          :type="canvasConfig.bgImage ? 'primary' : 'default'"
+          plain
+          title="选择更换画布背景风格、上传背景图并自由裁剪"
+          @click="openBgCropDialog"
+        >
+          <el-icon><Picture /></el-icon> 更换背景
+        </el-button>
+        <el-button
           size="small"
           :type="is3DScene ? 'primary' : 'default'"
           :disabled="canvasMode === 'rawSvg'"
@@ -132,6 +142,13 @@
           accept=".json"
           style="display: none"
           @change="handleJsonImport"
+        />
+        <input
+          ref="bgImageFileInputRef"
+          type="file"
+          accept="image/*"
+          style="display: none"
+          @change="handleBgImageFileSelect"
         />
 
         <el-button
@@ -459,6 +476,32 @@
                   <stop offset="55%" stop-color="#09152b" />
                   <stop offset="100%" stop-color="#040914" />
                 </radialGradient>
+                <!-- 多套可选画布背景预设渐变 -->
+                <linearGradient id="scada-bg-ice-blueprint" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#f8fcff" />
+                  <stop offset="55%" stop-color="#f0f9ff" />
+                  <stop offset="100%" stop-color="#e0f2fe" />
+                </linearGradient>
+                <linearGradient id="scada-bg-mint-green" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#f7fee7" />
+                  <stop offset="50%" stop-color="#f0fdf4" />
+                  <stop offset="100%" stop-color="#dcfce7" />
+                </linearGradient>
+                <linearGradient id="scada-bg-warm-paper" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#fffdf5" />
+                  <stop offset="55%" stop-color="#fffbeb" />
+                  <stop offset="100%" stop-color="#fef3c7" />
+                </linearGradient>
+                <linearGradient id="scada-bg-dark-blueprint" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#0c2647" />
+                  <stop offset="55%" stop-color="#081b33" />
+                  <stop offset="100%" stop-color="#05101f" />
+                </linearGradient>
+                <linearGradient id="scada-bg-dark-carbon" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#1e293b" />
+                  <stop offset="55%" stop-color="#0f172a" />
+                  <stop offset="100%" stop-color="#030712" />
+                </linearGradient>
 
                 <!-- 科技感点阵与蓝图网格图案 -->
                 <pattern
@@ -482,13 +525,24 @@
                 </pattern>
               </defs>
 
-              <!-- 1. 背景与数字孪生氛围层 -->
+              <!-- 1. 背景与数字孪生氛围层（含自定义上传与裁剪背景底图） -->
               <rect
                 x="0"
                 y="0"
                 :width="canvasConfig.width"
                 :height="canvasConfig.height"
-                :fill="canvasConfig.theme === 'dark' ? 'url(#scada-bg-radial)' : canvasConfig.bgColor"
+                :fill="canvasBaseFill"
+              />
+              <image
+                v-if="canvasConfig.bgImage"
+                :href="canvasConfig.bgImage"
+                x="0"
+                y="0"
+                :width="canvasConfig.width"
+                :height="canvasConfig.height"
+                :opacity="canvasConfig.bgImageOpacity ?? 0.92"
+                :preserveAspectRatio="bgImagePreserveAspectRatio"
+                style="pointer-events: none"
               />
               <rect
                 v-if="canvasConfig.showGrid"
@@ -825,6 +879,10 @@
             :viewport-width="viewportSize.width"
             :viewport-height="viewportSize.height"
             :theme="canvasConfig.theme"
+            :bg-color="canvasConfig.bgColor"
+            :bg-image="canvasConfig.bgImage"
+            :bg-image-opacity="canvasConfig.bgImageOpacity"
+            :bg-image-fit="canvasConfig.bgImageFit"
             @mousedown.stop
             @wheel.stop
             @pan-to="handleMinimapPan"
@@ -1706,20 +1764,76 @@
               <el-form-item label="画布高度">
                 <el-input-number v-model="canvasConfig.height" :min="500" :max="2160" :step="60" style="width: 100%" />
               </el-form-item>
+              <div class="section-title">画布背景风格与底图裁剪</div>
+              <el-form-item label="背景风格">
+                <div class="bg-preset-mini-grid">
+                  <div
+                    v-for="preset in CANVAS_BG_PRESETS"
+                    :key="preset.id"
+                    class="bg-preset-mini-item"
+                    :class="{ 'is-active': canvasConfig.bgPreset === preset.id }"
+                    @click="selectBgPreset(preset)"
+                  >
+                    <span class="bg-preset-swatch" :style="{ background: preset.preview }" />
+                    <span class="bg-preset-name">{{ preset.label }}</span>
+                  </div>
+                </div>
+              </el-form-item>
               <el-form-item label="背景颜色">
                 <div class="color-picker-row">
-                  <el-color-picker v-model="canvasConfig.bgColor" />
+                  <el-color-picker v-model="canvasConfig.bgColor" @change="onCustomBgColorChange" />
                   <div class="quick-colors">
                     <span
-                      v-for="bg in ['#ffffff', '#f8fafc', '#f0f9ff', '#0b1220']"
+                      v-for="bg in ['#ffffff', '#f8fafc', '#f0f9ff', '#f0fdf4', '#fffbeb', '#0b1220']"
                       :key="bg"
                       class="color-swatch"
                       :style="{ background: bg }"
-                      @click="canvasConfig.bgColor = bg"
+                      @click="onCustomBgColorChange(bg)"
                     />
                   </div>
                 </div>
               </el-form-item>
+              <el-form-item label="背景底图">
+                <div class="bg-upload-actions">
+                  <el-button size="small" type="primary" plain @click="triggerBgImageUpload">
+                    <el-icon><Upload /></el-icon> 上传并裁剪
+                  </el-button>
+                  <el-button size="small" @click="openBgCropDialog">
+                    <el-icon><Crop /></el-icon> {{ canvasConfig.bgImage ? '重新裁剪' : '背景工作台' }}
+                  </el-button>
+                  <el-button
+                    v-if="canvasConfig.bgImage"
+                    size="small"
+                    type="danger"
+                    plain
+                    @click="clearCanvasBgImage"
+                  >
+                    清除
+                  </el-button>
+                </div>
+                <div v-if="canvasConfig.bgImage" class="bg-thumb-card" title="点击打开裁剪器重新裁剪" @click="openBgCropDialog">
+                  <img :src="canvasConfig.bgImage" alt="当前背景底图" class="bg-thumb-img" />
+                  <span class="bg-thumb-tip">点击重新裁剪底图</span>
+                </div>
+              </el-form-item>
+              <template v-if="canvasConfig.bgImage">
+                <el-form-item label="铺放方式">
+                  <el-radio-group v-model="canvasConfig.bgImageFit" size="small" @change="recordHistory">
+                    <el-radio-button value="fill">铺满</el-radio-button>
+                    <el-radio-button value="contain">适应</el-radio-button>
+                    <el-radio-button value="cover">填充</el-radio-button>
+                  </el-radio-group>
+                </el-form-item>
+                <el-form-item label="底图透明">
+                  <el-slider
+                    v-model="canvasConfig.bgImageOpacity"
+                    :min="0.1"
+                    :max="1"
+                    :step="0.05"
+                    @change="recordHistory"
+                  />
+                </el-form-item>
+              </template>
               <el-form-item label="网格步长">
                 <el-input-number v-model="canvasConfig.gridSize" :min="10" :max="50" :step="5" style="width: 100%" />
               </el-form-item>
@@ -1835,6 +1949,208 @@
         </template>
       </aside>
     </div>
+
+    <!-- ==================== 更换画布背景 · 上传与交互式裁剪背景图弹窗 ==================== -->
+    <el-dialog
+      v-model="bgCropDialogVisible"
+      title="更换画布背景 · 上传与裁剪背景图"
+      width="800px"
+      append-to-body
+    >
+      <div class="bg-crop-dialog-body">
+        <!-- 1. 顶部背景预设与颜色快速切换 -->
+        <div class="bg-dialog-section">
+          <div class="bg-dialog-sec-hd">
+            <span class="sec-title">1. 选择画布背景主题或自定义颜色</span>
+            <div class="bg-dialog-inline-tools">
+              <span class="tool-lbl">自定义底色：</span>
+              <el-color-picker v-model="canvasConfig.bgColor" size="small" @change="onCustomBgColorChange" />
+              <el-checkbox v-model="canvasConfig.showGrid" size="small" @change="recordHistory">显示网格</el-checkbox>
+            </div>
+          </div>
+          <div class="bg-preset-dialog-grid">
+            <div
+              v-for="preset in CANVAS_BG_PRESETS"
+              :key="preset.id"
+              class="bg-preset-card"
+              :class="{ 'is-active': canvasConfig.bgPreset === preset.id }"
+              @click="selectBgPreset(preset)"
+            >
+              <div class="bg-preset-card-preview" :style="{ background: preset.preview }">
+                <span class="preset-theme-tag">{{ preset.theme === 'dark' ? '深色' : '浅色' }}</span>
+              </div>
+              <div class="bg-preset-card-name">{{ preset.label }}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. 背景图片上传与自由裁剪工作台 -->
+        <div class="bg-dialog-section">
+          <div class="bg-dialog-sec-hd">
+            <span class="sec-title">2. 上传背景底图与交互式裁剪</span>
+            <div class="bg-crop-toolbar">
+              <el-button size="small" type="primary" @click="triggerBgImageUpload">
+                <el-icon><Upload /></el-icon> {{ bgCropState.workingDataUrl ? '更换本地图片' : '选择本地图片' }}
+              </el-button>
+              <template v-if="bgCropState.workingDataUrl">
+                <el-radio-group
+                  v-model="bgCropState.aspectMode"
+                  size="small"
+                  @change="fitCropBoxToAspect(bgCropState.aspectMode, true)"
+                >
+                  <el-radio-button value="free">自由比例</el-radio-button>
+                  <el-radio-button value="canvas">同画布比例</el-radio-button>
+                  <el-radio-button value="16:9">16:9</el-radio-button>
+                  <el-radio-button value="4:3">4:3</el-radio-button>
+                  <el-radio-button value="1:1">1:1</el-radio-button>
+                </el-radio-group>
+                <el-button-group size="small">
+                  <el-button title="向左旋转 90°" @click="transformCropSourceImage(-90, false, false)">
+                    <el-icon><RefreshLeft /></el-icon> 左转
+                  </el-button>
+                  <el-button title="向右旋转 90°" @click="transformCropSourceImage(90, false, false)">
+                    <el-icon><RefreshRight /></el-icon> 右转
+                  </el-button>
+                  <el-button title="水平镜像翻转" @click="transformCropSourceImage(0, true, false)">水平翻转</el-button>
+                  <el-button title="垂直镜像翻转" @click="transformCropSourceImage(0, false, true)">垂直翻转</el-button>
+                  <el-button title="重置为最大裁剪范围" @click="resetCropBoxToFull">重置框</el-button>
+                </el-button-group>
+              </template>
+            </div>
+          </div>
+
+          <!-- 裁剪主画布舞台 -->
+          <div
+            class="bg-crop-stage"
+            :style="{ width: CROP_STAGE_W + 'px', height: CROP_STAGE_H + 'px' }"
+            @dragover.prevent
+            @drop.prevent="handleBgCropDrop"
+          >
+            <div v-if="!bgCropState.workingDataUrl" class="bg-crop-empty" @click="triggerBgImageUpload">
+              <el-icon class="empty-icon"><Picture /></el-icon>
+              <div class="empty-main">点击上传背景图片，或将图片拖拽到此处进行裁剪</div>
+              <div class="empty-sub">支持 PNG / JPG / WEBP / SVG 等格式，可按画布比例或自由拖动八向控制点精准裁剪</div>
+            </div>
+
+            <div v-else class="bg-crop-img-wrap" :style="cropImgWrapStyle">
+              <img :src="bgCropState.workingDataUrl" alt="待裁剪背景图" class="bg-crop-source-img" draggable="false" />
+
+              <!-- 四周半透明暗角遮罩 -->
+              <div
+                class="crop-mask"
+                :style="{ left: '0%', top: '0%', width: '100%', height: bgCropState.box.y * 100 + '%' }"
+              />
+              <div
+                class="crop-mask"
+                :style="{
+                  left: '0%',
+                  top: (bgCropState.box.y + bgCropState.box.h) * 100 + '%',
+                  width: '100%',
+                  height: Math.max(0, (1 - bgCropState.box.y - bgCropState.box.h) * 100) + '%'
+                }"
+              />
+              <div
+                class="crop-mask"
+                :style="{
+                  left: '0%',
+                  top: bgCropState.box.y * 100 + '%',
+                  width: bgCropState.box.x * 100 + '%',
+                  height: bgCropState.box.h * 100 + '%'
+                }"
+              />
+              <div
+                class="crop-mask"
+                :style="{
+                  left: (bgCropState.box.x + bgCropState.box.w) * 100 + '%',
+                  top: bgCropState.box.y * 100 + '%',
+                  width: Math.max(0, (1 - bgCropState.box.x - bgCropState.box.w) * 100) + '%',
+                  height: bgCropState.box.h * 100 + '%'
+                }"
+              />
+
+              <!-- 可拖动与八向缩放的裁剪取景框 -->
+              <div
+                class="bg-crop-box"
+                :style="cropBoxStyle"
+                @mousedown.stop="startBgCropDrag($event, 'move')"
+              >
+                <div class="crop-grid-h crop-grid-h1" />
+                <div class="crop-grid-h crop-grid-h2" />
+                <div class="crop-grid-v crop-grid-v1" />
+                <div class="crop-grid-v crop-grid-v2" />
+                <span class="crop-size-badge">{{ croppedPixelSizeText }}</span>
+                <span
+                  v-for="dir in CROP_HANDLE_DIRS"
+                  :key="dir"
+                  class="crop-handle"
+                  :class="`handle-${dir}`"
+                  @mousedown.stop="startBgCropDrag($event, dir)"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- 底部铺放参数栏 -->
+          <div class="bg-crop-params-bar">
+            <div class="param-item">
+              <span class="param-lbl">铺放方式：</span>
+              <el-radio-group v-model="canvasConfig.bgImageFit" size="small" @change="recordHistory">
+                <el-radio-button value="fill">铺满画布</el-radio-button>
+                <el-radio-button value="contain">完整适应</el-radio-button>
+                <el-radio-button value="cover">等比填充</el-radio-button>
+              </el-radio-group>
+            </div>
+            <div class="param-item param-slider">
+              <span class="param-lbl">底图不透明度：</span>
+              <el-slider
+                v-model="canvasConfig.bgImageOpacity"
+                :min="0.1"
+                :max="1"
+                :step="0.05"
+                style="width: 180px"
+                @change="recordHistory"
+              />
+              <span class="param-val">{{ Math.round((canvasConfig.bgImageOpacity ?? 0.92) * 100) }}%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <div class="bg-crop-dialog-footer">
+          <div>
+            <el-button
+              v-if="canvasConfig.bgImage"
+              size="small"
+              type="danger"
+              plain
+              @click="clearCanvasBgImage"
+            >
+              清除画布背景图
+            </el-button>
+          </div>
+          <div style="display: flex; gap: 8px">
+            <el-button size="small" @click="bgCropDialogVisible = false">关闭</el-button>
+            <el-button
+              v-if="bgCropState.workingDataUrl"
+              size="small"
+              type="info"
+              plain
+              @click="applyFullWorkingBgImage"
+            >
+              使用原图(不裁剪)
+            </el-button>
+            <el-button
+              v-if="bgCropState.workingDataUrl"
+              size="small"
+              type="primary"
+              @click="confirmApplyCroppedBgImage"
+            >
+              确认裁剪并设为背景
+            </el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
 
     <!-- ==================== SVG 源码预览与复制弹窗 ==================== -->
     <el-dialog v-model="svgCodeDialogVisible" title="标准 SVG 矢量源码预览与导出" width="760px">
@@ -2235,15 +2551,20 @@ const filteredCategories = computed(() => {
   })).filter((cat) => cat.items.length > 0)
 })
 
-// 画布全局配置与图元/连线数据（默认洁净白色工程风格）
+// 画布全局配置与图元/连线数据（默认洁净白色工程风格，支持多背景风格切换与底图上传裁剪）
 const canvasConfig = reactive({
   title: '蒙科能碳示范园区 — 源网荷储充与热泵冷热联供全景组态图',
   width: 1440,
   height: 860,
   theme: 'light',
+  bgPreset: 'solid_white',
   bgColor: '#ffffff',
+  bgImage: '',
+  bgImageOpacity: 0.92,
+  bgImageFit: 'fill',
   showGrid: true,
   gridSize: 20,
+  fontDefaultVersion: 2,
   nameFontSize: DEFAULT_NODE_FONT_CONFIG.nameFontSize,
   valueFontSize: DEFAULT_NODE_FONT_CONFIG.valueFontSize
 })
@@ -2798,14 +3119,27 @@ const recordHistory = (skipAutoSave = false) => {
 
 const applyCanvasConfigPatch = (patch = {}, resetFontsToDefault = false) => {
   Object.assign(canvasConfig, patch)
+  if (resetFontsToDefault) {
+    canvasConfig.bgPreset = patch?.bgPreset || (patch?.theme === 'dark' ? 'dark_radial' : 'solid_white')
+    canvasConfig.bgImage = patch?.bgImage || ''
+    canvasConfig.bgImageOpacity = patch?.bgImageOpacity ?? 0.92
+    canvasConfig.bgImageFit = patch?.bgImageFit || 'fill'
+  }
+  const isLegacyDefaultPair =
+    !patch?.fontDefaultVersion &&
+    Number(patch?.nameFontSize) === 11 &&
+    Number(patch?.valueFontSize) === 12
   const fallbackName = resetFontsToDefault
     ? DEFAULT_NODE_FONT_CONFIG.nameFontSize
     : (canvasConfig.nameFontSize ?? DEFAULT_NODE_FONT_CONFIG.nameFontSize)
   const fallbackVal = resetFontsToDefault
     ? DEFAULT_NODE_FONT_CONFIG.valueFontSize
     : (canvasConfig.valueFontSize ?? DEFAULT_NODE_FONT_CONFIG.valueFontSize)
-  canvasConfig.nameFontSize = Number(patch?.nameFontSize) > 0 ? Number(patch.nameFontSize) : fallbackName
-  canvasConfig.valueFontSize = Number(patch?.valueFontSize) > 0 ? Number(patch.valueFontSize) : fallbackVal
+  canvasConfig.nameFontSize =
+    !isLegacyDefaultPair && Number(patch?.nameFontSize) > 0 ? Number(patch.nameFontSize) : fallbackName
+  canvasConfig.valueFontSize =
+    !isLegacyDefaultPair && Number(patch?.valueFontSize) > 0 ? Number(patch.valueFontSize) : fallbackVal
+  canvasConfig.fontDefaultVersion = 2
 }
 
 const applySnapshot = (snapshotInput, markDirtyAfterHydrate = false) => {
@@ -3096,7 +3430,11 @@ const confirmCreateDiagram = () => {
       canvasConfig.height = 880
       canvasConfig.gridSize = 20
       canvasConfig.theme = useDark ? 'dark' : 'light'
+      canvasConfig.bgPreset = useDark ? 'dark_radial' : 'solid_white'
       canvasConfig.bgColor = useDark ? '#0b1220' : '#ffffff'
+      canvasConfig.bgImage = ''
+      canvasConfig.bgImageOpacity = 0.92
+      canvasConfig.bgImageFit = 'fill'
       canvasConfig.showGrid = !useDark
       canvasConfig.nameFontSize = DEFAULT_NODE_FONT_CONFIG.nameFontSize
       canvasConfig.valueFontSize = DEFAULT_NODE_FONT_CONFIG.valueFontSize
@@ -3231,7 +3569,7 @@ const handleTemplateChange = (val) => {
     isHydratingSnapshot = true
     canvasMode.value = cached.canvasMode === 'rawSvg' ? 'rawSvg' : 'canvas'
     rawSvgCode.value = cached.rawSvgCode || ''
-    Object.assign(canvasConfig, JSON.parse(JSON.stringify(cached.canvas || {})))
+    applyCanvasConfigPatch(JSON.parse(JSON.stringify(cached.canvas || {})), true)
     isDarkTheme.value = canvasConfig.theme !== 'light'
     nodes.value = migrateLegacyNodes(JSON.parse(JSON.stringify(cached.nodes)))
     edges.value = JSON.parse(JSON.stringify(cached.edges || []))
@@ -3397,10 +3735,385 @@ const togglePackAlarmSim = () => {
   recordHistory()
 }
 
+const CANVAS_BG_PRESETS = [
+  { id: 'solid_white', label: '纯白工程', theme: 'light', bgColor: '#ffffff', preview: '#ffffff' },
+  { id: 'soft_slate', label: '浅灰图纸', theme: 'light', bgColor: '#f8fafc', preview: '#f8fafc' },
+  { id: 'ice_blueprint', label: '清透蓝图', theme: 'light', bgColor: '#f0f9ff', preview: 'linear-gradient(135deg, #f8fcff 0%, #dbeafe 100%)' },
+  { id: 'mint_green', label: '绿能清新', theme: 'light', bgColor: '#f0fdf4', preview: 'linear-gradient(135deg, #f7fee7 0%, #dcfce7 100%)' },
+  { id: 'warm_paper', label: '暖调图纸', theme: 'light', bgColor: '#fffbeb', preview: 'linear-gradient(135deg, #fffdf5 0%, #fef3c7 100%)' },
+  { id: 'dark_radial', label: '深空大屏', theme: 'dark', bgColor: '#0b1220', preview: 'radial-gradient(circle, #0f2547 0%, #040914 100%)' },
+  { id: 'dark_blueprint', label: '工业深蓝', theme: 'dark', bgColor: '#071526', preview: 'linear-gradient(135deg, #0c2647 0%, #05101f 100%)' },
+  { id: 'dark_carbon', label: '碳黑矩阵', theme: 'dark', bgColor: '#090d16', preview: 'linear-gradient(135deg, #1e293b 0%, #030712 100%)' }
+]
+
+const canvasBaseFill = computed(() => {
+  const preset = canvasConfig.bgPreset
+  if (preset === 'custom_color' || preset === 'solid' || preset === 'solid_white' || preset === 'soft_slate') {
+    return canvasConfig.bgColor || (canvasConfig.theme === 'dark' ? '#0b1220' : '#ffffff')
+  }
+  if (preset === 'ice_blueprint') return 'url(#scada-bg-ice-blueprint)'
+  if (preset === 'mint_green') return 'url(#scada-bg-mint-green)'
+  if (preset === 'warm_paper') return 'url(#scada-bg-warm-paper)'
+  if (preset === 'dark_radial') return 'url(#scada-bg-radial)'
+  if (preset === 'dark_blueprint') return 'url(#scada-bg-dark-blueprint)'
+  if (preset === 'dark_carbon') return 'url(#scada-bg-dark-carbon)'
+  return canvasConfig.theme === 'dark' ? 'url(#scada-bg-radial)' : (canvasConfig.bgColor || '#ffffff')
+})
+
+const bgImagePreserveAspectRatio = computed(() => {
+  if (canvasConfig.bgImageFit === 'contain') return 'xMidYMid meet'
+  if (canvasConfig.bgImageFit === 'cover') return 'xMidYMid slice'
+  return 'none'
+})
+
+const selectBgPreset = (preset) => {
+  if (!preset) return
+  canvasConfig.bgPreset = preset.id
+  canvasConfig.bgColor = preset.bgColor
+  canvasConfig.theme = preset.theme
+  isDarkTheme.value = preset.theme === 'dark'
+  recordHistory()
+}
+
+const onCustomBgColorChange = (color) => {
+  if (!color) return
+  canvasConfig.bgPreset = 'custom_color'
+  canvasConfig.bgColor = color
+  recordHistory()
+}
+
 const handleThemeToggle = (dark) => {
   canvasConfig.theme = dark ? 'dark' : 'light'
   canvasConfig.bgColor = dark ? '#0b1220' : '#ffffff'
+  canvasConfig.bgPreset = dark ? 'dark_radial' : 'solid_white'
   recordHistory()
+}
+
+// ==================== 背景底图上传与交互式裁剪 ====================
+const bgImageFileInputRef = ref(null)
+const bgCropDialogVisible = ref(false)
+const CROP_STAGE_W = 740
+const CROP_STAGE_H = 360
+const CROP_STAGE_PAD = 16
+const CROP_HANDLE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+
+const bgCropState = reactive({
+  rawSourceUrl: '',
+  workingDataUrl: '',
+  naturalWidth: 0,
+  naturalHeight: 0,
+  aspectMode: 'free',
+  box: { x: 0.04, y: 0.04, w: 0.92, h: 0.92 },
+  dragging: false,
+  dragMode: 'move',
+  startClientX: 0,
+  startClientY: 0,
+  origBox: { x: 0.04, y: 0.04, w: 0.92, h: 0.92 }
+})
+
+const cropDisplayMetrics = computed(() => {
+  const nw = Math.max(1, Number(bgCropState.naturalWidth) || 800)
+  const nh = Math.max(1, Number(bgCropState.naturalHeight) || 500)
+  const availW = CROP_STAGE_W - CROP_STAGE_PAD * 2
+  const availH = CROP_STAGE_H - CROP_STAGE_PAD * 2
+  const scale = Math.min(availW / nw, availH / nh)
+  const dispW = Math.max(40, Math.round(nw * scale))
+  const dispH = Math.max(40, Math.round(nh * scale))
+  const left = Math.round((CROP_STAGE_W - dispW) / 2)
+  const top = Math.round((CROP_STAGE_H - dispH) / 2)
+  return { dispW, dispH, left, top, scale }
+})
+
+const cropImgWrapStyle = computed(() => {
+  const { dispW, dispH, left, top } = cropDisplayMetrics.value
+  return {
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${dispW}px`,
+    height: `${dispH}px`
+  }
+})
+
+const cropBoxStyle = computed(() => ({
+  left: `${(bgCropState.box.x * 100).toFixed(2)}%`,
+  top: `${(bgCropState.box.y * 100).toFixed(2)}%`,
+  width: `${(bgCropState.box.w * 100).toFixed(2)}%`,
+  height: `${(bgCropState.box.h * 100).toFixed(2)}%`
+}))
+
+const croppedPixelSizeText = computed(() => {
+  if (!bgCropState.naturalWidth || !bgCropState.naturalHeight) return ''
+  const pw = Math.max(1, Math.round(bgCropState.box.w * bgCropState.naturalWidth))
+  const ph = Math.max(1, Math.round(bgCropState.box.h * bgCropState.naturalHeight))
+  return `${pw} × ${ph} px`
+})
+
+const getTargetPixelAspect = (modeStr = bgCropState.aspectMode) => {
+  if (modeStr === 'canvas') {
+    return (Number(canvasConfig.width) || 1440) / (Number(canvasConfig.height) || 860)
+  }
+  if (modeStr === '16:9') return 16 / 9
+  if (modeStr === '4:3') return 4 / 3
+  if (modeStr === '1:1') return 1
+  return null
+}
+
+const resetCropBoxToFull = () => {
+  bgCropState.aspectMode = 'free'
+  bgCropState.box = { x: 0, y: 0, w: 1, h: 1 }
+}
+
+const fitCropBoxToAspect = (modeStr = bgCropState.aspectMode, fullInit = false) => {
+  const nw = Math.max(1, Number(bgCropState.naturalWidth) || 800)
+  const nh = Math.max(1, Number(bgCropState.naturalHeight) || 500)
+  const targetPixelAspect = getTargetPixelAspect(modeStr)
+  if (!targetPixelAspect) {
+    if (fullInit) {
+      bgCropState.box = { x: 0.04, y: 0.04, w: 0.92, h: 0.92 }
+    }
+    return
+  }
+  const normAspect = targetPixelAspect * (nh / nw)
+  let w = 0.92
+  let h = w / normAspect
+  if (h > 0.92) {
+    h = 0.92
+    w = h * normAspect
+  }
+  w = Math.min(1, Math.max(0.08, w))
+  h = Math.min(1, Math.max(0.08, h))
+  bgCropState.box = {
+    x: Number(((1 - w) / 2).toFixed(4)),
+    y: Number(((1 - h) / 2).toFixed(4)),
+    w: Number(w.toFixed(4)),
+    h: Number(h.toFixed(4))
+  }
+}
+
+const loadImageIntoCropper = (dataUrl, keepRawSource = false) => {
+  if (!dataUrl) return
+  const img = new Image()
+  img.onload = () => {
+    if (!keepRawSource) {
+      bgCropState.rawSourceUrl = dataUrl
+    }
+    bgCropState.workingDataUrl = dataUrl
+    bgCropState.naturalWidth = img.naturalWidth || img.width || 1200
+    bgCropState.naturalHeight = img.naturalHeight || img.height || 800
+    fitCropBoxToAspect(bgCropState.aspectMode, true)
+  }
+  img.onerror = () => {
+    ElMessage.error('背景图片读取失败，请上传有效的图片文件')
+  }
+  img.src = dataUrl
+}
+
+const openBgCropDialog = () => {
+  if (!bgCropState.workingDataUrl && canvasConfig.bgImage) {
+    loadImageIntoCropper(canvasConfig.bgImage, false)
+  }
+  bgCropDialogVisible.value = true
+}
+
+const triggerBgImageUpload = () => {
+  if (bgImageFileInputRef.value) {
+    bgImageFileInputRef.value.value = ''
+    bgImageFileInputRef.value.click()
+  }
+}
+
+const readBgImageFile = (file) => {
+  if (!file) return
+  if (!file.type.startsWith('image/')) {
+    ElMessage.warning('请选择图片格式文件（PNG / JPG / WEBP / SVG 等）')
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = (ev) => {
+    const dataUrl = String(ev.target?.result || '')
+    if (dataUrl) {
+      loadImageIntoCropper(dataUrl, false)
+      bgCropDialogVisible.value = true
+    }
+  }
+  reader.readAsDataURL(file)
+}
+
+const handleBgImageFileSelect = (e) => {
+  const file = e.target?.files?.[0]
+  readBgImageFile(file)
+}
+
+const handleBgCropDrop = (e) => {
+  const file = e.dataTransfer?.files?.[0]
+  readBgImageFile(file)
+}
+
+const transformCropSourceImage = (rotateDeg = 0, flipX = false, flipY = false) => {
+  if (!bgCropState.workingDataUrl) return
+  const img = new Image()
+  img.onload = () => {
+    const sw = img.naturalWidth || img.width || 800
+    const sh = img.naturalHeight || img.height || 600
+    const swapDims = Math.abs(rotateDeg) === 90
+    const canvas = document.createElement('canvas')
+    canvas.width = swapDims ? sh : sw
+    canvas.height = swapDims ? sw : sh
+    const ctx = canvas.getContext('2d')
+    ctx.translate(canvas.width / 2, canvas.height / 2)
+    if (rotateDeg) {
+      ctx.rotate((rotateDeg * Math.PI) / 180)
+    }
+    ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1)
+    ctx.drawImage(img, -sw / 2, -sh / 2, sw, sh)
+    const nextUrl = canvas.toDataURL('image/png')
+    loadImageIntoCropper(nextUrl, true)
+  }
+  img.src = bgCropState.workingDataUrl
+}
+
+const onBgCropMouseMove = (e) => {
+  if (!bgCropState.dragging) return
+  const { dispW, dispH } = cropDisplayMetrics.value
+  const dx = (e.clientX - bgCropState.startClientX) / Math.max(1, dispW)
+  const dy = (e.clientY - bgCropState.startClientY) / Math.max(1, dispH)
+  const orig = bgCropState.origBox
+  const minSize = 0.06
+
+  if (bgCropState.dragMode === 'move') {
+    const nx = Math.max(0, Math.min(1 - orig.w, orig.x + dx))
+    const ny = Math.max(0, Math.min(1 - orig.h, orig.y + dy))
+    bgCropState.box.x = Number(nx.toFixed(4))
+    bgCropState.box.y = Number(ny.toFixed(4))
+    return
+  }
+
+  let left = orig.x
+  let top = orig.y
+  let right = orig.x + orig.w
+  let bottom = orig.y + orig.h
+  const dir = bgCropState.dragMode
+
+  if (dir.includes('w')) left = Math.max(0, Math.min(right - minSize, orig.x + dx))
+  if (dir.includes('e')) right = Math.min(1, Math.max(left + minSize, orig.x + orig.w + dx))
+  if (dir.includes('n')) top = Math.max(0, Math.min(bottom - minSize, orig.y + dy))
+  if (dir.includes('s')) bottom = Math.min(1, Math.max(top + minSize, orig.y + orig.h + dy))
+
+  let w = right - left
+  let h = bottom - top
+
+  const targetPixelAspect = getTargetPixelAspect(bgCropState.aspectMode)
+  if (targetPixelAspect && bgCropState.naturalWidth > 0 && bgCropState.naturalHeight > 0) {
+    const normAspect = targetPixelAspect * (bgCropState.naturalHeight / bgCropState.naturalWidth)
+    if (dir === 'n' || dir === 's') {
+      w = Math.min(1, h * normAspect)
+      const cx = orig.x + orig.w / 2
+      left = Math.max(0, Math.min(1 - w, cx - w / 2))
+      right = left + w
+      h = w / normAspect
+      if (dir === 'n') top = bottom - h
+      else bottom = top + h
+    } else {
+      h = Math.min(1, w / normAspect)
+      if (dir === 'w' || dir === 'e') {
+        const cy = orig.y + orig.h / 2
+        top = Math.max(0, Math.min(1 - h, cy - h / 2))
+        bottom = top + h
+      } else if (dir.includes('n')) {
+        top = Math.max(0, bottom - h)
+        h = bottom - top
+        w = h * normAspect
+        if (dir.includes('w')) left = right - w
+        else right = left + w
+      } else {
+        bottom = Math.min(1, top + h)
+        h = bottom - top
+        w = h * normAspect
+        if (dir.includes('w')) left = right - w
+        else right = left + w
+      }
+    }
+  }
+
+  bgCropState.box = {
+    x: Number(Math.max(0, left).toFixed(4)),
+    y: Number(Math.max(0, top).toFixed(4)),
+    w: Number(Math.max(minSize, Math.min(1 - left, w)).toFixed(4)),
+    h: Number(Math.max(minSize, Math.min(1 - top, h)).toFixed(4))
+  }
+}
+
+const onBgCropMouseUp = () => {
+  bgCropState.dragging = false
+  window.removeEventListener('mousemove', onBgCropMouseMove)
+  window.removeEventListener('mouseup', onBgCropMouseUp)
+}
+
+const startBgCropDrag = (e, dir = 'move') => {
+  if (!bgCropState.workingDataUrl) return
+  e.preventDefault()
+  bgCropState.dragging = true
+  bgCropState.dragMode = dir
+  bgCropState.startClientX = e.clientX
+  bgCropState.startClientY = e.clientY
+  bgCropState.origBox = { ...bgCropState.box }
+  window.addEventListener('mousemove', onBgCropMouseMove)
+  window.addEventListener('mouseup', onBgCropMouseUp)
+}
+
+const applyFullWorkingBgImage = () => {
+  if (!bgCropState.workingDataUrl) return
+  bgCropState.box = { x: 0, y: 0, w: 1, h: 1 }
+  confirmApplyCroppedBgImage()
+}
+
+const confirmApplyCroppedBgImage = () => {
+  if (!bgCropState.workingDataUrl) {
+    bgCropDialogVisible.value = false
+    return
+  }
+  const img = new Image()
+  img.onload = () => {
+    const nw = img.naturalWidth || img.width || 1200
+    const nh = img.naturalHeight || img.height || 800
+    const sx = Math.max(0, Math.round(bgCropState.box.x * nw))
+    const sy = Math.max(0, Math.round(bgCropState.box.y * nh))
+    const sw = Math.max(1, Math.min(nw - sx, Math.round(bgCropState.box.w * nw)))
+    const sh = Math.max(1, Math.min(nh - sy, Math.round(bgCropState.box.h * nh)))
+
+    const maxSide = 1920
+    const outScale = Math.min(1, maxSide / Math.max(sw, sh))
+    const outW = Math.max(1, Math.round(sw * outScale))
+    const outH = Math.max(1, Math.round(sh * outScale))
+
+    const canvas = document.createElement('canvas')
+    canvas.width = outW
+    canvas.height = outH
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH)
+
+    const isPngLike =
+      bgCropState.workingDataUrl.startsWith('data:image/png') ||
+      bgCropState.workingDataUrl.startsWith('data:image/svg')
+    const outDataUrl =
+      isPngLike && outW * outH <= 1440 * 960
+        ? canvas.toDataURL('image/png')
+        : canvas.toDataURL('image/jpeg', 0.9)
+
+    canvasConfig.bgImage = outDataUrl
+    if (canvasConfig.bgImageOpacity == null) canvasConfig.bgImageOpacity = 0.92
+    if (!canvasConfig.bgImageFit) canvasConfig.bgImageFit = 'fill'
+    recordHistory()
+    bgCropDialogVisible.value = false
+    ElMessage.success(`已裁剪并设置画布背景图（${outW} × ${outH} px）`)
+  }
+  img.src = bgCropState.workingDataUrl
+}
+
+const clearCanvasBgImage = () => {
+  canvasConfig.bgImage = ''
+  recordHistory()
+  ElMessage.info('已清除画布背景底图')
 }
 
 // ==================== 缩放与视口平移 ====================
@@ -5279,6 +5992,8 @@ onBeforeUnmount(() => {
   if (resizeObs) resizeObs.disconnect()
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('beforeunload', flushSaveOnUnload)
+  window.removeEventListener('mousemove', onBgCropMouseMove)
+  window.removeEventListener('mouseup', onBgCropMouseUp)
 })
 </script>
 
@@ -6159,5 +6874,344 @@ onBeforeUnmount(() => {
   gap: 6px;
   font-size: 12px;
   color: #334155;
+}
+
+/* ==================== 画布背景切换与背景底图裁剪工作台 ==================== */
+.bg-preset-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+.bg-preset-mini-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.bg-preset-mini-item:hover {
+  border-color: #38bdf8;
+}
+.bg-preset-mini-item.is-active {
+  border-color: #0284c7;
+  background: #e0f2fe;
+  box-shadow: 0 0 0 1px rgba(2, 132, 199, 0.25);
+}
+.bg-preset-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  flex-shrink: 0;
+}
+.bg-preset-name {
+  font-size: 11.5px;
+  color: #1e293b;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bg-upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+.bg-thumb-card {
+  margin-top: 8px;
+  width: 100%;
+  height: 92px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+  background: #0f172a;
+}
+.bg-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.bg-thumb-tip {
+  position: absolute;
+  inset: auto 0 0 0;
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  font-size: 11px;
+  text-align: center;
+  padding: 3px 0;
+}
+
+.bg-crop-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.bg-dialog-section {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.bg-dialog-sec-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.bg-dialog-sec-hd .sec-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.bg-dialog-inline-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #475569;
+}
+.bg-preset-dialog-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.bg-preset-card {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.bg-preset-card:hover {
+  border-color: #38bdf8;
+  transform: translateY(-1px);
+}
+.bg-preset-card.is-active {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
+}
+.bg-preset-card-preview {
+  height: 44px;
+  position: relative;
+  border-bottom: 1px solid #e2e8f0;
+}
+.preset-theme-tag {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.65);
+  color: #f8fafc;
+}
+.bg-preset-card-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  text-align: center;
+  padding: 5px 4px;
+}
+.bg-crop-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bg-crop-stage {
+  position: relative;
+  margin: 0 auto;
+  border-radius: 8px;
+  border: 1px dashed #94a3b8;
+  background-color: #0f172a;
+  background-image:
+    linear-gradient(45deg, #1e293b 25%, transparent 25%),
+    linear-gradient(-45deg, #1e293b 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #1e293b 75%),
+    linear-gradient(-45deg, transparent 75%, #1e293b 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+  overflow: hidden;
+  user-select: none;
+}
+.bg-crop-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #cbd5e1;
+  cursor: pointer;
+  gap: 8px;
+  transition: background 0.15s ease;
+}
+.bg-crop-empty:hover {
+  background: rgba(56, 189, 248, 0.08);
+}
+.bg-crop-empty .empty-icon {
+  font-size: 42px;
+  color: #38bdf8;
+}
+.bg-crop-empty .empty-main {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+.bg-crop-empty .empty-sub {
+  font-size: 12px;
+  color: #94a3b8;
+}
+.bg-crop-img-wrap {
+  position: absolute;
+  user-select: none;
+}
+.bg-crop-source-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.crop-mask {
+  position: absolute;
+  background: rgba(2, 6, 23, 0.62);
+  pointer-events: none;
+}
+.bg-crop-box {
+  position: absolute;
+  border: 2px solid #38bdf8;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+  cursor: move;
+  box-sizing: border-box;
+}
+.crop-grid-h,
+.crop-grid-v {
+  position: absolute;
+  pointer-events: none;
+}
+.crop-grid-h {
+  left: 0;
+  right: 0;
+  border-top: 1px dashed rgba(255, 255, 255, 0.55);
+}
+.crop-grid-h1 {
+  top: 33.33%;
+}
+.crop-grid-h2 {
+  top: 66.66%;
+}
+.crop-grid-v {
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed rgba(255, 255, 255, 0.55);
+}
+.crop-grid-v1 {
+  left: 33.33%;
+}
+.crop-grid-v2 {
+  left: 66.66%;
+}
+.crop-size-badge {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.crop-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #ffffff;
+  border: 2px solid #0284c7;
+  border-radius: 2px;
+  box-sizing: border-box;
+}
+.crop-handle.handle-nw {
+  left: -5px;
+  top: -5px;
+  cursor: nwse-resize;
+}
+.crop-handle.handle-n {
+  left: calc(50% - 5px);
+  top: -5px;
+  cursor: ns-resize;
+}
+.crop-handle.handle-ne {
+  right: -5px;
+  top: -5px;
+  cursor: nesw-resize;
+}
+.crop-handle.handle-e {
+  right: -5px;
+  top: calc(50% - 5px);
+  cursor: ew-resize;
+}
+.crop-handle.handle-se {
+  right: -5px;
+  bottom: -5px;
+  cursor: nwse-resize;
+}
+.crop-handle.handle-s {
+  left: calc(50% - 5px);
+  bottom: -5px;
+  cursor: ns-resize;
+}
+.crop-handle.handle-sw {
+  left: -5px;
+  bottom: -5px;
+  cursor: nesw-resize;
+}
+.crop-handle.handle-w {
+  left: -5px;
+  top: calc(50% - 5px);
+  cursor: ew-resize;
+}
+.bg-crop-params-bar {
+  margin-top: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.bg-crop-params-bar .param-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #334155;
+}
+.bg-crop-params-bar .param-lbl {
+  font-weight: 600;
+}
+.bg-crop-params-bar .param-val {
+  min-width: 38px;
+  font-weight: 700;
+  color: #0284c7;
+}
+.bg-crop-dialog-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
 }
 </style>

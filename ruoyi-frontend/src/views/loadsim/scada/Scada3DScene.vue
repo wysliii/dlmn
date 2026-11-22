@@ -1,5 +1,11 @@
 <template>
-  <div class="scada-3d-wrapper" :class="`theme-${sceneTheme}`">
+  <div class="scada-3d-wrapper" :class="`theme-${sceneTheme}`" :style="wrapper3dBgStyle">
+    <!-- 叠加在 3D 背景色之上的上传背景底图层 -->
+    <div
+      v-if="hasCustomBgImage && bg3dOverlayMode === 'backdrop'"
+      class="scada-3d-bg-image-overlay"
+      :style="bg3dImageOverlayStyle"
+    />
     <div ref="containerRef" class="scada-3d-canvas"></div>
 
     <!-- 顶部弹性叠加栏：控制浮窗与 KPI 指标自动换行防重叠 -->
@@ -7,11 +13,22 @@
       <div class="scada-3d-hud">
         <div class="hud-header-row">
           <div class="hud-title">3D 数字孪生场景控制</div>
-          <el-radio-group v-model="sceneTheme" size="small" class="theme-switcher">
-            <el-radio-button value="studio">洁净白底</el-radio-button>
-            <el-radio-button value="daylight">晴朗园区</el-radio-button>
-            <el-radio-button value="cyber">深蓝夜视</el-radio-button>
-          </el-radio-group>
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
+            <el-radio-group v-model="sceneTheme" size="small" class="theme-switcher" @change="onManual3DThemeChange">
+              <el-radio-button value="studio">洁净白底</el-radio-button>
+              <el-radio-button value="daylight">晴朗园区</el-radio-button>
+              <el-radio-button value="cyber">深蓝夜视</el-radio-button>
+            </el-radio-group>
+            <el-radio-group
+              v-if="hasCustomBgImage"
+              v-model="bg3dOverlayMode"
+              size="small"
+              title="切换上传背景图在 3D 场景中的叠加方式"
+            >
+              <el-radio-button value="backdrop">3D背景叠加</el-radio-button>
+              <el-radio-button value="floor">3D台地贴图</el-radio-button>
+            </el-radio-group>
+          </div>
         </div>
         <div class="hud-btns">
           <el-button size="small" type="primary" plain @click="setCameraPreset('iso')">45° 立体全景</el-button>
@@ -241,9 +258,46 @@ const SCENE_THEMES = {
 const containerRef = ref(null)
 const autoRotate = ref(false)
 const sceneTheme = ref(props.canvasConfig?.theme === 'dark' ? 'cyber' : 'studio')
+const bg3dOverlayMode = ref('backdrop') // 'backdrop' | 'floor'
+const preferCanvasBgColor = ref(false)
 const previewDialogVisible = ref(false)
 const previewKind = ref('svg')
 const previewSrcdoc = ref('')
+
+const hasCustomBgImage = computed(() => Boolean(props.canvasConfig?.bgImage))
+
+const effective3DBgColor = computed(() => {
+  const th = SCENE_THEMES[sceneTheme.value] || SCENE_THEMES.daylight
+  const cfgColor = props.canvasConfig?.bgColor
+  if (preferCanvasBgColor.value && cfgColor) {
+    return cfgColor
+  }
+  if (cfgColor && cfgColor !== '#ffffff' && cfgColor !== '#0b1220') {
+    return cfgColor
+  }
+  return th.skyBg
+})
+
+const wrapper3dBgStyle = computed(() => ({
+  backgroundColor: effective3DBgColor.value
+}))
+
+const bg3dImageOverlayStyle = computed(() => {
+  if (!props.canvasConfig?.bgImage) return {}
+  const fit = props.canvasConfig?.bgImageFit || 'fill'
+  const bgSize = fit === 'contain' ? 'contain' : fit === 'cover' ? 'cover' : '100% 100%'
+  return {
+    backgroundImage: `url("${props.canvasConfig.bgImage}")`,
+    backgroundSize: bgSize,
+    backgroundPosition: 'center center',
+    backgroundRepeat: 'no-repeat',
+    opacity: Number(props.canvasConfig?.bgImageOpacity ?? 0.92)
+  }
+})
+
+const onManual3DThemeChange = () => {
+  preferCanvasBgColor.value = false
+}
 
 const kpiNodes = computed(() => props.nodes.filter((n) => n.type === 'data_card'))
 
@@ -908,8 +962,17 @@ const addBatteryRackUnit = (parent, node, clusterIdx, opts) => {
 const setupLightingAndTheme = () => {
   if (!scene || !lightsGroup) return
   const th = getTheme()
-  scene.background = new THREE.Color(th.skyBg)
-  scene.fog = new THREE.FogExp2(th.fogColor, th.fogDensity)
+  const useBackdropImage = hasCustomBgImage.value && bg3dOverlayMode.value === 'backdrop'
+  const bgCol = effective3DBgColor.value || th.skyBg
+  if (useBackdropImage) {
+    scene.background = null
+    scene.fog = null
+    if (renderer) renderer.setClearColor(0x000000, 0)
+  } else {
+    scene.background = new THREE.Color(bgCol)
+    scene.fog = new THREE.FogExp2(bgCol, th.fogDensity)
+    if (renderer) renderer.setClearColor(new THREE.Color(bgCol), 1)
+  }
   scene.environmentIntensity = th.envIntensity
   if (renderer) renderer.toneMappingExposure = th.exposure
 
@@ -949,13 +1012,17 @@ const buildFloorGrid = () => {
   const th = getTheme()
   const cw = (Number(props.canvasConfig?.width) || 1480) * SCALE
   const ch = (Number(props.canvasConfig?.height) || 880) * SCALE
+  const useBackdropImage = hasCustomBgImage.value && bg3dOverlayMode.value === 'backdrop'
+  const useFloorImage = hasCustomBgImage.value && bg3dOverlayMode.value === 'floor'
 
-  // 主园区混凝土硬化台地（带倒角路缘框，接收真实软阴影）
+  // 主园区混凝土硬化台地（当开启 3D 背景图叠加时自动转为半透明晶透底座，不遮挡底层背景图）
   const groundW = cw + 12
   const groundD = ch + 12
   const slab = new THREE.Mesh(
     new THREE.BoxGeometry(groundW, 0.5, groundD),
-    makeMat(th.groundColor, { metalness: 0.08, roughness: 0.88 })
+    useBackdropImage
+      ? makeMat(th.groundColor, { metalness: 0.08, roughness: 0.88, transparent: true, opacity: 0.12, depthWrite: false })
+      : makeMat(th.groundColor, { metalness: 0.08, roughness: 0.88 })
   )
   slab.position.y = -0.26
   slab.receiveShadow = true
@@ -964,11 +1031,34 @@ const buildFloorGrid = () => {
   // 内圈浅色环氧/混凝土作业平台
   const apron = new THREE.Mesh(
     new THREE.BoxGeometry(cw + 4, 0.06, ch + 4),
-    makeMat(th.apronColor, { metalness: 0.06, roughness: 0.82 })
+    useBackdropImage
+      ? makeMat(th.apronColor, { metalness: 0.06, roughness: 0.82, transparent: true, opacity: 0.16, depthWrite: false })
+      : makeMat(th.apronColor, { metalness: 0.06, roughness: 0.82 })
   )
   apron.position.y = 0.01
   apron.receiveShadow = true
   gridGroup.add(apron)
+
+  // 当选择「3D台地贴图」模式时，将上传并裁剪后的背景图直接叠加在 3D 作业平台表面
+  if (useFloorImage && props.canvasConfig?.bgImage) {
+    const texLoader = new THREE.TextureLoader()
+    const tex = texLoader.load(props.canvasConfig.bgImage, () => {
+      markShadowsDirty()
+    })
+    tex.colorSpace = THREE.SRGBColorSpace
+    const imgPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(cw + 3.8, ch + 3.8),
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: Number(props.canvasConfig?.bgImageOpacity ?? 0.92),
+        depthWrite: false
+      })
+    )
+    imgPlane.rotation.x = -Math.PI / 2
+    imgPlane.position.y = 0.042
+    gridGroup.add(imgPlane)
+  }
 
   // 四周混凝土路缘石边界
   const borderEdges = new THREE.LineSegments(
@@ -979,15 +1069,17 @@ const buildFloorGrid = () => {
   gridGroup.add(borderEdges)
 
   // 柔和低透明度建筑轴线网格（不喧宾夺主）
-  const grid = new THREE.GridHelper(Math.max(cw, ch) + 6, 32, th.gridMain, th.gridSub)
-  grid.position.y = 0.045
-  if (Array.isArray(grid.material)) {
-    grid.material.forEach((m) => { m.transparent = true; m.opacity = th.gridOpacity })
-  } else if (grid.material) {
-    grid.material.transparent = true
-    grid.material.opacity = th.gridOpacity
+  if (props.canvasConfig?.showGrid !== false) {
+    const grid = new THREE.GridHelper(Math.max(cw, ch) + 6, 32, th.gridMain, th.gridSub)
+    grid.position.y = 0.045
+    if (Array.isArray(grid.material)) {
+      grid.material.forEach((m) => { m.transparent = true; m.opacity = th.gridOpacity })
+    } else if (grid.material) {
+      grid.material.transparent = true
+      grid.material.opacity = th.gridOpacity
+    }
+    gridGroup.add(grid)
   }
-  gridGroup.add(grid)
 }
 
 const buildTaperedBlade = (bladeMat, rootLen = 2.05) => {
@@ -6666,7 +6758,12 @@ const initThree = () => {
   camera = new THREE.PerspectiveCamera(40, width / height, 0.5, 350)
   camera.position.set(0, 39, 54)
 
-  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' })
+  renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance'
+  })
   renderer.setSize(width, height)
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
   renderer.shadowMap.enabled = true
@@ -6957,15 +7054,31 @@ const build3DSvgString = () => {
   bgRect.setAttribute('y', String(-h / 2))
   bgRect.setAttribute('width', String(w))
   bgRect.setAttribute('height', String(h))
-  bgRect.setAttribute('fill', th.skyBg)
+  bgRect.setAttribute('fill', effective3DBgColor.value || th.skyBg)
   underLayer.appendChild(bgRect)
+
+  if (hasCustomBgImage.value && props.canvasConfig?.bgImage) {
+    const bgImgEl = document.createElementNS('http://www.w3.org/2000/svg', 'image')
+    bgImgEl.setAttribute('x', String(-w / 2))
+    bgImgEl.setAttribute('y', String(-h / 2))
+    bgImgEl.setAttribute('width', String(w))
+    bgImgEl.setAttribute('height', String(h))
+    bgImgEl.setAttribute('href', props.canvasConfig.bgImage)
+    bgImgEl.setAttribute('opacity', String(props.canvasConfig?.bgImageOpacity ?? 0.92))
+    const fit = props.canvasConfig?.bgImageFit
+    bgImgEl.setAttribute(
+      'preserveAspectRatio',
+      fit === 'contain' ? 'xMidYMid meet' : fit === 'cover' ? 'xMidYMid slice' : 'none'
+    )
+    underLayer.appendChild(bgImgEl)
+  }
 
   const cw = (Number(props.canvasConfig?.width) || 1480) * SCALE
   const ch = (Number(props.canvasConfig?.height) || 880) * SCALE
   const halfW = cw / 2 + 4
   const halfH = ch / 2 + 4
 
-  // 透视地面台地多边形（浅色主题显着区分天空与地面）
+  // 透视地面台地多边形（浅色主题显着区分天空与地面，叠加背景图时自动半透明透出底图）
   const deckCorners = [
     projectPt(-halfW, 0, -halfH),
     projectPt(halfW, 0, -halfH),
@@ -6975,6 +7088,9 @@ const build3DSvgString = () => {
   const deckPoly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon')
   deckPoly.setAttribute('points', deckCorners.map((p) => `${p.x},${p.y}`).join(' '))
   deckPoly.setAttribute('fill', `#${th.apronColor.toString(16).padStart(6, '0')}`)
+  if (hasCustomBgImage.value) {
+    deckPoly.setAttribute('fill-opacity', '0.18')
+  }
   deckPoly.setAttribute('stroke', `#${th.curbColor.toString(16).padStart(6, '0')}`)
   deckPoly.setAttribute('stroke-width', '1.6')
   underLayer.appendChild(deckPoly)
@@ -7322,54 +7438,88 @@ const export3DPng = () => {
   off.width = w
   off.height = h
   const ctx = off.getContext('2d')
-  ctx.drawImage(renderer.domElement, 0, 0)
 
-  const projVec = new THREE.Vector3()
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.lineJoin = 'round'
-  const haloColor = th.isDark ? 'rgba(11, 20, 38, 0.92)' : 'rgba(255, 255, 255, 0.94)'
-  for (const item of labelTargets) {
-    if (item.isZone) continue
-    const worldPos = toWorld(item.node.x + item.node.width / 2, item.node.y + item.node.height / 2)
-    projVec.set(worldPos.x, item.yHeight, worldPos.z + (item.zOffset || 0)).project(camera)
-    if (projVec.z > 1) continue
-    const sx = (projVec.x * 0.5 + 0.5) * w
-    const sy = (-projVec.y * 0.5 + 0.5) * h
-    const valStr = getNodeStatusValStr(item.node)
-    const accent = item.node.props?.status === 'ALARM' ? '#ef4444' : item.node.color || '#0284c7'
-    const valColor = get3DTagValColor(accent, th.isDark)
-    const { nameSize, valueSize } = resolveNodeFontSizes(item.node, props.canvasConfig)
-    const nPx = Math.max(9, Math.round(nameSize * 1.15))
-    const vPx = Math.max(9, Math.round(valueSize * 1.15))
-    const nameY = valStr ? sy - Math.max(7, Math.round((nPx + vPx) * 0.3)) : sy
-    const valY = sy + Math.max(8, Math.round(vPx * 0.68))
+  // 1. 先绘制 3D 背景底色
+  ctx.fillStyle = effective3DBgColor.value || th.skyBg
+  ctx.fillRect(0, 0, w, h)
 
-    ctx.strokeStyle = haloColor
-    ctx.lineWidth = 3.5
-    ctx.font = `bold ${nPx}px "Microsoft YaHei", sans-serif`
-    ctx.strokeText(item.node.name || '', sx, nameY)
-    ctx.fillStyle = th.tagText
-    ctx.fillText(item.node.name || '', sx, nameY)
-    if (valStr) {
-      ctx.font = `bold ${vPx}px "Microsoft YaHei", sans-serif`
-      ctx.strokeText(valStr, sx, valY)
-      ctx.fillStyle = valColor
-      ctx.fillText(valStr, sx, valY)
+  const finishDrawAndDownload = () => {
+    ctx.drawImage(renderer.domElement, 0, 0)
+
+    const projVec = new THREE.Vector3()
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineJoin = 'round'
+    const haloColor = th.isDark ? 'rgba(11, 20, 38, 0.92)' : 'rgba(255, 255, 255, 0.94)'
+    for (const item of labelTargets) {
+      if (item.isZone) continue
+      const worldPos = toWorld(item.node.x + item.node.width / 2, item.node.y + item.node.height / 2)
+      projVec.set(worldPos.x, item.yHeight, worldPos.z + (item.zOffset || 0)).project(camera)
+      if (projVec.z > 1) continue
+      const sx = (projVec.x * 0.5 + 0.5) * w
+      const sy = (-projVec.y * 0.5 + 0.5) * h
+      const valStr = getNodeStatusValStr(item.node)
+      const accent = item.node.props?.status === 'ALARM' ? '#ef4444' : item.node.color || '#0284c7'
+      const valColor = get3DTagValColor(accent, th.isDark)
+      const { nameSize, valueSize } = resolveNodeFontSizes(item.node, props.canvasConfig)
+      const nPx = Math.max(9, Math.round(nameSize * 1.15))
+      const vPx = Math.max(9, Math.round(valueSize * 1.15))
+      const nameY = valStr ? sy - Math.max(7, Math.round((nPx + vPx) * 0.3)) : sy
+      const valY = sy + Math.max(8, Math.round(vPx * 0.68))
+
+      ctx.strokeStyle = haloColor
+      ctx.lineWidth = 3.5
+      ctx.font = `bold ${nPx}px "Microsoft YaHei", sans-serif`
+      ctx.strokeText(item.node.name || '', sx, nameY)
+      ctx.fillStyle = th.tagText
+      ctx.fillText(item.node.name || '', sx, nameY)
+      if (valStr) {
+        ctx.font = `bold ${vPx}px "Microsoft YaHei", sans-serif`
+        ctx.strokeText(valStr, sx, valY)
+        ctx.fillStyle = valColor
+        ctx.fillText(valStr, sx, valY)
+      }
     }
+
+    off.toBlob((blob) => {
+      if (!blob) return
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      const safeTitle = (props.canvasConfig?.title || '3D组态图').replace(/[\\/:*?"<>|]/g, '_')
+      link.href = url
+      link.download = `${safeTitle}_3D.png`
+      link.click()
+      URL.revokeObjectURL(url)
+      ElMessage.success('已导出 3D 高清截图 (.png)！')
+    }, 'image/png')
   }
 
-  off.toBlob((blob) => {
-    if (!blob) return
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    const safeTitle = (props.canvasConfig?.title || '3D组态图').replace(/[\\/:*?"<>|]/g, '_')
-    link.href = url
-    link.download = `${safeTitle}_3D.png`
-    link.click()
-    URL.revokeObjectURL(url)
-    ElMessage.success('已导出 3D 高清截图 (.png)！')
-  }, 'image/png')
+  // 2. 若开启了 3D 背景图叠加，则将上传图片按透明度与铺放模式叠加在 3D 背景色之上
+  if (hasCustomBgImage.value && bg3dOverlayMode.value === 'backdrop' && props.canvasConfig?.bgImage) {
+    const bgImg = new Image()
+    bgImg.onload = () => {
+      ctx.save()
+      ctx.globalAlpha = Number(props.canvasConfig?.bgImageOpacity ?? 0.92)
+      const fit = props.canvasConfig?.bgImageFit || 'fill'
+      const iw = bgImg.naturalWidth || bgImg.width || w
+      const ih = bgImg.naturalHeight || bgImg.height || h
+      if (fit === 'contain' || fit === 'cover') {
+        const scale = fit === 'contain' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)
+        const dw = iw * scale
+        const dh = ih * scale
+        ctx.drawImage(bgImg, (w - dw) / 2, (h - dh) / 2, dw, dh)
+      } else {
+        ctx.drawImage(bgImg, 0, 0, w, h)
+      }
+      ctx.restore()
+      finishDrawAndDownload()
+    }
+    bgImg.onerror = () => finishDrawAndDownload()
+    bgImg.src = props.canvasConfig.bgImage
+    return
+  }
+
+  finishDrawAndDownload()
 }
 
 const buildGlbArrayBuffer = () =>
@@ -7867,6 +8017,29 @@ watch(
   }
 )
 
+watch(
+  () => [props.canvasConfig?.bgColor, props.canvasConfig?.bgPreset],
+  () => {
+    preferCanvasBgColor.value = true
+    setupLightingAndTheme()
+    buildFloorGrid()
+  }
+)
+
+watch(
+  () => [
+    props.canvasConfig?.bgImage,
+    props.canvasConfig?.bgImageOpacity,
+    props.canvasConfig?.bgImageFit,
+    props.canvasConfig?.showGrid,
+    bg3dOverlayMode.value
+  ],
+  () => {
+    setupLightingAndTheme()
+    buildFloorGrid()
+  }
+)
+
 onMounted(() => {
   initThree()
 })
@@ -7913,10 +8086,18 @@ onBeforeUnmount(() => {
 .scada-3d-wrapper.theme-cyber {
   background: #0c172b;
 }
+.scada-3d-bg-image-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
 .scada-3d-canvas {
   width: 100%;
   height: 100%;
   position: relative;
+  z-index: 1;
 }
 .scada-3d-top-overlay {
   position: absolute;

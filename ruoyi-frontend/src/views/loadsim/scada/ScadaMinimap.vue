@@ -20,7 +20,17 @@
       class="minimap-svg"
       @mousedown.stop="onMouseDown"
     >
-      <rect x="0" y="0" :width="canvasWidth" :height="canvasHeight" :fill="theme === 'dark' ? '#060d1c' : '#ffffff'" />
+      <rect x="0" y="0" :width="canvasWidth" :height="canvasHeight" :fill="minimapBgFill" />
+      <image
+        v-if="bgImage"
+        :href="bgImage"
+        x="0"
+        y="0"
+        :width="canvasWidth"
+        :height="canvasHeight"
+        :opacity="bgImageOpacity ?? 0.92"
+        :preserveAspectRatio="minimapPreserveAspectRatio"
+      />
       <g v-for="n in visibleNodes" :key="`mm_${n.id}`">
         <rect
           :x="n.x"
@@ -64,10 +74,21 @@ const props = defineProps({
   zoom: { type: Number, default: 1 },
   viewportWidth: { type: Number, default: 1200 },
   viewportHeight: { type: Number, default: 720 },
-  theme: { type: String, default: 'light' }
+  theme: { type: String, default: 'light' },
+  bgColor: { type: String, default: '' },
+  bgImage: { type: String, default: '' },
+  bgImageOpacity: { type: Number, default: 0.92 },
+  bgImageFit: { type: String, default: 'fill' }
 })
 
 const emit = defineEmits(['pan-to', 'fit-canvas'])
+
+const minimapBgFill = computed(() => props.bgColor || (props.theme === 'dark' ? '#060d1c' : '#ffffff'))
+const minimapPreserveAspectRatio = computed(() => {
+  if (props.bgImageFit === 'contain') return 'xMidYMid meet'
+  if (props.bgImageFit === 'cover') return 'xMidYMid slice'
+  return 'none'
+})
 
 const MINI_W = 196
 const MINI_H = 112

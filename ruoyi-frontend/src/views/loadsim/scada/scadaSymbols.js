@@ -66,8 +66,8 @@ export function isPrimary2DSwitch(type) {
 }
 
 export const DEFAULT_NODE_FONT_CONFIG = {
-  nameFontSize: 11,
-  valueFontSize: 12
+  nameFontSize: 13,
+  valueFontSize: 13
 }
 
 export const WIDGET_FONT_BASELINES = {
@@ -81,7 +81,7 @@ export const WIDGET_FONT_BASELINES = {
   text_label: { name: 18, value: null }
 }
 
-const clampScadaFontSize = (val, fallback = 11, min = 6, max = 48) => {
+const clampScadaFontSize = (val, fallback = 13, min = 6, max = 48) => {
   const n = Number(val)
   if (!Number.isFinite(n) || n <= 0) return fallback
   return Number(Math.max(min, Math.min(max, n)).toFixed(1))
@@ -89,7 +89,6 @@ const clampScadaFontSize = (val, fallback = 11, min = 6, max = 48) => {
 
 export function getNodeFontBaselines(type) {
   if (WIDGET_FONT_BASELINES[type]) return WIDGET_FONT_BASELINES[type]
-  if (isPrimary2DSymbol(type)) return { name: 9.5, value: 9 }
   return {
     name: DEFAULT_NODE_FONT_CONFIG.nameFontSize,
     value: DEFAULT_NODE_FONT_CONFIG.valueFontSize
@@ -111,7 +110,7 @@ export function resolveNodeFontSizes(node, globalConfig = DEFAULT_NODE_FONT_CONF
   }
 
   const base = getNodeFontBaselines(type)
-  const isCustomBase = Boolean(WIDGET_FONT_BASELINES[type] || isPrimary2DSymbol(type))
+  const isCustomBase = Boolean(WIDGET_FONT_BASELINES[type])
   const nameSize =
     p.nameFontSize != null && p.nameFontSize !== ''
       ? clampScadaFontSize(p.nameFontSize, base.name)
