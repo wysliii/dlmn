@@ -2,7 +2,9 @@
 
 本项目基于 **RuoYi-Vue (Spring Boot 2.7 + MyBatis-Plus + Vue 3 + Pinia + Element Plus + ECharts 5 + MySQL 8.0)** 架构扩展构建，提供**多层级项目树形管理、电力负荷同刻累加与 8760 小时高级时序模拟、热泵负荷与 12 时段电费测算、混凝土屋面多栋楼光伏分批评估与合并、光储荷 8760 小时仿真与 365 天收益外推，以及微电网数字孪生组态画布**全链路能力。
 
-> 📖 **完整架构与运行逻辑文档**：请参见 [docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md](file:///d:/zdmk/dlmn/docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md)
+> 📖 **完整架构与运行逻辑文档**：请参见 [docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md](docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md)
+> 🚀 **完整生产与本地部署文档**：请参见 [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)
+> ☀️ **纯光伏物理仿真微服务说明**：请参见 [docs/PV_GENERATION_ESTIMATION.md](docs/PV_GENERATION_ESTIMATION.md)
 
 ---
 
@@ -38,14 +40,17 @@
 ```text
 d:\zdmk\dlmn\
 ├── docs/
+│   ├── DEPLOYMENT_GUIDE.md                    # 全功能生产部署、容器编排、数据库迁移与运维指南
 │   ├── SYSTEM_ARCHITECTURE_AND_LOGIC.md       # 系统整体实现、菜单架构与核心算法运行逻辑说明书
 │   └── PV_GENERATION_ESTIMATION.md            # 纯光伏物理发电量仿真微服务专项说明
 ├── sql/
 │   ├── ry_loadsim_schema.sql                  # MySQL 8.0 全量初始化建表脚本
-│   └── migrate_202611_menu_and_datasets.sql   # 六大中心菜单重构与分类时序数据集表增量迁移脚本
+│   ├── migrate_202611_menu_and_datasets.sql   # 六大中心菜单重构与分类时序数据集表增量迁移脚本
+│   └── migrate_202611_weather_grid_index.sql  # 中国区气象网格索引表与光伏发电量测算菜单迁移脚本
 ├── sample_data/                               # 预置测试负荷表与 187kWp 光伏 8760 基准出力曲线
+├── pv-calc-service/                           # FastAPI + pvlib 纯光伏物理仿真微服务与气象下载脚本
 ├── ruoyi-backend/                             # Spring Boot + MyBatis-Plus 后端工程
-├── ruoyi-frontend/                            # Vue 3 + Vite + Element Plus + ECharts 5 前端工程
+├── ruoyi-frontend/                            # Vue 3 + Vite + Element Plus + ECharts 5 + Three.js 前端工程
 └── deploy/                                    # Docker Compose 与 Linux 原生部署脚本
 ```
 
