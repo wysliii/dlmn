@@ -299,3 +299,27 @@ CREATE INDEX IF NOT EXISTS idx_oper_proj_time ON sys_oper_log (project_id, oper_
 CREATE INDEX IF NOT EXISTS idx_oper_btype_time ON sys_oper_log (business_type, oper_time);
 CREATE INDEX IF NOT EXISTS idx_oper_time ON sys_oper_log (oper_time);
 
+CREATE TABLE IF NOT EXISTS weather_grid_index (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  region_code VARCHAR(16) NOT NULL,
+  province VARCHAR(64) NOT NULL,
+  city VARCHAR(64) NOT NULL,
+  lat DECIMAL(9, 6) NOT NULL,
+  lon DECIMAL(9, 6) NOT NULL,
+  altitude DECIMAL(8, 2) NOT NULL DEFAULT 0.00,
+  data_source VARCHAR(32) NOT NULL,
+  file_path VARCHAR(512) NOT NULL,
+  row_count INT NOT NULL DEFAULT 8760,
+  checksum_sha256 CHAR(64) DEFAULT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'READY',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT chk_weather_lat CHECK (lat BETWEEN -90.000000 AND 90.000000),
+  CONSTRAINT chk_weather_lon CHECK (lon BETWEEN -180.000000 AND 180.000000),
+  CONSTRAINT chk_weather_source CHECK (data_source IN ('NSRDB', 'PVGIS'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_weather_region_code ON weather_grid_index (region_code);
+CREATE INDEX IF NOT EXISTS idx_weather_lat_lon ON weather_grid_index (lat, lon);
+CREATE INDEX IF NOT EXISTS idx_weather_province_city ON weather_grid_index (province, city);
+CREATE INDEX IF NOT EXISTS idx_weather_source_status ON weather_grid_index (data_source, status);
+

@@ -73,24 +73,39 @@ public class ExtensibleOtherLoadProvider implements HourlySeriesProvider {
                     double[] wd = bp.getWorkdayProfile24h();
                     double[] nwd = bp.getNonWorkdayProfile24h();
                     List<java.time.LocalDateTime> slots = context.getTimeSlots();
-                    for (int i = 0; i < Math.min(len, slots.size()); i++) {
+                    int n = Math.min(len, slots.size());
+                    double[] part = new double[len];
+                    double sum = 0.0;
+                    for (int i = 0; i < n; i++) {
                         java.time.LocalDateTime dt = slots.get(i);
                         boolean isWd = context.isWorkday(dt.toLocalDate());
                         double[] prof = isWd ? wd : (nwd != null && nwd.length == 24 ? nwd : wd);
                         if (prof != null && prof.length == 24) {
-                            totalOther[i] += prof[dt.getHour()] * scale;
+                            double v = prof[dt.getHour()] * scale;
+                            part[i] = v;
+                            sum += v;
                         }
                     }
+                    Double targetKwh = ext.getTargetAnnualEnergyKwh();
+                    if (targetKwh != null && targetKwh > 0 && len >= 8700 && sum > 1e-9) {
+                        double ratio = targetKwh / sum;
+                        for (int i = 0; i < n; i++) {
+                            part[i] *= ratio;
+                        }
+                    }
+                    addInPlace(totalOther, part);
                 }
             } else if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
                 if (ext.getCustomSeries() != null && !ext.getCustomSeries().isEmpty()) {
-                    double[] part = SimulationRequestContext.alignSeries(ext.getCustomSeries(), len, scale);
+                    double[] part = SimulationRequestContext.alignSeriesByTimestamps(
+                            ext.getCustomSeries(), ext.getCustomTimestamps(), context.getTimeSlots(), scale);
                     addInPlace(totalOther, part);
                 } else if (datasetService != null && ext.getDatasetId() != null) {
                     LoadCategorizedDataset ds = datasetService.getDatasetDetail(ext.getDatasetId());
                     if (ds != null && Objects.equals(ds.getProjectId(), context.getProjectId())) {
                         List<Double> kwSeries = datasetService.extractNormalizedKwSeries(ds);
-                        double[] part = SimulationRequestContext.alignSeries(kwSeries, len, scale);
+                        double[] part = SimulationRequestContext.alignSeriesByTimestamps(
+                                kwSeries, ds.getTimestamps(), context.getTimeSlots(), scale);
                         addInPlace(totalOther, part);
                     }
                 }
@@ -99,7 +114,8 @@ public class ExtensibleOtherLoadProvider implements HourlySeriesProvider {
                     LoadCategorizedDataset ds = datasetService.getDatasetDetail(ext.getDatasetId());
                     if (ds != null && Objects.equals(ds.getProjectId(), context.getProjectId())) {
                         List<Double> kwSeries = datasetService.extractNormalizedKwSeries(ds);
-                        double[] part = SimulationRequestContext.alignSeries(kwSeries, len, scale);
+                        double[] part = SimulationRequestContext.alignSeriesByTimestamps(
+                                kwSeries, ds.getTimestamps(), context.getTimeSlots(), scale);
                         addInPlace(totalOther, part);
                         continue;
                     }

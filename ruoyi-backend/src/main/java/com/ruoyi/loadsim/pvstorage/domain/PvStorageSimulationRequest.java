@@ -84,8 +84,12 @@ public class PvStorageSimulationRequest implements Serializable {
         private Double scaleFactor = 1.0;
         /** FILE_UPLOAD 模式下上传或粘贴的逐时数值序列 */
         private List<Double> customSeries;
+        /** FILE_UPLOAD 模式下对应的逐时时间戳序列（用于按 月/日 时:00 精确匹配） */
+        private List<String> customTimestamps;
         /** BUILTIN_STRATEGY 模式下的内置曲线参数（支持 D列/F列 24h曲线 与 AE列 光伏辐照参数） */
         private BuiltinCurveParams builtinParams;
+        /** 可选：目标年总电量等比例校准值 (kWh)，> 0 时对全年 8760 序列按目标总电量等比例缩放 */
+        private Double targetAnnualEnergyKwh;
 
         public SourceConfig() {}
         public SourceConfig(String sourceMode) { this.sourceMode = sourceMode; }
@@ -100,8 +104,12 @@ public class PvStorageSimulationRequest implements Serializable {
         public void setScaleFactor(Double scaleFactor) { this.scaleFactor = scaleFactor; }
         public List<Double> getCustomSeries() { return customSeries; }
         public void setCustomSeries(List<Double> customSeries) { this.customSeries = customSeries; }
+        public List<String> getCustomTimestamps() { return customTimestamps; }
+        public void setCustomTimestamps(List<String> customTimestamps) { this.customTimestamps = customTimestamps; }
         public BuiltinCurveParams getBuiltinParams() { return builtinParams; }
         public void setBuiltinParams(BuiltinCurveParams builtinParams) { this.builtinParams = builtinParams; }
+        public Double getTargetAnnualEnergyKwh() { return targetAnnualEnergyKwh; }
+        public void setTargetAnnualEnergyKwh(Double targetAnnualEnergyKwh) { this.targetAnnualEnergyKwh = targetAnnualEnergyKwh; }
     }
 
     /**

@@ -1,13 +1,17 @@
 package com.ruoyi.loadsim.pvstorage.service.engine;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.mapper.LoadProjectMapper;
 import com.ruoyi.loadsim.pvstorage.domain.*;
 import com.ruoyi.loadsim.pvstorage.service.provider.HourlySeriesProviderRegistry;
 import com.ruoyi.loadsim.pvstorage.service.provider.SimulationRequestContext;
 import com.ruoyi.loadsim.service.CalendarService;
+import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -20,6 +24,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * 引擎一（8760小时逐时能量平衡与光储充调度）与引擎二（样本日按月份×工作日类型外推全年365天）核心计算服务
@@ -29,10 +34,20 @@ public class PvEss8760EngineService {
 
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final Pattern DATE_ONLY_PATTERN = Pattern.compile(
+            "^(?:\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?|\\d{1,2}[-/]\\d{1,2}|\\d{1,2}月\\d{1,2}日)$");
+    private static final Pattern TIME_ONLY_PATTERN = Pattern.compile(
+            "^(?:\\d{1,2}:\\d{1,2}(?::\\d{1,2})?|\\d{1,2}时(?:\\d{1,2}分?)?)$");
+    private static final String MODULE_KEY_BUILTIN = "PV_BUILTIN_CURVES";
+    private static final ObjectMapper LENIENT_MAPPER = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     private final CalendarService calendarService;
     private final HourlySeriesProviderRegistry providerRegistry;
     private final LoadProjectMapper projectMapper;
+
+    @Autowired(required = false)
+    private LoadProjectModuleConfigService moduleConfigService;
 
     public PvEss8760EngineService(
             CalendarService calendarService,
@@ -53,6 +68,8 @@ public class PvEss8760EngineService {
         Long projectId = req.getProjectId() != null && req.getProjectId() > 0 ? req.getProjectId() : 1L;
         int simYear = req.getSimYear() != null ? req.getSimYear() : 2026;
 
+        applySavedBuiltinDefaultsIfAbsent(req, projectId);
+
         TouTariffConfig tariffConfig = req.getTariffConfig() != null
                 ? req.getTariffConfig() : buildProjectDefaultTariff(projectId);
         HeatPumpStrategyConfig hpConfig = req.getHeatPumpConfig() != null
@@ -69,13 +86,23 @@ public class PvEss8760EngineService {
         double[] otherLoad = providerRegistry.resolveOtherLoad(ctx);
         double[] pvRawBaseline = providerRegistry.resolvePvBaseline(ctx);
 
+        applyTargetAnnualCalibration(baseLoad, req.getBaseLoadSource());
+        applyTargetAnnualCalibration(heatPumpLoad, req.getHeatPumpSource());
+        applyTargetAnnualCalibration(pvRawBaseline, req.getPvBaselineSource());
+
         EngineRunContext runCtx = new EngineRunContext();
         List<PvStorageHourlyRow> allRows = runHourlyBalanceEngineInternal(
                 req, timeSlots, tariffConfig, baseLoad, heatPumpLoad, otherLoad, pvRawBaseline, runCtx);
 
         PvStorageSimulationResult result = new PvStorageSimulationResult();
         result.setTotalHours(allRows.size());
-        PvStorageSimulationResult.KpiSummary kpi = buildKpiSummary(allRows, req.resolveEffectiveAccountingMode());
+        double pvCap = val(req.getPvInstalledCap(), 187.0);
+        double pvBaseRef = val(req.getPvBaseCapRef(), 187.0);
+        if (pvBaseRef <= 1e-9) {
+            pvBaseRef = 187.0;
+        }
+        PvStorageSimulationResult.KpiSummary kpi = buildKpiSummary(
+                allRows, req.resolveEffectiveAccountingMode(), pvCap, pvBaseRef);
         result.setKpi(kpi);
         result.setMonthlyStats(buildMonthlyStats(allRows));
         result.setTypicalDay24h(buildTypicalDay24h(allRows));
@@ -153,7 +180,7 @@ public class PvEss8760EngineService {
         double roundTripEff = Math.max(0.01, etaCh * etaDis);
         double[] maxPeakTariffByMonth = computeMonthMaxPeakTariffs(tariffConfig);
 
-        double initialBoundedSoc = clamp(Math.min(eInit, eMax), 0.0, eMax);
+        double initialBoundedSoc = eMax <= 1e-9 ? 0.0 : clamp(Math.min(eInit, eMax), 0.0, eMax);
         runCtx.initSocKwh = initialBoundedSoc;
 
         int n = timeSlots.size();
@@ -176,37 +203,41 @@ public class PvEss8760EngineService {
             double cTariff = tariffConfig.getTariff(month, zFlag);
 
             // 2. 多源负荷汇总与变压器超载判定
-            double dBase = t < baseLoad.length ? baseLoad[t] : 0.0;
-            double eHp = t < heatPumpLoad.length ? heatPumpLoad[t] : 0.0;
-            double fOther = t < otherLoad.length ? otherLoad[t] : 0.0;
+            double dBase = Math.max(0.0, t < baseLoad.length ? baseLoad[t] : 0.0);
+            double eHp = Math.max(0.0, t < heatPumpLoad.length ? heatPumpLoad[t] : 0.0);
+            double fOther = Math.max(0.0, t < otherLoad.length ? otherLoad[t] : 0.0);
             double gTotal = dBase + eHp + fOther;
             boolean hOverload = gTotal > pTr;
             double jOverloadPow = Math.max(0.0, gTotal - pTr);
 
             // 3. 光伏出力与自发自用消纳
-            double aeRaw = t < pvRawBaseline.length ? pvRawBaseline[t] : 0.0;
+            double aeRaw = Math.max(0.0, t < pvRawBaseline.length ? pvRawBaseline[t] : 0.0);
             double iPv = aeRaw * (pvCap / pvBaseRef);
             double kDirect = Math.min(gTotal, iPv);
-            double lSurplus = Math.max(0.0, iPv - gTotal);
-            double oNetLoad = Math.max(0.0, gTotal - iPv);
+            double lSurplus = Math.max(0.0, iPv - kDirect);
+            double oNetLoad = Math.max(0.0, gTotal - kDirect);
 
             // 4. 当前小时初储能可用电量更新（非连续日期样本自动隔离，不跨月串联 SOC）
             double uSoc;
             boolean contiguousHour = prevDt != null && ChronoUnit.HOURS.between(prevDt, dt) == 1;
-            if (!contiguousHour) {
+            if (eMax <= 1e-9) {
+                uSoc = 0.0;
+            } else if (!contiguousHour) {
                 uSoc = initialBoundedSoc;
             } else {
                 double nextSoc = prevU + prevT * etaCh - (prevP + prevQ) / etaDis;
                 uSoc = clamp(nextSoc, 0.0, eMax);
             }
 
-            // 5. 储能充放电与电网交互（谷段电网买电套利需校验当月高峰电价足以覆盖效率损耗）
-            double mPvToEss = Math.min(lSurplus, Math.min(pChMax, Math.max(0.0, (eMax - uSoc) / etaCh)));
-            double nCurtail = lSurplus - mPvToEss;
+            // 5. 储能充放电与电网交互（谷段电网买电套利需校验当月高峰电价足以覆盖效率损耗；余电不上网，弃电收益按 0 计）
+            double mPvToEss = eMax <= 1e-9
+                    ? 0.0
+                    : Math.max(0.0, Math.min(lSurplus, Math.min(pChMax, Math.max(0.0, (eMax - uSoc) / etaCh))));
+            double nCurtail = Math.max(0.0, lSurplus - mPvToEss);
             double rMargin = Math.max(0.0, pTr - oNetLoad);
 
             double sGridToEss = 0.0;
-            if (zFlag < 0 && eMax > 0) {
+            if (zFlag < 0 && eMax > 1e-9) {
                 boolean spreadProfitable = maxPeakTariffByMonth[month] * roundTripEff > cTariff + 1e-9;
                 double capRemain = Math.max(0.0, (eMax - uSoc) / etaCh - mPvToEss);
                 double pRemain = Math.max(0.0, pChMax - mPvToEss);
@@ -219,14 +250,14 @@ public class PvEss8760EngineService {
             }
             double tTotalCharge = mPvToEss + sGridToEss;
 
-            double availDischargeKwh = Math.max(0.0, (uSoc - eMin) * etaDis);
+            double availDischargeKwh = eMax <= 1e-9 ? 0.0 : Math.max(0.0, (uSoc - eMin) * etaDis);
             double pOverloadDis = 0.0;
-            if (oNetLoad > pTr) {
+            if (eMax > 1e-9 && oNetLoad > pTr) {
                 pOverloadDis = Math.min(oNetLoad - pTr, Math.min(pDisMax, availDischargeKwh));
             }
 
             double qArbitrageDis = 0.0;
-            if (zFlag > 0 && Math.abs(mPvToEss + sGridToEss) <= 1e-9) {
+            if (eMax > 1e-9 && zFlag > 0 && Math.abs(mPvToEss + sGridToEss) <= 1e-9) {
                 double needAfterP = Math.max(0.0, oNetLoad - pOverloadDis);
                 double pDisRemain = Math.max(0.0, pDisMax - pOverloadDis);
                 double eDisRemain = Math.max(0.0, availDischargeKwh - pOverloadDis);
@@ -297,7 +328,7 @@ public class PvEss8760EngineService {
             prevQ = qArbitrageDis;
         }
 
-        runCtx.finalSocKwh = n > 0
+        runCtx.finalSocKwh = (eMax > 1e-9 && n > 0)
                 ? clamp(prevU + prevT * etaCh - (prevP + prevQ) / etaDis, 0.0, eMax)
                 : initialBoundedSoc;
         return rows;
@@ -532,89 +563,103 @@ public class PvEss8760EngineService {
     public Map<String, Object> parseImportedSeries(MultipartFile file, String textContent) throws Exception {
         List<String> timestamps = new ArrayList<>();
         Map<String, List<Double>> columns = new LinkedHashMap<>();
+        List<String> headers = new ArrayList<>();
+        List<String[]> dataRows = new ArrayList<>();
 
         if (file != null && !file.isEmpty()) {
             String fname = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase() : "";
             if (fname.endsWith(".xlsx") || fname.endsWith(".xls")) {
-                try (Workbook wb = WorkbookFactory.create(file.getInputStream())) {
-                    Sheet sheet = wb.getSheetAt(0);
-                    DataFormatter fmt = new DataFormatter();
-                    FormulaEvaluator evaluator = wb.getCreationHelper().createFormulaEvaluator();
-                    List<String> headers = new ArrayList<>();
-                    boolean checkedHeader = false;
-                    for (int r = 0; r <= sheet.getLastRowNum(); r++) {
-                        Row row = sheet.getRow(r);
-                        if (row == null || row.getLastCellNum() <= 0) continue;
-                        int lastCol = row.getLastCellNum();
-                        if (!checkedHeader) {
-                            checkedHeader = true;
-                            boolean firstRowIsHeader = false;
-                            for (int c = 0; c < lastCol; c++) {
-                                String cellVal = formatCell(row.getCell(c), fmt, evaluator);
-                                headers.add(cellVal.isEmpty() ? ("列" + (c + 1)) : cellVal);
-                                if (!cellVal.isEmpty() && parseNumber(cellVal) == null && !looksLikeDateOrTime(cellVal)) {
-                                    firstRowIsHeader = true;
-                                }
-                            }
-                            if (firstRowIsHeader) {
-                                continue;
-                            } else {
-                                headers.clear();
-                                for (int c = 0; c < lastCol; c++) {
-                                    headers.add("列" + (c + 1));
-                                }
-                            }
-                        }
-                        for (int c = 0; c < lastCol; c++) {
-                            String cellVal = formatCell(row.getCell(c), fmt, evaluator);
-                            String colName = c < headers.size() ? headers.get(c) : ("列" + (c + 1));
-                            Double num = parseNumber(cellVal);
-                            if (c == 0 && num == null && looksLikeDateOrTime(cellVal)) {
-                                timestamps.add(cellVal.replace("/", "-"));
-                            } else if (num != null) {
-                                columns.computeIfAbsent(colName, k -> new ArrayList<>()).add(num);
-                            }
-                        }
-                    }
-                }
+                parseExcelSheet(file, headers, dataRows);
             } else {
                 byte[] bytes = file.getBytes();
                 String rawText = decodeTextWithFallback(bytes);
                 try (BufferedReader br = new BufferedReader(new java.io.StringReader(rawText))) {
-                    parseTextLines(br, timestamps, columns);
+                    parseTextLines(br, headers, dataRows);
                 }
             }
         } else if (textContent != null && !textContent.trim().isEmpty()) {
             try (BufferedReader br = new BufferedReader(new java.io.StringReader(textContent))) {
-                parseTextLines(br, timestamps, columns);
+                parseTextLines(br, headers, dataRows);
             }
         }
+
+        extractTimestampsAndColumns(headers, dataRows, timestamps, columns);
+
+        Map.Entry<String, List<Double>> selected = selectPrimarySeriesColumn(columns);
+        List<Double> primarySeries = selected != null ? selected.getValue() : Collections.emptyList();
+        String selectedColumn = selected != null ? selected.getKey() : null;
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("timestamps", timestamps);
         result.put("columns", columns);
-        List<Double> primarySeries = columns.isEmpty() ? Collections.emptyList() : columns.values().iterator().next();
+        result.put("selectedColumn", selectedColumn);
         result.put("series", primarySeries);
         result.put("count", primarySeries.size());
         return result;
     }
 
-    private void parseTextLines(BufferedReader br, List<String> timestamps, Map<String, List<Double>> columns) throws Exception {
+    private void parseExcelSheet(MultipartFile file, List<String> headers, List<String[]> dataRows) throws Exception {
+        try (Workbook wb = WorkbookFactory.create(file.getInputStream())) {
+            Sheet sheet = wb.getSheetAt(0);
+            DataFormatter fmt = new DataFormatter();
+            FormulaEvaluator evaluator = wb.getCreationHelper().createFormulaEvaluator();
+            boolean checkedHeader = false;
+            for (int r = 0; r <= sheet.getLastRowNum(); r++) {
+                Row row = sheet.getRow(r);
+                if (row == null || row.getLastCellNum() <= 0) continue;
+                int lastCol = row.getLastCellNum();
+                String[] vals = new String[lastCol];
+                boolean anyNonEmpty = false;
+                for (int c = 0; c < lastCol; c++) {
+                    String cellVal = formatCell(row.getCell(c), fmt, evaluator);
+                    vals[c] = cellVal;
+                    if (!cellVal.isEmpty()) anyNonEmpty = true;
+                }
+                if (!anyNonEmpty) continue;
+
+                if (!checkedHeader) {
+                    checkedHeader = true;
+                    boolean firstRowIsHeader = false;
+                    for (int c = 0; c < lastCol; c++) {
+                        String cellVal = vals[c];
+                        if (!cellVal.isEmpty() && parseNumber(cellVal) == null && !looksLikeDateOrTime(cellVal)) {
+                            firstRowIsHeader = true;
+                            break;
+                        }
+                    }
+                    if (firstRowIsHeader) {
+                        for (int c = 0; c < lastCol; c++) {
+                            headers.add(vals[c].isEmpty() ? ("列" + (c + 1)) : vals[c]);
+                        }
+                        continue;
+                    }
+                    for (int c = 0; c < lastCol; c++) {
+                        headers.add("列" + (c + 1));
+                    }
+                }
+                dataRows.add(vals);
+            }
+        }
+    }
+
+    private void parseTextLines(BufferedReader br, List<String> headers, List<String[]> dataRows) throws Exception {
         String line;
-        List<String> headers = new ArrayList<>();
         boolean checkedHeader = false;
         while ((line = br.readLine()) != null) {
             line = line.replace("\uFEFF", "").trim();
             if (line.isEmpty()) continue;
             // 若包含逗号、制表符或分号，则按分隔符拆分，避免把 "2026-01-01 00:00:00" 中间的空格拆开
-            String[] parts = (line.contains(",") || line.contains("\t") || line.contains(";"))
+            String[] rawParts = (line.contains(",") || line.contains("\t") || line.contains(";"))
                     ? line.split("[,\\t;]+")
                     : line.split("\\s+");
+            String[] parts = new String[rawParts.length];
+            for (int i = 0; i < rawParts.length; i++) {
+                parts[i] = rawParts[i].trim();
+            }
             if (!checkedHeader) {
                 checkedHeader = true;
                 boolean hasTextHeader = false;
-                for (String p : parts) {
-                    String trimmed = p.trim();
+                for (String trimmed : parts) {
                     if (!trimmed.isEmpty() && parseNumber(trimmed) == null && !looksLikeDateOrTime(trimmed)) {
                         hasTextHeader = true;
                         break;
@@ -622,32 +667,280 @@ public class PvEss8760EngineService {
                 }
                 if (hasTextHeader) {
                     for (int i = 0; i < parts.length; i++) {
-                        String h = parts[i].trim();
+                        String h = parts[i];
                         headers.add(h.isEmpty() ? ("列" + (i + 1)) : h);
                     }
                     continue;
-                } else {
-                    for (int i = 0; i < parts.length; i++) {
-                        headers.add("列" + (i + 1));
-                    }
+                }
+                for (int i = 0; i < parts.length; i++) {
+                    headers.add("列" + (i + 1));
                 }
             }
-            for (int c = 0; c < parts.length; c++) {
-                String p = parts[c].trim();
-                String colName = c < headers.size() ? headers.get(c) : ("列" + (c + 1));
-                Double num = parseNumber(p);
-                if (c == 0 && num == null && looksLikeDateOrTime(p) && parts.length > 1) {
-                    timestamps.add(p.replace("/", "-"));
-                } else if (num != null) {
-                    columns.computeIfAbsent(colName, k -> new ArrayList<>()).add(num);
+            dataRows.add(parts);
+        }
+    }
+
+    private void extractTimestampsAndColumns(
+            List<String> headers,
+            List<String[]> dataRows,
+            List<String> timestamps,
+            Map<String, List<Double>> columns) {
+        if (dataRows.isEmpty()) {
+            return;
+        }
+        int colCount = headers.size();
+        for (String[] row : dataRows) {
+            if (row.length > colCount) {
+                for (int c = colCount; c < row.length; c++) {
+                    headers.add("列" + (c + 1));
+                }
+                colCount = row.length;
+            }
+        }
+        if (colCount == 0) {
+            return;
+        }
+
+        int[] fullDtCount = new int[colCount];
+        int[] dateOnlyCount = new int[colCount];
+        int[] timeOnlyCount = new int[colCount];
+        int[] numCount = new int[colCount];
+        int[] hourNumCount = new int[colCount];
+
+        for (String[] row : dataRows) {
+            for (int c = 0; c < row.length; c++) {
+                String v = row[c];
+                if (v == null || v.isEmpty()) continue;
+                Double num = parseNumber(v);
+                if (num != null) {
+                    numCount[c]++;
+                    if (num >= 0.0 && num <= 24.0 && Math.abs(num - Math.rint(num)) < 1e-6) {
+                        hourNumCount[c]++;
+                    }
+                } else if (SimulationRequestContext.parseMonthDayHourKey(v) != null) {
+                    fullDtCount[c]++;
+                } else if (DATE_ONLY_PATTERN.matcher(v).matches()) {
+                    dateOnlyCount[c]++;
+                } else if (TIME_ONLY_PATTERN.matcher(v).matches()) {
+                    timeOnlyCount[c]++;
                 }
             }
         }
+
+        int fullDtCol = -1;
+        for (int c = 0; c < colCount; c++) {
+            if (fullDtCount[c] > 0 && fullDtCount[c] >= numCount[c]) {
+                fullDtCol = c;
+                break;
+            }
+        }
+
+        int dateCol = -1;
+        int timeCol = -1;
+        int monthCol = -1;
+        int dayCol = -1;
+        int hourCol = -1;
+        if (fullDtCol < 0) {
+            for (int c = 0; c < colCount; c++) {
+                if (dateOnlyCount[c] > 0 && dateOnlyCount[c] >= numCount[c]) {
+                    dateCol = c;
+                    break;
+                }
+            }
+            if (dateCol >= 0) {
+                for (int c = 0; c < colCount; c++) {
+                    if (c == dateCol) continue;
+                    if (timeOnlyCount[c] > 0 && timeOnlyCount[c] >= numCount[c]) {
+                        timeCol = c;
+                        break;
+                    }
+                }
+                if (timeCol < 0) {
+                    for (int c = 0; c < colCount; c++) {
+                        if (c == dateCol) continue;
+                        if (numCount[c] > 0 && hourNumCount[c] == numCount[c] && isHourHeader(headers.get(c))) {
+                            timeCol = c;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (dateCol < 0 || timeCol < 0) {
+                for (int c = 0; c < colCount; c++) {
+                    if (numCount[c] <= 0) continue;
+                    String h = headers.get(c);
+                    if (monthCol < 0 && isMonthHeader(h)) {
+                        monthCol = c;
+                    } else if (dayCol < 0 && isDayHeader(h)) {
+                        dayCol = c;
+                    } else if (hourCol < 0 && isHourHeader(h)) {
+                        hourCol = c;
+                    }
+                }
+            }
+        }
+
+        for (String[] row : dataRows) {
+            boolean rowHasNumeric = false;
+            for (int c = 0; c < row.length; c++) {
+                if (c == fullDtCol) continue;
+                String cellVal = row[c];
+                String colName = c < headers.size() ? headers.get(c) : ("列" + (c + 1));
+                Double num = parseNumber(cellVal);
+                if (num != null) {
+                    columns.computeIfAbsent(colName, k -> new ArrayList<>()).add(num);
+                    rowHasNumeric = true;
+                }
+            }
+
+            if (!rowHasNumeric) {
+                continue;
+            }
+            String ts = null;
+            if (fullDtCol >= 0) {
+                String v = cellAt(row, fullDtCol);
+                if (!v.isEmpty() && parseNumber(v) == null && looksLikeDateOrTime(v)) {
+                    ts = v.replace("/", "-");
+                }
+            } else if (dateCol >= 0 && timeCol >= 0) {
+                String d = cellAt(row, dateCol);
+                String tm = cellAt(row, timeCol);
+                if (!d.isEmpty() && !tm.isEmpty()) {
+                    Double hNum = parseNumber(tm);
+                    if (hNum != null) {
+                        ts = d.replace("/", "-") + " " + String.format("%02d:00", (int) Math.round(hNum));
+                    } else {
+                        ts = d.replace("/", "-") + " " + tm;
+                    }
+                }
+            } else if (monthCol >= 0 && dayCol >= 0 && hourCol >= 0) {
+                Double m = parseNumber(cellAt(row, monthCol));
+                Double d = parseNumber(cellAt(row, dayCol));
+                Double h = parseNumber(cellAt(row, hourCol));
+                if (m != null && d != null && h != null) {
+                    ts = String.format("%d/%d %02d:00",
+                            (int) Math.round(m), (int) Math.round(d), (int) Math.round(h));
+                }
+            } else if (row.length > 1) {
+                String v0 = cellAt(row, 0);
+                if (!v0.isEmpty() && parseNumber(v0) == null && looksLikeDateOrTime(v0)) {
+                    ts = v0.replace("/", "-");
+                }
+            }
+            if (ts != null) {
+                timestamps.add(ts);
+            }
+        }
+    }
+
+    private Map.Entry<String, List<Double>> selectPrimarySeriesColumn(Map<String, List<Double>> columns) {
+        if (columns == null || columns.isEmpty()) {
+            return null;
+        }
+        Map.Entry<String, List<Double>> nonMetaFallback = null;
+        Map.Entry<String, List<Double>> firstNonEmpty = null;
+        for (Map.Entry<String, List<Double>> entry : columns.entrySet()) {
+            List<Double> vals = entry.getValue();
+            if (vals == null || vals.isEmpty()) continue;
+            if (firstNonEmpty == null) {
+                firstNonEmpty = entry;
+            }
+            String h = entry.getKey() != null ? entry.getKey().toLowerCase(Locale.ROOT) : "";
+            if (isAlwaysMetadataColumn(h)) {
+                continue;
+            }
+            if (hasPowerOrLoadKeyword(h)) {
+                return entry;
+            }
+            if (!isCalendarMetadataColumn(h) && nonMetaFallback == null) {
+                nonMetaFallback = entry;
+            }
+        }
+        if (nonMetaFallback != null) {
+            return nonMetaFallback;
+        }
+        return firstNonEmpty != null ? firstNonEmpty : columns.entrySet().iterator().next();
+    }
+
+    private boolean hasPowerOrLoadKeyword(String lowerHeader) {
+        return lowerHeader.contains("功率") || lowerHeader.contains("出力") || lowerHeader.contains("发电")
+                || lowerHeader.contains("负荷") || lowerHeader.contains("电量") || lowerHeader.contains("pv")
+                || lowerHeader.contains("load") || lowerHeader.contains("power") || lowerHeader.contains("kw");
+    }
+
+    private boolean isAlwaysMetadataColumn(String lowerHeader) {
+        return lowerHeader.contains("序号") || lowerHeader.contains("行号") || lowerHeader.equals("id")
+                || lowerHeader.contains("index") || lowerHeader.contains("时段标志") || lowerHeader.contains("flag")
+                || lowerHeader.contains("电价") || lowerHeader.contains("tariff") || lowerHeader.contains("price")
+                || lowerHeader.contains("时间戳") || lowerHeader.equals("日期") || lowerHeader.equals("time")
+                || lowerHeader.equals("date");
+    }
+
+    private boolean isCalendarMetadataColumn(String lowerHeader) {
+        return lowerHeader.contains("年份") || lowerHeader.equals("year") || lowerHeader.contains("月份")
+                || lowerHeader.equals("month") || lowerHeader.equals("月") || lowerHeader.equals("日")
+                || lowerHeader.equals("day") || lowerHeader.equals("小时") || lowerHeader.equals("hour")
+                || lowerHeader.equals("时");
+    }
+
+    private boolean isMonthHeader(String header) {
+        if (header == null) return false;
+        String h = header.trim().toLowerCase(Locale.ROOT);
+        if (hasPowerOrLoadKeyword(h) || isAlwaysMetadataColumn(h)) return false;
+        return "月".equals(h) || "月份".equals(h) || "month".equals(h) || h.contains("月份") || h.contains("month");
+    }
+
+    private boolean isDayHeader(String header) {
+        if (header == null) return false;
+        String h = header.trim().toLowerCase(Locale.ROOT);
+        if (hasPowerOrLoadKeyword(h) || isAlwaysMetadataColumn(h)) return false;
+        return "日".equals(h) || "天".equals(h) || "day".equals(h);
+    }
+
+    private boolean isHourHeader(String header) {
+        if (header == null) return false;
+        String h = header.trim().toLowerCase(Locale.ROOT);
+        if (hasPowerOrLoadKeyword(h) || isAlwaysMetadataColumn(h)) return false;
+        return "小时".equals(h) || "时".equals(h) || "hour".equals(h) || "hr".equals(h)
+                || "hours".equals(h) || h.contains("小时") || h.contains("hour");
+    }
+
+    private String cellAt(String[] row, int idx) {
+        if (row == null || idx < 0 || idx >= row.length || row[idx] == null) {
+            return "";
+        }
+        return row[idx].trim();
     }
 
     private String formatCell(Cell cell, DataFormatter fmt, FormulaEvaluator evaluator) {
         if (cell == null) return "";
         try {
+            CellType cellType = cell.getCellType();
+            double numVal = 0.0;
+            boolean isNumericDate = false;
+            if (cellType == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
+                numVal = cell.getNumericCellValue();
+                isNumericDate = true;
+            } else if (cellType == CellType.FORMULA && evaluator != null) {
+                CellValue cv = evaluator.evaluate(cell);
+                if (cv != null && cv.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
+                    numVal = cv.getNumberValue();
+                    isNumericDate = true;
+                }
+            }
+            if (isNumericDate) {
+                LocalDateTime ldt = DateUtil.getLocalDateTime(numVal);
+                if (ldt != null) {
+                    if (ldt.getSecond() >= 30) {
+                        ldt = ldt.plusMinutes(1);
+                    }
+                    ldt = ldt.withSecond(0).withNano(0);
+                    if (numVal >= 0.0 && numVal < 1.0) {
+                        return String.format("%02d:%02d", ldt.getHour(), ldt.getMinute());
+                    }
+                    return ldt.format(TS_FMT);
+                }
+            }
             return fmt.formatCellValue(cell, evaluator).trim();
         } catch (Exception e) {
             return fmt.formatCellValue(cell).trim();
@@ -668,7 +961,14 @@ public class PvEss8760EngineService {
 
     private boolean looksLikeDateOrTime(String s) {
         if (s == null) return false;
-        return s.contains("-") || s.contains("/") || s.contains(":");
+        String t = s.trim();
+        if (t.isEmpty()) return false;
+        if (SimulationRequestContext.parseMonthDayHourKey(t) != null
+                || DATE_ONLY_PATTERN.matcher(t).matches()
+                || TIME_ONLY_PATTERN.matcher(t).matches()) {
+            return true;
+        }
+        return t.matches(".*\\d[-/:]\\d.*");
     }
 
     private String decodeTextWithFallback(byte[] bytes) {
@@ -809,10 +1109,17 @@ public class PvEss8760EngineService {
                 {"实省电费总账 (元)", String.format("%.2f", k.getActualTotalSavingsYuan()), "基准电费 - 实付电费 = SUM((G - V) × C)"},
                 {"电费节省率 (%)", String.format("%.2f%%", k.getBillSavingsRate()), "实省电费总账 / 无光储基准电费"},
                 {"光伏全年分账收益 (元)", String.format("%.2f", k.getTotalPvRevenueYuan()), "其中直供基准 SUM(K×C)=" + String.format("%.2f", k.getPvDirectRevenueYuan())},
+                {"年光伏实际消纳电量 Σ(I-N) (kWh)", String.format("%.4f", k.getTotalPvConsumedKwh()), "实际消纳电量 = 总发电量 SUM(I) - 弃电量 SUM(N)"},
+                {"光伏收益单价-按总发电量 ΣY/ΣI (元/kWh)", String.format("%.6f", k.getPvAvgPriceByGen()), "总收益 / 总发电量（含弃电分摊）"},
+                {"光伏收益单价-按实际消纳电量 ΣY/Σ(I-N) (元/kWh)", String.format("%.6f", k.getPvAvgPriceByConsumed()), "总收益 / 实际消纳电量（度电避险电价）"},
+                {"无弃电100%自发自用理论收益 Σ(I×C) (元)", String.format("%.2f", k.getPvTheoreticalFullUseRevenueYuan()), "假设全部发电均按分时电价消纳时的理论收益上限"},
+                {"无弃电100%自发自用理论单价 (元/kWh)", String.format("%.6f", k.getPvTheoreticalFullUseAvgPrice()), "SUM(I×C) / SUM(I)"},
                 {"储能全年分账净收益 (元)", String.format("%.2f", k.getTotalEssRevenueYuan()), "放电总值 SUM((P+Q)×C)=" + String.format("%.2f", k.getEssDischargeValueYuan()) + "，低谷购电 SUM(S×C)=" + String.format("%.2f", k.getGridEssChargeCostYuan())},
                 {"光伏 + 储能分账合计 (元)", String.format("%.2f", k.getCombinedAccountedRevenueYuan()), "与实省电费总账差额=" + String.format("%.2f", k.getAccountingOverlapDeltaYuan())},
                 {"光伏余电充储总量 M (kWh)", String.format("%.2f", k.getTotalPvToEssKwh()), "真实由光伏余电充入储能的电量"},
                 {"电网低谷充储总量 S (kWh)", String.format("%.2f", k.getTotalGridToEssKwh()), "低谷时段从电网购买充入储能的电量"},
+                {"光伏装机等效利用小时数 (h)", String.format("%.2f", k.getPvEquivalentHours()), "全年实际总发电量 / 实际装机容量 SUM(I)/P_pv"},
+                {"光伏基准出力等效时长 (h)", String.format("%.2f", k.getPvBaselineEquivalentHours()), "基准8760总电量 / 基准容量 SUM(AE)/P_base"},
                 {"期初 / 期末储能电量 (kWh)", b != null ? String.format("%.2f / %.2f (Δ=%.2f)", b.getInitSocKwh(), b.getFinalSocKwh(), b.getSocDeltaKwh()) : "-", "跨年或期末剩余未放电量的物理存量变化"}
         };
         for (int i = 0; i < rows.length; i++) {
@@ -852,7 +1159,27 @@ public class PvEss8760EngineService {
         } else if ("PV_BASELINE".equals(cat)) {
             rawSeries = providerRegistry.resolvePvBaseline(ctx);
         } else if ("OTHER_LOAD".equals(cat)) {
-            rawSeries = providerRegistry.resolveOtherLoad(ctx);
+            List<PvStorageSimulationRequest.ExtLoadSource> exts = req.getOtherLoadSources();
+            List<Double> savedTargets = new ArrayList<>();
+            if (exts != null) {
+                for (PvStorageSimulationRequest.ExtLoadSource ext : exts) {
+                    savedTargets.add(ext != null ? ext.getTargetAnnualEnergyKwh() : null);
+                    if (ext != null) {
+                        ext.setTargetAnnualEnergyKwh(null);
+                    }
+                }
+            }
+            try {
+                rawSeries = providerRegistry.resolveOtherLoad(ctx);
+            } finally {
+                if (exts != null) {
+                    for (int i = 0; i < exts.size() && i < savedTargets.size(); i++) {
+                        if (exts.get(i) != null) {
+                            exts.get(i).setTargetAnnualEnergyKwh(savedTargets.get(i));
+                        }
+                    }
+                }
+            }
         } else {
             rawSeries = providerRegistry.resolveBaseLoad(ctx);
         }
@@ -864,9 +1191,12 @@ public class PvEss8760EngineService {
             if (v > rawPeakKw) rawPeakKw = v;
         }
 
+        Double effectiveTarget = targetAnnualEnergyKwh != null
+                ? targetAnnualEnergyKwh
+                : resolveSourceTargetKwh(req, cat);
         double calibrationRatio = 1.0;
-        if (targetAnnualEnergyKwh != null && targetAnnualEnergyKwh > 0 && rawAnnualKwh > 1e-9) {
-            calibrationRatio = targetAnnualEnergyKwh / rawAnnualKwh;
+        if (effectiveTarget != null && effectiveTarget > 0 && rawAnnualKwh > 1e-9) {
+            calibrationRatio = effectiveTarget / rawAnnualKwh;
         }
 
         double[] calibrated = new double[rawSeries.length];
@@ -905,6 +1235,16 @@ public class PvEss8760EngineService {
         out.put("calibratedPeakKw", calibratedPeakKw);
         out.put("monthlyKwh", monthlyKwh);
         out.put("typical24h", typical24h);
+
+        double pvBaseRef = val(req.getPvBaseCapRef(), 187.0);
+        if (pvBaseRef <= 1e-9) {
+            pvBaseRef = 187.0;
+        }
+        double rawEquivalentHours = pvBaseRef > 0 ? (rawAnnualKwh / pvBaseRef) : 0.0;
+        double calibratedEquivalentHours = pvBaseRef > 0 ? (calibratedAnnualKwh / pvBaseRef) : 0.0;
+        out.put("pvBaseCapRef", pvBaseRef);
+        out.put("rawEquivalentHours", rawEquivalentHours);
+        out.put("calibratedEquivalentHours", calibratedEquivalentHours);
         return out;
     }
 
@@ -971,12 +1311,17 @@ public class PvEss8760EngineService {
     }
 
     private PvStorageSimulationResult.KpiSummary buildKpiSummary(List<PvStorageHourlyRow> rows, String accountingMode) {
+        return buildKpiSummary(rows, accountingMode, 187.0, 187.0);
+    }
+
+    private PvStorageSimulationResult.KpiSummary buildKpiSummary(
+            List<PvStorageHourlyRow> rows, String accountingMode, double pvCap, double pvBaseRef) {
         PvStorageSimulationResult.KpiSummary k = new PvStorageSimulationResult.KpiSummary();
-        double sumD = 0, sumE = 0, sumF = 0, sumG = 0, sumI = 0, sumK = 0, sumM = 0, sumS = 0, sumN = 0;
+        double sumD = 0, sumE = 0, sumF = 0, sumG = 0, sumI = 0, sumK = 0, sumM = 0, sumS = 0, sumN = 0, sumPvRaw = 0;
         double sumPvRev = 0, sumHpCost = 0, sumGridNormalCost = 0, sumEssRev = 0;
         double sumEssCh = 0, sumEssDis = 0, sumGridSupply = 0;
         double sumBaselineCost = 0, sumActualCost = 0, sumActualSaved = 0, sumGridEssCost = 0;
-        double sumPvDirectRev = 0, sumPvTransferVal = 0, sumEssDisVal = 0;
+        double sumPvDirectRev = 0, sumPvTransferVal = 0, sumEssDisVal = 0, sumPvFullUseRev = 0;
         int overCnt = 0, shortCnt = 0;
         double maxOver = 0, maxShort = 0;
 
@@ -987,11 +1332,13 @@ public class PvEss8760EngineService {
             sumF += r.getOtherLoad();
             sumG += r.getTotalLoad();
             sumI += r.getPvPower();
+            sumPvRaw += r.getPvRawBaseline();
             sumK += r.getPvDirectToLoad();
             sumM += r.getPvToEssCharge();
             sumS += r.getGridToEssCharge();
             sumN += r.getPvCurtailment();
             sumPvRev += r.getPvHourlyRevenue();
+            sumPvFullUseRev += r.getPvPower() * c;
             sumHpCost += r.getHeatPumpLoad() * c;
             sumGridNormalCost += (r.getGridActualSupply() - r.getGridToEssCharge()) * c;
             sumGridEssCost += r.getGridToEssCharge() * c;
@@ -1017,17 +1364,25 @@ public class PvEss8760EngineService {
                 maxShort = Math.max(maxShort, r.getPowerShortage());
             }
         }
+        double sumPvConsumed = Math.max(0.0, sumI - sumN);
         k.setAccountingMode(accountingMode);
         k.setTotalBaseLoadKwh(sumD);
         k.setTotalHeatPumpKwh(sumE);
         k.setTotalOtherLoadKwh(sumF);
         k.setTotalLoadKwh(sumG);
         k.setTotalPvGenKwh(sumI);
+        k.setPvEquivalentHours(pvCap > 1e-6 ? sumI / pvCap : 0.0);
+        k.setPvBaselineEquivalentHours(pvBaseRef > 1e-6 ? sumPvRaw / pvBaseRef : 0.0);
         k.setTotalPvDirectKwh(sumK);
-        k.setPvSelfUseRate(sumI > 1e-9 ? ((sumK + sumM) / sumI) * 100.0 : 0.0);
+        k.setPvSelfUseRate(sumI > 1e-9 ? (sumPvConsumed / sumI) * 100.0 : 0.0);
         k.setTotalPvCurtailmentKwh(sumN);
         k.setPvCurtailmentRate(sumI > 1e-9 ? (sumN / sumI) * 100.0 : 0.0);
+        k.setTotalPvConsumedKwh(sumPvConsumed);
         k.setTotalPvRevenueYuan(sumPvRev);
+        k.setPvAvgPriceByGen(sumI > 1e-9 ? sumPvRev / sumI : 0.0);
+        k.setPvAvgPriceByConsumed(sumPvConsumed > 1e-9 ? sumPvRev / sumPvConsumed : 0.0);
+        k.setPvTheoreticalFullUseRevenueYuan(sumPvFullUseRev);
+        k.setPvTheoreticalFullUseAvgPrice(sumI > 1e-9 ? sumPvFullUseRev / sumI : 0.0);
         k.setTotalHeatPumpCostYuan(sumHpCost);
         k.setHeatPumpAvgPrice(sumE > 1e-9 ? sumHpCost / sumE : 0.0);
         k.setTotalNormalGridCostYuan(sumGridNormalCost);
@@ -1228,6 +1583,9 @@ public class PvEss8760EngineService {
         notes.add(String.format(
                 "4. 期初/期末 SOC 存量边界：期初设置并限幅后的初始电量为 %.2f kWh，仿真结束时储能剩余 %.2f kWh（净变化 %+.2f kWh）；若传入非连续日期的样本日，系统已按天界隔离重置期初 SOC，避免跨月串用电量。",
                 b.getInitSocKwh(), b.getFinalSocKwh(), b.getSocDeltaKwh()));
+        notes.add(String.format(
+                "5. 光伏收益单价双口径与零上网弃电规则：余电不上网（弃电 N 收益按 0 元计），中午 11:00–16:00 严格映射为大风季谷段/小风季谷+深谷电价。按【总发电量】计单价 = ΣY/ΣI = %.6f 元/kWh；按【实际消纳电量】计单价 = ΣY/Σ(I-N) = %.6f 元/kWh；若无弃电(100%%自发自用)理论单价 = Σ(I×C)/ΣI = %.6f 元/kWh。",
+                kpi.getPvAvgPriceByGen(), kpi.getPvAvgPriceByConsumed(), kpi.getPvTheoreticalFullUseAvgPrice()));
         return notes;
     }
 
@@ -1251,6 +1609,13 @@ public class PvEss8760EngineService {
             ms.setEssRevenueYuan(ms.getEssRevenueYuan() + r.getEssHourlyRevenue());
             ms.setHeatPumpCostYuan(ms.getHeatPumpCostYuan() + r.getHeatPumpLoad() * r.getTariff());
             ms.setGridSupplyKwh(ms.getGridSupplyKwh() + r.getGridActualSupply());
+        }
+        for (int m = 1; m <= 12; m++) {
+            PvStorageSimulationResult.MonthlyStat ms = arr[m];
+            double cons = Math.max(0.0, ms.getPvGenKwh() - ms.getPvCurtailmentKwh());
+            ms.setPvConsumedKwh(cons);
+            ms.setPvAvgPriceByGen(ms.getPvGenKwh() > 1e-9 ? ms.getPvRevenueYuan() / ms.getPvGenKwh() : 0.0);
+            ms.setPvAvgPriceByConsumed(cons > 1e-9 ? ms.getPvRevenueYuan() / cons : 0.0);
         }
         return Arrays.asList(arr).subList(1, 13);
     }
@@ -1327,6 +1692,146 @@ public class PvEss8760EngineService {
         m.put("pvBaseline", req.getPvBaselineSource() != null ? req.getPvBaselineSource().getSourceMode() : "BUILTIN_STRATEGY");
         m.put("otherLoadCount", String.valueOf(req.getOtherLoadSources() != null ? req.getOtherLoadSources().size() : 0));
         return m;
+    }
+
+    private void applySavedBuiltinDefaultsIfAbsent(PvStorageSimulationRequest req, Long projectId) {
+        if (moduleConfigService == null || projectId == null) {
+            return;
+        }
+        Map<String, Object> saved = moduleConfigService.getSavedConfigMap(projectId, MODULE_KEY_BUILTIN);
+        if (saved == null || saved.isEmpty()) {
+            return;
+        }
+        Map<?, ?> calibrationsMap = (saved.get("calibrations") instanceof Map)
+                ? (Map<?, ?>) saved.get("calibrations") : null;
+
+        PvStorageSimulationRequest.SourceConfig pvSrc = req.getPvBaselineSource();
+        boolean pvReqHasExplicit = pvSrc != null
+                && (pvSrc.getBuiltinParams() != null || pvSrc.getTargetAnnualEnergyKwh() != null);
+        Double savedBaseCap = toDouble(saved.get("pvBaseCapRef"));
+        if (savedBaseCap != null && savedBaseCap > 0
+                && (req.getPvBaseCapRef() == null || (!pvReqHasExplicit && Math.abs(req.getPvBaseCapRef() - 187.0) < 1e-6))) {
+            req.setPvBaseCapRef(savedBaseCap);
+        }
+
+        if (req.getBaseLoadSource() != null
+                && "BUILTIN_STRATEGY".equalsIgnoreCase(req.getBaseLoadSource().getSourceMode())) {
+            applySourceConfigDefaults(req.getBaseLoadSource(), saved.get("baseLoadSource"), calibrationsMap, "BASE_LOAD");
+        }
+        if (req.getHeatPumpSource() != null
+                && "BUILTIN_STRATEGY".equalsIgnoreCase(req.getHeatPumpSource().getSourceMode())) {
+            if (req.getHeatPumpConfig() == null && saved.get("heatPumpConfig") != null) {
+                try {
+                    HeatPumpStrategyConfig parsed = LENIENT_MAPPER.convertValue(
+                            saved.get("heatPumpConfig"), HeatPumpStrategyConfig.class);
+                    if (parsed != null && parsed.getPeriods() != null && !parsed.getPeriods().isEmpty()) {
+                        req.setHeatPumpConfig(parsed);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            applySourceConfigDefaults(req.getHeatPumpSource(), saved.get("heatPumpSource"), calibrationsMap, "HEAT_PUMP_LOAD");
+        }
+        if (pvSrc != null && "BUILTIN_STRATEGY".equalsIgnoreCase(pvSrc.getSourceMode())) {
+            applySourceConfigDefaults(pvSrc, saved.get("pvBaselineSource"), calibrationsMap, "PV_BASELINE");
+        }
+    }
+
+    private void applySourceConfigDefaults(
+            PvStorageSimulationRequest.SourceConfig target,
+            Object savedSourceObj,
+            Map<?, ?> calibrationsMap,
+            String calKey) {
+        if (target == null) {
+            return;
+        }
+        boolean hadExplicit = target.getBuiltinParams() != null || target.getTargetAnnualEnergyKwh() != null;
+        PvStorageSimulationRequest.SourceConfig savedCfg = null;
+        if (savedSourceObj != null) {
+            try {
+                savedCfg = LENIENT_MAPPER.convertValue(savedSourceObj, PvStorageSimulationRequest.SourceConfig.class);
+            } catch (Exception ignored) {
+            }
+        }
+        if (target.getBuiltinParams() == null && savedCfg != null && savedCfg.getBuiltinParams() != null) {
+            target.setBuiltinParams(savedCfg.getBuiltinParams());
+        }
+
+        Map<?, ?> calItem = (calibrationsMap != null && calibrationsMap.get(calKey) instanceof Map)
+                ? (Map<?, ?>) calibrationsMap.get(calKey) : null;
+
+        if (target.getTargetAnnualEnergyKwh() == null) {
+            Double t = savedCfg != null ? savedCfg.getTargetAnnualEnergyKwh() : null;
+            if (t == null && calItem != null) {
+                t = toDouble(calItem.get("targetAnnualKwh"));
+            }
+            if (t != null && t > 0) {
+                target.setTargetAnnualEnergyKwh(t);
+            }
+        }
+        if (target.getScaleFactor() == null || (!hadExplicit && Math.abs(target.getScaleFactor() - 1.0) < 1e-9)) {
+            Double sf = savedCfg != null ? savedCfg.getScaleFactor() : null;
+            if (sf == null && calItem != null) {
+                sf = toDouble(calItem.get("scaleFactor"));
+            }
+            if (sf != null && sf >= 0) {
+                target.setScaleFactor(sf);
+            }
+        }
+    }
+
+    private void applyTargetAnnualCalibration(double[] series, PvStorageSimulationRequest.SourceConfig cfg) {
+        if (series == null || series.length < 8700 || cfg == null) {
+            return;
+        }
+        if (!"BUILTIN_STRATEGY".equalsIgnoreCase(cfg.getSourceMode())) {
+            return;
+        }
+        Double targetKwh = cfg.getTargetAnnualEnergyKwh();
+        if (targetKwh == null || targetKwh <= 0) {
+            return;
+        }
+        double sum = 0.0;
+        for (double v : series) {
+            sum += v;
+        }
+        if (sum > 1e-9) {
+            double ratio = targetKwh / sum;
+            for (int i = 0; i < series.length; i++) {
+                series[i] *= ratio;
+            }
+        }
+    }
+
+    private Double resolveSourceTargetKwh(PvStorageSimulationRequest req, String cat) {
+        if (req == null) {
+            return null;
+        }
+        if ("HEAT_PUMP_LOAD".equals(cat)) {
+            return req.getHeatPumpSource() != null ? req.getHeatPumpSource().getTargetAnnualEnergyKwh() : null;
+        } else if ("PV_BASELINE".equals(cat)) {
+            return req.getPvBaselineSource() != null ? req.getPvBaselineSource().getTargetAnnualEnergyKwh() : null;
+        } else if ("OTHER_LOAD".equals(cat)) {
+            if (req.getOtherLoadSources() != null && !req.getOtherLoadSources().isEmpty()
+                    && req.getOtherLoadSources().get(0) != null) {
+                return req.getOtherLoadSources().get(0).getTargetAnnualEnergyKwh();
+            }
+            return null;
+        }
+        return req.getBaseLoadSource() != null ? req.getBaseLoadSource().getTargetAnnualEnergyKwh() : null;
+    }
+
+    private static Double toDouble(Object val) {
+        if (val instanceof Number) {
+            return ((Number) val).doubleValue();
+        }
+        if (val != null) {
+            try {
+                return Double.parseDouble(val.toString().trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return null;
     }
 
     private static double val(Double v, double def) {

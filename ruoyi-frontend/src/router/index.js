@@ -80,6 +80,16 @@ const routes = [
     meta: { title: '内置曲线参数管理', icon: 'SetUp', perm: 'loadsim:pvstorage:view' }
   },
   {
+    path: '/pv/generation-estimate',
+    name: 'PvGenerationEstimate',
+    component: () => import('@/views/loadsim/PvGenerationEstimateView.vue'),
+    meta: {
+      title: '光伏发电量测算',
+      icon: 'Sunny',
+      perm: ['loadsim:pvestimate:view', 'loadsim:pvstorage:view', 'loadsim:rooftop:view']
+    }
+  },
+  {
     path: '/loadsim/rooftop-pv',
     name: 'RooftopPvEvaluation',
     component: () => import('@/views/loadsim/RooftopPvEvaluationView.vue'),

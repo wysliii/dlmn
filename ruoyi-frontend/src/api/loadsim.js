@@ -311,3 +311,10 @@ export const datasetApi = {
   saveHeatPumpStrategy: (data) =>
     http.post('/loadsim/dataset/heatpump-strategy/save', data)
 }
+
+export const pvEstimateApi = {
+  estimate: (data, config = {}) => http.post('/pv/estimate', data, config),
+  nearestWeatherGrid: (lat, lon, config = {}) =>
+    http.get('/pv/weather-grids/nearest', { params: { lat, lon }, ...config }),
+  listWeatherGrids: (config = {}) => http.get('/pv/weather-grids', config)
+}

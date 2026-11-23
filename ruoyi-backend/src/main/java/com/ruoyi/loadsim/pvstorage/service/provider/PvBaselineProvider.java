@@ -49,7 +49,8 @@ public class PvBaselineProvider implements HourlySeriesProvider {
         }
         if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
             if (cfg != null && cfg.getCustomSeries() != null && !cfg.getCustomSeries().isEmpty()) {
-                return SimulationRequestContext.alignSeries(cfg.getCustomSeries(), len, scale);
+                return SimulationRequestContext.alignSeriesByTimestamps(
+                        cfg.getCustomSeries(), cfg.getCustomTimestamps(), context.getTimeSlots(), scale);
             }
             double[] fromDs = loadFromCategorizedDataset(context, cfg != null ? cfg.getDatasetId() : null, len, scale);
             if (fromDs != null) {
@@ -112,6 +113,7 @@ public class PvBaselineProvider implements HourlySeriesProvider {
         if (kwSeries.isEmpty()) {
             return null;
         }
-        return SimulationRequestContext.alignSeries(kwSeries, targetLen, userScale);
+        return SimulationRequestContext.alignSeriesByTimestamps(
+                kwSeries, ds.getTimestamps(), context.getTimeSlots(), userScale);
     }
 }

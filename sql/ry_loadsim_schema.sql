@@ -414,4 +414,33 @@ CREATE TABLE `sys_oper_log` (
   KEY `idx_oper_time` (`oper_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统操作审计日志表';
 
+-- ----------------------------
+-- 12. 中国区本地典型气象年(TMY)网格索引表 (weather_grid_index)
+-- ----------------------------
+DROP TABLE IF EXISTS `weather_grid_index`;
+CREATE TABLE `weather_grid_index` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `region_code` VARCHAR(16) NOT NULL COMMENT '中国行政区划代码(GB/T 2260 6位代码或自定义网格编码，如 310100)',
+  `province` VARCHAR(64) NOT NULL COMMENT '省份/直辖市/自治区名称',
+  `city` VARCHAR(64) NOT NULL COMMENT '地级市/区县名称',
+  `lat` DECIMAL(9, 6) NOT NULL COMMENT '气象网格中心纬度(WGS-84)',
+  `lon` DECIMAL(9, 6) NOT NULL COMMENT '气象网格中心经度(WGS-84)',
+  `altitude` DECIMAL(8, 2) NOT NULL DEFAULT 0.00 COMMENT '网格点海拔高度(m)',
+  `data_source` VARCHAR(32) NOT NULL COMMENT '数据源: NSRDB / PVGIS',
+  `file_path` VARCHAR(512) NOT NULL COMMENT '本地/共享挂载卷标准8760小时CSV路径(如 /data/weather/310100_31.2304_121.4737.csv)',
+  `row_count` INT NOT NULL DEFAULT 8760 COMMENT '标准气象记录行数(必须为8760)',
+  `checksum_sha256` CHAR(64) DEFAULT NULL COMMENT 'CSV文件SHA-256校验和',
+  `status` VARCHAR(16) NOT NULL DEFAULT 'READY' COMMENT '状态: READY-就绪 / FAILED-失败 / STALE-待刷新',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '首次入库时间',
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_weather_region_code` (`region_code`),
+  KEY `idx_weather_lat_lon` (`lat`, `lon`),
+  KEY `idx_weather_province_city` (`province`, `city`),
+  KEY `idx_weather_source_status` (`data_source`, `status`),
+  CONSTRAINT `chk_weather_lat` CHECK (`lat` BETWEEN -90.000000 AND 90.000000),
+  CONSTRAINT `chk_weather_lon` CHECK (`lon` BETWEEN -180.000000 AND 180.000000),
+  CONSTRAINT `chk_weather_source` CHECK (`data_source` IN ('NSRDB', 'PVGIS'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='中国区本地典型气象年(TMY)网格索引表';
+
 SET FOREIGN_KEY_CHECKS = 1;

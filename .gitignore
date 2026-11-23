@@ -33,3 +33,11 @@ pnpm-debug.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Python / Weather Data
+__pycache__/
+*.py[cod]
+.venv/
+pv-calc-service/data/weather/*.csv
+pv-calc-service/data/weather/*.json
+pv-calc-service/data/weather/*.sql

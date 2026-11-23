@@ -4,12 +4,17 @@ import com.ruoyi.loadsim.pvstorage.domain.*;
 import com.ruoyi.loadsim.pvstorage.service.engine.PvEss8760EngineService;
 import com.ruoyi.loadsim.pvstorage.service.provider.HourlySeriesProviderRegistry;
 import com.ruoyi.loadsim.service.CalendarService;
+import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 
+import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -28,6 +33,9 @@ public class PvEss8760EngineTest {
 
     @Autowired
     private HourlySeriesProviderRegistry providerRegistry;
+
+    @Autowired
+    private LoadProjectModuleConfigService moduleConfigService;
 
     @Test
     public void testHeatPump12PeriodStrategyAnd365Consistency() {
@@ -350,5 +358,414 @@ public class PvEss8760EngineTest {
         PvStorageSimulationResult socResetRes = engineService.simulate(socResetReq);
         Assertions.assertTrue(socResetRes.getHourlyRows().get(23).getCurrentSocKwh() > 123.0);
         Assertions.assertEquals(123.0, socResetRes.getHourlyRows().get(24).getCurrentSocKwh(), 1e-6);
+    }
+
+    @Test
+    public void testPvEquivalentHoursAndPreviewCalibration() {
+        // 1. 验证 8760 完整仿真中的实际装机与基准等效利用小时数
+        PvStorageSimulationRequest req = new PvStorageSimulationRequest();
+        req.setProjectId(1L);
+        req.setSimYear(2026);
+        req.setPvInstalledCap(187.0);
+        req.setPvBaseCapRef(187.0);
+        req.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        req.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        req.setPvBaselineSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+
+        PvStorageSimulationResult res = engineService.simulate(req);
+        // 内置 187kWp 基准 8760 全年总电量约 213,055.67 kWh，等效利用时长约为 1,139.34 h
+        Assertions.assertEquals(1139.34, res.getKpi().getPvEquivalentHours(), 0.5);
+        Assertions.assertEquals(1139.34, res.getKpi().getPvBaselineEquivalentHours(), 0.5);
+
+        // 2. 扩容到 374 kWp (2倍装机)，实际等效利用小时数依然保持 1,139.34 h
+        req.setPvInstalledCap(374.0);
+        PvStorageSimulationResult res2 = engineService.simulate(req);
+        Assertions.assertEquals(1139.34, res2.getKpi().getPvEquivalentHours(), 0.5);
+        Assertions.assertEquals(1139.34, res2.getKpi().getPvBaselineEquivalentHours(), 0.5);
+        Assertions.assertEquals(res.getKpi().getTotalPvGenKwh() * 2.0, res2.getKpi().getTotalPvGenKwh(), 1.0);
+
+        // 3. 验证 previewBuiltinSeries 返回的原始与校准等效利用小时数
+        Map<String, Object> pvPreview = engineService.previewBuiltinSeries(req, "PV_BASELINE", null);
+        Assertions.assertNotNull(pvPreview.get("rawEquivalentHours"));
+        Assertions.assertEquals(1139.34, ((Number) pvPreview.get("rawEquivalentHours")).doubleValue(), 0.5);
+
+        // 设定目标年发电量 200,000 kWh 等比例校准
+        Map<String, Object> pvPreviewCalib = engineService.previewBuiltinSeries(req, "PV_BASELINE", 200000.0);
+        double expectedCalibHours = 200000.0 / 187.0; // 1069.52 h
+        Assertions.assertEquals(expectedCalibHours, ((Number) pvPreviewCalib.get("calibratedEquivalentHours")).doubleValue(), 0.1);
+    }
+
+    @Test
+    public void testBuiltinCurvesLinkageAndAnnualCalibration() {
+        long testPid = 999L;
+        try {
+            Map<String, Object> builtinCfg = new LinkedHashMap<>();
+            builtinCfg.put("pvBaseCapRef", 187.0);
+
+            Map<String, Object> baseSrc = new LinkedHashMap<>();
+            baseSrc.put("sourceMode", "BUILTIN_STRATEGY");
+            baseSrc.put("scaleFactor", 1.0);
+            baseSrc.put("targetAnnualEnergyKwh", 600000.0);
+            builtinCfg.put("baseLoadSource", baseSrc);
+
+            Map<String, Object> hpSrc = new LinkedHashMap<>();
+            hpSrc.put("sourceMode", "BUILTIN_STRATEGY");
+            hpSrc.put("scaleFactor", 1.0);
+            hpSrc.put("targetAnnualEnergyKwh", 900000.0);
+            builtinCfg.put("heatPumpSource", hpSrc);
+
+            Map<String, Object> pvSrc = new LinkedHashMap<>();
+            pvSrc.put("sourceMode", "BUILTIN_STRATEGY");
+            pvSrc.put("scaleFactor", 1.0);
+            pvSrc.put("targetAnnualEnergyKwh", 200000.0);
+            builtinCfg.put("pvBaselineSource", pvSrc);
+
+            moduleConfigService.savePayload(testPid, "PV_BUILTIN_CURVES", builtinCfg, null, "test");
+
+            // 构造仅指定 projectId 与 BUILTIN_STRATEGY 的请求（不显式传 targetAnnualEnergyKwh）
+            PvStorageSimulationRequest req = new PvStorageSimulationRequest();
+            req.setProjectId(testPid);
+            req.setSimYear(2026);
+            req.setPvInstalledCap(187.0);
+            req.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+            req.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+            req.setPvBaselineSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+
+            // 挂载带目标年电量校准的 F 列扩展负荷
+            PvStorageSimulationRequest.ExtLoadSource ext = new PvStorageSimulationRequest.ExtLoadSource();
+            ext.setProviderCode("BUILTIN_OTHER");
+            ext.setName("内置扩展负荷");
+            ext.setSourceMode("BUILTIN_STRATEGY");
+            ext.setEnabled(true);
+            ext.setScaleFactor(1.0);
+            ext.setTargetAnnualEnergyKwh(100000.0);
+            PvStorageSimulationRequest.BuiltinCurveParams extBp = new PvStorageSimulationRequest.BuiltinCurveParams();
+            double[] profile24 = new double[24];
+            Arrays.fill(profile24, 10.0);
+            extBp.setWorkdayProfile24h(profile24);
+            extBp.setNonWorkdayProfile24h(profile24);
+            ext.setBuiltinParams(extBp);
+            req.setOtherLoadSources(Collections.singletonList(ext));
+
+            PvStorageSimulationResult res = engineService.simulate(req);
+            Assertions.assertEquals(8760, res.getTotalHours());
+            Assertions.assertEquals(200000.0, res.getKpi().getTotalPvGenKwh(), 1.0);
+            Assertions.assertEquals(200000.0 / 187.0, res.getKpi().getPvBaselineEquivalentHours(), 0.1);
+            Assertions.assertEquals(600000.0, res.getKpi().getTotalBaseLoadKwh(), 1.0);
+            Assertions.assertEquals(900000.0, res.getKpi().getTotalHeatPumpKwh(), 1.0);
+            Assertions.assertEquals(100000.0, res.getKpi().getTotalOtherLoadKwh(), 1.0);
+        } finally {
+            moduleConfigService.deleteByProjectId(testPid);
+        }
+    }
+
+    @Test
+    public void testExcelTouTariffExactAlignmentAndDefensiveFallback() {
+        TouTariffConfig cfg = TouTariffConfig.createDefault();
+
+        // 1. 逐月电价全量精确核对（含尖峰/峰/平/谷/深谷 6 位小数）
+        double[][] expectedMonthly = {
+                null,
+                {0.738361, 0.738361, 0.520625, 0.354121, 0.354121}, // 1月 (大风季)
+                {0.749101, 0.749101, 0.527625, 0.358261, 0.358261}, // 2月
+                {0.714529, 0.714529, 0.501825, 0.339169, 0.339169}, // 3月
+                {0.753281, 0.753281, 0.534525, 0.367241, 0.367241}, // 4月
+                {0.749117, 0.749117, 0.525125, 0.353837, 0.353837}, // 5月
+                {0.810654, 0.709599, 0.532425, 0.348689, 0.319816}, // 6月 (小风季)
+                {0.783184, 0.686041, 0.515725, 0.339101, 0.311346}, // 7月
+                {0.791168, 0.691561, 0.516925, 0.335821, 0.307362}, // 8月
+                {0.722953, 0.722953, 0.503925, 0.336433, 0.336433}, // 9月
+                {0.734773, 0.734773, 0.511325, 0.340453, 0.340453}, // 10月
+                {0.709357, 0.709357, 0.495225, 0.331477, 0.331477}, // 11月
+                {0.663609, 0.663609, 0.462125, 0.308049, 0.308049}  // 12月
+        };
+
+        for (int m = 1; m <= 12; m++) {
+            boolean lowWind = (m >= 6 && m <= 8);
+            Assertions.assertEquals(lowWind, cfg.isLowWindMonth(m));
+            for (int h = 0; h < 24; h++) {
+                int expectedFlag;
+                if (!lowWind) {
+                    if (h < 4) expectedFlag = -1;
+                    else if (h < 6) expectedFlag = 0;
+                    else if (h < 8) expectedFlag = 1;
+                    else if (h < 11) expectedFlag = 0;
+                    else if (h < 16) expectedFlag = -1;
+                    else if (h < 18) expectedFlag = 0;
+                    else if (h < 22) expectedFlag = 1;
+                    else expectedFlag = 0;
+                } else {
+                    if (h < 6) expectedFlag = 0;
+                    else if (h < 8) expectedFlag = 1;
+                    else if (h < 11) expectedFlag = 0;
+                    else if (h < 13) expectedFlag = -1;
+                    else if (h < 15) expectedFlag = -2;
+                    else if (h < 16) expectedFlag = -1;
+                    else if (h < 18) expectedFlag = 0;
+                    else if (h < 19) expectedFlag = 1;
+                    else if (h < 21) expectedFlag = 2;
+                    else if (h < 22) expectedFlag = 1;
+                    else expectedFlag = 0;
+                }
+                int actualFlag = cfg.getPeakFlag(m, h);
+                Assertions.assertEquals(expectedFlag, actualFlag, "month=" + m + " hour=" + h);
+                int priceIdx = actualFlag == 2 ? 0 : (actualFlag == 1 ? 1 : (actualFlag == 0 ? 2 : (actualFlag == -1 ? 3 : 4)));
+                Assertions.assertEquals(expectedMonthly[m][priceIdx], cfg.getTariff(m, actualFlag), 1e-9,
+                        "tariff mismatch month=" + m + " hour=" + h);
+            }
+        }
+
+        // 2. 防御性兜底校验：当传入空的时段数组或空月份表时，不得回退为全平段 0
+        TouTariffConfig partial = new TouTariffConfig();
+        partial.setLowWindMonths(Collections.emptyList());
+        partial.setHighWindHourFlags(new int[0]);
+        partial.setLowWindHourFlags(null);
+        partial.setMonthlyPrices(Collections.emptyList());
+
+        Assertions.assertEquals(-1, partial.getPeakFlag(1, 12));
+        Assertions.assertEquals(0.354121, partial.getTariff(1, -1), 1e-9);
+        Assertions.assertEquals(-2, partial.getPeakFlag(7, 13));
+        Assertions.assertEquals(0.311346, partial.getTariff(7, -2), 1e-9);
+    }
+
+    @Test
+    public void testPvRevenueUnitPriceDualDenominatorsAndNoEssExcelFormula() {
+        PvStorageSimulationRequest req = new PvStorageSimulationRequest();
+        req.setProjectId(1L);
+        req.setSimYear(2026);
+        req.setEssMaxCapacity(0.0);
+        req.setEssMinReserve(0.0);
+        req.setEssInitSocKwh(20.0);
+        req.setPvInstalledCap(187.0);
+        req.setPvBaseCapRef(187.0);
+        req.setReturnAllHourly(true);
+
+        req.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        req.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        PvStorageSimulationRequest.SourceConfig pvSrc = new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY");
+        pvSrc.setTargetAnnualEnergyKwh(307138.5725);
+        req.setPvBaselineSource(pvSrc);
+
+        req.setAccountingMode("MARGINAL");
+        PvStorageSimulationResult marginalRes = engineService.simulate(req);
+        PvStorageSimulationResult.KpiSummary kpi = marginalRes.getKpi();
+
+        Assertions.assertEquals(307138.5725, kpi.getTotalPvGenKwh(), 1e-2);
+        Assertions.assertTrue(kpi.getTotalPvCurtailmentKwh() > 1000.0);
+        Assertions.assertEquals(
+                kpi.getTotalPvGenKwh() - kpi.getTotalPvCurtailmentKwh(),
+                kpi.getTotalPvConsumedKwh(),
+                1e-6);
+
+        double sumFullUseRev = 0.0;
+        for (PvStorageHourlyRow row : marginalRes.getHourlyRows()) {
+            Assertions.assertEquals(
+                    row.getBaseLoad() + row.getHeatPumpLoad() + row.getOtherLoad(),
+                    row.getTotalLoad(),
+                    1e-6);
+            double expectedL = Math.min(row.getPvPower(), row.getTotalLoad());
+            double expectedM = Math.max(0.0, row.getPvPower() - expectedL);
+            Assertions.assertEquals(expectedL, row.getPvDirectToLoad(), 1e-6);
+            Assertions.assertEquals(expectedM, row.getPvSurplus(), 1e-6);
+            Assertions.assertEquals(0.0, row.getPvToEssCharge(), 1e-6);
+            Assertions.assertEquals(expectedM, row.getPvCurtailment(), 1e-6);
+            Assertions.assertEquals(
+                    (row.getPvPower() - row.getPvCurtailment()) * row.getTariff(),
+                    row.getPvHourlyRevenue(),
+                    1e-6);
+            sumFullUseRev += row.getPvPower() * row.getTariff();
+        }
+
+        Assertions.assertEquals(kpi.getTotalPvRevenueYuan() / kpi.getTotalPvGenKwh(), kpi.getPvAvgPriceByGen(), 1e-9);
+        Assertions.assertEquals(kpi.getTotalPvRevenueYuan() / kpi.getTotalPvConsumedKwh(), kpi.getPvAvgPriceByConsumed(), 1e-9);
+        Assertions.assertEquals(sumFullUseRev, kpi.getPvTheoreticalFullUseRevenueYuan(), 1e-4);
+        Assertions.assertEquals(sumFullUseRev / kpi.getTotalPvGenKwh(), kpi.getPvTheoreticalFullUseAvgPrice(), 1e-9);
+
+        // 含中午弃电时，按总发电量分母单价 < 0.40，按实际消纳量分母单价 > 0.40，无弃电理论单价 > 0.40
+        Assertions.assertTrue(kpi.getPvAvgPriceByGen() < 0.40, "expected gen unit price < 0.40, got " + kpi.getPvAvgPriceByGen());
+        Assertions.assertTrue(kpi.getPvAvgPriceByConsumed() > 0.40, "expected consumed unit price > 0.40, got " + kpi.getPvAvgPriceByConsumed());
+        Assertions.assertTrue(kpi.getPvTheoreticalFullUseAvgPrice() > 0.40);
+
+        // 三种分账口径在 E_max=0 时光伏收益与单价应完全一致
+        req.setAccountingMode("EXCEL_TRANSFER");
+        PvStorageSimulationResult transferRes = engineService.simulate(req);
+        Assertions.assertEquals(kpi.getTotalPvRevenueYuan(), transferRes.getKpi().getTotalPvRevenueYuan(), 1e-6);
+        Assertions.assertEquals(kpi.getPvAvgPriceByGen(), transferRes.getKpi().getPvAvgPriceByGen(), 1e-9);
+
+        req.setAccountingMode("EXCEL_8760_GROSS");
+        PvStorageSimulationResult grossRes = engineService.simulate(req);
+        Assertions.assertEquals(kpi.getTotalPvRevenueYuan(), grossRes.getKpi().getTotalPvRevenueYuan(), 1e-6);
+        Assertions.assertEquals(kpi.getPvAvgPriceByConsumed(), grossRes.getKpi().getPvAvgPriceByConsumed(), 1e-9);
+
+        // 验证无弃电（大负荷 100% 消纳）场景：总发电单价 == 消纳单价 == 理论100%单价 > 0.40
+        PvStorageSimulationRequest fullUseReq = new PvStorageSimulationRequest();
+        fullUseReq.setProjectId(1L);
+        fullUseReq.setSimYear(2026);
+        fullUseReq.setEssMaxCapacity(0.0);
+        fullUseReq.setPvInstalledCap(187.0);
+        fullUseReq.setPvBaseCapRef(187.0);
+        PvStorageSimulationRequest.SourceConfig bigLoad = new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY");
+        bigLoad.setScaleFactor(10.0);
+        fullUseReq.setBaseLoadSource(bigLoad);
+        fullUseReq.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("PENDING_ZERO"));
+        fullUseReq.setPvBaselineSource(pvSrc);
+        PvStorageSimulationResult fullUseRes = engineService.simulate(fullUseReq);
+        Assertions.assertEquals(0.0, fullUseRes.getKpi().getTotalPvCurtailmentKwh(), 1e-6);
+        Assertions.assertEquals(fullUseRes.getKpi().getPvAvgPriceByGen(), fullUseRes.getKpi().getPvAvgPriceByConsumed(), 1e-9);
+        Assertions.assertEquals(fullUseRes.getKpi().getPvAvgPriceByGen(), fullUseRes.getKpi().getPvTheoreticalFullUseAvgPrice(), 1e-9);
+        Assertions.assertTrue(fullUseRes.getKpi().getPvAvgPriceByGen() > 0.40);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void testImportSmartColumnSelectionAndMonthDayHourMatching() throws Exception {
+        // 1. 多列 CSV 智能识别功率列（不能误选 小时序号/月份/小时）并提取中间时间戳列
+        String multiColCsv = "小时序号,时间戳,日期,月份,小时,内置187kWp光伏出力(kW)\n"
+                + "1,2026-01-01 00:00:00,2026-01-01,1,0,0.0\n"
+                + "2,2026-01-01 08:00:00,2026-01-01,1,8,13.4136\n"
+                + "3,2026-01-01 12:00:00,2026-01-01,1,12,57.5993\n";
+        Map<String, Object> parsedMulti = engineService.parseImportedSeries(null, multiColCsv);
+        Assertions.assertEquals("内置187kWp光伏出力(kW)", parsedMulti.get("selectedColumn"));
+        List<Double> multiSeries = (List<Double>) parsedMulti.get("series");
+        List<String> multiTs = (List<String>) parsedMulti.get("timestamps");
+        Assertions.assertEquals(3, multiSeries.size());
+        Assertions.assertEquals(13.4136, multiSeries.get(1), 1e-6);
+        Assertions.assertEquals(57.5993, multiSeries.get(2), 1e-6);
+        Assertions.assertEquals(3, multiTs.size());
+        Assertions.assertEquals("2026-01-01 12:00:00", multiTs.get(2));
+
+        // 2. 分离日期列 + 小时列解析校验（特别防止 2026-01-12 被误判为 1月1日 2点）
+        String splitDateHourCsv = "日期,小时,功率(kW)\n"
+                + "2026-01-12,8,45.6\n"
+                + "2026-07-15,14,120.5\n";
+        Map<String, Object> parsedSplit = engineService.parseImportedSeries(null, splitDateHourCsv);
+        Assertions.assertEquals("功率(kW)", parsedSplit.get("selectedColumn"));
+        List<String> splitTs = (List<String>) parsedSplit.get("timestamps");
+        Assertions.assertEquals(2, splitTs.size());
+        Assertions.assertEquals("2026-01-12 08:00", splitTs.get(0));
+        Assertions.assertEquals(
+                Integer.valueOf(1 * 10000 + 12 * 100 + 8),
+                com.ruoyi.loadsim.pvstorage.service.provider.SimulationRequestContext.parseMonthDayHourKey(splitTs.get(0)));
+
+        // 3. 原生 Excel (.xlsx) 日期单元格格式化与智能列选择
+        byte[] xlsxBytes;
+        try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            Sheet sh = wb.createSheet("光伏发电功率");
+            CellStyle dtStyle = wb.createCellStyle();
+            dtStyle.setDataFormat(wb.getCreationHelper().createDataFormat().getFormat("m/d h:mm"));
+            Row hdr = sh.createRow(0);
+            hdr.createCell(0).setCellValue("序号");
+            hdr.createCell(1).setCellValue("时间");
+            hdr.createCell(2).setCellValue("P_pv(kW)");
+
+            Row r1 = sh.createRow(1);
+            r1.createCell(0).setCellValue(1);
+            Cell c1 = r1.createCell(1);
+            c1.setCellValue(java.time.LocalDateTime.of(2026, 3, 1, 12, 0));
+            c1.setCellStyle(dtStyle);
+            r1.createCell(2).setCellValue(88.8);
+
+            Row r2 = sh.createRow(2);
+            r2.createCell(0).setCellValue(2);
+            Cell c2 = r2.createCell(1);
+            c2.setCellValue(java.time.LocalDateTime.of(2026, 3, 1, 13, 0));
+            c2.setCellStyle(dtStyle);
+            r2.createCell(2).setCellValue(99.9);
+            wb.write(bos);
+            xlsxBytes = bos.toByteArray();
+        }
+        MockMultipartFile xlsxFile = new MockMultipartFile(
+                "file", "pv.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsxBytes);
+        Map<String, Object> parsedXlsx = engineService.parseImportedSeries(xlsxFile, null);
+        Assertions.assertEquals("P_pv(kW)", parsedXlsx.get("selectedColumn"));
+        Assertions.assertEquals(Arrays.asList(88.8, 99.9), parsedXlsx.get("series"));
+        List<String> xlsxTs = (List<String>) parsedXlsx.get("timestamps");
+        Assertions.assertEquals(2, xlsxTs.size());
+        Assertions.assertEquals(
+                Integer.valueOf(3 * 10000 + 1 * 100 + 12),
+                com.ruoyi.loadsim.pvstorage.service.provider.SimulationRequestContext.parseMonthDayHourKey(xlsxTs.get(0)));
+
+        // 4. 闰年 8784 行（含 2/29）按 月/日 时:00 精确匹配至 2026 年 8760 小时（自动跳过 2/29，不发生 24 小时错位）
+        List<String> leapTs = new ArrayList<>(8784);
+        List<Double> leapVals = new ArrayList<>(8784);
+        LocalDate d = LocalDate.of(2024, 1, 1);
+        LocalDate leapEnd = LocalDate.of(2024, 12, 31);
+        double expected2026Gen = 0.0;
+        while (!d.isAfter(leapEnd)) {
+            for (int h = 0; h < 24; h++) {
+                leapTs.add(d.getMonthValue() + "/" + d.getDayOfMonth() + " " + h + ":00");
+                double val;
+                if (d.getMonthValue() == 2 && d.getDayOfMonth() == 29) {
+                    val = 777.0; // 闰日特殊值，应被 2026 跳过
+                } else if (d.getMonthValue() == 3 && d.getDayOfMonth() == 1 && h == 12) {
+                    val = 123.45;
+                } else if (d.getMonthValue() == 12 && d.getDayOfMonth() == 31 && h == 23) {
+                    val = 67.89;
+                } else {
+                    val = (h >= 10 && h <= 14) ? 50.0 : 0.0;
+                }
+                leapVals.add(val);
+                if (!(d.getMonthValue() == 2 && d.getDayOfMonth() == 29)) {
+                    expected2026Gen += val;
+                }
+            }
+            d = d.plusDays(1);
+        }
+        Assertions.assertEquals(8784, leapTs.size());
+
+        PvStorageSimulationRequest leapReq = new PvStorageSimulationRequest();
+        leapReq.setProjectId(1L);
+        leapReq.setSimYear(2026);
+        leapReq.setEssMaxCapacity(0.0);
+        leapReq.setPvInstalledCap(187.0);
+        leapReq.setPvBaseCapRef(187.0);
+        leapReq.setReturnAllHourly(true);
+        leapReq.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        leapReq.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("PENDING_ZERO"));
+        PvStorageSimulationRequest.SourceConfig leapPv = new PvStorageSimulationRequest.SourceConfig("FILE_UPLOAD");
+        leapPv.setCustomSeries(leapVals);
+        leapPv.setCustomTimestamps(leapTs);
+        leapReq.setPvBaselineSource(leapPv);
+
+        PvStorageSimulationResult leapRes = engineService.simulate(leapReq);
+        Assertions.assertEquals(8760, leapRes.getTotalHours());
+        Assertions.assertEquals(expected2026Gen, leapRes.getKpi().getTotalPvGenKwh(), 1e-4);
+
+        PvStorageHourlyRow mar1Noon = null;
+        PvStorageHourlyRow dec31Last = null;
+        for (PvStorageHourlyRow row : leapRes.getHourlyRows()) {
+            if ("2026-03-01 12:00:00".equals(row.getTimestamp())) mar1Noon = row;
+            if ("2026-12-31 23:00:00".equals(row.getTimestamp())) dec31Last = row;
+        }
+        Assertions.assertNotNull(mar1Noon);
+        Assertions.assertNotNull(dec31Last);
+        Assertions.assertEquals(123.45, mar1Noon.getPvPower(), 1e-6);
+        Assertions.assertEquals(67.89, dec31Last.getPvPower(), 1e-6);
+
+        // 5. 24 点单日序列带 01:00..24:00 时间戳按小时映射并铺满 8760 小时
+        List<String> dayTs = new ArrayList<>(24);
+        List<Double> dayVals = new ArrayList<>(24);
+        for (int h = 1; h <= 24; h++) {
+            dayTs.add(String.format("%02d:00", h)); // 1..24 -> 自动移位至 0..23
+            dayVals.add(h == 13 ? 111.0 : 10.0); // 第13条 (13:00 -> h=12) 为 111.0
+        }
+        PvStorageSimulationRequest dayReq = new PvStorageSimulationRequest();
+        dayReq.setProjectId(1L);
+        dayReq.setSimYear(2026);
+        dayReq.setEssMaxCapacity(0.0);
+        dayReq.setPvInstalledCap(187.0);
+        dayReq.setPvBaseCapRef(187.0);
+        dayReq.setReturnAllHourly(true);
+        dayReq.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        dayReq.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("PENDING_ZERO"));
+        PvStorageSimulationRequest.SourceConfig dayPv = new PvStorageSimulationRequest.SourceConfig("FILE_UPLOAD");
+        dayPv.setCustomSeries(dayVals);
+        dayPv.setCustomTimestamps(dayTs);
+        dayReq.setPvBaselineSource(dayPv);
+
+        PvStorageSimulationResult dayRes = engineService.simulate(dayReq);
+        Assertions.assertEquals(111.0, dayRes.getHourlyRows().get(12).getPvPower(), 1e-6);
+        Assertions.assertEquals(10.0, dayRes.getHourlyRows().get(0).getPvPower(), 1e-6);
+        Assertions.assertEquals((23 * 10.0 + 111.0) * 365.0, dayRes.getKpi().getTotalPvGenKwh(), 1e-4);
     }
 }

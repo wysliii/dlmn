@@ -1,28 +1,35 @@
-# 基于若依 (RuoYi-Vue3) 的电力负荷汇聚与 8760 小时高级时序模拟系统
+# 基于若依 (RuoYi-Vue3) 的综合能源负荷模拟与光储荷评估系统
 
-本项目基于 **RuoYi-Vue (Spring Boot + MyBatis-Plus + Vue 3 + Element Plus + ECharts 5 + MySQL)** 开源架构扩展构建，专门用于**多份 24 小时电力负荷曲线表的同一时刻累加汇总**，并在此基础上运用**高级时间序列混合算法（STL 分解 + 4 阶傅里叶日内谐波 + 高斯距离衰减核 + AR(1) 跨日零点平滑 + 季节性跨月补全）**生成完整的 **8760 小时全年负荷数据表**。
+本项目基于 **RuoYi-Vue (Spring Boot 2.7 + MyBatis-Plus + Vue 3 + Pinia + Element Plus + ECharts 5 + MySQL 8.0)** 架构扩展构建，提供**多层级项目树形管理、电力负荷同刻累加与 8760 小时高级时序模拟、热泵负荷与 12 时段电费测算、混凝土屋面多栋楼光伏分批评估与合并、光储荷 8760 小时仿真与 365 天收益外推，以及微电网数字孪生组态画布**全链路能力。
+
+> 📖 **完整架构与运行逻辑文档**：请参见 [docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md](file:///d:/zdmk/dlmn/docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md)
 
 ---
 
-## 一、 核心功能特性
+## 一、 核心业务中心与功能特性
 
-1. **完美适配真实表计采样格式**：
-   - 标准表头：`数据日期,采样方式,时间,总有功功率(W),总无功功率(W)`（支持 `00:00 ~ 23:00` 及负无功功率如 `-0.0639`）。
-   - 支持批量拖拽上传多个 `.csv`、`.xls`、`.xlsx` 文件，自动识别 UTF-8 与 GBK 编码，也支持在页面直接粘贴 CSV 文本导入。
-2. **同一时刻多表功率精确相加 (`load_aggregated_data`)**：
-   - 按 `(数据日期, 时间点)` 自动将多块电表/多个台区在同一时刻的 `总有功功率(W)` 与 `总无功功率(W)` 采用 `DECIMAL(16,6)` 高精度累加。
-   - 提供可视化对比图，直观对比各分表 24 小时曲线与累加后的总负荷曲线。
-3. **8760 小时全年负荷单表生成 (`load_simulated_8760`)**：
-   - **有数据的日期**：100% 按照相应日期的实测汇总数据原值填入（标记为 `ORIGINAL`）。
-   - **无数据的日期**：
-     - 优先检索 **同月 + 同类型（工作日 `WORKDAY` / 非工作日 `NON_WORKDAY`）** 中日期相近的有负荷天数；
-     - 若某个月无对应日类型实测数据，自动启用 **相邻月份同类型日 + 月度季节性度日系数** 跨月补全（标记为 `ADJACENT_MONTH_FALLBACK`）。
-   - **三种可切换时序算法**：
-     - `STL_FOURIER_AR`（推荐默认）：STL 季节-趋势分解 + 4 阶离散傅里叶谐波重构 + 高斯核距离加权 + $AR(1)$ 跨日零点（`23:00 → 00:00`）连续性平滑；
-     - `IDW_WEIGHTED`：同月同类型相近 $K$ 天反距离加权插值；
-     - `NEAREST_COPY`：同月同类型最近单日直接替代。
-4. **一键导出标准 CSV / Excel**：
-   - 支持导出**纯标准 5 列格式**（`数据日期,采样方式,时间,总有功功率(W),总无功功率(W)`，共 8760 行数据），或导出**含模拟溯源扩展列**（全年小时序数、月份、日类型、算法模型、参考相近日期及权重）的完整分析表。
+系统划分为 **6 大一级业务中心**，全系统功率单位统一为 **`kW`**（无 `W`），电量与储能容量单位统一为 **`kWh`**（无 `Wh`）：
+
+1. **项目管理中心 (`/loadsim/project-manage`)**：
+   - **项目树形管理**：支持园区/集团分组节点（`GROUP`）与子项目节点（`PROJECT`）多级树形管理，支持工业、商业及带寒暑假的学校（`SCHOOL`）场景策略。
+   - **项目树级统计与总表**：自底向上递归汇总全园区或勾选子项目的 8760 基础负荷、屋面光伏推荐容量、光储 8760 仿真 KPI、365 天外推总收益、12 个月序列及 24 小时典型日功率平衡曲线，支持一键导出多 Sheet 汇总 Excel。
+   - **工作日历与节假日**：支持按项目独立维护工作日（`WORKDAY`）、非工作日（`NON_WORKDAY`）与学校寒暑假（`VACATION`）。
+2. **电力负荷中心 (`/loadsim/raw-import`)**：
+   - **电力负荷数据管理**：支持标准 5 列格式（`数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)`）多文件拖拽上传、CSV 文本粘贴、单日 24 点手工录入，以及集中管理从光储测算中心上传归档的 **D列日常基础负荷 (`ELECTRIC_BASE`)** 与 **F列其他扩展负荷 (`ELECTRIC_EXT`)**。
+   - **同一时刻负荷累加**：同表计编码自动去重覆盖、不同表计在同一时刻按 `DECIMAL(16,6)` 高精度相加。
+   - **数据质量检查**：内置 R0~R7 七类异常检测规则（休息日倒挂、缺测、数量级突变、昼夜倒挂、MAD 离群、负值/僵死、疑似寒暑假），支持自动/人工剔除与典型日修复。
+   - **8760 小时时序模拟**：实测日与手工录入日 100% 原值填入；缺失日结合 `STL_FOURIER_AR`（STL 分解 + 4 阶傅里叶日内谐波 + 高斯距离衰减核 + $\text{AR}(1)$ 跨日零点平滑）、`IDW_WEIGHTED`、`NEAREST_COPY` 算法生成完整 8760 小时序列，并支持供电局年总电量（`kWh`）校准。
+3. **热泵管理中心 (`/heatpump/data-manage`)**：
+   - **热泵负荷数据管理**：分类保存和管理项目热泵负荷时序数据集（`HEAT_PUMP_LOAD`，含光储测算中心 E 列上传自动归档数据）。
+   - **热泵策略与电费测算**：独立配置水泵固定功耗（`kW`）、单台热泵主机功率（`kW`）与全年 12 个季节/时段的开机台数策略，结合项目日历与分时/固定电价测算 365 天耗电量（`kWh`）与电费支出（`元`），与光储测算双向同步。
+4. **光伏测算中心 (`/loadsim/rooftop-pv` & `/loadsim/pv-storage`)**：
+   - **光伏出力数据管理**：分类保存和管理项目光伏基准出力时序曲线（`PV_BASELINE`，含光储测算中心 AE 列上传自动归档数据），提供等效满发利用小时数与单 `kWp` 标幺曲线预览。
+   - **混凝土屋面光伏评估**：支持 **单栋评估** 与 **多栋楼分批计算后合并**（支持 `UNIFIED_LOAD` 统一总荷消纳截断与 `INDEPENDENT_LOAD` 分楼独立消纳累加），自动生成 1:1 CAD 矢量排布图纸（`.svg`）与 6 步工程计算公式推导。
+   - **光储荷情况测算**：支持 D/E/F/AE 四路可插拔数据源（手动上传数据自动按电力/热泵/光伏分类落库归档），执行 25 列（A~AD）8760 小时逐时仿真、储能削峰+套利状态机调度、三种分账计费口径（`MARGINAL` / `EXCEL_TRANSFER` / `EXCEL_8760_GROSS`）与 365 天日历外推。
+5. **组态画布中心 (`/scada-canvas`)**：
+   - 支持 2D / 3D 数字孪生微电网组态画布编辑、拓扑连线与项目仿真数据实时绑定展示。
+6. **系统管理 (`/system/*`)**：
+   - 基于 RBAC 的用户管理、角色权限分配、菜单管理、登录防爆破锁定与操作审计日志。
 
 ---
 
@@ -30,49 +37,37 @@
 
 ```text
 d:\zdmk\dlmn\
+├── docs/
+│   ├── SYSTEM_ARCHITECTURE_AND_LOGIC.md       # 系统整体实现、菜单架构与核心算法运行逻辑说明书
+│   └── PV_GENERATION_ESTIMATION.md            # 纯光伏物理发电量仿真微服务专项说明
 ├── sql/
-│   └── ry_loadsim_schema.sql       # MySQL 8.0 完整建表、若依菜单注册、2026-07-21真实样本初始化脚本
-├── sample_data/                    # 预置的多份测试 CSV 负荷表（含用户提供的 2026-07-21 原始表）
-│   ├── 2026-07-21_表计1_负荷曲线.csv
-│   ├── 2026-07-21_表计2_负荷曲线.csv
-│   ├── 2026-07-24_工作日汇总样本.csv
-│   └── 2026-07-25_非工作日周末样本.csv
-├── ruoyi-backend/                  # Spring Boot + MyBatis-Plus + Commons Math3 后端工程
-├── ruoyi-frontend/                 # RuoYi-Vue3 (Vue 3 + Vite + Element Plus + ECharts 5) 前端工程
-└── deploy/                         # Linux 生产部署目录
-    ├── docker-compose.yml          # Linux Docker Compose 一键编排文件
-    ├── Dockerfile.backend          # 后端容器镜像构建文件
-    ├── Dockerfile.frontend         # 前端容器镜像构建文件
-    ├── nginx.conf                  # Nginx 静态托管与 /api 反向代理配置
-    └── deploy-linux.sh             # Linux 原生 Jar + Nginx + Systemd 一键部署脚本
+│   ├── ry_loadsim_schema.sql                  # MySQL 8.0 全量初始化建表脚本
+│   └── migrate_202611_menu_and_datasets.sql   # 六大中心菜单重构与分类时序数据集表增量迁移脚本
+├── sample_data/                               # 预置测试负荷表与 187kWp 光伏 8760 基准出力曲线
+├── ruoyi-backend/                             # Spring Boot + MyBatis-Plus 后端工程
+├── ruoyi-frontend/                            # Vue 3 + Vite + Element Plus + ECharts 5 前端工程
+└── deploy/                                    # Docker Compose 与 Linux 原生部署脚本
 ```
 
 ---
 
-## 三、 Linux 服务器部署指南
+## 三、 快速验证与部署指南
 
-### 方式 1：Docker Compose 一键部署（推荐）
-将整個项目上传至 Linux 服务器（如 `/opt/dlmn`），执行：
+### 1. 本地测试与打包
+```bash
+# 运行后端全量 41 项单元与集成测试
+mvn -f ruoyi-backend/pom.xml test
+
+# 前端生产打包
+npm --prefix ruoyi-frontend run build
+```
+
+### 2. Docker Compose 一键部署（推荐）
+将项目上传至 Linux 服务器（如 `/opt/dlmn`），执行：
 ```bash
 cd /opt/dlmn/deploy
 docker compose up -d --build
 ```
 - **前端访问地址**：`http://<服务器IP>:80`
 - **后端 API 地址**：`http://<服务器IP>:8080`
-- **MySQL 端口**：`3306`（容器启动时会自动执行 `sql/ry_loadsim_schema.sql` 初始化库表与预置数据）
-
-### 方式 2：Linux 原生部署（Nginx + Jar + MySQL + Systemd）
-1. 在 MySQL 中导入数据库脚本：
-   ```bash
-   mysql -u root -p < /opt/dlmn/sql/ry_loadsim_schema.sql
-   ```
-2. 使用脚本一键编译、启动并注册开机自启：
-   ```bash
-   cd /opt/dlmn/deploy
-   chmod +x deploy-linux.sh
-   export MYSQL_HOST=127.0.0.1 MYSQL_PORT=3306 MYSQL_DB=ry_loadsim MYSQL_USER=root MYSQL_PASS=您的密码
-   ./deploy-linux.sh build
-   ./deploy-linux.sh start
-   ./deploy-linux.sh systemd
-   ```
-3. 将 `ruoyi-frontend/dist` 配置到宿主机 Nginx（参考 `deploy/nginx.conf`）。
+- **MySQL 端口**：`3306`（后端启动时 `DataSeedInitializer` 也会自动幂等校验并补齐最新表结构与六大中心菜单）

@@ -1,0 +1,66 @@
+package com.ruoyi.loadsim.pvestimate.dto;
+
+import com.fasterxml.jackson.annotation.JsonAlias;
+import lombok.Data;
+
+import javax.validation.constraints.DecimalMax;
+import javax.validation.constraints.DecimalMin;
+import javax.validation.constraints.NotNull;
+import java.io.Serializable;
+
+/**
+ * 前端发起光伏发电量测算的请求参数（统一 WGS-84 坐标与罗盘角标准）
+ */
+@Data
+public class PvEstimateRequest implements Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    @NotNull(message = "纬度 lat 不能为空")
+    @DecimalMin(value = "-90.0", message = "纬度 lat 不能小于 -90")
+    @DecimalMax(value = "90.0", message = "纬度 lat 不能大于 90")
+    private Double lat;
+
+    @NotNull(message = "经度 lon 不能为空")
+    @DecimalMin(value = "-180.0", message = "经度 lon 不能小于 -180")
+    @DecimalMax(value = "180.0", message = "经度 lon 不能大于 180")
+    private Double lon;
+
+    @DecimalMin(value = "-500.0", message = "海拔 altitude 不能小于 -500m")
+    @DecimalMax(value = "9000.0", message = "海拔 altitude 不能大于 9000m")
+    private Double altitude;
+
+    @NotNull(message = "装机容量 capacityKw 不能为空")
+    @DecimalMin(value = "0.001", message = "装机容量 capacityKw 必须大于 0")
+    @DecimalMax(value = "10000000.0", message = "装机容量 capacityKw 超出允许上限")
+    @JsonAlias("capacity_kw")
+    private Double capacityKw;
+
+    @NotNull(message = "组件倾角 tilt 不能为空")
+    @DecimalMin(value = "0.0", message = "组件倾角 tilt 不能小于 0°")
+    @DecimalMax(value = "90.0", message = "组件倾角 tilt 不能大于 90°")
+    private Double tilt;
+
+    /**
+     * 罗盘方位角：0°=正北，90°=正东，180°=正南，270°=正西
+     */
+    @DecimalMin(value = "0.0", message = "方位角 azimuth 不能小于 0°")
+    @DecimalMax(value = "360.0", message = "方位角 azimuth 不能大于 360°")
+    private Double azimuth = 180.0;
+
+    @DecimalMin(value = "0.0", message = "系统综合损耗 lossesPct 不能小于 0%")
+    @DecimalMax(value = "99.9", message = "系统综合损耗 lossesPct 必须小于 100%")
+    @JsonAlias("losses_pct")
+    private Double lossesPct = 14.0;
+
+    @DecimalMin(value = "0.5", message = "容配比 dcAcRatio 不能小于 0.5")
+    @DecimalMax(value = "3.0", message = "容配比 dcAcRatio 不能大于 3.0")
+    @JsonAlias("dc_ac_ratio")
+    private Double dcAcRatio = 1.15;
+
+    /**
+     * 是否强制跳过 Redis 缓存重新计算
+     */
+    @JsonAlias("bypass_cache")
+    private Boolean bypassCache = Boolean.FALSE;
+}

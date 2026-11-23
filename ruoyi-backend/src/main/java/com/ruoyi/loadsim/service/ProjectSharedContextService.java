@@ -159,6 +159,7 @@ public class ProjectSharedContextService {
 
         Map<String, Object> rooftopSummary = buildRooftopSummary(pid);
         Map<String, Object> pvStorageSummary = buildPvStorageSummary(pid);
+        Map<String, Object> builtinCurvesSummary = buildBuiltinCurvesSummary(pid);
         Map<String, Object> scadaSummary = buildScadaSummary(pid);
         Map<String, Object> datasetSummary = buildCategorizedDatasetSummary(pid);
 
@@ -174,6 +175,7 @@ public class ProjectSharedContextService {
         context.put("latestSimDayCurve", latestSimDayCurve);
         context.put("rooftopPv", rooftopSummary);
         context.put("pvStorage", pvStorageSummary);
+        context.put("builtinCurves", builtinCurvesSummary);
         context.put("scadaCanvas", scadaSummary);
         context.put("categorizedDatasets", datasetSummary);
         return context;
@@ -267,6 +269,22 @@ public class ProjectSharedContextService {
 
         out.put("kpi", res.get("kpi"));
         out.put("typicalDay24h", res.get("typicalDay24h"));
+        return out;
+    }
+
+    private Map<String, Object> buildBuiltinCurvesSummary(Long pid) {
+        Map<String, Object> saved = moduleConfigService.getSavedPayload(pid, "PV_BUILTIN_CURVES");
+        Map<String, Object> out = new LinkedHashMap<>();
+        boolean exists = Boolean.TRUE.equals(saved.get("exists"));
+        out.put("exists", exists);
+        if (!exists) {
+            return out;
+        }
+        out.put("updateTime", saved.get("updateTime"));
+        Map<String, Object> cfg = asMap(saved.get("config"));
+        out.put("savedAt", cfg.get("savedAt"));
+        out.put("pvBaseCapRef", cfg.get("pvBaseCapRef"));
+        out.put("calibrations", cfg.get("calibrations"));
         return out;
     }
 

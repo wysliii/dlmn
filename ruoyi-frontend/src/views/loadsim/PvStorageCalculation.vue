@@ -62,6 +62,29 @@
               <span v-else class="linkage-chip muted">
                 项目 8760 基础负荷：暂无实测模拟任务
               </span>
+              <span class="linkage-divider">|</span>
+              <span class="linkage-chip">
+                <strong>内置曲线参数：</strong>
+                <template v-if="savedBuiltinCurves?.exists">
+                  <span>已配置</span>
+                  <el-tag v-if="savedBuiltinTargetSummary" size="small" type="warning" effect="plain" style="margin-left: 4px">
+                    {{ savedBuiltinTargetSummary }}
+                  </el-tag>
+                  <el-button
+                    type="primary"
+                    link
+                    size="small"
+                    style="margin-left: 4px"
+                    @click="syncFromBuiltinCurves(true)"
+                  >
+                    同步并重算
+                  </el-button>
+                </template>
+                <span v-else class="muted">使用系统默认</span>
+                <el-button link type="warning" size="small" style="margin-left: 4px" @click="$router.push('/pv/builtin-curves')">
+                  管理 →
+                </el-button>
+              </span>
               <el-tag v-if="isResultStale" type="warning" size="small" effect="dark" style="margin-left: 8px">
                 参数或上游负荷已变动，待重算生效
               </el-tag>
@@ -251,7 +274,15 @@
                 </el-select>
                 <div class="source-sub">
                   <span>缩放系数：</span>
-                  <el-input-number v-model="form.baseLoadSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 105px" />
+                  <el-input-number
+                    v-model="form.baseLoadSource.scaleFactor"
+                    :min="0"
+                    :step="0.1"
+                    :precision="4"
+                    :disabled="form.baseLoadSource.sourceMode === 'BUILTIN_STRATEGY' && Boolean(form.baseLoadSource.targetAnnualEnergyKwh > 0)"
+                    size="small"
+                    style="width: 105px"
+                  />
                   <el-button
                     v-if="form.baseLoadSource.sourceMode === 'FILE_UPLOAD'"
                     type="primary"
@@ -269,6 +300,13 @@
                   >
                     内置曲线参数
                   </el-button>
+                </div>
+                <div
+                  v-if="form.baseLoadSource.sourceMode === 'BUILTIN_STRATEGY' && form.baseLoadSource.targetAnnualEnergyKwh > 0"
+                  class="target-calib-tag"
+                >
+                  <span>🎯 年电量等比例校准：<b>{{ fmtNum(form.baseLoadSource.targetAnnualEnergyKwh) }}</b> kWh</span>
+                  <el-button v-if="canEditPvStorage" link type="danger" size="small" @click="clearSourceTarget('BASE_LOAD')">清除</el-button>
                 </div>
               </div>
             </el-col>
@@ -292,7 +330,15 @@
                 </el-select>
                 <div class="source-sub">
                   <span>缩放系数：</span>
-                  <el-input-number v-model="form.heatPumpSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 105px" />
+                  <el-input-number
+                    v-model="form.heatPumpSource.scaleFactor"
+                    :min="0"
+                    :step="0.1"
+                    :precision="4"
+                    :disabled="form.heatPumpSource.sourceMode === 'BUILTIN_STRATEGY' && Boolean(form.heatPumpSource.targetAnnualEnergyKwh > 0)"
+                    size="small"
+                    style="width: 105px"
+                  />
                   <el-button
                     v-if="canEditPvStorage && form.heatPumpSource.sourceMode === 'FILE_UPLOAD'"
                     type="primary"
@@ -310,6 +356,13 @@
                   >
                     内置曲线参数
                   </el-button>
+                </div>
+                <div
+                  v-if="form.heatPumpSource.sourceMode === 'BUILTIN_STRATEGY' && form.heatPumpSource.targetAnnualEnergyKwh > 0"
+                  class="target-calib-tag"
+                >
+                  <span>🎯 年电量等比例校准：<b>{{ fmtNum(form.heatPumpSource.targetAnnualEnergyKwh) }}</b> kWh</span>
+                  <el-button v-if="canEditPvStorage" link type="danger" size="small" @click="clearSourceTarget('HEAT_PUMP_LOAD')">清除</el-button>
                 </div>
               </div>
             </el-col>
@@ -333,7 +386,15 @@
                 </el-select>
                 <div class="source-sub">
                   <span>缩放系数：</span>
-                  <el-input-number v-model="form.pvBaselineSource.scaleFactor" :min="0" :step="0.1" :precision="4" size="small" style="width: 105px" />
+                  <el-input-number
+                    v-model="form.pvBaselineSource.scaleFactor"
+                    :min="0"
+                    :step="0.1"
+                    :precision="4"
+                    :disabled="form.pvBaselineSource.sourceMode === 'BUILTIN_STRATEGY' && Boolean(form.pvBaselineSource.targetAnnualEnergyKwh > 0)"
+                    size="small"
+                    style="width: 105px"
+                  />
                   <el-button
                     v-if="canEditPvStorage && form.pvBaselineSource.sourceMode === 'FILE_UPLOAD'"
                     type="primary"
@@ -351,6 +412,28 @@
                   >
                     内置曲线参数
                   </el-button>
+                </div>
+                <div
+                  v-if="form.pvBaselineSource.sourceMode === 'BUILTIN_STRATEGY' && form.pvBaselineSource.targetAnnualEnergyKwh > 0"
+                  class="target-calib-tag"
+                >
+                  <span>🎯 年发电等比例校准：<b>{{ fmtNum(form.pvBaselineSource.targetAnnualEnergyKwh) }}</b> kWh</span>
+                  <el-button v-if="canEditPvStorage" link type="danger" size="small" @click="clearSourceTarget('PV_BASELINE')">清除</el-button>
+                </div>
+                <!-- 光伏基准等效时长核验条 -->
+                <div class="pv-equiv-bar">
+                  <div class="equiv-main">
+                    <span class="equiv-title">
+                      <el-icon style="vertical-align: -1px; margin-right: 2px"><Sunny /></el-icon>
+                      基准等效时长：
+                    </span>
+                    <b class="equiv-hours">{{ pvBaselineEquivInfo.text }}</b>
+                  </div>
+                  <el-tooltip :content="pvBaselineEquivInfo.desc" placement="top">
+                    <el-tag :type="pvBaselineEquivInfo.tagType" size="small" effect="plain" class="equiv-tag">
+                      {{ pvBaselineEquivInfo.tagText }}
+                    </el-tag>
+                  </el-tooltip>
                 </div>
               </div>
             </el-col>
@@ -413,7 +496,7 @@
           <div class="kpi-label">光伏全年总发电量 (I列)</div>
           <div class="kpi-value text-success">{{ fmtNum(kpi.totalPvGenKwh) }} <small>kWh</small></div>
           <div class="kpi-sub">
-            直供负荷 {{ fmtNum(kpi.totalPvDirectKwh) }} kWh · 自用率 <b>{{ (kpi.pvSelfUseRate || 0).toFixed(2) }}%</b>
+            等效利用 <b>{{ ((kpi.pvEquivalentHours ?? (kpi.totalPvGenKwh && form.pvInstalledCap ? kpi.totalPvGenKwh / form.pvInstalledCap : 0)) || 0).toFixed(1) }} h</b> · 自用率 <b>{{ (kpi.pvSelfUseRate || 0).toFixed(2) }}%</b>
           </div>
         </el-card>
       </el-col>
@@ -435,10 +518,22 @@
             </el-button>
           </div>
           <div class="kpi-value text-danger">
-            ¥{{ fmtNum(showExtrapolatedPvRev ? (simResult?.extrapolation365?.annualExtrapolatedPvRev || 0) : kpi.totalPvRevenueYuan) }}
+            ¥{{ fmtNum(activePvRev) }}
           </div>
           <div class="kpi-sub">
-            {{ showExtrapolatedPvRev ? '样本日×节假日外推 365 天' : (kpi.accountingMode === 'MARGINAL' ? '8760 直供消纳电费 K×C' : '8760 含转结消纳 (K+M)×C') }}
+            <el-tooltip placement="bottom">
+              <template #content>
+                <div style="line-height: 1.65">
+                  <div>按总发电单价 = ¥{{ fmtNum(activePvRev) }} ÷ {{ fmtNum(kpi.totalPvGenKwh) }} kWh = {{ activePvPriceByGen.toFixed(4) }} 元/kWh</div>
+                  <div>按实际消纳单价 = ¥{{ fmtNum(activePvRev) }} ÷ {{ fmtNum(pvConsumedKwh) }} kWh = {{ activePvPriceByConsumed.toFixed(4) }} 元/kWh</div>
+                  <div>无弃电理论单价（100%自用）= {{ pvFullUsePrice.toFixed(4) }} 元/kWh</div>
+                  <div v-if="showExtrapolatedPvRev">当前分子采用样本日×节假日 365 天外推光伏收益</div>
+                </div>
+              </template>
+              <span class="kpi-price-tip">
+                计算单价：发电 <b class="text-danger">{{ activePvPriceByGen.toFixed(4) }}</b> / 消纳 <b>{{ activePvPriceByConsumed.toFixed(4) }}</b> 元/kWh<template v-if="showExtrapolatedPvRev">（365外推）</template>
+              </span>
+            </el-tooltip>
           </div>
         </el-card>
       </el-col>
@@ -487,6 +582,11 @@
               ? '与实省总账差额 0.00 元（账目齐平）'
               : `含余电重复项 +¥${fmtNum(kpi.accountingOverlapDeltaYuan)}` }}
           </el-tag>
+        </span>
+        <span class="linkage-divider">|</span>
+        <span>
+          光伏计算单价：按发电 <b class="text-danger">{{ activePvPriceByGen.toFixed(4) }}</b> 元/kWh ·
+          按消纳 <b>{{ activePvPriceByConsumed.toFixed(4) }}</b> 元/kWh
         </span>
       </div>
       <el-button link type="primary" size="small" @click="jumpToFormulaTab">
@@ -579,6 +679,11 @@
             <el-table-column prop="essHourlyRevenue" label="X_储能收益" width="95" :formatter="fmtCol2" />
             <el-table-column prop="evChargerAvailablePower" label="Y_充电桩余量" width="105" :formatter="fmtCol2" />
             <el-table-column prop="pvHourlyRevenue" label="光伏收益(元)" width="100" :formatter="fmtCol2" />
+            <el-table-column label="光伏计算单价(元/kWh)" width="135">
+              <template #default="{ row }">
+                {{ Number(row.pvPower) > 1e-9 ? (Number(row.pvHourlyRevenue || 0) / Number(row.pvPower)).toFixed(4) : '0.0000' }}
+              </template>
+            </el-table-column>
             <el-table-column prop="baselineGridCostYuan" label="基准电费(元)" width="105" :formatter="fmtCol2" />
             <el-table-column prop="actualGridCostYuan" label="实付电费(元)" width="105" :formatter="fmtCol2" />
             <el-table-column prop="actualBillSavedYuan" label="实省总账(元)" width="105" :formatter="fmtCol2" />
@@ -602,7 +707,7 @@
             type="info"
             :closable="false"
             style="margin-bottom: 12px"
-            :title="`引擎二外推汇总：样本天数 ${simResult?.extrapolation365?.sampleDayCount || 0} 天 → 映射全年 365 天光伏外推总收益 ¥${fmtNum(simResult?.extrapolation365?.annualExtrapolatedPvRev || 0)}，储能外推总收益 ¥${fmtNum(simResult?.extrapolation365?.annualExtrapolatedEssRev || 0)}`"
+            :title="`引擎二外推汇总：样本天数 ${simResult?.extrapolation365?.sampleDayCount || 0} 天 → 映射全年 365 天光伏外推总收益 ¥${fmtNum(simResult?.extrapolation365?.annualExtrapolatedPvRev || 0)}，储能外推总收益 ¥${fmtNum(simResult?.extrapolation365?.annualExtrapolatedEssRev || 0)}（光伏计算单价：按总发电 ${((Number(kpi.totalPvGenKwh) || 0) > 1e-9 ? (Number(simResult?.extrapolation365?.annualExtrapolatedPvRev || 0) / Number(kpi.totalPvGenKwh)) : 0).toFixed(4)} / 按消纳 ${(pvConsumedKwh > 1e-9 ? (Number(simResult?.extrapolation365?.annualExtrapolatedPvRev || 0) / pvConsumedKwh) : 0).toFixed(4)} 元/kWh）`"
           />
           <el-table :data="simResult?.extrapolation365?.monthlyMatrix || []" border stripe size="small">
             <el-table-column prop="month" label="月份" width="75" :formatter="(_, __, v) => v + '月'" />
@@ -676,37 +781,71 @@
             style="margin-bottom: 12px"
             :title="`当前为「固定电价」模式（${Number(tariffConfig.fixedPrice || 0).toFixed(4)} 元/kWh，适用于学校等不执行分时电价的单位）：全天 8760 小时按统一固定电价计费，储能仅执行光伏余电消纳与超载削峰，不触发峰谷套利充放电。`"
           />
-          <el-table v-else :data="tariffConfig.monthlyPrices" border stripe size="small">
-            <el-table-column prop="month" label="月份" width="75" :formatter="(_, __, v) => v + '月'" />
-            <el-table-column prop="seasonName" label="所属风季" width="95" />
-            <el-table-column label="尖峰 (2)">
-              <template #default="{ row }">
-                <el-input-number v-if="row.sharpPrice !== null" v-model="row.sharpPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
-                <span v-else style="color: #909399">-</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="峰 (1)">
-              <template #default="{ row }">
-                <el-input-number v-model="row.peakPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
-              </template>
-            </el-table-column>
-            <el-table-column label="平 (0)">
-              <template #default="{ row }">
-                <el-input-number v-model="row.flatPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
-              </template>
-            </el-table-column>
-            <el-table-column label="谷 (-1)">
-              <template #default="{ row }">
-                <el-input-number v-model="row.valleyPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
-              </template>
-            </el-table-column>
-            <el-table-column label="深谷 (-2)">
-              <template #default="{ row }">
-                <el-input-number v-if="row.deepValleyPrice !== null" v-model="row.deepValleyPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
-                <span v-else style="color: #909399">-</span>
-              </template>
-            </el-table-column>
-          </el-table>
+          <div v-else>
+            <div class="tou-schedule-strip">
+              <div class="tou-season-row">
+                <span class="tou-season-label">大风季 (1~5, 9~12月)：</span>
+                <div class="tou-hours-wrap">
+                  <el-tag
+                    v-for="(fl, h) in effectiveHighWindFlags"
+                    :key="'hw-' + h"
+                    size="small"
+                    :type="flagMeta(fl).type"
+                    effect="light"
+                    class="tou-hour-tag"
+                  >
+                    {{ String(h).padStart(2, '0') }}:{{ flagMeta(fl).label }}
+                  </el-tag>
+                </div>
+              </div>
+              <div class="tou-season-row">
+                <span class="tou-season-label">小风季 (6~8月)：</span>
+                <div class="tou-hours-wrap">
+                  <el-tag
+                    v-for="(fl, h) in effectiveLowWindFlags"
+                    :key="'lw-' + h"
+                    size="small"
+                    :type="flagMeta(fl).type"
+                    effect="light"
+                    class="tou-hour-tag"
+                  >
+                    {{ String(h).padStart(2, '0') }}:{{ flagMeta(fl).label }}
+                  </el-tag>
+                </div>
+              </div>
+            </div>
+            <el-table :data="tariffConfig.monthlyPrices" border stripe size="small">
+              <el-table-column prop="month" label="月份" width="75" :formatter="(_, __, v) => v + '月'" />
+              <el-table-column prop="seasonName" label="所属风季" width="95" />
+              <el-table-column label="尖峰 (2)">
+                <template #default="{ row }">
+                  <el-input-number v-if="row.sharpPrice !== null" v-model="row.sharpPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                  <span v-else style="color: #909399">-</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="峰 (1)">
+                <template #default="{ row }">
+                  <el-input-number v-model="row.peakPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                </template>
+              </el-table-column>
+              <el-table-column label="平 (0)">
+                <template #default="{ row }">
+                  <el-input-number v-model="row.flatPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                </template>
+              </el-table-column>
+              <el-table-column label="谷 (-1)">
+                <template #default="{ row }">
+                  <el-input-number v-model="row.valleyPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                </template>
+              </el-table-column>
+              <el-table-column label="深谷 (-2)">
+                <template #default="{ row }">
+                  <el-input-number v-if="row.deepValleyPrice !== null" v-model="row.deepValleyPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                  <span v-else style="color: #909399">-</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
         </el-tab-pane>
 
         <!-- Tab 5: 计算过程与计费口径说明 -->
@@ -750,9 +889,14 @@
                     </li>
                     <li>
                       <b>光伏总发电 I</b> = <code>{{ fmtNum(kpi.totalPvGenKwh) }} kWh</code>
+                      <span style="font-size: 12px; color: #64748b; margin-left: 4px">
+                        (实际装机等效时长: <b>{{ ((kpi.pvEquivalentHours ?? (kpi.totalPvGenKwh && form.pvInstalledCap ? kpi.totalPvGenKwh / form.pvInstalledCap : 0)) || 0).toFixed(1) }} h</b> ·
+                        AE基准等效时长: <b>{{ pvBaselineEquivInfo.text }}</b>)
+                      </span>
                       = 直供负荷 K (<code>{{ fmtNum(kpi.totalPvDirectKwh) }}</code>)
                       + 余电充储 M (<code>{{ fmtNum(kpi.totalPvToEssKwh ?? 0) }}</code>)
-                      + 弃电量 N (<code>{{ fmtNum(kpi.totalPvCurtailmentKwh) }}</code>)
+                      + 弃电量 N (<code>{{ fmtNum(kpi.totalPvCurtailmentKwh) }}</code>)；
+                      实际消纳电量 Σ(I-O) = <b>{{ fmtNum(pvConsumedKwh) }} kWh</b>
                     </li>
                     <li>
                       <b>储能总充电 T</b> = 光伏余电充 M (<code>{{ fmtNum(kpi.totalPvToEssKwh ?? 0) }}</code>)
@@ -797,6 +941,21 @@
                       <span style="color: #64748b; font-size: 12px">
                         （直供基准 K×C = ¥{{ fmtNum(kpi.pvDirectRevenueYuan) }}，余电充储折算 M×C = ¥{{ fmtNum(kpi.pvTransferToEssValueYuan) }}）
                       </span>
+                    </el-descriptions-item>
+                    <el-descriptions-item label="④-1 光伏收益单价核对（元/kWh）">
+                      按总发电量 ΣY/ΣI：
+                      <el-tooltip :content="`精确值：${pvPriceByGen.toFixed(6)} 元/kWh`" placement="top">
+                        <b>{{ pvPriceByGen.toFixed(4) }}</b>
+                      </el-tooltip>
+                      ｜ 按实际消纳量 ΣY/Σ(I-O)：
+                      <el-tooltip :content="`精确值：${pvPriceByConsumed.toFixed(6)} 元/kWh`" placement="top">
+                        <b>{{ pvPriceByConsumed.toFixed(4) }}</b>
+                      </el-tooltip>
+                      ｜ 无弃电100%理论单价 Σ(I×C)/ΣI：
+                      <el-tooltip :content="`精确值：${pvFullUsePrice.toFixed(6)} 元/kWh`" placement="top">
+                        <b>{{ pvFullUsePrice.toFixed(4) }}</b>
+                      </el-tooltip>
+                      <span style="color: #64748b; font-size: 12px">（理论收益 ¥{{ fmtNum(kpi.pvTheoreticalFullUseRevenueYuan || 0) }}）</span>
                     </el-descriptions-item>
                     <el-descriptions-item label="⑤ 储能全年分账净收益">
                       <b style="color: #0284c7">¥{{ fmtNum(kpi.totalEssRevenueYuan) }}</b> 元
@@ -983,6 +1142,23 @@
 
       <!-- 3. AE列光伏基准出力：内置太阳辐照曲线参数 -->
       <div v-else-if="builtinDialog.category === 'PV_BASELINE'">
+        <!-- 光伏基准等效时长直观核验 -->
+        <div class="pv-dialog-summary" style="background: #fdf6ec; border: 1px solid #faecd8; padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px">
+          <div>
+            <span style="font-size: 13px; color: #e6a23c; font-weight: 600">
+              <el-icon style="vertical-align: -1px"><Sunny /></el-icon> 基准等效时长核验：
+            </span>
+            <span style="font-size: 14px; font-weight: 700; color: #303133; margin-left: 4px">
+              {{ pvBaselineEquivInfo.text }}
+            </span>
+            <span style="font-size: 12px; color: #909399; margin-left: 8px">
+              (基准装机 {{ form.pvBaseCapRef || 187 }} kWp · 典型光伏区间 900~1800h，内蒙古/西北高辐照区 1300~1750h)
+            </span>
+          </div>
+          <el-tag :type="pvBaselineEquivInfo.tagType" size="small" effect="dark">
+            {{ pvBaselineEquivInfo.tagText }}
+          </el-tag>
+        </div>
         <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center">
           <span style="font-size: 13px; color: #606266">
             调整内置 187kWp 光伏典型辐照曲线模型参数（按 `基准装机 × 峰值系数 × 季节因子 × 钟形因子 × 气象因子` 生成 8760 小时出力）。
@@ -1033,6 +1209,31 @@
             </el-col>
           </el-row>
         </el-form>
+      </div>
+
+      <div style="margin-top: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid #ebeef5; border-radius: 6px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+          <span style="font-size: 13px; color: #303133; font-weight: 600">🎯 目标年总电量校准(kWh)：</span>
+          <el-input-number
+            v-model="builtinDialog.targetAnnualEnergyKwh"
+            :min="0"
+            :precision="2"
+            :controls="false"
+            placeholder="留空或0表示不校准"
+            size="small"
+            style="width: 170px"
+          />
+          <el-button
+            v-if="builtinDialog.targetAnnualEnergyKwh > 0"
+            link
+            type="danger"
+            size="small"
+            @click="builtinDialog.targetAnnualEnergyKwh = null"
+          >
+            清除
+          </el-button>
+        </div>
+        <span style="font-size: 12px; color: #909399">应用后同步至「内置曲线参数管理」</span>
       </div>
 
       <template #footer>
@@ -1119,13 +1320,16 @@ const form = reactive({
   pvBaseCapRef: 187.0,
   accountingMode: 'MARGINAL',
   essRevenueIncludePvCharge: false,
-  baseLoadSource: { sourceMode: 'EXISTING_SERVICE', scaleFactor: 1.0, customSeries: null },
-  heatPumpSource: { sourceMode: 'BUILTIN_STRATEGY', scaleFactor: 1.0, customSeries: null },
-  pvBaselineSource: { sourceMode: 'BUILTIN_STRATEGY', scaleFactor: 1.0, customSeries: null },
+  baseLoadSource: { sourceMode: 'EXISTING_SERVICE', datasetId: null, scaleFactor: 1.0, customSeries: null, customTimestamps: null, targetAnnualEnergyKwh: null },
+  heatPumpSource: { sourceMode: 'BUILTIN_STRATEGY', datasetId: null, scaleFactor: 1.0, customSeries: null, customTimestamps: null, targetAnnualEnergyKwh: null },
+  pvBaselineSource: { sourceMode: 'BUILTIN_STRATEGY', datasetId: null, scaleFactor: 1.0, customSeries: null, customTimestamps: null, targetAnnualEnergyKwh: null },
   otherLoadSources: [],
   pageNum: 1,
   pageSize: 100
 })
+
+const savedBuiltinCurves = ref(null)
+const appliedBuiltinSavedAt = ref(0)
 
 const tariffConfig = reactive({
   pricingMode: 'TOU',
@@ -1135,6 +1339,29 @@ const tariffConfig = reactive({
   lowWindHourFlags: [],
   monthlyPrices: []
 })
+
+const DEFAULT_HIGH_WIND_FLAGS = [-1, -1, -1, -1, 0, 0, 1, 1, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 1, 1, 1, 1, 0, 0]
+const DEFAULT_LOW_WIND_FLAGS = [0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, -1, -1, -2, -2, -1, 0, 0, 1, 2, 2, 1, 0, 0]
+
+const effectiveHighWindFlags = computed(() =>
+  Array.isArray(tariffConfig.highWindHourFlags) && tariffConfig.highWindHourFlags.length === 24
+    ? tariffConfig.highWindHourFlags
+    : DEFAULT_HIGH_WIND_FLAGS
+)
+
+const effectiveLowWindFlags = computed(() =>
+  Array.isArray(tariffConfig.lowWindHourFlags) && tariffConfig.lowWindHourFlags.length === 24
+    ? tariffConfig.lowWindHourFlags
+    : DEFAULT_LOW_WIND_FLAGS
+)
+
+const flagMeta = (flag) => {
+  if (flag === 2) return { label: '尖峰', type: 'danger' }
+  if (flag === 1) return { label: '峰', type: 'warning' }
+  if (flag === -1) return { label: '谷', type: 'success' }
+  if (flag === -2) return { label: '深谷', type: 'primary' }
+  return { label: '平', type: 'info' }
+}
 
 const hpConfig = reactive({
   pumpBasePower: 54.0,
@@ -1147,6 +1374,142 @@ const simResult = ref(null)
 
 const kpi = computed(() => simResult.value?.kpi || {})
 const billingBreakdown = computed(() => simResult.value?.billingBreakdown || {})
+
+const pvConsumedKwh = computed(() => {
+  if (kpi.value.totalPvConsumedKwh != null) return Number(kpi.value.totalPvConsumedKwh) || 0
+  return Math.max(0, (Number(kpi.value.totalPvGenKwh) || 0) - (Number(kpi.value.totalPvCurtailmentKwh) || 0))
+})
+
+const pvPriceByGen = computed(() => {
+  const gen = Number(kpi.value.totalPvGenKwh) || 0
+  if (kpi.value.pvAvgPriceByGen != null && gen > 0) return Number(kpi.value.pvAvgPriceByGen) || 0
+  return gen > 1e-9 ? (Number(kpi.value.totalPvRevenueYuan) || 0) / gen : 0
+})
+
+const pvPriceByConsumed = computed(() => {
+  if (kpi.value.pvAvgPriceByConsumed != null && pvConsumedKwh.value > 0) return Number(kpi.value.pvAvgPriceByConsumed) || 0
+  return pvConsumedKwh.value > 1e-9 ? (Number(kpi.value.totalPvRevenueYuan) || 0) / pvConsumedKwh.value : 0
+})
+
+const pvFullUsePrice = computed(() => {
+  if (kpi.value.pvTheoreticalFullUseAvgPrice != null) return Number(kpi.value.pvTheoreticalFullUseAvgPrice) || 0
+  return pvPriceByConsumed.value
+})
+
+const activePvRev = computed(() => {
+  if (showExtrapolatedPvRev.value) {
+    return Number(simResult.value?.extrapolation365?.annualExtrapolatedPvRev) || 0
+  }
+  return Number(kpi.value.totalPvRevenueYuan) || 0
+})
+
+const activePvPriceByGen = computed(() => {
+  if (!showExtrapolatedPvRev.value) return pvPriceByGen.value
+  const gen = Number(kpi.value.totalPvGenKwh) || 0
+  return gen > 1e-9 ? activePvRev.value / gen : 0
+})
+
+const activePvPriceByConsumed = computed(() => {
+  if (!showExtrapolatedPvRev.value) return pvPriceByConsumed.value
+  return pvConsumedKwh.value > 1e-9 ? activePvRev.value / pvConsumedKwh.value : 0
+})
+
+const savedBuiltinTargetSummary = computed(() => {
+  const cfg = savedBuiltinCurves.value?.config
+  if (!cfg) return ''
+  const parts = []
+  const dT = Number(cfg.baseLoadSource?.targetAnnualEnergyKwh || cfg.calibrations?.BASE_LOAD?.targetAnnualKwh || 0)
+  const eT = Number(cfg.heatPumpSource?.targetAnnualEnergyKwh || cfg.calibrations?.HEAT_PUMP_LOAD?.targetAnnualKwh || 0)
+  const pvT = Number(cfg.pvBaselineSource?.targetAnnualEnergyKwh || cfg.calibrations?.PV_BASELINE?.targetAnnualKwh || 0)
+  const fT = Number(cfg.otherLoadSources?.[0]?.targetAnnualEnergyKwh || cfg.calibrations?.OTHER_LOAD?.targetAnnualKwh || 0)
+  if (dT > 0) parts.push(`D:${(dT / 10000).toFixed(1)}万`)
+  if (eT > 0) parts.push(`E:${(eT / 10000).toFixed(1)}万`)
+  if (pvT > 0) parts.push(`AE:${(pvT / 10000).toFixed(1)}万`)
+  if (fT > 0) parts.push(`F:${(fT / 10000).toFixed(1)}万`)
+  return parts.length ? `目标校准(${parts.join(' ')})` : ''
+})
+
+// 光伏基准数据等效利用小时数与合理性指标
+const pvBaselineEquivInfo = computed(() => {
+  const baseCap = Number(form.pvBaseCapRef || 187)
+  // 1. 若参数未改动且已有最新测算结果，直接取后端实际等效时长
+  if (
+    !isResultStale.value &&
+    simResult.value?.kpi?.pvBaselineEquivalentHours &&
+    Number(simResult.value.kpi.pvBaselineEquivalentHours) > 0
+  ) {
+    const h = Number(simResult.value.kpi.pvBaselineEquivalentHours)
+    return {
+      hours: h,
+      text: `${h.toFixed(1)} h`,
+      status: h >= 900 && h <= 1800 ? 'normal' : h < 900 ? 'low' : 'high',
+      tagType: h >= 900 && h <= 1800 ? 'success' : h < 900 ? 'warning' : 'danger',
+      tagText: h >= 900 && h <= 1800 ? '标准合理 (900~1800h)' : h < 900 ? '偏低 (<900h)' : '偏高 (>1800h)',
+      desc: `基准年等效利用小时数 = 全年基准电量 / 基准装机容量 (${baseCap}kWp，内蒙古/西北高辐照区 1300~1750h)`
+    }
+  }
+  if (form.pvBaselineSource.sourceMode === 'PENDING_ZERO') {
+    return {
+      hours: 0,
+      text: '0.0 h',
+      status: 'zero',
+      tagType: 'info',
+      tagText: '无光伏 (0h)',
+      desc: '当前选择无光伏置零'
+    }
+  }
+  // 2. 若设置了目标年总电量等比例校准，按目标电量精确估算
+  if (
+    form.pvBaselineSource.sourceMode === 'BUILTIN_STRATEGY' &&
+    form.pvBaselineSource.targetAnnualEnergyKwh > 0
+  ) {
+    const targetKwh = Number(form.pvBaselineSource.targetAnnualEnergyKwh)
+    const h = baseCap > 0 ? targetKwh / baseCap : 0
+    return {
+      hours: h,
+      text: `${h.toFixed(1)} h`,
+      status: h >= 900 && h <= 1800 ? 'normal' : h < 900 ? 'low' : 'high',
+      tagType: h >= 900 && h <= 1800 ? 'success' : h < 900 ? 'warning' : 'danger',
+      tagText: h >= 900 && h <= 1800 ? '合理 (900~1800h)' : h < 900 ? '偏低 (<900h)' : '偏高 (>1800h)',
+      desc: `目标年发电校准: ${fmtNum(targetKwh)} kWh / 基准容量 ${baseCap} kWp（内蒙古/西北高辐照区 1300~1750h）`
+    }
+  }
+  // 3. 如果自定义导入了时序点
+  if (form.pvBaselineSource.customSeries && form.pvBaselineSource.customSeries.length > 0) {
+    const sum = form.pvBaselineSource.customSeries.reduce((a, b) => a + Number(b || 0), 0)
+    const factor = Number(form.pvBaselineSource.scaleFactor || 1)
+    const h = baseCap > 0 ? (sum * factor) / baseCap : 0
+    return {
+      hours: h,
+      text: `${h.toFixed(1)} h`,
+      status: h >= 900 && h <= 1800 ? 'normal' : h < 900 ? 'low' : 'high',
+      tagType: h >= 900 && h <= 1800 ? 'success' : h < 900 ? 'warning' : 'danger',
+      tagText: h >= 900 && h <= 1800 ? '合理 (900~1800h)' : h < 900 ? '偏低 (<900h)' : '偏高 (>1800h)',
+      desc: `自定义时序总电量: ${fmtNum(sum * factor)} kWh / 基准容量: ${baseCap} kWp（内蒙古/西北高辐照区 1300~1750h）`
+    }
+  }
+  // 4. 内置基准策略（内置 187kWp 全年 213,055.67 kWh）
+  if (form.pvBaselineSource.sourceMode === 'BUILTIN_STRATEGY') {
+    const factor = Number(form.pvBaselineSource.scaleFactor || 1)
+    const h = (213055.67 * factor) / (baseCap > 0 ? baseCap : 187)
+    return {
+      hours: h,
+      text: `${h.toFixed(1)} h`,
+      status: h >= 900 && h <= 1800 ? 'normal' : h < 900 ? 'low' : 'high',
+      tagType: h >= 900 && h <= 1800 ? 'success' : h < 900 ? 'warning' : 'danger',
+      tagText: h >= 900 && h <= 1800 ? '标准合理 (1139.3h)' : h < 900 ? '偏低' : '偏高',
+      desc: `内置基准总电量约 ${(21.31 * factor).toFixed(2)}万 kWh / 基准容量 ${baseCap}kWp（内蒙古/西北高辐照区 1300~1750h）`
+    }
+  }
+  return {
+    hours: 1139.3,
+    text: '约 1,139.3 h',
+    status: 'normal',
+    tagType: 'success',
+    tagText: '标准合理',
+    desc: '光伏基准等效利用时长正常'
+  }
+})
 
 const onAccountingModeChange = () => {
   form.essRevenueIncludePvCharge = form.accountingMode === 'EXCEL_TRANSFER'
@@ -1274,8 +1637,10 @@ const addOtherLoadSource = () => {
     name: `扩展负荷${form.otherLoadSources.length + 1}`,
     sourceMode: 'BUILTIN_STRATEGY',
     enabled: true,
+    datasetId: null,
     scaleFactor: 1.0,
     customSeries: [],
+    customTimestamps: null,
     builtinParams: {
       workdayProfile24h: new Array(24).fill(0),
       nonWorkdayProfile24h: new Array(24).fill(0)
@@ -1299,13 +1664,248 @@ const defaultPvBuiltin = ref({
   pvSunsetBase: 18.0
 })
 
+const getBuiltinVersionTs = (payload) => {
+  if (!payload || !payload.exists) return 0
+  const savedAt = Number(payload.config?.savedAt || 0)
+  if (savedAt > 0) return savedAt
+  if (payload.updateTime) {
+    const parsed = new Date(payload.updateTime).getTime()
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+  return 0
+}
+
+const hasCustomProfile24h = (bp, def) => {
+  if (!bp || !def) return false
+  const eqArr = (a, b) =>
+    Array.isArray(a) &&
+    Array.isArray(b) &&
+    a.length === b.length &&
+    a.every((v, i) => Math.abs(Number(v || 0) - Number(b[i] || 0)) < 1e-6)
+  const wdChanged = Array.isArray(bp.workdayProfile24h) && bp.workdayProfile24h.length === 24 && !eqArr(bp.workdayProfile24h, def.workdayProfile24h)
+  const nwdChanged =
+    Array.isArray(bp.nonWorkdayProfile24h) && bp.nonWorkdayProfile24h.length === 24 && !eqArr(bp.nonWorkdayProfile24h, def.nonWorkdayProfile24h)
+  return wdChanged || nwdChanged
+}
+
+const applyBuiltinCurvesConfig = (builtinPayload, { forceSwitchMode = false } = {}) => {
+  const cfg = builtinPayload?.config
+  if (!cfg || typeof cfg !== 'object') return false
+
+  if (cfg.pvBaseCapRef && Number(cfg.pvBaseCapRef) > 0) {
+    form.pvBaseCapRef = Number(cfg.pvBaseCapRef)
+  }
+
+  // D列：日常基础负荷
+  if (cfg.baseLoadSource?.builtinParams) {
+    form.baseLoadSource.builtinParams = JSON.parse(JSON.stringify(cfg.baseLoadSource.builtinParams))
+  }
+  const dTarget = Number(cfg.baseLoadSource?.targetAnnualEnergyKwh || cfg.calibrations?.BASE_LOAD?.targetAnnualKwh || 0) || null
+  const dScale = cfg.baseLoadSource?.scaleFactor ?? cfg.calibrations?.BASE_LOAD?.scaleFactor
+  const dCustomized =
+    Boolean(dTarget && dTarget > 0) ||
+    (dScale != null && Math.abs(Number(dScale) - 1.0) > 1e-6) ||
+    hasCustomProfile24h(cfg.baseLoadSource?.builtinParams, defaultBaseBuiltin.value)
+  if (form.baseLoadSource.sourceMode === 'BUILTIN_STRATEGY' || (dCustomized && (forceSwitchMode || !latestProjectSimTask.value))) {
+    form.baseLoadSource.sourceMode = 'BUILTIN_STRATEGY'
+    form.baseLoadSource.targetAnnualEnergyKwh = dTarget
+    if (dScale != null) {
+      form.baseLoadSource.scaleFactor = dTarget > 0 ? 1.0 : Number(dScale)
+    }
+  } else {
+    form.baseLoadSource.targetAnnualEnergyKwh = dTarget
+  }
+
+  // E列：热泵运行负荷与 12 时段策略
+  if (cfg.heatPumpConfig && Array.isArray(cfg.heatPumpConfig.periods) && cfg.heatPumpConfig.periods.length > 0) {
+    Object.assign(hpConfig, JSON.parse(JSON.stringify(cfg.heatPumpConfig)))
+  }
+  const eTarget = Number(cfg.heatPumpSource?.targetAnnualEnergyKwh || cfg.calibrations?.HEAT_PUMP_LOAD?.targetAnnualKwh || 0) || null
+  const eScale = cfg.heatPumpSource?.scaleFactor ?? cfg.calibrations?.HEAT_PUMP_LOAD?.scaleFactor
+  if (form.heatPumpSource.sourceMode === 'BUILTIN_STRATEGY' || forceSwitchMode) {
+    form.heatPumpSource.sourceMode = 'BUILTIN_STRATEGY'
+    form.heatPumpSource.targetAnnualEnergyKwh = eTarget
+    if (eScale != null) {
+      form.heatPumpSource.scaleFactor = eTarget > 0 ? 1.0 : Number(eScale)
+    }
+  }
+
+  // AE列：光伏基准出力
+  if (cfg.pvBaselineSource?.builtinParams) {
+    form.pvBaselineSource.builtinParams = JSON.parse(JSON.stringify(cfg.pvBaselineSource.builtinParams))
+  }
+  const pvTarget = Number(cfg.pvBaselineSource?.targetAnnualEnergyKwh || cfg.calibrations?.PV_BASELINE?.targetAnnualKwh || 0) || null
+  const pvScale = cfg.pvBaselineSource?.scaleFactor ?? cfg.calibrations?.PV_BASELINE?.scaleFactor
+  if (form.pvBaselineSource.sourceMode === 'BUILTIN_STRATEGY' || forceSwitchMode) {
+    form.pvBaselineSource.sourceMode = 'BUILTIN_STRATEGY'
+    form.pvBaselineSource.targetAnnualEnergyKwh = pvTarget
+    if (pvScale != null) {
+      form.pvBaselineSource.scaleFactor = pvTarget > 0 ? 1.0 : Number(pvScale)
+    }
+  }
+
+  // F列：其他扩展负荷
+  const fSrc = Array.isArray(cfg.otherLoadSources) ? cfg.otherLoadSources[0] : null
+  const fTarget = Number(fSrc?.targetAnnualEnergyKwh || cfg.calibrations?.OTHER_LOAD?.targetAnnualKwh || 0) || null
+  const fScale = fSrc?.scaleFactor ?? cfg.calibrations?.OTHER_LOAD?.scaleFactor
+  const fWd = fSrc?.builtinParams?.workdayProfile24h || []
+  const fNwd = fSrc?.builtinParams?.nonWorkdayProfile24h || []
+  const hasNonZeroOther =
+    Boolean(fTarget && fTarget > 0) ||
+    fWd.some((v) => Number(v) > 1e-6) ||
+    fNwd.some((v) => Number(v) > 1e-6)
+  const existingIdx = form.otherLoadSources.findIndex((x) => x.providerCode === 'BUILTIN_OTHER')
+  if (hasNonZeroOther) {
+    const syncedItem = {
+      providerCode: 'BUILTIN_OTHER',
+      name: fSrc?.name || '内置扩展负荷',
+      sourceMode: 'BUILTIN_STRATEGY',
+      enabled: true,
+      scaleFactor: fTarget > 0 ? 1.0 : Number(fScale ?? 1.0),
+      targetAnnualEnergyKwh: fTarget,
+      customSeries: [],
+      builtinParams: JSON.parse(
+        JSON.stringify(
+          fSrc?.builtinParams || {
+            workdayProfile24h: new Array(24).fill(0),
+            nonWorkdayProfile24h: new Array(24).fill(0)
+          }
+        )
+      )
+    }
+    if (existingIdx >= 0) {
+      form.otherLoadSources[existingIdx] = syncedItem
+    } else {
+      form.otherLoadSources.push(syncedItem)
+    }
+  } else if (existingIdx >= 0) {
+    form.otherLoadSources[existingIdx].targetAnnualEnergyKwh = null
+    form.otherLoadSources[existingIdx].scaleFactor = Number(fScale ?? 1.0)
+    form.otherLoadSources[existingIdx].builtinParams = {
+      workdayProfile24h: new Array(24).fill(0),
+      nonWorkdayProfile24h: new Array(24).fill(0)
+    }
+  }
+
+  appliedBuiltinSavedAt.value = getBuiltinVersionTs(builtinPayload)
+  return true
+}
+
+const syncFromBuiltinCurves = async (forceSwitchMode = true) => {
+  const pid = form.projectId || projectStore.currentProjectId || 1
+  const res = await pvStorageApi.getBuiltinCurves(pid, { silentError: true })
+  if (!res.data?.exists || !res.data?.config) {
+    ElMessage.info('当前项目尚未保存自定义【内置曲线参数管理】配置')
+    return
+  }
+  savedBuiltinCurves.value = res.data
+  applyBuiltinCurvesConfig(res.data, { forceSwitchMode })
+  await runSimulation(true)
+  ElMessage.success('已从【内置曲线参数管理】同步最新参数并完成重算！')
+}
+
+const syncCurrentBuiltinToBuiltinCurves = async () => {
+  if (!canEditPvStorage.value) return
+  const pid = form.projectId || projectStore.currentProjectId || 1
+  const prev = savedBuiltinCurves.value?.config || {}
+  const prevCals = prev.calibrations || {}
+  const builtinOther = form.otherLoadSources.find((x) => x.providerCode === 'BUILTIN_OTHER') || prev.otherLoadSources?.[0]
+  const nextSavedAt = Date.now()
+
+  const configPayload = {
+    projectId: pid,
+    simYear: form.simYear,
+    pvBaseCapRef: form.pvBaseCapRef || 187.0,
+    savedAt: nextSavedAt,
+    baseLoadSource: {
+      sourceMode: 'BUILTIN_STRATEGY',
+      scaleFactor: form.baseLoadSource.targetAnnualEnergyKwh > 0 ? 1.0 : Number(form.baseLoadSource.scaleFactor ?? 1.0),
+      targetAnnualEnergyKwh: form.baseLoadSource.targetAnnualEnergyKwh > 0 ? Number(form.baseLoadSource.targetAnnualEnergyKwh) : null,
+      builtinParams: JSON.parse(JSON.stringify(form.baseLoadSource.builtinParams || defaultBaseBuiltin.value))
+    },
+    heatPumpSource: {
+      sourceMode: 'BUILTIN_STRATEGY',
+      scaleFactor: form.heatPumpSource.targetAnnualEnergyKwh > 0 ? 1.0 : Number(form.heatPumpSource.scaleFactor ?? 1.0),
+      targetAnnualEnergyKwh: form.heatPumpSource.targetAnnualEnergyKwh > 0 ? Number(form.heatPumpSource.targetAnnualEnergyKwh) : null
+    },
+    pvBaselineSource: {
+      sourceMode: 'BUILTIN_STRATEGY',
+      scaleFactor: form.pvBaselineSource.targetAnnualEnergyKwh > 0 ? 1.0 : Number(form.pvBaselineSource.scaleFactor ?? 1.0),
+      targetAnnualEnergyKwh: form.pvBaselineSource.targetAnnualEnergyKwh > 0 ? Number(form.pvBaselineSource.targetAnnualEnergyKwh) : null,
+      builtinParams: JSON.parse(JSON.stringify(form.pvBaselineSource.builtinParams || defaultPvBuiltin.value))
+    },
+    otherLoadSources: [
+      {
+        providerCode: 'BUILTIN_OTHER',
+        name: builtinOther?.name || '内置扩展负荷',
+        sourceMode: 'BUILTIN_STRATEGY',
+        enabled: true,
+        scaleFactor: builtinOther?.targetAnnualEnergyKwh > 0 ? 1.0 : Number(builtinOther?.scaleFactor ?? 1.0),
+        targetAnnualEnergyKwh: builtinOther?.targetAnnualEnergyKwh > 0 ? Number(builtinOther.targetAnnualEnergyKwh) : null,
+        builtinParams: JSON.parse(
+          JSON.stringify(
+            builtinOther?.builtinParams || {
+              workdayProfile24h: new Array(24).fill(0),
+              nonWorkdayProfile24h: new Array(24).fill(0)
+            }
+          )
+        )
+      }
+    ],
+    heatPumpConfig: hpConfig.periods.length ? JSON.parse(JSON.stringify(hpConfig)) : prev.heatPumpConfig || null,
+    calibrations: {
+      BASE_LOAD: {
+        targetAnnualKwh:
+          form.baseLoadSource.targetAnnualEnergyKwh > 0 ? Number(form.baseLoadSource.targetAnnualEnergyKwh) : null,
+        scaleFactor: Number(form.baseLoadSource.scaleFactor ?? prevCals.BASE_LOAD?.scaleFactor ?? 1.0)
+      },
+      HEAT_PUMP_LOAD: {
+        targetAnnualKwh:
+          form.heatPumpSource.targetAnnualEnergyKwh > 0 ? Number(form.heatPumpSource.targetAnnualEnergyKwh) : null,
+        scaleFactor: Number(form.heatPumpSource.scaleFactor ?? prevCals.HEAT_PUMP_LOAD?.scaleFactor ?? 1.0)
+      },
+      PV_BASELINE: {
+        targetAnnualKwh:
+          form.pvBaselineSource.targetAnnualEnergyKwh > 0 ? Number(form.pvBaselineSource.targetAnnualEnergyKwh) : null,
+        scaleFactor: Number(form.pvBaselineSource.scaleFactor ?? prevCals.PV_BASELINE?.scaleFactor ?? 1.0)
+      },
+      OTHER_LOAD: {
+        targetAnnualKwh:
+          builtinOther?.targetAnnualEnergyKwh > 0 ? Number(builtinOther.targetAnnualEnergyKwh) : null,
+        scaleFactor: Number(builtinOther?.scaleFactor ?? prevCals.OTHER_LOAD?.scaleFactor ?? 1.0)
+      }
+    }
+  }
+
+  try {
+    await pvStorageApi.saveBuiltinCurves({ projectId: pid, config: configPayload }, { silentError: true })
+    savedBuiltinCurves.value = { exists: true, projectId: pid, config: configPayload }
+    appliedBuiltinSavedAt.value = nextSavedAt
+    await projectStore.fetchSharedContext(pid)
+  } catch (_) {}
+}
+
+const clearSourceTarget = async (cat) => {
+  if (cat === 'BASE_LOAD') {
+    form.baseLoadSource.targetAnnualEnergyKwh = null
+  } else if (cat === 'HEAT_PUMP_LOAD') {
+    form.heatPumpSource.targetAnnualEnergyKwh = null
+  } else if (cat === 'PV_BASELINE') {
+    form.pvBaselineSource.targetAnnualEnergyKwh = null
+  }
+  await runSimulation(true)
+  await syncCurrentBuiltinToBuiltinCurves()
+  ElMessage.success('已清除该分组目标年电量校准并重算')
+}
+
 const builtinDialog = reactive({
   visible: false,
   category: 'BASE_LOAD',
   extIndex: -1,
   title: '',
   hourlyRows: [],
-  pvParams: { ...defaultPvBuiltin.value }
+  pvParams: { ...defaultPvBuiltin.value },
+  targetAnnualEnergyKwh: null
 })
 
 const openBuiltinDialog = (category, extIndex = -1) => {
@@ -1322,6 +1922,8 @@ const openBuiltinDialog = (category, extIndex = -1) => {
       workdayKw: Number(wd[h] ?? 0),
       nonWorkdayKw: Number(nwd[h] ?? 0)
     }))
+    builtinDialog.targetAnnualEnergyKwh =
+      form.baseLoadSource.targetAnnualEnergyKwh > 0 ? Number(form.baseLoadSource.targetAnnualEnergyKwh) : null
   } else if (category === 'OTHER_LOAD' && extIndex >= 0) {
     const ext = form.otherLoadSources[extIndex]
     builtinDialog.title = `F列 · ${ext.name || '扩展负荷'}`
@@ -1334,14 +1936,19 @@ const openBuiltinDialog = (category, extIndex = -1) => {
       workdayKw: Number(wd[h] ?? 0),
       nonWorkdayKw: Number(nwd[h] ?? 0)
     }))
+    builtinDialog.targetAnnualEnergyKwh = ext.targetAnnualEnergyKwh > 0 ? Number(ext.targetAnnualEnergyKwh) : null
   } else if (category === 'HEAT_PUMP_LOAD') {
     builtinDialog.title = 'E列 · 热泵运行负荷'
+    builtinDialog.targetAnnualEnergyKwh =
+      form.heatPumpSource.targetAnnualEnergyKwh > 0 ? Number(form.heatPumpSource.targetAnnualEnergyKwh) : null
   } else if (category === 'PV_BASELINE') {
     builtinDialog.title = 'AE列 · 光伏基准出力'
     builtinDialog.pvParams = {
       ...defaultPvBuiltin.value,
       ...(form.pvBaselineSource.builtinParams || {})
     }
+    builtinDialog.targetAnnualEnergyKwh =
+      form.pvBaselineSource.targetAnnualEnergyKwh > 0 ? Number(form.pvBaselineSource.targetAnnualEnergyKwh) : null
   }
   builtinDialog.visible = true
 }
@@ -1377,12 +1984,16 @@ const resetBuiltinDialogDefaults = async () => {
   } else if (builtinDialog.category === 'PV_BASELINE') {
     builtinDialog.pvParams = { ...defaultPvBuiltin.value }
   }
+  builtinDialog.targetAnnualEnergyKwh = null
   ElMessage.success('已恢复默认内置曲线参数')
 }
 
 const applyBuiltinDialog = async () => {
+  const targetVal = builtinDialog.targetAnnualEnergyKwh > 0 ? Number(builtinDialog.targetAnnualEnergyKwh) : null
   if (builtinDialog.category === 'BASE_LOAD') {
     form.baseLoadSource.sourceMode = 'BUILTIN_STRATEGY'
+    form.baseLoadSource.targetAnnualEnergyKwh = targetVal
+    if (targetVal) form.baseLoadSource.scaleFactor = 1.0
     form.baseLoadSource.builtinParams = {
       workdayProfile24h: builtinDialog.hourlyRows.map((r) => Number(r.workdayKw || 0)),
       nonWorkdayProfile24h: builtinDialog.hourlyRows.map((r) => Number(r.nonWorkdayKw || 0))
@@ -1390,18 +2001,25 @@ const applyBuiltinDialog = async () => {
   } else if (builtinDialog.category === 'OTHER_LOAD' && builtinDialog.extIndex >= 0) {
     const ext = form.otherLoadSources[builtinDialog.extIndex]
     ext.sourceMode = 'BUILTIN_STRATEGY'
+    ext.targetAnnualEnergyKwh = targetVal
+    if (targetVal) ext.scaleFactor = 1.0
     ext.builtinParams = {
       workdayProfile24h: builtinDialog.hourlyRows.map((r) => Number(r.workdayKw || 0)),
       nonWorkdayProfile24h: builtinDialog.hourlyRows.map((r) => Number(r.nonWorkdayKw || 0))
     }
   } else if (builtinDialog.category === 'HEAT_PUMP_LOAD') {
     form.heatPumpSource.sourceMode = 'BUILTIN_STRATEGY'
+    form.heatPumpSource.targetAnnualEnergyKwh = targetVal
+    if (targetVal) form.heatPumpSource.scaleFactor = 1.0
   } else if (builtinDialog.category === 'PV_BASELINE') {
     form.pvBaselineSource.sourceMode = 'BUILTIN_STRATEGY'
+    form.pvBaselineSource.targetAnnualEnergyKwh = targetVal
+    if (targetVal) form.pvBaselineSource.scaleFactor = 1.0
     form.pvBaselineSource.builtinParams = { ...builtinDialog.pvParams }
   }
   builtinDialog.visible = false
   await runSimulation(true)
+  await syncCurrentBuiltinToBuiltinCurves()
 }
 
 const openImportDialog = (category, extIndex = -1) => {
@@ -1484,19 +2102,32 @@ const submitImportSeries = async () => {
     }
     const unitScale = importDialog.unit === 'W' ? 0.001 : 1.0
     const series = unitScale !== 1.0 ? rawSeries.map((v) => Number((Number(v || 0) * unitScale).toFixed(4))) : rawSeries
+    const timestamps =
+      Array.isArray(res.data?.timestamps) && res.data.timestamps.length === series.length
+        ? res.data.timestamps
+        : null
+    const datasetId = res.data?.datasetId || null
 
     if (importDialog.targetCategory === 'BASE_LOAD') {
       form.baseLoadSource.sourceMode = 'FILE_UPLOAD'
       form.baseLoadSource.customSeries = series
+      form.baseLoadSource.customTimestamps = timestamps
+      form.baseLoadSource.datasetId = datasetId
     } else if (importDialog.targetCategory === 'HEAT_PUMP_LOAD') {
       form.heatPumpSource.sourceMode = 'FILE_UPLOAD'
       form.heatPumpSource.customSeries = series
+      form.heatPumpSource.customTimestamps = timestamps
+      form.heatPumpSource.datasetId = datasetId
     } else if (importDialog.targetCategory === 'PV_BASELINE') {
       form.pvBaselineSource.sourceMode = 'FILE_UPLOAD'
       form.pvBaselineSource.customSeries = series
+      form.pvBaselineSource.customTimestamps = timestamps
+      form.pvBaselineSource.datasetId = datasetId
     } else if (importDialog.targetCategory === 'OTHER_LOAD' && importDialog.extIndex >= 0) {
       form.otherLoadSources[importDialog.extIndex].sourceMode = 'FILE_UPLOAD'
       form.otherLoadSources[importDialog.extIndex].customSeries = series
+      form.otherLoadSources[importDialog.extIndex].customTimestamps = timestamps
+      form.otherLoadSources[importDialog.extIndex].datasetId = datasetId
     }
     importDialog.visible = false
     const menuLabel = res.data?.savedToMenu || importDialog.targetMenuHint
@@ -1538,11 +2169,13 @@ const buildSaveSnapshot = () => ({
   hpConfig: JSON.parse(JSON.stringify(hpConfig)),
   showExtrapolatedPvRev: showExtrapolatedPvRev.value,
   balanceChartMode: balanceChartMode.value,
+  appliedBuiltinSavedAt: appliedBuiltinSavedAt.value || 0,
   savedSimDigest: lastSimulatedDigest.value || ''
 })
 
 const applyConfigSnapshot = (cfg) => {
   if (!cfg || typeof cfg !== 'object') return
+  appliedBuiltinSavedAt.value = Number(cfg.appliedBuiltinSavedAt || 0)
   if (cfg.pvModules && typeof cfg.pvModules === 'object') {
     const pm = cfg.pvModules
     if (Array.isArray(pm.areas) && pm.areas.length > 0) {
@@ -1573,12 +2206,58 @@ const applyConfigSnapshot = (cfg) => {
     }
     onAccountingModeChange()
     if (!form.baseLoadSource || typeof form.baseLoadSource !== 'object') {
-      form.baseLoadSource = { sourceMode: 'EXISTING_SERVICE', simTaskId: null, scaleFactor: 1.0, customSeries: null }
-    } else if (form.baseLoadSource.simTaskId === undefined) {
-      form.baseLoadSource.simTaskId = null
+      form.baseLoadSource = {
+        sourceMode: 'EXISTING_SERVICE',
+        simTaskId: null,
+        datasetId: null,
+        scaleFactor: 1.0,
+        customSeries: null,
+        customTimestamps: null,
+        targetAnnualEnergyKwh: null
+      }
+    } else {
+      if (form.baseLoadSource.simTaskId === undefined) form.baseLoadSource.simTaskId = null
+      if (form.baseLoadSource.datasetId === undefined) form.baseLoadSource.datasetId = null
+      if (form.baseLoadSource.customTimestamps === undefined) form.baseLoadSource.customTimestamps = null
+      if (form.baseLoadSource.targetAnnualEnergyKwh === undefined) form.baseLoadSource.targetAnnualEnergyKwh = null
+    }
+    if (!form.heatPumpSource || typeof form.heatPumpSource !== 'object') {
+      form.heatPumpSource = {
+        sourceMode: 'BUILTIN_STRATEGY',
+        datasetId: null,
+        scaleFactor: 1.0,
+        customSeries: null,
+        customTimestamps: null,
+        targetAnnualEnergyKwh: null
+      }
+    } else {
+      if (form.heatPumpSource.datasetId === undefined) form.heatPumpSource.datasetId = null
+      if (form.heatPumpSource.customTimestamps === undefined) form.heatPumpSource.customTimestamps = null
+      if (form.heatPumpSource.targetAnnualEnergyKwh === undefined) form.heatPumpSource.targetAnnualEnergyKwh = null
+    }
+    if (!form.pvBaselineSource || typeof form.pvBaselineSource !== 'object') {
+      form.pvBaselineSource = {
+        sourceMode: 'BUILTIN_STRATEGY',
+        datasetId: null,
+        scaleFactor: 1.0,
+        customSeries: null,
+        customTimestamps: null,
+        targetAnnualEnergyKwh: null
+      }
+    } else {
+      if (form.pvBaselineSource.datasetId === undefined) form.pvBaselineSource.datasetId = null
+      if (form.pvBaselineSource.customTimestamps === undefined) form.pvBaselineSource.customTimestamps = null
+      if (form.pvBaselineSource.targetAnnualEnergyKwh === undefined) form.pvBaselineSource.targetAnnualEnergyKwh = null
     }
     if (!Array.isArray(form.otherLoadSources)) {
       form.otherLoadSources = []
+    } else {
+      form.otherLoadSources.forEach((ext) => {
+        if (ext && typeof ext === 'object') {
+          if (ext.datasetId === undefined) ext.datasetId = null
+          if (ext.customTimestamps === undefined) ext.customTimestamps = null
+        }
+      })
     }
   }
   if (cfg.tariffConfig && typeof cfg.tariffConfig === 'object') Object.assign(tariffConfig, cfg.tariffConfig)
@@ -1592,6 +2271,8 @@ const resetToInitialFormDefaults = (pid) => {
   const defaultYear = projectStore.defaultProjectYear || 2026
   lastSimulatedDigest.value = ''
   simResult.value = null
+  savedBuiltinCurves.value = null
+  appliedBuiltinSavedAt.value = 0
   pvModules.areas = createDefaultPvAreas()
   pvModules.kwPerModule = 0.663
   Object.assign(form, {
@@ -1609,9 +2290,9 @@ const resetToInitialFormDefaults = (pid) => {
     pvBaseCapRef: 187.0,
     accountingMode: 'MARGINAL',
     essRevenueIncludePvCharge: false,
-    baseLoadSource: { sourceMode: 'EXISTING_SERVICE', simTaskId: null, scaleFactor: 1.0, customSeries: null },
-    heatPumpSource: { sourceMode: 'BUILTIN_STRATEGY', scaleFactor: 1.0, customSeries: null },
-    pvBaselineSource: { sourceMode: 'BUILTIN_STRATEGY', scaleFactor: 1.0, customSeries: null },
+    baseLoadSource: { sourceMode: 'EXISTING_SERVICE', simTaskId: null, datasetId: null, scaleFactor: 1.0, customSeries: null, customTimestamps: null, targetAnnualEnergyKwh: null },
+    heatPumpSource: { sourceMode: 'BUILTIN_STRATEGY', datasetId: null, scaleFactor: 1.0, customSeries: null, customTimestamps: null, targetAnnualEnergyKwh: null },
+    pvBaselineSource: { sourceMode: 'BUILTIN_STRATEGY', datasetId: null, scaleFactor: 1.0, customSeries: null, customTimestamps: null, targetAnnualEnergyKwh: null },
     otherLoadSources: [],
     pageNum: 1,
     pageSize: 100
@@ -1868,23 +2549,31 @@ const loadSavedForProject = async (pid) => {
     form.projectId = pid
     let loaded = false
     let needFreshSim = true
-    try {
-      const res = await pvStorageApi.getSaved(pid, { silentError: true })
-      if (res.data?.exists && res.data?.config) {
-        applyConfigSnapshot(res.data.config)
-        form.projectId = pid
-        loaded = true
-        const savedDigest = res.data.config.savedSimDigest || ''
-        const currentDigest = computeSimDigest(pid)
-        if (res.data.result && (!savedDigest || savedDigest === currentDigest)) {
-          simResult.value = res.data.result
-          lastSimulatedDigest.value = currentDigest
-          needFreshSim = false
-          await nextTick()
-          renderAllCharts()
-        }
+    let autoSyncedBuiltin = false
+    let pvStorageUpdateTs = 0
+
+    const [savedRes, builtinRes] = await Promise.all([
+      pvStorageApi.getSaved(pid, { silentError: true }).catch(() => null),
+      pvStorageApi.getBuiltinCurves(pid, { silentError: true }).catch(() => null)
+    ])
+
+    savedBuiltinCurves.value = builtinRes?.data?.exists ? builtinRes.data : null
+
+    if (savedRes?.data?.exists && savedRes.data?.config) {
+      applyConfigSnapshot(savedRes.data.config)
+      form.projectId = pid
+      loaded = true
+      pvStorageUpdateTs = savedRes.data.updateTime ? new Date(savedRes.data.updateTime).getTime() : 0
+      const savedDigest = savedRes.data.config.savedSimDigest || ''
+      const currentDigest = computeSimDigest(pid)
+      if (savedRes.data.result && (!savedDigest || savedDigest === currentDigest)) {
+        simResult.value = savedRes.data.result
+        lastSimulatedDigest.value = currentDigest
+        needFreshSim = false
+        await nextTick()
+        renderAllCharts()
       }
-    } catch (_) {}
+    }
 
     if (!loaded) {
       const raw = localStorage.getItem(getStorageKey(pid))
@@ -1901,8 +2590,29 @@ const loadSavedForProject = async (pid) => {
       await applyRooftopCapacity(false)
     }
 
+    // 检查「内置曲线参数管理」是否有更新，自动同步并打破旧结果缓存
+    const latestBuiltinTs = getBuiltinVersionTs(savedBuiltinCurves.value)
+    const shouldSyncBuiltin =
+      Boolean(savedBuiltinCurves.value?.config) &&
+      (!loaded ||
+        (latestBuiltinTs > appliedBuiltinSavedAt.value &&
+          (appliedBuiltinSavedAt.value > 0 || latestBuiltinTs > pvStorageUpdateTs)))
+    if (shouldSyncBuiltin) {
+      const applied = applyBuiltinCurvesConfig(savedBuiltinCurves.value, { forceSwitchMode: false })
+      if (applied) {
+        needFreshSim = true
+        autoSyncedBuiltin = true
+        simResult.value = null
+        lastSimulatedDigest.value = ''
+      }
+    }
+
     if (needFreshSim) {
       await runSimulation(true, false)
+      if (autoSyncedBuiltin) {
+        await saveToProject(true, pid, true)
+        ElMessage.success('已自动同步【内置曲线参数管理】最新配置并完成重算')
+      }
     }
   } finally {
     hydrating.value = false
@@ -2042,7 +2752,42 @@ onUnmounted(() => {
   gap: 6px;
 }
 .kpi-card {
-  height: 108px;
+  min-height: 118px;
+  height: auto;
+}
+.tou-schedule-strip {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tou-season-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tou-season-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  min-width: 155px;
+  line-height: 22px;
+  flex-shrink: 0;
+}
+.tou-hours-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1;
+}
+.tou-hour-tag {
+  font-size: 11px;
+  padding: 0 5px;
 }
 .kpi-label {
   font-size: 13px;
@@ -2061,6 +2806,10 @@ onUnmounted(() => {
 .kpi-sub {
   font-size: 12px;
   color: #606266;
+}
+.kpi-price-tip {
+  cursor: help;
+  border-bottom: 1px dashed #cbd5e1;
 }
 .text-primary { color: #409EFF; }
 .text-success { color: #67C23A; }
@@ -2140,5 +2889,43 @@ onUnmounted(() => {
   font-size: 13px;
   line-height: 1.8;
   color: #334155;
+}
+.pv-equiv-bar {
+  margin-top: 8px;
+  background: #fdf6ec;
+  border: 1px solid #faecd8;
+  border-radius: 4px;
+  padding: 4px 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.pv-equiv-bar .equiv-main {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+}
+.pv-equiv-bar .equiv-title {
+  color: #d97706;
+  font-weight: 500;
+}
+.pv-equiv-bar .equiv-hours {
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 700;
+  margin-left: 2px;
+}
+.target-calib-tag {
+  margin-top: 6px;
+  padding: 3px 8px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #0369a1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
 }
 </style>

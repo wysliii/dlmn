@@ -15,8 +15,11 @@
             <el-button type="primary" plain :loading="previewing" @click="runPreview">
               <el-icon><TrendCharts /></el-icon> 生成 8760 预览
             </el-button>
-            <el-button v-if="canEdit" type="success" :loading="saving" @click="saveConfig">
+            <el-button v-if="canEdit" type="success" :loading="saving" @click="saveConfig(false)">
               <el-icon><FolderChecked /></el-icon> 保存当前项目配置
+            </el-button>
+            <el-button v-if="canEdit" type="warning" :loading="saving" @click="saveConfig(true)">
+              <el-icon><Sunny /></el-icon> 保存并前往光储测算
             </el-button>
           </div>
         </div>
@@ -32,7 +35,7 @@
         <el-col :xs="24" :sm="16" :md="6">
           <div class="calib-item">
             <span class="calib-label">测算年份：</span>
-            <el-input-number v-model="simYear" :min="2020" :max="2035" size="small" style="width: 110px" />
+            <el-input-number v-model="simYear" :min="2020" :max="2035" size="small" style="width: 110px" @change="runPreview" />
           </div>
         </el-col>
         <el-col :xs="24" :sm="12" :md="6">
@@ -46,20 +49,29 @@
               placeholder="选填，如 790992.60"
               size="small"
               style="width: 160px"
+              @change="runPreview"
             />
           </div>
         </el-col>
         <el-col :xs="24" :sm="12" :md="6">
-          <div class="calib-item">
+          <div class="calib-item" style="flex-wrap: wrap">
             <span class="calib-label">或直接缩放系数：</span>
             <el-input-number
               v-model="currentCalibration.scaleFactor"
               :min="0"
               :step="0.05"
               :precision="6"
+              :disabled="Boolean(currentCalibration.targetAnnualKwh && currentCalibration.targetAnnualKwh > 0)"
               size="small"
               style="width: 130px"
+              @change="runPreview"
             />
+            <span
+              v-if="currentCalibration.targetAnnualKwh && currentCalibration.targetAnnualKwh > 0"
+              style="font-size: 11px; color: #E6A23C"
+            >
+              已按目标年总电量等比例校准
+            </span>
           </div>
         </el-col>
       </el-row>
@@ -136,7 +148,13 @@
                 <el-row :gutter="16">
                   <el-col :span="12">
                     <el-form-item label="基准装机(kWp)">
-                      <el-input-number v-model="pvBaseCapRef" :min="1" :precision="2" style="width: 100%" />
+                      <el-input-number
+                        v-model="pvBaseCapRef"
+                        :min="1"
+                        :precision="2"
+                        style="width: 100%"
+                        @change="runPreview"
+                      />
                     </el-form-item>
                   </el-col>
                   <el-col :span="12">
@@ -237,7 +255,34 @@
                 <div class="stat-val text-warning">{{ fmtNum(previewData?.calibratedPeakKw) }} <small>kW</small></div>
               </div>
             </el-col>
+            <el-col v-if="activeTab === 'PV_BASELINE'" :span="12" style="margin-top: 10px">
+              <div class="stat-box highlight-orange">
+                <div class="stat-label">
+                  <el-icon style="vertical-align: -1px; margin-right: 2px"><Sunny /></el-icon>
+                  基准原始等效时长
+                </div>
+                <div class="stat-val text-warning">
+                  {{ Number(previewData?.rawEquivalentHours || (previewData?.rawAnnualKwh / (pvBaseCapRef || 187)) || 0).toFixed(1) }}
+                  <small>h/年</small>
+                </div>
+              </div>
+            </el-col>
+            <el-col v-if="activeTab === 'PV_BASELINE'" :span="12" style="margin-top: 10px">
+              <div class="stat-box highlight-orange">
+                <div class="stat-label">
+                  <el-icon style="vertical-align: -1px; margin-right: 2px"><Sunny /></el-icon>
+                  校准后等效时长
+                </div>
+                <div class="stat-val text-success">
+                  {{ Number(previewData?.calibratedEquivalentHours || (previewData?.calibratedAnnualKwh / (pvBaseCapRef || 187)) || 0).toFixed(1) }}
+                  <small>h/年</small>
+                </div>
+              </div>
+            </el-col>
           </el-row>
+          <div v-if="activeTab === 'PV_BASELINE'" class="pv-ref-tip">
+            <span>💡 <b>等效利用小时数校验参考：</b>我国中东部地区通常为 <b>1000 ~ 1300 h/年</b>，内蒙古/西北高辐照地区约 <b>1300 ~ 1750 h/年</b>。通过等效时长可快速确认 8760 曲线数据的准确度与合理性。</span>
+          </div>
         </el-card>
 
         <el-card shadow="never" style="margin-bottom: 16px">
@@ -256,13 +301,15 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
-import { SetUp, TrendCharts, FolderChecked } from '@element-plus/icons-vue'
+import { SetUp, TrendCharts, FolderChecked, Sunny } from '@element-plus/icons-vue'
 import { pvStorageApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 
+const router = useRouter()
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
 const canEdit = computed(() => authStore.hasPermi('loadsim:pvstorage:exec'))
@@ -326,7 +373,11 @@ const activeTabLabel = computed(() => {
 })
 
 const effectiveScaleRatio = computed(() => {
-  const userScale = Number(currentCalibration.value.scaleFactor || 1.0)
+  const hasTarget = Number(currentCalibration.value.targetAnnualKwh || 0) > 0
+  if (hasTarget) {
+    return Number(previewData.value?.calibrationRatio || 1.0)
+  }
+  const userScale = Number(currentCalibration.value.scaleFactor ?? 1.0)
   const calibRatio = Number(previewData.value?.calibrationRatio || 1.0)
   return userScale * calibRatio
 })
@@ -346,7 +397,21 @@ const scaleHpPeriodUnits = (row, newMax) => {
   }
 }
 
-const buildPreviewPayload = () => {
+const resolveSourceScale = (cat) => {
+  const cal = calibrations[cat]
+  if (cal?.targetAnnualKwh && Number(cal.targetAnnualKwh) > 0) {
+    return 1.0
+  }
+  return cal?.scaleFactor != null ? Number(cal.scaleFactor) : 1.0
+}
+
+const resolveSourceTarget = (cat, includeTarget) => {
+  if (!includeTarget) return null
+  const val = Number(calibrations[cat]?.targetAnnualKwh || 0)
+  return val > 0 ? val : null
+}
+
+const buildPreviewPayload = (includeTarget = false) => {
   const pid = projectStore.currentProjectId || 1
   return {
     projectId: pid,
@@ -354,7 +419,8 @@ const buildPreviewPayload = () => {
     pvBaseCapRef: pvBaseCapRef.value,
     baseLoadSource: {
       sourceMode: 'BUILTIN_STRATEGY',
-      scaleFactor: calibrations.BASE_LOAD.scaleFactor || 1.0,
+      scaleFactor: resolveSourceScale('BASE_LOAD'),
+      targetAnnualEnergyKwh: resolveSourceTarget('BASE_LOAD', includeTarget),
       builtinParams: {
         workdayProfile24h: baseRows.value.map((r) => Number(r.workdayKw || 0)),
         nonWorkdayProfile24h: baseRows.value.map((r) => Number(r.nonWorkdayKw || 0))
@@ -362,11 +428,13 @@ const buildPreviewPayload = () => {
     },
     heatPumpSource: {
       sourceMode: 'BUILTIN_STRATEGY',
-      scaleFactor: calibrations.HEAT_PUMP_LOAD.scaleFactor || 1.0
+      scaleFactor: resolveSourceScale('HEAT_PUMP_LOAD'),
+      targetAnnualEnergyKwh: resolveSourceTarget('HEAT_PUMP_LOAD', includeTarget)
     },
     pvBaselineSource: {
       sourceMode: 'BUILTIN_STRATEGY',
-      scaleFactor: calibrations.PV_BASELINE.scaleFactor || 1.0,
+      scaleFactor: resolveSourceScale('PV_BASELINE'),
+      targetAnnualEnergyKwh: resolveSourceTarget('PV_BASELINE', includeTarget),
       builtinParams: { ...pvParams }
     },
     otherLoadSources: [
@@ -375,7 +443,8 @@ const buildPreviewPayload = () => {
         name: '内置扩展负荷',
         sourceMode: 'BUILTIN_STRATEGY',
         enabled: true,
-        scaleFactor: calibrations.OTHER_LOAD.scaleFactor || 1.0,
+        scaleFactor: resolveSourceScale('OTHER_LOAD'),
+        targetAnnualEnergyKwh: resolveSourceTarget('OTHER_LOAD', includeTarget),
         builtinParams: {
           workdayProfile24h: otherRows.value.map((r) => Number(r.workdayKw || 0)),
           nonWorkdayProfile24h: otherRows.value.map((r) => Number(r.nonWorkdayKw || 0))
@@ -393,7 +462,7 @@ const runPreview = async () => {
     const res = await pvStorageApi.previewBuiltinCurve(
       activeTab.value,
       targetKwh && targetKwh > 0 ? targetKwh : null,
-      buildPreviewPayload()
+      buildPreviewPayload(false)
     )
     previewData.value = res.data
     await nextTick()
@@ -403,25 +472,31 @@ const runPreview = async () => {
   }
 }
 
-const saveConfig = async () => {
+const saveConfig = async (jumpToCalc = false) => {
   const pid = projectStore.currentProjectId || 1
   saving.value = true
   try {
-    const payload = buildPreviewPayload()
+    const payload = buildPreviewPayload(true)
+    const savedAt = Date.now()
     await pvStorageApi.saveBuiltinCurves({
       projectId: pid,
       config: {
         ...payload,
+        savedAt,
         calibrations: JSON.parse(JSON.stringify(calibrations))
       }
     })
-    ElMessage.success('内置曲线参数与等比例校准配置已保存到当前项目！')
+    await projectStore.fetchSharedContext(pid)
+    ElMessage.success('内置曲线参数与等比例校准配置已保存，并已同步至当前项目测算上下文！')
+    if (jumpToCalc === true) {
+      router.push('/loadsim/pv-storage')
+    }
   } finally {
     saving.value = false
   }
 }
 
-const resetGroupDefault = async (cat) => {
+const resetGroupDefault = async (cat, skipPreview = false) => {
   const res = await pvStorageApi.getDefaultConfig()
   if (cat === 'BASE_LOAD') {
     const def = res.data?.baseLoadBuiltinDefault
@@ -436,22 +511,48 @@ const resetGroupDefault = async (cat) => {
   }
   calibrations[cat].targetAnnualKwh = null
   calibrations[cat].scaleFactor = 1.0
-  await runPreview()
+  if (!skipPreview) {
+    await runPreview()
+  }
 }
 
 const resetAllDefaults = async () => {
   for (const cat of ['BASE_LOAD', 'HEAT_PUMP_LOAD', 'PV_BASELINE', 'OTHER_LOAD']) {
-    await resetGroupDefault(cat)
+    await resetGroupDefault(cat, true)
   }
+  await runPreview()
   ElMessage.success('已恢复全部 4 个分组的默认内置曲线参数')
 }
 
+const resetLocalStates = () => {
+  simYear.value = projectStore.defaultProjectYear || 2026
+  pvBaseCapRef.value = 187.0
+  baseRows.value = make24Rows(DEFAULT_BASE_WD, DEFAULT_BASE_NWD)
+  otherRows.value = make24Rows(new Array(24).fill(0), new Array(24).fill(0))
+  Object.assign(pvParams, defaultPvParams)
+  hpConfig.pumpBasePower = 54.0
+  hpConfig.unitPower = 50.0
+  hpConfig.periods = []
+  for (const cat of ['BASE_LOAD', 'HEAT_PUMP_LOAD', 'PV_BASELINE', 'OTHER_LOAD']) {
+    calibrations[cat].targetAnnualKwh = null
+    calibrations[cat].scaleFactor = 1.0
+  }
+}
+
 const loadProjectBuiltinCurves = async (pid) => {
+  resetLocalStates()
   const [defRes, savedRes] = await Promise.all([
     pvStorageApi.getDefaultConfig(),
     pvStorageApi.getBuiltinCurves(pid)
   ])
   if (defRes.data?.heatPumpConfig) Object.assign(hpConfig, defRes.data.heatPumpConfig)
+  if (defRes.data?.pvBuiltinDefault) Object.assign(pvParams, defRes.data.pvBuiltinDefault)
+  if (defRes.data?.baseLoadBuiltinDefault) {
+    baseRows.value = make24Rows(
+      defRes.data.baseLoadBuiltinDefault.workdayProfile24h || DEFAULT_BASE_WD,
+      defRes.data.baseLoadBuiltinDefault.nonWorkdayProfile24h || DEFAULT_BASE_NWD
+    )
+  }
   const savedCfg = savedRes.data?.config
   if (savedCfg) {
     if (savedCfg.simYear) simYear.value = savedCfg.simYear
@@ -470,7 +571,28 @@ const loadProjectBuiltinCurves = async (pid) => {
         savedCfg.otherLoadSources[0].builtinParams.nonWorkdayProfile24h || new Array(24).fill(0)
       )
     }
-    if (savedCfg.calibrations) Object.assign(calibrations, savedCfg.calibrations)
+    const srcMap = {
+      BASE_LOAD: savedCfg.baseLoadSource,
+      HEAT_PUMP_LOAD: savedCfg.heatPumpSource,
+      PV_BASELINE: savedCfg.pvBaselineSource,
+      OTHER_LOAD: savedCfg.otherLoadSources?.[0]
+    }
+    for (const cat of ['BASE_LOAD', 'HEAT_PUMP_LOAD', 'PV_BASELINE', 'OTHER_LOAD']) {
+      const cal = savedCfg.calibrations?.[cat]
+      const src = srcMap[cat]
+      calibrations[cat].targetAnnualKwh =
+        cal?.targetAnnualKwh > 0
+          ? Number(cal.targetAnnualKwh)
+          : src?.targetAnnualEnergyKwh > 0
+          ? Number(src.targetAnnualEnergyKwh)
+          : null
+      calibrations[cat].scaleFactor =
+        cal?.scaleFactor != null
+          ? Number(cal.scaleFactor)
+          : src?.scaleFactor != null
+          ? Number(src.scaleFactor)
+          : 1.0
+    }
   }
   await runPreview()
 }
@@ -570,6 +692,10 @@ onUnmounted(() => {
   background: #ecf5ff;
   border-color: #b3d8ff;
 }
+.stat-box.highlight-orange {
+  background: #fdf6ec;
+  border-color: #faecd8;
+}
 .stat-label {
   font-size: 12px;
   color: #909399;
@@ -582,4 +708,15 @@ onUnmounted(() => {
 }
 .text-primary { color: #409EFF; }
 .text-warning { color: #E6A23C; }
+.text-success { color: #67C23A; }
+.pv-ref-tip {
+  margin-top: 12px;
+  background: #fdf6ec;
+  border: 1px solid #faecd8;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #b45309;
+}
 </style>

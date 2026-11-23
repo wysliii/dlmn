@@ -38,11 +38,18 @@ public class PvStorageSimulationResult implements Serializable {
         private double totalOtherLoadKwh;
         private double totalLoadKwh;
         private double totalPvGenKwh;
+        private double pvEquivalentHours;          // 实际装机光伏年等效利用小时数 SUM(I)/P_installed (h)
+        private double pvBaselineEquivalentHours;  // 基准光伏出力年等效利用小时数 SUM(AE)/P_baseRef (h)
         private double totalPvDirectKwh;
         private double pvSelfUseRate;           // %
         private double totalPvCurtailmentKwh;
         private double pvCurtailmentRate;       // %
+        private double totalPvConsumedKwh;      // 年光伏实际消纳电量 SUM(I - N)
         private double totalPvRevenueYuan;      // 8760 逐时累加光伏分账收益
+        private double pvAvgPriceByGen;         // 光伏收益单价（按总发电量）SUM(Y)/SUM(I) (元/kWh)
+        private double pvAvgPriceByConsumed;    // 光伏收益单价（按实际消纳电量）SUM(Y)/SUM(I-N) (元/kWh)
+        private double pvTheoreticalFullUseRevenueYuan; // 无弃电 100% 自发自用理论收益 SUM(I*C) (元)
+        private double pvTheoreticalFullUseAvgPrice;    // 无弃电 100% 自发自用理论单价 SUM(I*C)/SUM(I) (元/kWh)
         private double totalHeatPumpCostYuan;   // 8760 逐时热泵电费 SUM(E*C)
         private double heatPumpAvgPrice;        // 元/kWh
         private double totalNormalGridCostYuan; // 8760 常规负荷网购电费 SUM((V-S)*C)
@@ -80,6 +87,10 @@ public class PvStorageSimulationResult implements Serializable {
         public void setTotalLoadKwh(double totalLoadKwh) { this.totalLoadKwh = totalLoadKwh; }
         public double getTotalPvGenKwh() { return totalPvGenKwh; }
         public void setTotalPvGenKwh(double totalPvGenKwh) { this.totalPvGenKwh = totalPvGenKwh; }
+        public double getPvEquivalentHours() { return pvEquivalentHours; }
+        public void setPvEquivalentHours(double pvEquivalentHours) { this.pvEquivalentHours = pvEquivalentHours; }
+        public double getPvBaselineEquivalentHours() { return pvBaselineEquivalentHours; }
+        public void setPvBaselineEquivalentHours(double pvBaselineEquivalentHours) { this.pvBaselineEquivalentHours = pvBaselineEquivalentHours; }
         public double getTotalPvDirectKwh() { return totalPvDirectKwh; }
         public void setTotalPvDirectKwh(double totalPvDirectKwh) { this.totalPvDirectKwh = totalPvDirectKwh; }
         public double getPvSelfUseRate() { return pvSelfUseRate; }
@@ -88,8 +99,18 @@ public class PvStorageSimulationResult implements Serializable {
         public void setTotalPvCurtailmentKwh(double totalPvCurtailmentKwh) { this.totalPvCurtailmentKwh = totalPvCurtailmentKwh; }
         public double getPvCurtailmentRate() { return pvCurtailmentRate; }
         public void setPvCurtailmentRate(double pvCurtailmentRate) { this.pvCurtailmentRate = pvCurtailmentRate; }
+        public double getTotalPvConsumedKwh() { return totalPvConsumedKwh; }
+        public void setTotalPvConsumedKwh(double totalPvConsumedKwh) { this.totalPvConsumedKwh = totalPvConsumedKwh; }
         public double getTotalPvRevenueYuan() { return totalPvRevenueYuan; }
         public void setTotalPvRevenueYuan(double totalPvRevenueYuan) { this.totalPvRevenueYuan = totalPvRevenueYuan; }
+        public double getPvAvgPriceByGen() { return pvAvgPriceByGen; }
+        public void setPvAvgPriceByGen(double pvAvgPriceByGen) { this.pvAvgPriceByGen = pvAvgPriceByGen; }
+        public double getPvAvgPriceByConsumed() { return pvAvgPriceByConsumed; }
+        public void setPvAvgPriceByConsumed(double pvAvgPriceByConsumed) { this.pvAvgPriceByConsumed = pvAvgPriceByConsumed; }
+        public double getPvTheoreticalFullUseRevenueYuan() { return pvTheoreticalFullUseRevenueYuan; }
+        public void setPvTheoreticalFullUseRevenueYuan(double pvTheoreticalFullUseRevenueYuan) { this.pvTheoreticalFullUseRevenueYuan = pvTheoreticalFullUseRevenueYuan; }
+        public double getPvTheoreticalFullUseAvgPrice() { return pvTheoreticalFullUseAvgPrice; }
+        public void setPvTheoreticalFullUseAvgPrice(double pvTheoreticalFullUseAvgPrice) { this.pvTheoreticalFullUseAvgPrice = pvTheoreticalFullUseAvgPrice; }
         public double getTotalHeatPumpCostYuan() { return totalHeatPumpCostYuan; }
         public void setTotalHeatPumpCostYuan(double totalHeatPumpCostYuan) { this.totalHeatPumpCostYuan = totalHeatPumpCostYuan; }
         public double getHeatPumpAvgPrice() { return heatPumpAvgPrice; }
@@ -150,7 +171,10 @@ public class PvStorageSimulationResult implements Serializable {
         private double pvGenKwh;
         private double pvDirectKwh;
         private double pvCurtailmentKwh;
+        private double pvConsumedKwh;
         private double pvRevenueYuan;
+        private double pvAvgPriceByGen;
+        private double pvAvgPriceByConsumed;
         private double essRevenueYuan;
         private double heatPumpCostYuan;
         private double gridSupplyKwh;
@@ -171,8 +195,14 @@ public class PvStorageSimulationResult implements Serializable {
         public void setPvDirectKwh(double pvDirectKwh) { this.pvDirectKwh = pvDirectKwh; }
         public double getPvCurtailmentKwh() { return pvCurtailmentKwh; }
         public void setPvCurtailmentKwh(double pvCurtailmentKwh) { this.pvCurtailmentKwh = pvCurtailmentKwh; }
+        public double getPvConsumedKwh() { return pvConsumedKwh; }
+        public void setPvConsumedKwh(double pvConsumedKwh) { this.pvConsumedKwh = pvConsumedKwh; }
         public double getPvRevenueYuan() { return pvRevenueYuan; }
         public void setPvRevenueYuan(double pvRevenueYuan) { this.pvRevenueYuan = pvRevenueYuan; }
+        public double getPvAvgPriceByGen() { return pvAvgPriceByGen; }
+        public void setPvAvgPriceByGen(double pvAvgPriceByGen) { this.pvAvgPriceByGen = pvAvgPriceByGen; }
+        public double getPvAvgPriceByConsumed() { return pvAvgPriceByConsumed; }
+        public void setPvAvgPriceByConsumed(double pvAvgPriceByConsumed) { this.pvAvgPriceByConsumed = pvAvgPriceByConsumed; }
         public double getEssRevenueYuan() { return essRevenueYuan; }
         public void setEssRevenueYuan(double essRevenueYuan) { this.essRevenueYuan = essRevenueYuan; }
         public double getHeatPumpCostYuan() { return heatPumpCostYuan; }

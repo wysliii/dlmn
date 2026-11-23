@@ -11,6 +11,22 @@ import java.util.*;
 public class TouTariffConfig implements Serializable {
     private static final long serialVersionUID = 1L;
 
+    private static final List<Integer> DEFAULT_LOW_WIND_MONTHS =
+            Collections.unmodifiableList(Arrays.asList(6, 7, 8));
+
+    private static final int[] DEFAULT_HIGH_WIND_HOUR_FLAGS = new int[]{
+            -1, -1, -1, -1, 0, 0, 1, 1, 0, 0, 0, -1,
+            -1, -1, -1, -1, 0, 0, 1, 1, 1, 1, 0, 0
+    };
+
+    private static final int[] DEFAULT_LOW_WIND_HOUR_FLAGS = new int[]{
+            0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, -1,
+            -1, -2, -2, -1, 0, 0, 1, 2, 2, 1, 0, 0
+    };
+
+    private static final List<MonthTariffItem> DEFAULT_MONTHLY_PRICES =
+            Collections.unmodifiableList(buildDefaultMonthlyPrices());
+
     /** 电价计费模式：TOU（分时电价） / FIXED（固定电价） */
     private String pricingMode = "TOU";
 
@@ -18,19 +34,13 @@ public class TouTariffConfig implements Serializable {
     private Double fixedPrice = 0.55;
 
     /** 所属小风季月份列表（默认 6, 7, 8 月） */
-    private List<Integer> lowWindMonths = Arrays.asList(6, 7, 8);
+    private List<Integer> lowWindMonths = new ArrayList<>(DEFAULT_LOW_WIND_MONTHS);
 
     /** 大风季 24 小时时段标志：2=尖峰, 1=峰, 0=平, -1=谷, -2=深谷 */
-    private int[] highWindHourFlags = new int[]{
-            -1, -1, -1, -1, 0, 0, 1, 1, 0, 0, 0, -1,
-            -1, -1, -1, -1, 0, 0, 1, 1, 1, 1, 0, 0
-    };
+    private int[] highWindHourFlags = DEFAULT_HIGH_WIND_HOUR_FLAGS.clone();
 
     /** 小风季 24 小时时段标志 */
-    private int[] lowWindHourFlags = new int[]{
-            0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, -1,
-            -1, -2, -2, -1, 0, 0, 1, 2, 2, 1, 0, 0
-    };
+    private int[] lowWindHourFlags = DEFAULT_LOW_WIND_HOUR_FLAGS.clone();
 
     /** 1~12 月分时电价表（key: 月份 1..12） */
     private List<MonthTariffItem> monthlyPrices = buildDefaultMonthlyPrices();
@@ -40,7 +50,10 @@ public class TouTariffConfig implements Serializable {
     }
 
     public boolean isLowWindMonth(int month) {
-        return lowWindMonths != null && lowWindMonths.contains(month);
+        List<Integer> months = (lowWindMonths != null && !lowWindMonths.isEmpty())
+                ? lowWindMonths
+                : DEFAULT_LOW_WIND_MONTHS;
+        return months.contains(month);
     }
 
     public boolean isFixedMode() {
@@ -52,9 +65,10 @@ public class TouTariffConfig implements Serializable {
             return 0;
         }
         int h = Math.max(0, Math.min(23, hourIndex));
-        int[] flags = isLowWindMonth(month) ? lowWindHourFlags : highWindHourFlags;
+        boolean lowWind = isLowWindMonth(month);
+        int[] flags = lowWind ? lowWindHourFlags : highWindHourFlags;
         if (flags == null || flags.length < 24) {
-            return 0;
+            flags = lowWind ? DEFAULT_LOW_WIND_HOUR_FLAGS : DEFAULT_HIGH_WIND_HOUR_FLAGS;
         }
         return flags[h];
     }
@@ -106,10 +120,14 @@ public class TouTariffConfig implements Serializable {
     }
 
     private MonthTariffItem findMonthItem(int month) {
-        if (monthlyPrices == null) {
-            return null;
+        if (monthlyPrices != null && !monthlyPrices.isEmpty()) {
+            for (MonthTariffItem item : monthlyPrices) {
+                if (item != null && item.getMonth() == month) {
+                    return item;
+                }
+            }
         }
-        for (MonthTariffItem item : monthlyPrices) {
+        for (MonthTariffItem item : DEFAULT_MONTHLY_PRICES) {
             if (item.getMonth() == month) {
                 return item;
             }

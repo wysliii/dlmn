@@ -150,6 +150,19 @@
           <div class="kpi-sub">
             光伏 ¥{{ fmtNum(rootRollup.totalPvRevenueYuan) }} + 储能 ¥{{ fmtNum(rootRollup.totalEssRevenueYuan) }}
           </div>
+          <div class="kpi-sub">
+            <el-tooltip placement="bottom">
+              <template #content>
+                <div style="line-height: 1.65">
+                  <div>按总发电单价 = ¥{{ fmtNum(rootRollup.totalPvRevenueYuan) }} ÷ {{ fmtNum(rootRollup.totalPvGenKwh) }} kWh = {{ fmtPrice4(rootRollup.pvAvgPriceByGen, rootRollup.totalPvRevenueYuan, rootRollup.totalPvGenKwh) }} 元/kWh</div>
+                  <div>按实际消纳单价 = ¥{{ fmtNum(rootRollup.totalPvRevenueYuan) }} ÷ {{ fmtNum(pvConsumedOf(rootRollup)) }} kWh = {{ fmtPrice4(rootRollup.pvAvgPriceByConsumed, rootRollup.totalPvRevenueYuan, pvConsumedOf(rootRollup)) }} 元/kWh</div>
+                </div>
+              </template>
+              <span class="kpi-price-tip">
+                光伏计算单价：发电 <b>{{ fmtPrice4(rootRollup.pvAvgPriceByGen, rootRollup.totalPvRevenueYuan, rootRollup.totalPvGenKwh) }}</b> / 消纳 <b>{{ fmtPrice4(rootRollup.pvAvgPriceByConsumed, rootRollup.totalPvRevenueYuan, pvConsumedOf(rootRollup)) }}</b> 元/kWh
+              </span>
+            </el-tooltip>
+          </div>
         </div>
       </el-col>
     </el-row>
@@ -157,7 +170,7 @@
     <!-- 第二排摘要条（屋面评估 + 365外推 + 8760基础负荷） -->
     <el-card class="box-card summary-strip-card" shadow="never">
       <div class="summary-strip">
-        <span><strong>365天外推年收益合计：</strong>¥{{ fmtNum(rootRollup.annualExtrapolatedTotalRev) }} 元（光伏 ¥{{ fmtNum(rootRollup.annualExtrapolatedPvRev) }} / 储能 ¥{{ fmtNum(rootRollup.annualExtrapolatedEssRev) }}）</span>
+        <span><strong>365天外推年收益合计：</strong>¥{{ fmtNum(rootRollup.annualExtrapolatedTotalRev) }} 元（光伏 ¥{{ fmtNum(rootRollup.annualExtrapolatedPvRev) }}（按发电单价 {{ fmtPrice4(null, rootRollup.annualExtrapolatedPvRev, rootRollup.totalPvGenKwh) }} 元/kWh） / 储能 ¥{{ fmtNum(rootRollup.annualExtrapolatedEssRev) }}）</span>
         <span class="sep">|</span>
         <span><strong>屋面光伏汇总：</strong>物理装机 {{ fmtNum(rootRollup.roofPhysicalCapacityKw) }} kW ({{ rootRollup.roofPhysicalModuleCount || 0 }} 块) · 推荐装机 {{ fmtNum(rootRollup.roofRecommendedCapacityKw) }} kW ({{ rootRollup.roofRecommendedModuleCount || 0 }} 块)</span>
         <span class="sep">|</span>
@@ -269,6 +282,16 @@
                 <span style="color: #E6A23C; font-weight: 700">{{ fmtNum(row.metrics?.totalPvRevenueYuan) }}</span>
               </template>
             </el-table-column>
+            <el-table-column label="光伏发电单价(元/kWh)" width="135" align="right">
+              <template #default="{ row }">
+                {{ fmtPrice4(row.metrics?.pvAvgPriceByGen, row.metrics?.totalPvRevenueYuan, row.metrics?.totalPvGenKwh) }}
+              </template>
+            </el-table-column>
+            <el-table-column label="光伏消纳单价(元/kWh)" width="135" align="right">
+              <template #default="{ row }">
+                {{ fmtPrice4(row.metrics?.pvAvgPriceByConsumed, row.metrics?.totalPvRevenueYuan, pvConsumedOf(row.metrics)) }}
+              </template>
+            </el-table-column>
             <el-table-column label="储能收益(元)" width="115" align="right">
               <template #default="{ row }">{{ fmtNum(row.metrics?.totalEssRevenueYuan) }}</template>
             </el-table-column>
@@ -346,6 +369,16 @@
             <el-table-column prop="metrics.totalPvRevenueYuan" label="光伏收益(元)" width="125" align="right">
               <template #default="{ row }">{{ fmtNum(row.metrics?.totalPvRevenueYuan) }}</template>
             </el-table-column>
+            <el-table-column prop="metrics.pvAvgPriceByGen" label="光伏发电单价(元/kWh)" width="135" align="right">
+              <template #default="{ row }">
+                {{ fmtPrice4(row.metrics?.pvAvgPriceByGen, row.metrics?.totalPvRevenueYuan, row.metrics?.totalPvGenKwh) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="metrics.pvAvgPriceByConsumed" label="光伏消纳单价(元/kWh)" width="135" align="right">
+              <template #default="{ row }">
+                {{ fmtPrice4(row.metrics?.pvAvgPriceByConsumed, row.metrics?.totalPvRevenueYuan, pvConsumedOf(row.metrics)) }}
+              </template>
+            </el-table-column>
             <el-table-column prop="metrics.totalEssRevenueYuan" label="储能收益(元)" width="115" align="right">
               <template #default="{ row }">{{ fmtNum(row.metrics?.totalEssRevenueYuan) }}</template>
             </el-table-column>
@@ -386,6 +419,16 @@
             <el-table-column label="光伏收益(元)" align="right">
               <template #default="{ row }">{{ fmtNum(row.pvRevenueYuan) }}</template>
             </el-table-column>
+            <el-table-column label="光伏发电单价(元/kWh)" width="135" align="right">
+              <template #default="{ row }">
+                {{ fmtPrice4(row.pvAvgPriceByGen, row.pvRevenueYuan, row.pvGenKwh) }}
+              </template>
+            </el-table-column>
+            <el-table-column label="光伏消纳单价(元/kWh)" width="135" align="right">
+              <template #default="{ row }">
+                {{ fmtPrice4(row.pvAvgPriceByConsumed, row.pvRevenueYuan, pvConsumedOf(row)) }}
+              </template>
+            </el-table-column>
             <el-table-column label="储能收益(元)" align="right">
               <template #default="{ row }">{{ fmtNum(row.essRevenueYuan) }}</template>
             </el-table-column>
@@ -417,6 +460,9 @@
             </el-table-column>
             <el-table-column label="合并日光伏收益(元)" align="right">
               <template #default="{ row }">{{ fmtNum(row.pvRevenueYuan) }}</template>
+            </el-table-column>
+            <el-table-column label="日光伏发电单价(元/kWh)" width="140" align="right">
+              <template #default="{ row }">{{ fmtPrice4(null, row.pvRevenueYuan, row.pvGenKwh) }}</template>
             </el-table-column>
             <el-table-column label="合并日储能收益(元)" align="right">
               <template #default="{ row }">{{ fmtNum(row.essRevenueYuan) }}</template>
@@ -492,6 +538,27 @@ const fmtNum = (v) => {
 const fmtKwh = (v) => `${fmtNum(v)} kWh`
 const fmtPct = (v) => `${Number(v || 0).toFixed(2)}%`
 
+const pvConsumedOf = (m) => {
+  if (!m) return 0
+  if (m.totalPvConsumedKwh != null) return Math.max(0, Number(m.totalPvConsumedKwh) || 0)
+  if (m.pvConsumedKwh != null) return Math.max(0, Number(m.pvConsumedKwh) || 0)
+  const gen = Number(m.totalPvGenKwh ?? m.pvGenKwh ?? 0) || 0
+  const cur = Number(m.totalPvCurtailmentKwh ?? m.pvCurtailmentKwh ?? 0) || 0
+  return Math.max(0, gen - cur)
+}
+
+const fmtPrice4 = (val, rev = 0, denom = 0) => {
+  if (val != null && val !== '' && Number.isFinite(Number(val))) {
+    const n = Number(val)
+    if (n > 0 || Math.abs(Number(rev || 0)) <= 1e-9) {
+      return n.toFixed(4)
+    }
+  }
+  const r = Number(rev || 0)
+  const d = Number(denom || 0)
+  return d > 1e-9 ? (r / d).toFixed(4) : '0.0000'
+}
+
 const summaryRowClass = ({ row }) => (row.nodeType === 'GROUP' ? 'summary-group-row' : '')
 
 const handleRowSelection = (selection) => {
@@ -535,6 +602,8 @@ const getPvFlatSummary = ({ columns, data }) => {
     else if (prop === 'metrics.pvSelfUseRate') sums[index] = fmtPct(r.pvSelfUseRate)
     else if (prop === 'metrics.totalPvCurtailmentKwh') sums[index] = fmtNum(r.totalPvCurtailmentKwh)
     else if (prop === 'metrics.totalPvRevenueYuan') sums[index] = fmtNum(r.totalPvRevenueYuan)
+    else if (prop === 'metrics.pvAvgPriceByGen') sums[index] = fmtPrice4(r.pvAvgPriceByGen, r.totalPvRevenueYuan, r.totalPvGenKwh)
+    else if (prop === 'metrics.pvAvgPriceByConsumed') sums[index] = fmtPrice4(r.pvAvgPriceByConsumed, r.totalPvRevenueYuan, pvConsumedOf(r))
     else if (prop === 'metrics.totalEssRevenueYuan') sums[index] = fmtNum(r.totalEssRevenueYuan)
     else if (prop === 'metrics.totalCombinedRevenueYuan') sums[index] = fmtNum(r.totalCombinedRevenueYuan)
     else sums[index] = ''
@@ -798,6 +867,10 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: #475569;
   line-height: 1.4;
+}
+.kpi-price-tip {
+  cursor: help;
+  border-bottom: 1px dashed #cbd5e1;
 }
 .text-blue { color: #2563eb; }
 .text-indigo { color: #4338ca; }

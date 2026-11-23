@@ -60,9 +60,10 @@ public class HeatPumpLoadProvider implements HourlySeriesProvider {
         }
         if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
             if (cfg != null && cfg.getCustomSeries() != null && !cfg.getCustomSeries().isEmpty()) {
-                return SimulationRequestContext.alignSeries(cfg.getCustomSeries(), len, scale);
+                return SimulationRequestContext.alignSeriesByTimestamps(
+                        cfg.getCustomSeries(), cfg.getCustomTimestamps(), context.getTimeSlots(), scale);
             }
-            double[] fromDs = loadFromCategorizedDataset(context.getProjectId(), cfg != null ? cfg.getDatasetId() : null, len, scale);
+            double[] fromDs = loadFromCategorizedDataset(context, cfg != null ? cfg.getDatasetId() : null, scale);
             if (fromDs != null) {
                 return fromDs;
             }
@@ -70,7 +71,7 @@ public class HeatPumpLoadProvider implements HourlySeriesProvider {
         }
         if ("EXISTING_SERVICE".equalsIgnoreCase(mode)) {
             // 1. 优先读取【热泵管理中心 -> 热泵负荷数据管理】已激活或指定的实测上传数据集
-            double[] fromDs = loadFromCategorizedDataset(context.getProjectId(), cfg != null ? cfg.getDatasetId() : null, len, scale);
+            double[] fromDs = loadFromCategorizedDataset(context, cfg != null ? cfg.getDatasetId() : null, scale);
             if (fromDs != null) {
                 return fromDs;
             }
@@ -97,10 +98,11 @@ public class HeatPumpLoadProvider implements HourlySeriesProvider {
         return out;
     }
 
-    private double[] loadFromCategorizedDataset(Long projectId, Long datasetId, int targetLen, double userScale) {
+    private double[] loadFromCategorizedDataset(SimulationRequestContext context, Long datasetId, double userScale) {
         if (datasetService == null) {
             return null;
         }
+        Long projectId = context.getProjectId();
         LoadCategorizedDataset ds = (datasetId != null && datasetId > 0)
                 ? datasetService.getDatasetDetail(datasetId)
                 : datasetService.getActiveDataset(projectId, LoadCategorizedDataset.CAT_HEAT_PUMP);
@@ -111,7 +113,8 @@ public class HeatPumpLoadProvider implements HourlySeriesProvider {
         if (kwSeries.isEmpty()) {
             return null;
         }
-        return SimulationRequestContext.alignSeries(kwSeries, targetLen, userScale);
+        return SimulationRequestContext.alignSeriesByTimestamps(
+                kwSeries, ds.getTimestamps(), context.getTimeSlots(), userScale);
     }
 
     private HeatPumpStrategyConfig loadSavedProjectHeatPumpStrategy(Long projectId) {

@@ -471,6 +471,8 @@ public class ProjectTreeSummaryService {
                     m.totalPvGenKwh = asDouble(kpi.get("totalPvGenKwh"), 0.0);
                     m.totalPvDirectKwh = asDouble(kpi.get("totalPvDirectKwh"), 0.0);
                     m.totalPvCurtailmentKwh = asDouble(kpi.get("totalPvCurtailmentKwh"), 0.0);
+                    m.totalPvConsumedKwh = asDouble(kpi.get("totalPvConsumedKwh"),
+                            Math.max(0.0, m.totalPvGenKwh - m.totalPvCurtailmentKwh));
                     m.totalPvRevenueYuan = asDouble(kpi.get("totalPvRevenueYuan"), 0.0);
                     m.totalHeatPumpCostYuan = asDouble(kpi.get("totalHeatPumpCostYuan"), 0.0);
                     m.totalNormalGridCostYuan = asDouble(kpi.get("totalNormalGridCostYuan"), 0.0);
@@ -534,6 +536,8 @@ public class ProjectTreeSummaryService {
             double pvGen = acc[mon][4];
             double pvDir = acc[mon][5];
             double pvCur = acc[mon][6];
+            double pvConsumed = Math.max(0.0, pvGen - pvCur);
+            double pvRev = acc[mon][8];
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("month", mon);
             row.put("monthLabel", mon + "月");
@@ -546,10 +550,13 @@ public class ProjectTreeSummaryService {
             row.put("pvSelfUseRate", pvGen > 1e-9 ? round2(pvDir / pvGen * 100.0) : 0.0);
             row.put("pvCurtailmentKwh", round2(pvCur));
             row.put("pvCurtailmentRate", pvGen > 1e-9 ? round2(pvCur / pvGen * 100.0) : 0.0);
+            row.put("pvConsumedKwh", round2(pvConsumed));
             row.put("gridSupplyKwh", round2(acc[mon][7]));
-            row.put("pvRevenueYuan", round2(acc[mon][8]));
+            row.put("pvRevenueYuan", round2(pvRev));
+            row.put("pvAvgPriceByGen", pvGen > 1e-9 ? round4(pvRev / pvGen) : 0.0);
+            row.put("pvAvgPriceByConsumed", pvConsumed > 1e-9 ? round4(pvRev / pvConsumed) : 0.0);
             row.put("essRevenueYuan", round2(acc[mon][9]));
-            row.put("combinedRevenueYuan", round2(acc[mon][8] + acc[mon][9]));
+            row.put("combinedRevenueYuan", round2(pvRev + acc[mon][9]));
             row.put("heatPumpCostYuan", round2(acc[mon][10]));
             row.put("extrapolatedPvRevYuan", round2(acc[mon][11]));
             row.put("extrapolatedEssRevYuan", round2(acc[mon][12]));
@@ -1343,12 +1350,15 @@ public class ProjectTreeSummaryService {
         double pvSelfUseRate;
         double totalPvCurtailmentKwh;
         double pvCurtailmentRate;
+        double totalPvConsumedKwh;
         double totalGridSupplyKwh;
         double totalEssChargeKwh;
         double totalPvToEssKwh;
         double totalGridToEssKwh;
         double totalEssDischargeKwh;
         double totalPvRevenueYuan;
+        double pvAvgPriceByGen;
+        double pvAvgPriceByConsumed;
         double totalEssRevenueYuan;
         double totalCombinedRevenueYuan;
         double baselineGridCostYuan;
@@ -1400,6 +1410,7 @@ public class ProjectTreeSummaryService {
             this.totalPvGenKwh += o.totalPvGenKwh;
             this.totalPvDirectKwh += o.totalPvDirectKwh;
             this.totalPvCurtailmentKwh += o.totalPvCurtailmentKwh;
+            this.totalPvConsumedKwh += o.totalPvConsumedKwh;
             this.totalGridSupplyKwh += o.totalGridSupplyKwh;
             this.totalEssChargeKwh += o.totalEssChargeKwh;
             this.totalPvToEssKwh += o.totalPvToEssKwh;
@@ -1435,9 +1446,13 @@ public class ProjectTreeSummaryService {
         }
 
         void recomputeRatios() {
-            double consumedPv = totalPvDirectKwh + totalPvToEssKwh;
+            double consumedPv = totalPvConsumedKwh > 1e-9
+                    ? totalPvConsumedKwh
+                    : Math.max(0.0, totalPvDirectKwh + totalPvToEssKwh);
             this.pvSelfUseRate = totalPvGenKwh > 1e-9 ? (consumedPv / totalPvGenKwh) * 100.0 : 0.0;
             this.pvCurtailmentRate = totalPvGenKwh > 1e-9 ? (totalPvCurtailmentKwh / totalPvGenKwh) * 100.0 : 0.0;
+            this.pvAvgPriceByGen = totalPvGenKwh > 1e-9 ? (totalPvRevenueYuan / totalPvGenKwh) : 0.0;
+            this.pvAvgPriceByConsumed = consumedPv > 1e-9 ? (totalPvRevenueYuan / consumedPv) : 0.0;
             this.heatPumpAvgPrice = totalHeatPumpKwh > 1e-9 ? (totalHeatPumpCostYuan / totalHeatPumpKwh) : 0.0;
         }
 
@@ -1466,12 +1481,15 @@ public class ProjectTreeSummaryService {
             m.put("pvSelfUseRate", round2(pvSelfUseRate));
             m.put("totalPvCurtailmentKwh", round2(totalPvCurtailmentKwh));
             m.put("pvCurtailmentRate", round2(pvCurtailmentRate));
+            m.put("totalPvConsumedKwh", round2(totalPvConsumedKwh));
             m.put("totalGridSupplyKwh", round2(totalGridSupplyKwh));
             m.put("totalEssChargeKwh", round2(totalEssChargeKwh));
             m.put("totalPvToEssKwh", round2(totalPvToEssKwh));
             m.put("totalGridToEssKwh", round2(totalGridToEssKwh));
             m.put("totalEssDischargeKwh", round2(totalEssDischargeKwh));
             m.put("totalPvRevenueYuan", round2(totalPvRevenueYuan));
+            m.put("pvAvgPriceByGen", round4(pvAvgPriceByGen));
+            m.put("pvAvgPriceByConsumed", round4(pvAvgPriceByConsumed));
             m.put("totalEssRevenueYuan", round2(totalEssRevenueYuan));
             m.put("totalCombinedRevenueYuan", round2(totalCombinedRevenueYuan));
             m.put("baselineGridCostYuan", round2(baselineGridCostYuan));

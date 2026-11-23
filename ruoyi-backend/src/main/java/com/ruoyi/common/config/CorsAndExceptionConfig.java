@@ -1,6 +1,7 @@
 package com.ruoyi.common.config;
 
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.loadsim.pvestimate.exception.PvEstimateException;
 import com.ruoyi.system.service.SysAuditLogService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,6 +63,11 @@ public class CorsAndExceptionConfig {
             msg = "请求参数校验失败";
         }
         return AjaxResult.error(400, msg);
+    }
+
+    @ExceptionHandler(PvEstimateException.class)
+    public AjaxResult handlePvEstimateException(PvEstimateException e) {
+        return AjaxResult.error(e.getStatusCode(), e.getMessage());
     }
 
     @ExceptionHandler(Exception.class)

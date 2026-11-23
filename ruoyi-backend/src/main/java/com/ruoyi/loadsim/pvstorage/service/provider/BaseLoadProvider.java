@@ -75,9 +75,10 @@ public class BaseLoadProvider implements HourlySeriesProvider {
         }
         if ("FILE_UPLOAD".equalsIgnoreCase(mode)) {
             if (cfg != null && cfg.getCustomSeries() != null && !cfg.getCustomSeries().isEmpty()) {
-                return SimulationRequestContext.alignSeries(cfg.getCustomSeries(), len, scale);
+                return SimulationRequestContext.alignSeriesByTimestamps(
+                        cfg.getCustomSeries(), cfg.getCustomTimestamps(), context.getTimeSlots(), scale);
             }
-            double[] fromDataset = loadFromCategorizedDataset(context.getProjectId(), cfg != null ? cfg.getDatasetId() : null, len, scale);
+            double[] fromDataset = loadFromCategorizedDataset(context, cfg != null ? cfg.getDatasetId() : null, scale);
             if (fromDataset != null) {
                 return fromDataset;
             }
@@ -85,7 +86,7 @@ public class BaseLoadProvider implements HourlySeriesProvider {
         }
         if ("EXISTING_SERVICE".equalsIgnoreCase(mode)) {
             if (cfg != null && cfg.getDatasetId() != null) {
-                double[] fromDataset = loadFromCategorizedDataset(context.getProjectId(), cfg.getDatasetId(), len, scale);
+                double[] fromDataset = loadFromCategorizedDataset(context, cfg.getDatasetId(), scale);
                 if (fromDataset != null) {
                     return fromDataset;
                 }
@@ -94,7 +95,7 @@ public class BaseLoadProvider implements HourlySeriesProvider {
             if (fromDb != null) {
                 return fromDb;
             }
-            double[] fromDataset = loadFromCategorizedDataset(context.getProjectId(), null, len, scale);
+            double[] fromDataset = loadFromCategorizedDataset(context, null, scale);
             if (fromDataset != null) {
                 return fromDataset;
             }
@@ -103,10 +104,11 @@ public class BaseLoadProvider implements HourlySeriesProvider {
         return generateBuiltinOfficeBaseLoad(context, scale);
     }
 
-    private double[] loadFromCategorizedDataset(Long projectId, Long datasetId, int targetLen, double userScale) {
+    private double[] loadFromCategorizedDataset(SimulationRequestContext context, Long datasetId, double userScale) {
         if (datasetService == null) {
             return null;
         }
+        Long projectId = context.getProjectId();
         LoadCategorizedDataset ds = (datasetId != null && datasetId > 0)
                 ? datasetService.getDatasetDetail(datasetId)
                 : datasetService.getActiveDataset(projectId, LoadCategorizedDataset.CAT_ELECTRIC_BASE);
@@ -117,7 +119,8 @@ public class BaseLoadProvider implements HourlySeriesProvider {
         if (kwSeries.isEmpty()) {
             return null;
         }
-        return SimulationRequestContext.alignSeries(kwSeries, targetLen, userScale);
+        return SimulationRequestContext.alignSeriesByTimestamps(
+                kwSeries, ds.getTimestamps(), context.getTimeSlots(), userScale);
     }
 
     /**
