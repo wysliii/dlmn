@@ -222,6 +222,18 @@
               </div>
             </el-form-item>
 
+            <el-form-item label="安装方式">
+              <el-select v-model="form.mountingType" style="width: 100%">
+                <el-option
+                  v-for="opt in MOUNTING_TYPE_OPTIONS"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
+              <div class="form-tip">{{ currentMountingMeta.hint }}</div>
+            </el-form-item>
+
             <el-form-item label="系统综合损耗 (%)">
               <el-input-number
                 v-model="form.lossesPct"
@@ -229,9 +241,58 @@
                 :max="99.9"
                 :precision="1"
                 :step="0.5"
+                :disabled="useSplitLosses"
                 style="width: 100%"
               />
-              <div class="form-tip">在逆变器交流输出侧单次扣除，不与模型内部默认损耗重复叠加。</div>
+              <div class="loss-mode-row">
+                <el-switch
+                  v-model="useSplitLosses"
+                  size="small"
+                  active-text="专业模式：细分直流/交流损耗"
+                  inactive-text="默认总损耗自动拆分"
+                  @change="handleToggleSplitLosses"
+                />
+              </div>
+              <div v-if="!useSplitLosses" class="form-tip">
+                默认按总非限发损耗守恒自动拆分：逆变器前直流损耗约 {{ autoSplitPreview.dcLossesPct.toFixed(2) }}% + 逆变器后交流损耗约
+                {{ autoSplitPreview.acLossesPct.toFixed(2) }}%（先扣直流前损，再经逆变器限发，最后扣交流后损）。
+              </div>
+              <div v-else class="split-loss-panel">
+                <el-row :gutter="10">
+                  <el-col :span="12">
+                    <div class="split-loss-label">逆变器前直流损耗 (%)</div>
+                    <el-input-number
+                      v-model="form.dcLossesPct"
+                      :min="0"
+                      :max="50"
+                      :precision="2"
+                      :step="0.5"
+                      size="small"
+                      style="width: 100%"
+                    />
+                    <div class="form-tip">积灰/遮挡/LID/失配/直流线损（限发前扣除）</div>
+                  </el-col>
+                  <el-col :span="12">
+                    <div class="split-loss-label">逆变器后交流损耗 (%)</div>
+                    <el-input-number
+                      v-model="form.acLossesPct"
+                      :min="0"
+                      :max="30"
+                      :precision="2"
+                      :step="0.5"
+                      size="small"
+                      style="width: 100%"
+                    />
+                    <div class="form-tip">交流线损/箱变损耗/可用率（限发后扣除）</div>
+                  </el-col>
+                </el-row>
+                <div class="split-loss-footer">
+                  <span>等效总非限发损耗：<strong>{{ splitEquivalentLossPct.toFixed(2) }}%</strong></span>
+                  <el-button link type="primary" size="small" @click="resetSplitLossesFromTotal">
+                    按总损耗重算拆分
+                  </el-button>
+                </div>
+              </div>
             </el-form-item>
 
             <el-row :gutter="10">
@@ -323,6 +384,16 @@
                 <span class="trace-muted">距电站 {{ result.matchedGrid?.distanceKm }} km</span>
               </div>
               <div class="trace-item">
+                <el-tag v-if="lastAppliedMeta" size="small" effect="plain" type="info">
+                  {{ getMountingTypeMeta(lastAppliedMeta.mountingType).shortLabel }}
+                </el-tag>
+                <span v-if="lastAppliedMeta" class="trace-muted">
+                  {{
+                    lastAppliedMeta.useSplitLosses
+                      ? `直流 ${Number(lastAppliedMeta.dcLossesPct).toFixed(2)}% + 交流 ${Number(lastAppliedMeta.acLossesPct).toFixed(2)}%`
+                      : `综合损耗 ${Number(lastAppliedMeta.lossesPct).toFixed(1)}% 自动拆分`
+                  }}
+                </span>
                 <el-tag size="small" :type="result.cacheHit ? 'success' : 'info'">
                   {{ result.cacheHit ? 'Redis 24h 缓存命中' : 'pvlib 实时物理仿真' }}
                 </el-tag>
@@ -411,14 +482,19 @@ import { pvEstimateApi } from '@/api/loadsim'
 import ChinaMapPicker from '@/views/loadsim/components/ChinaMapPicker.vue'
 import { parseCoordPairText, toWgs84 } from '@/utils/coordTransform'
 import {
+  MOUNTING_TYPE_OPTIONS,
   TYPICAL_DAY_PRESETS,
   buildHourly8760Csv,
+  buildPvEstimatePayload,
+  combineDcAcLossesPct,
   computeMonthlyAvgDay24Hours,
   findExtremeDays,
   formatAzimuthLabel,
+  getMountingTypeMeta,
   normalizeAzimuth,
   recommendedTiltByLat,
-  sliceDay24Hours
+  sliceDay24Hours,
+  splitLossesConserving
 } from '@/utils/pvEstimateUtils'
 
 const CITY_PRESETS = [
@@ -458,9 +534,15 @@ const form = reactive({
   tilt: 25.0,
   azimuth: 180.0,
   lossesPct: 14.0,
+  dcLossesPct: 10.0,
+  acLossesPct: 4.45,
   dcAcRatio: 1.15,
+  mountingType: 'open_rack_glass_polymer',
   altitude: undefined
 })
+
+const useSplitLosses = ref(false)
+const lastAppliedMeta = ref(null)
 
 const weatherGrids = ref([])
 const previewGrid = ref(null)
@@ -508,6 +590,32 @@ const currentDaySlice = computed(() => {
 const extremeDays = computed(() => {
   return findExtremeDays(result.value?.hourlyAcKw || [])
 })
+
+const currentMountingMeta = computed(() => {
+  return getMountingTypeMeta(form.mountingType)
+})
+
+const autoSplitPreview = computed(() => {
+  return splitLossesConserving(form.lossesPct)
+})
+
+const splitEquivalentLossPct = computed(() => {
+  return combineDcAcLossesPct(form.dcLossesPct, form.acLossesPct)
+})
+
+function handleToggleSplitLosses(enabled) {
+  if (enabled) {
+    const split = splitLossesConserving(form.lossesPct, { clampToEditableBounds: true })
+    form.dcLossesPct = split.dcLossesPct
+    form.acLossesPct = split.acLossesPct
+  }
+}
+
+function resetSplitLossesFromTotal() {
+  const split = splitLossesConserving(form.lossesPct, { clampToEditableBounds: true })
+  form.dcLossesPct = split.dcLossesPct
+  form.acLossesPct = split.acLossesPct
+}
 
 function formatNumber(val, digits = 2) {
   const num = Number(val)
@@ -611,25 +719,39 @@ async function runEstimate(bypassCache = false) {
     ElMessage.warning('装机容量必须大于 0 kWp')
     return
   }
+  if (useSplitLosses.value) {
+    if (!Number.isFinite(form.dcLossesPct) || form.dcLossesPct < 0 || form.dcLossesPct > 50) {
+      ElMessage.warning('逆变器前直流损耗必须在 0% ~ 50% 之间')
+      return
+    }
+    if (!Number.isFinite(form.acLossesPct) || form.acLossesPct < 0 || form.acLossesPct > 30) {
+      ElMessage.warning('逆变器后交流损耗必须在 0% ~ 30% 之间')
+      return
+    }
+  } else if (!Number.isFinite(form.lossesPct) || form.lossesPct < 0 || form.lossesPct >= 100) {
+    ElMessage.warning('系统综合损耗必须在 0% ~ 99.9% 之间')
+    return
+  }
 
   estimating.value = true
   try {
-    const payload = {
+    const payload = buildPvEstimatePayload({
       lat,
       lon,
-      capacityKw: Number(form.capacityKw),
-      tilt: Number(form.tilt),
-      azimuth: Number(normalizeAzimuth(form.azimuth).toFixed(2)),
-      lossesPct: Number(form.lossesPct),
-      dcAcRatio: Number(form.dcAcRatio),
-      bypassCache: Boolean(bypassCache)
-    }
-    if (form.altitude !== null && form.altitude !== undefined && form.altitude !== '') {
-      payload.altitude = Number(form.altitude)
-    }
+      form,
+      useSplitLosses: useSplitLosses.value,
+      bypassCache
+    })
 
     const res = await pvEstimateApi.estimate(payload)
     result.value = res.data
+    lastAppliedMeta.value = {
+      mountingType: payload.mountingType,
+      useSplitLosses: useSplitLosses.value,
+      lossesPct: payload.lossesPct,
+      dcLossesPct: payload.dcLossesPct,
+      acLossesPct: payload.acLossesPct
+    }
     if (res.data?.matchedGrid) {
       previewGrid.value = res.data.matchedGrid
     }
@@ -978,6 +1100,37 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.4;
   color: #909399;
+}
+
+.loss-mode-row {
+  margin-top: 6px;
+}
+
+.split-loss-panel {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f5f7fa;
+  border: 1px solid #ebeef5;
+}
+
+.split-loss-label {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #606266;
+  margin-bottom: 4px;
+}
+
+.split-loss-footer {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #dcdfe6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #606266;
 }
 
 .empty-result-card {

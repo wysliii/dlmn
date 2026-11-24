@@ -1,4 +1,4 @@
-"""本地/共享挂载卷标准 8760 小时气象 CSV 加载器（含路径安全校验与 mtime 感知 LRU 缓存）。"""
+"""本地/共享挂载卷标准 8760 小时气象 CSV 加载器（原生 UTC 索引 + 兼容历史 +08:00 文件 + mtime 感知 LRU 缓存）。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import pandas as pd
 REQUIRED_COLUMNS = ("timestamp", "ghi", "dni", "dhi", "temp_air", "wind_speed")
 NUMERIC_COLUMNS = ("ghi", "dni", "dhi", "temp_air", "wind_speed")
 HOURS_PER_YEAR = 8760
-TARGET_TIMEZONE = "Asia/Shanghai"
 
 
 class WeatherPathNotAllowedError(PermissionError):
@@ -24,7 +23,7 @@ class WeatherFileNotFoundError(FileNotFoundError):
 
 
 class InvalidWeatherFileError(ValueError):
-    """气象 CSV 列格式、8760 长度、UTC+8 时区或数值合法性不满足要求。"""
+    """气象 CSV 列格式、8760 长度、时区或数值合法性不满足要求。"""
 
 
 class WeatherLoader:
@@ -112,19 +111,19 @@ class WeatherLoader:
             raise InvalidWeatherFileError(f"timestamp 列必须为合法 ISO-8601 格式: {exc}") from exc
 
         if ts_series.dt.tz is None:
-            raise InvalidWeatherFileError("timestamp 列必须包含时区信息（例如 +08:00）")
+            raise InvalidWeatherFileError("timestamp 列必须包含时区信息（例如 +00:00 或 +08:00）")
 
-        ts_cst = ts_series.dt.tz_convert(TARGET_TIMEZONE)
-        if ts_cst.isna().any():
+        ts_utc = ts_series.dt.tz_convert("UTC")
+        if ts_utc.isna().any():
             raise InvalidWeatherFileError("timestamp 列存在缺失或无法解析的时间戳")
 
-        if not ts_cst.is_monotonic_increasing or not ts_cst.is_unique:
-            raise InvalidWeatherFileError("timestamp 列必须按 UTC+8 严格递增且无重复")
+        if not ts_utc.is_monotonic_increasing or not ts_utc.is_unique:
+            raise InvalidWeatherFileError("timestamp 列必须按 UTC 严格递增且无重复")
 
-        if ((ts_cst.dt.month == 2) & (ts_cst.dt.day == 29)).any():
+        if ((ts_utc.dt.month == 2) & (ts_utc.dt.day == 29)).any():
             raise InvalidWeatherFileError("标准 8760 气象文件不允许包含闰年 2 月 29 日")
 
-        cleaned = pd.DataFrame(index=pd.DatetimeIndex(ts_cst, name="timestamp"))
+        cleaned = pd.DataFrame(index=pd.DatetimeIndex(ts_utc, name="timestamp"))
         for col in NUMERIC_COLUMNS:
             try:
                 series = pd.to_numeric(raw_df[col], errors="raise").astype("float64")

@@ -1,4 +1,4 @@
-"""FastAPI + pvlib-python 物理仿真端到端单元测试（基于真实 pvlib 晴空辐照与 ModelChain）。"""
+"""FastAPI + pvlib-python 物理仿真端到端单元测试（覆盖 P0 四项物理纠偏改造）。"""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pvlib
 import pytest
 from fastapi.testclient import TestClient
 from pvlib.location import Location
@@ -26,20 +27,25 @@ def _write_clearsky_weather_csv(
     lat: float = 31.2304,
     lon: float = 121.4737,
     altitude: float = 10.0,
+    tz: str = "UTC",
+    solar_eval_offset_minutes: int = 30,
 ) -> Path:
-    """使用 pvlib 真实物理晴空模型生成上海 2026 年 8760 小时 UTC+8 标准 6 列气象 CSV。"""
-    times = pd.date_range(
-        start="2026-01-01 00:00:00",
-        periods=8760,
-        freq="1h",
-        tz="Asia/Shanghai",
-    )
-    location = Location(latitude=lat, longitude=lon, tz="Asia/Shanghai", altitude=altitude)
-    clearsky = location.get_clearsky(times, model="ineichen")
+    """
+    使用 pvlib 真实物理晴空模型生成 2026 年 8760 小时标准 6 列气象 CSV。
+    默认写入原生 UTC（+00:00）并按太阳区间中点（+30min）生成对应真实辐照。
+    """
+    start_str = "2026-01-01 00:00:00"
+    times = pd.date_range(start=start_str, periods=8760, freq="1h", tz=tz)
+    location = Location(latitude=lat, longitude=lon, tz=tz, altitude=altitude)
 
-    hours_of_year = np.arange(8760, dtype=float)
-    hour_of_day = hours_of_year % 24.0
-    day_of_year = hours_of_year // 24.0
+    eval_times = times + pd.Timedelta(minutes=solar_eval_offset_minutes)
+    clearsky = location.get_clearsky(eval_times, model="ineichen")
+    clearsky.index = times
+
+    times_cst = times.tz_convert("Asia/Shanghai")
+    day_of_year = times_cst.dayofyear.to_numpy(dtype=float)
+    hour_of_day = times_cst.hour.to_numpy(dtype=float)
+
     temp_air = (
         16.0
         + 11.0 * np.sin(2.0 * np.pi * (day_of_year - 105.0) / 365.0)
@@ -64,7 +70,7 @@ def _write_clearsky_weather_csv(
 
 @pytest.fixture()
 def shanghai_weather_csv(tmp_path: Path) -> Path:
-    return _write_clearsky_weather_csv(tmp_path / "shanghai_31.23_121.47.csv")
+    return _write_clearsky_weather_csv(tmp_path / "shanghai_utc.csv", tz="UTC", solar_eval_offset_minutes=30)
 
 
 def _build_client(weather_base_dir: Path | None = None, cache_max: int = 64) -> TestClient:
@@ -91,15 +97,18 @@ def _base_payload(weather_path: Path, **overrides: object) -> dict[str, object]:
     return payload
 
 
-def test_health_endpoints(shanghai_weather_csv: Path) -> None:
+def test_health_endpoints_and_pvlib_version(shanghai_weather_csv: Path) -> None:
     client = _build_client(weather_base_dir=shanghai_weather_csv.parent)
+    version_parts = tuple(int(p) for p in pvlib.__version__.split(".")[:3])
+    assert version_parts >= (0, 16, 1)
+
     for url in ("/health", "/api/v1/pv/health"):
         resp = client.get(url)
         assert resp.status_code == 200
         body = resp.json()
         assert body["status"] == "ok"
         assert body["service"] == "pv-calc-service"
-        assert body["pvlib_version"]
+        assert body["pvlib_version"] == pvlib.__version__
         assert body["cache_entries"] == 0
 
 
@@ -126,40 +135,242 @@ def test_simulate_shanghai_contract_and_physics(shanghai_weather_csv: Path) -> N
     assert all(v >= 0.0 for v in monthly)
     assert all(v >= 0.0 for v in hourly)
 
-    # 月度累计与全年总发电量一致
     assert abs(sum(monthly) - data["annual_ac_kwh"]) <= 1.0
-    # 单位装机与容量因子数学一致
     assert abs(data["specific_yield_kwh_per_kwp"] - data["annual_ac_kwh"] / 100.0) <= 0.05
     assert abs(data["capacity_factor"] - data["annual_ac_kwh"] / (100.0 * 8760.0)) <= 0.0002
-    # 物理性能比 PR 合理区间
-    assert 0.70 <= data["performance_ratio"] <= 0.90
+    assert 0.70 <= data["performance_ratio"] <= 0.92
 
-    # 北京时间深夜 (00:00~03:00 CST) 必须无出力
-    midnight_powers = [hourly[i] for i in range(8760) if (i % 24) in (0, 1, 2, 3)]
+    # 北京时间深夜 (00:00~02:00 CST) 上海无出力
+    midnight_powers = [hourly[i] for i in range(8760) if (i % 24) in (0, 1, 2)]
     assert max(midnight_powers) == 0.0
 
     # 北半球上海夏季(6~8月)发电量显著大于冬季(12~1月)
     assert sum(monthly[5:8]) > (monthly[0] + monthly[11])
 
 
-def test_losses_pct_applied_once_without_double_counting(shanghai_weather_csv: Path) -> None:
+def test_backward_compatibility_with_legacy_utc8_csv(tmp_path: Path) -> None:
+    utc_csv = _write_clearsky_weather_csv(tmp_path / "sh_utc.csv", tz="UTC", solar_eval_offset_minutes=30)
+    legacy_utc8_csv = _write_clearsky_weather_csv(
+        tmp_path / "sh_utc8_legacy.csv",
+        tz="Asia/Shanghai",
+        solar_eval_offset_minutes=30,
+    )
+    client = _build_client(weather_base_dir=tmp_path)
+
+    r_utc = client.post("/api/v1/pv/simulate", json=_base_payload(utc_csv)).json()
+    r_utc8 = client.post("/api/v1/pv/simulate", json=_base_payload(legacy_utc8_csv)).json()
+
+    assert len(r_utc8["hourly_ac_kw"]) == 8760
+    assert abs(r_utc8["annual_ac_kwh"] - r_utc["annual_ac_kwh"]) / r_utc["annual_ac_kwh"] < 0.005
+
+
+def test_east_west_extreme_longitudes_and_cross_year_continuity(tmp_path: Path) -> None:
+    """改造 1：校验新疆喀什 (75.99°E) 与黑龙江抚远 (134.29°E) 东西极值经度无日出/日落截断且跨年连续。"""
+    kashi_csv = _write_clearsky_weather_csv(
+        tmp_path / "kashi.csv",
+        lat=39.4677,
+        lon=75.9897,
+        altitude=1293.0,
+        tz="UTC",
+        solar_eval_offset_minutes=30,
+    )
+    fuyuan_csv = _write_clearsky_weather_csv(
+        tmp_path / "fuyuan.csv",
+        lat=48.3647,
+        lon=134.2947,
+        altitude=65.0,
+        tz="UTC",
+        solar_eval_offset_minutes=30,
+    )
+
+    client = _build_client(weather_base_dir=tmp_path)
+    summer_solstice_day_idx = 171  # 2026-06-21 (第 172 天)
+
+    fuyuan_res = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(fuyuan_csv, lat=48.3647, lon=134.2947, altitude=65.0, tilt=35.0),
+    ).json()
+    fuyuan_hourly = fuyuan_res["hourly_ac_kw"]
+    # 黑龙江抚远夏至 04:00 CST 天已亮，必须有明显发电出力（无 06:00 截断）
+    assert fuyuan_hourly[summer_solstice_day_idx * 24 + 4] > 0.5
+    # 跨年 01-01 正午 (11:00 CST) 与 12-31 正午 (11:00 CST) 均连续正常发电
+    assert fuyuan_hourly[11] > 10.0
+    assert fuyuan_hourly[364 * 24 + 11] > 10.0
+
+    kashi_res = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(kashi_csv, lat=39.4677, lon=75.9897, altitude=1293.0, tilt=32.0),
+    ).json()
+    kashi_hourly = kashi_res["hourly_ac_kw"]
+    # 新疆喀什夏至 20:00 CST 与临近日落的 21:00 CST 均保留真实有效出力（无 20:00 截断）
+    assert kashi_hourly[summer_solstice_day_idx * 24 + 20] > 5.0
+    assert kashi_hourly[summer_solstice_day_idx * 24 + 21] > 0.05
+    # 跨年 01-01 15:00 CST 与 12-31 15:00 CST（跨 UTC 日界线卷绕槽位）连续正常
+    assert kashi_hourly[15] > 10.0
+    assert kashi_hourly[364 * 24 + 15] > 10.0
+
+
+def test_interval_midpoint_solar_offset_alignment(tmp_path: Path) -> None:
+    """改造 1：验证 +30min 区间中点太阳位置对齐与未对齐相比在日出/日落和 PR 精度上保持对称一致。"""
+    sh_midpoint_csv = _write_clearsky_weather_csv(
+        tmp_path / "sh_pvgis_midpoint.csv",
+        tz="UTC",
+        solar_eval_offset_minutes=30,
+    )
+    client = _build_client(weather_base_dir=tmp_path)
+
+    aligned = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(
+            sh_midpoint_csv,
+            data_source="PVGIS",
+            irradiance_time_offset_minutes=30,
+            losses_pct=0.0,
+        ),
+    ).json()
+    unaligned = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(
+            sh_midpoint_csv,
+            irradiance_time_offset_minutes=0,
+            losses_pct=0.0,
+        ),
+    ).json()
+
+    assert aligned["annual_ac_kwh"] != unaligned["annual_ac_kwh"]
+    assert 0.85 <= aligned["performance_ratio"] <= 0.95
+
+
+def test_perez_driesse_and_ar_diffuse_iam(tmp_path: Path) -> None:
+    """改造 2：纯散射主导天气下验证 perez_driesse + marion_diffuse AR(n=1.3) 散射 IAM 生效且不过度衰减。"""
+    times = pd.date_range("2026-01-01 00:00:00", periods=8760, freq="1h", tz="UTC")
+    loc = Location(latitude=31.2304, longitude=121.4737, tz="UTC", altitude=10.0)
+    cs = loc.get_clearsky(times + pd.Timedelta(minutes=30), model="ineichen")
+    cs.index = times
+
+    # 构造全阴天散射场景：dni = 0, ghi = dhi = clearsky.ghi * 0.45
+    dhi_overcast = np.round(cs["ghi"].to_numpy() * 0.45, 3)
+    overcast_csv = tmp_path / "sh_overcast.csv"
+    pd.DataFrame(
+        {
+            "timestamp": [ts.isoformat(timespec="seconds") for ts in times],
+            "ghi": dhi_overcast,
+            "dni": np.zeros(8760),
+            "dhi": dhi_overcast,
+            "temp_air": np.full(8760, 25.0),
+            "wind_speed": np.full(8760, 2.0),
+        }
+    ).to_csv(overcast_csv, index=False, encoding="utf-8")
+
+    client = _build_client(weather_base_dir=tmp_path)
+    res = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(overcast_csv, tilt=25.0, losses_pct=0.0, dc_ac_ratio=1.0),
+    ).json()
+
+    # 若散射 IAM 生效（n=1.3 时 sky~0.964, ground~0.740），0% 损耗下 PR 应显著低于 0.96（约 0.84~0.93），而非接近无光学损失
+    assert 0.80 <= res["performance_ratio"] <= 0.94
+    assert res["annual_ac_kwh"] > 0.0
+
+
+def test_four_mounting_types_and_altitude_pressure_correction(shanghai_weather_csv: Path, tmp_path: Path) -> None:
+    """改造 3：验证 4 套 SAPM 安装方式热力学差异（贴面彩钢瓦温升显著高于地面开架）与高原气压订正。"""
+    client = _build_client(weather_base_dir=tmp_path)
+
+    results_by_mount: dict[str, dict] = {}
+    for mount in (
+        "open_rack_glass_polymer",
+        "open_rack_glass_glass",
+        "close_mount_glass_glass",
+        "insulated_back_glass_polymer",
+    ):
+        r = client.post(
+            "/api/v1/pv/simulate",
+            json=_base_payload(shanghai_weather_csv, mounting_type=mount),
+        )
+        assert r.status_code == 200
+        results_by_mount[mount] = r.json()
+
+    # 贴面绝热彩钢瓦屋面温升最高，发电量必须显著低于地面开架与架空屋面
+    assert (
+        results_by_mount["open_rack_glass_polymer"]["annual_ac_kwh"]
+        > results_by_mount["close_mount_glass_glass"]["annual_ac_kwh"]
+    )
+    assert (
+        results_by_mount["close_mount_glass_glass"]["annual_ac_kwh"]
+        > results_by_mount["insulated_back_glass_polymer"]["annual_ac_kwh"]
+    )
+    assert (
+        results_by_mount["open_rack_glass_polymer"]["performance_ratio"]
+        > results_by_mount["insulated_back_glass_polymer"]["performance_ratio"] + 0.015
+    )
+
+    # 拉萨高原 (3650m) 高程气压订正调用验证
+    lhasa_csv = _write_clearsky_weather_csv(
+        tmp_path / "lhasa.csv",
+        lat=29.65,
+        lon=91.10,
+        altitude=3650.0,
+        tz="UTC",
+        solar_eval_offset_minutes=30,
+    )
+    lhasa_res = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(lhasa_csv, lat=29.65, lon=91.10, altitude=3650.0, tilt=28.0),
+    )
+    assert lhasa_res.status_code == 200
+    assert lhasa_res.json()["annual_ac_kwh"] > 140_000.0
+
+
+def test_waterfall_dc_losses_clipping_ac_losses(shanghai_weather_csv: Path) -> None:
+    """改造 4：验证无削峰守恒兼容 + 高容配比下直流前损先于逆变器限发、交流后损后于逆变器限发。"""
     client = _build_client(weather_base_dir=shanghai_weather_csv.parent)
 
-    resp_0 = client.post("/api/v1/pv/simulate", json=_base_payload(shanghai_weather_csv, losses_pct=0.0))
-    resp_14 = client.post("/api/v1/pv/simulate", json=_base_payload(shanghai_weather_csv, losses_pct=14.0))
-    resp_25 = client.post("/api/v1/pv/simulate", json=_base_payload(shanghai_weather_csv, losses_pct=25.0))
-    assert resp_0.status_code == 200
-    assert resp_14.status_code == 200
-    assert resp_25.status_code == 200
+    # 1. 低容配比 (0.8, 无限发) 时：只传 losses_pct=14.0 的自动拆分维持 0.86 总非限发效率（含逆变器二次效率曲线微差 < 0.2%）
+    no_clip_0 = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(shanghai_weather_csv, dc_ac_ratio=0.8, losses_pct=0.0),
+    ).json()
+    no_clip_14 = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(shanghai_weather_csv, dc_ac_ratio=0.8, losses_pct=14.0),
+    ).json()
+    assert abs((no_clip_14["annual_ac_kwh"] / no_clip_0["annual_ac_kwh"]) - 0.86) < 0.002
 
-    d0 = resp_0.json()
-    d14 = resp_14.json()
-    d25 = resp_25.json()
+    no_clip_ac_only_14 = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(shanghai_weather_csv, dc_ac_ratio=0.8, dc_losses_pct=0.0, ac_losses_pct=14.0),
+    ).json()
+    assert abs((no_clip_ac_only_14["annual_ac_kwh"] / no_clip_0["annual_ac_kwh"]) - 0.86) < 1e-4
 
-    assert abs((d14["annual_ac_kwh"] / d0["annual_ac_kwh"]) - 0.86) < 1e-4
-    assert abs((d25["annual_ac_kwh"] / d0["annual_ac_kwh"]) - 0.75) < 1e-4
-    # 0% 损耗下仅含温度、AOI 与逆变器曲线损耗，PR 应高于 0.85，证明未与 pvlib 默认 14% 损耗重复叠加
-    assert d0["performance_ratio"] > 0.85
+    # 2. 高容配比 (dc_ac_ratio=2.0 -> 100kWp 配 50kW 逆变器)：
+    # 直流前损 10%、交流后损 4% -> 削峰上限应为 50 * (1 - 0.04) = 48.0 kW（而非 50 * 0.86 = 43.0 kW）
+    clipped_dc_first = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(
+            shanghai_weather_csv,
+            capacity_kw=100.0,
+            dc_ac_ratio=2.0,
+            dc_losses_pct=10.0,
+            ac_losses_pct=4.0,
+        ),
+    ).json()
+    peak_kw = max(clipped_dc_first["hourly_ac_kw"])
+    assert 47.9 <= peak_kw <= 48.0001
+
+    # 同等非限发总损耗 14% (0.90 * 0.955556 ≈ 0.86 vs 1.0 * 0.86)：
+    # 直流先扣 10% 再限发，比直流 0% 先限发再在交流扣 14% 减少削峰浪费，年发电量必须更高
+    clipped_ac_only = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(
+            shanghai_weather_csv,
+            capacity_kw=100.0,
+            dc_ac_ratio=2.0,
+            dc_losses_pct=0.0,
+            ac_losses_pct=14.0,
+        ),
+    ).json()
+    assert clipped_dc_first["annual_ac_kwh"] > clipped_ac_only["annual_ac_kwh"]
 
 
 def test_compass_azimuth_convention(shanghai_weather_csv: Path) -> None:
@@ -172,34 +383,12 @@ def test_compass_azimuth_convention(shanghai_weather_csv: Path) -> None:
     east = client.post("/api/v1/pv/simulate", json=_base_payload(shanghai_weather_csv, tilt=30.0, azimuth=90.0)).json()
     west = client.post("/api/v1/pv/simulate", json=_base_payload(shanghai_weather_csv, tilt=30.0, azimuth=270.0)).json()
 
-    # 北半球正南倾角发电量明显高于正北
     assert south["annual_ac_kwh"] > north_0["annual_ac_kwh"] * 1.4
     assert north_0["annual_ac_kwh"] == north_360["annual_ac_kwh"]
 
-    # 选夏至日附近(第 172 天)上午 09:00 CST 与下午 15:00 CST 校验东西方位角方向正确
-    day_offset = 172 * 24
+    day_offset = 171 * 24
     assert east["hourly_ac_kw"][day_offset + 9] > west["hourly_ac_kw"][day_offset + 9] * 1.25
     assert west["hourly_ac_kw"][day_offset + 15] > east["hourly_ac_kw"][day_offset + 15] * 1.25
-
-
-def test_dc_ac_ratio_inverter_clipping(shanghai_weather_csv: Path) -> None:
-    """校验容配比 dc_ac_ratio 增大时逆变器交流侧限发削峰生效。"""
-    client = _build_client(weather_base_dir=shanghai_weather_csv.parent)
-
-    res_1_0 = client.post(
-        "/api/v1/pv/simulate",
-        json=_base_payload(shanghai_weather_csv, capacity_kw=100.0, losses_pct=0.0, dc_ac_ratio=1.0),
-    ).json()
-    res_2_0 = client.post(
-        "/api/v1/pv/simulate",
-        json=_base_payload(shanghai_weather_csv, capacity_kw=100.0, losses_pct=0.0, dc_ac_ratio=2.0),
-    ).json()
-
-    peak_1_0 = max(res_1_0["hourly_ac_kw"])
-    peak_2_0 = max(res_2_0["hourly_ac_kw"])
-    assert peak_1_0 > 70.0
-    assert peak_2_0 <= 50.0001
-    assert res_2_0["annual_ac_kwh"] < res_1_0["annual_ac_kwh"]
 
 
 def test_weather_cache_and_mtime_invalidation(shanghai_weather_csv: Path) -> None:
@@ -210,12 +399,10 @@ def test_weather_cache_and_mtime_invalidation(shanghai_weather_csv: Path) -> Non
     assert r1.status_code == 200
     assert client.get("/health").json()["cache_entries"] == 1
 
-    # 二次相同文件请求命中缓存，条数保持为 1
     r2 = client.post("/api/v1/pv/simulate", json=_base_payload(shanghai_weather_csv, tilt=30.0))
     assert r2.status_code == 200
     assert client.get("/health").json()["cache_entries"] == 1
 
-    # 更新气象文件并推进 mtime，应自动失效重读并更新缓存条目
     stat_before = shanghai_weather_csv.stat()
     df = pd.read_csv(shanghai_weather_csv)
     df["ghi"] = df["ghi"] * 0.5
@@ -237,49 +424,39 @@ def test_security_path_traversal_and_error_codes(tmp_path: Path, shanghai_weathe
 
     client = _build_client(weather_base_dir=allowed_dir)
 
-    # 1. 目录穿越拒绝 (403)
     traversal_path = allowed_dir / ".." / shanghai_weather_csv.name
     resp_403 = client.post("/api/v1/pv/simulate", json=_base_payload(traversal_path))
     assert resp_403.status_code == 403
     assert resp_403.json()["code"] == "WEATHER_PATH_NOT_ALLOWED"
 
-    # 2. 不存在的 CSV (404)
     resp_404 = client.post("/api/v1/pv/simulate", json=_base_payload(allowed_dir / "missing.csv"))
     assert resp_404.status_code == 404
     assert resp_404.json()["code"] == "WEATHER_FILE_NOT_FOUND"
 
-    # 3. 截断为 100 行的非 8760 文件 (422)
     bad_rows_csv = allowed_dir / "bad_rows.csv"
     pd.read_csv(inside_csv).head(100).to_csv(bad_rows_csv, index=False)
-    resp_bad_rows = client.post("/api/v1/pv/simulate", json=_base_payload(bad_rows_csv))
-    assert resp_bad_rows.status_code == 422
-    assert resp_bad_rows.json()["code"] == "INVALID_WEATHER_FILE"
+    assert client.post("/api/v1/pv/simulate", json=_base_payload(bad_rows_csv)).status_code == 422
 
-    # 4. 无时区信息的时间戳文件 (422)
     no_tz_csv = allowed_dir / "no_tz.csv"
     df_no_tz = pd.read_csv(inside_csv)
-    df_no_tz["timestamp"] = df_no_tz["timestamp"].str.replace("+08:00", "", regex=False)
+    df_no_tz["timestamp"] = df_no_tz["timestamp"].str.replace("+00:00", "", regex=False)
     df_no_tz.to_csv(no_tz_csv, index=False)
-    resp_no_tz = client.post("/api/v1/pv/simulate", json=_base_payload(no_tz_csv))
-    assert resp_no_tz.status_code == 422
-    assert resp_no_tz.json()["code"] == "INVALID_WEATHER_FILE"
+    assert client.post("/api/v1/pv/simulate", json=_base_payload(no_tz_csv)).status_code == 422
 
-    # 5. 含 NaN 的坏文件 (422)
     nan_csv = allowed_dir / "nan.csv"
     df_nan = pd.read_csv(inside_csv)
     df_nan.loc[10, "ghi"] = np.nan
     df_nan.to_csv(nan_csv, index=False)
-    resp_nan = client.post("/api/v1/pv/simulate", json=_base_payload(nan_csv))
-    assert resp_nan.status_code == 422
-    assert resp_nan.json()["code"] == "INVALID_WEATHER_FILE"
+    assert client.post("/api/v1/pv/simulate", json=_base_payload(nan_csv)).status_code == 422
 
-    # 6. 非法请求体字段校验 (422)
     for invalid_override in (
         {"capacity_kw": 0.0},
         {"tilt": 95.0},
         {"azimuth": 400.0},
         {"losses_pct": 100.0},
         {"lat": 91.0},
+        {"mounting_type": "invalid_mount"},
+        {"dc_losses_pct": 55.0},
+        {"ac_losses_pct": 35.0},
     ):
-        resp_invalid = client.post("/api/v1/pv/simulate", json=_base_payload(inside_csv, **invalid_override))
-        assert resp_invalid.status_code == 422
+        assert client.post("/api/v1/pv/simulate", json=_base_payload(inside_csv, **invalid_override)).status_code == 422

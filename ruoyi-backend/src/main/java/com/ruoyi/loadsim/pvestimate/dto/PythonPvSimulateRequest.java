@@ -40,4 +40,19 @@ public class PythonPvSimulateRequest implements Serializable {
 
     @JsonProperty("weather_file_path")
     private String weatherFilePath;
+
+    @JsonProperty("mounting_type")
+    private String mountingType;
+
+    @JsonProperty("dc_losses_pct")
+    private Double dcLossesPct;
+
+    @JsonProperty("ac_losses_pct")
+    private Double acLossesPct;
+
+    @JsonProperty("irradiance_time_offset_minutes")
+    private Integer irradianceTimeOffsetMinutes;
+
+    @JsonProperty("data_source")
+    private String dataSource;
 }

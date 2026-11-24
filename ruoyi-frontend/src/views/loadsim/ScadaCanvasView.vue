@@ -118,6 +118,111 @@
         >
           <el-icon><Picture /></el-icon> 更换背景
         </el-button>
+        <el-popover
+          v-if="canScadaEdit"
+          placement="bottom"
+          :width="320"
+          trigger="click"
+        >
+          <template #reference>
+            <el-button size="small" plain title="独立编辑 2D 与 3D 全局字号">
+              全局字号
+            </el-button>
+          </template>
+          <div class="font-popover-panel">
+            <div class="font-popover-header">
+              <span>全局字号设置（2D / 3D 分开）</span>
+              <span class="font-dim-summary">
+                2D {{ canvasConfig.nameFontSize }}/{{ canvasConfig.valueFontSize }} · 3D {{ canvasConfig.nameFontSize3d }}/{{ canvasConfig.valueFontSize3d }}
+              </span>
+            </div>
+            <el-radio-group v-model="fontEditDimension" size="small" style="width: 100%; margin-bottom: 10px">
+              <el-radio-button value="2d">2D 字号 (默认16)</el-radio-button>
+              <el-radio-button value="3d">3D 字号 (默认13)</el-radio-button>
+            </el-radio-group>
+            <el-form label-width="68px" size="small">
+              <el-form-item label="全局字号">
+                <div class="font-slider-row">
+                  <el-slider
+                    v-model="activeGlobalUnifiedFontSize"
+                    :min="7"
+                    :max="32"
+                    :step="1"
+                    style="flex: 1; margin: 0 8px 0 2px"
+                    @change="recordHistory"
+                  />
+                  <el-input-number
+                    v-model="activeGlobalUnifiedFontSize"
+                    :min="6"
+                    :max="36"
+                    :step="1"
+                    controls-position="right"
+                    style="width: 72px; flex-shrink: 0"
+                    @change="recordHistory"
+                  />
+                </div>
+                <div v-if="isActiveGlobalFontSplit" class="font-split-note">
+                  当前名称({{ activeGlobalNameFontSize }})与数值({{ activeGlobalValueFontSize }})分别设置，拖动将同步统一
+                </div>
+              </el-form-item>
+              <el-form-item label="名称字号">
+                <div class="font-slider-row">
+                  <el-slider
+                    v-model="activeGlobalNameFontSize"
+                    :min="7"
+                    :max="32"
+                    :step="1"
+                    style="flex: 1; margin: 0 8px 0 2px"
+                    @change="recordHistory"
+                  />
+                  <el-input-number
+                    v-model="activeGlobalNameFontSize"
+                    :min="6"
+                    :max="36"
+                    :step="1"
+                    controls-position="right"
+                    style="width: 72px; flex-shrink: 0"
+                    @change="recordHistory"
+                  />
+                </div>
+              </el-form-item>
+              <el-form-item label="数值字号">
+                <div class="font-slider-row">
+                  <el-slider
+                    v-model="activeGlobalValueFontSize"
+                    :min="7"
+                    :max="32"
+                    :step="1"
+                    style="flex: 1; margin: 0 8px 0 2px"
+                    @change="recordHistory"
+                  />
+                  <el-input-number
+                    v-model="activeGlobalValueFontSize"
+                    :min="6"
+                    :max="36"
+                    :step="1"
+                    controls-position="right"
+                    style="width: 72px; flex-shrink: 0"
+                    @change="recordHistory"
+                  />
+                </div>
+              </el-form-item>
+            </el-form>
+            <div class="font-global-actions">
+              <el-button size="small" plain @click="resetActiveGlobalFontToDefault">
+                恢复{{ fontEditDimension === '3d' ? '3D默认(13)' : '2D默认(16)' }}
+              </el-button>
+              <el-button size="small" type="primary" plain @click="applyGlobalFontToAllDiagrams">
+                应用到全部组态图
+              </el-button>
+            </div>
+            <div v-if="anyNodeHasCustomFontSize" class="font-size-actions" style="margin-top: 6px; margin-bottom: 0">
+              <el-button link type="primary" size="small" @click="resetAllNodesCustomFontSize">
+                重置本图单图元{{ fontEditDimension === '3d' ? '3D' : '2D' }}字号
+              </el-button>
+            </div>
+          </div>
+        </el-popover>
         <el-button
           size="small"
           :type="is3DScene ? 'primary' : 'default'"
@@ -270,6 +375,8 @@
                             props: item.defaultProps || {}
                           }"
                           theme="light"
+                          :default-name-font-size="13"
+                          :default-value-font-size="13"
                         />
                       </svg>
                     </div>
@@ -1000,7 +1107,21 @@
               <el-form-item label="设备名称">
                 <el-input v-model="selectedNode.name" @change="recordHistory" />
               </el-form-item>
-              <el-form-item v-if="selectedNode.type !== 'text_label'" label="名称字号">
+              <el-form-item v-if="selectedNode.type !== 'text_label'" label="字号维度">
+                <div class="font-dim-control">
+                  <el-radio-group v-model="fontEditDimension" size="small">
+                    <el-radio-button value="2d">2D 字号</el-radio-button>
+                    <el-radio-button value="3d">3D 字号</el-radio-button>
+                  </el-radio-group>
+                  <span class="font-dim-summary">
+                    2D {{ selectedNodeFonts2d.nameSize }}/{{ selectedNodeFonts2d.valueSize }} · 3D {{ selectedNodeFonts3d.nameSize }}/{{ selectedNodeFonts3d.valueSize }}
+                  </span>
+                </div>
+              </el-form-item>
+              <el-form-item
+                v-if="selectedNode.type !== 'text_label'"
+                :label="fontEditDimension === '3d' ? '3D 名称字号' : '2D 名称字号'"
+              >
                 <div class="font-slider-row">
                   <el-slider
                     v-model="selectedNameFontSizeModel"
@@ -1023,7 +1144,7 @@
               </el-form-item>
               <el-form-item
                 v-if="!['text_label', 'zone_platform'].includes(selectedNode.type)"
-                label="数值字号"
+                :label="fontEditDimension === '3d' ? '3D 数值字号' : '2D 数值字号'"
               >
                 <div class="font-slider-row">
                   <el-slider
@@ -1052,14 +1173,14 @@
                   type="primary"
                   size="small"
                   @click="resetSelectedNodeFontSize"
-                >恢复全局字号</el-button>
+                >恢复{{ fontEditDimension === '3d' ? '3D' : '2D' }}全局字号</el-button>
                 <el-button
                   v-if="selectedIds.length >= 2"
                   link
                   type="success"
                   size="small"
                   @click="applySelectedFontSizeToMulti"
-                >应用字号到已选 {{ selectedIds.length }} 项</el-button>
+                >应用{{ fontEditDimension === '3d' ? '3D' : '2D' }}字号到已选 {{ selectedIds.length }} 项</el-button>
               </div>
               <el-form-item label="设备编号">
                 <el-input v-model="selectedNode.props.code" placeholder="如 PDS-01 / HP-01" @change="recordHistory" />
@@ -1741,7 +1862,7 @@
         <template v-else>
           <div class="inspector-header">
             <span>画布全局配置</span>
-            <el-tag size="small" type="info">SVG Canvas</el-tag>
+            <el-tag size="small" type="info">{{ is3DScene ? '3D Twin' : 'SVG Canvas' }}</el-tag>
           </div>
           <div class="inspector-content">
             <el-form label-width="82px" size="small">
@@ -1873,11 +1994,21 @@
                 </el-select>
               </el-form-item>
 
-              <div class="section-title">设备名称与数值全局字号</div>
-              <el-form-item label="名称字号">
+              <div class="section-title">全局字号配置（2D / 3D 分开编辑）</div>
+              <div class="font-dim-summary-bar">
+                <span>2D: {{ canvasConfig.nameFontSize }} / {{ canvasConfig.valueFontSize }}</span>
+                <span>3D: {{ canvasConfig.nameFontSize3d }} / {{ canvasConfig.valueFontSize3d }}</span>
+              </div>
+              <el-form-item label="编辑维度">
+                <el-radio-group v-model="fontEditDimension" size="small">
+                  <el-radio-button value="2d">2D 画布字号</el-radio-button>
+                  <el-radio-button value="3d">3D 场景字号</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="全局字号">
                 <div class="font-slider-row">
                   <el-slider
-                    v-model="canvasConfig.nameFontSize"
+                    v-model="activeGlobalUnifiedFontSize"
                     :min="7"
                     :max="32"
                     :step="1"
@@ -1885,7 +2016,31 @@
                     @change="recordHistory"
                   />
                   <el-input-number
-                    v-model="canvasConfig.nameFontSize"
+                    v-model="activeGlobalUnifiedFontSize"
+                    :min="6"
+                    :max="36"
+                    :step="1"
+                    controls-position="right"
+                    style="width: 72px; flex-shrink: 0"
+                    @change="recordHistory"
+                  />
+                </div>
+                <div v-if="isActiveGlobalFontSplit" class="font-split-note">
+                  当前名称({{ activeGlobalNameFontSize }})与数值({{ activeGlobalValueFontSize }})分别设置
+                </div>
+              </el-form-item>
+              <el-form-item label="名称字号">
+                <div class="font-slider-row">
+                  <el-slider
+                    v-model="activeGlobalNameFontSize"
+                    :min="7"
+                    :max="32"
+                    :step="1"
+                    style="flex: 1; margin: 0 8px 0 2px"
+                    @change="recordHistory"
+                  />
+                  <el-input-number
+                    v-model="activeGlobalNameFontSize"
                     :min="6"
                     :max="36"
                     :step="1"
@@ -1898,7 +2053,7 @@
               <el-form-item label="数值字号">
                 <div class="font-slider-row">
                   <el-slider
-                    v-model="canvasConfig.valueFontSize"
+                    v-model="activeGlobalValueFontSize"
                     :min="7"
                     :max="32"
                     :step="1"
@@ -1906,7 +2061,7 @@
                     @change="recordHistory"
                   />
                   <el-input-number
-                    v-model="canvasConfig.valueFontSize"
+                    v-model="activeGlobalValueFontSize"
                     :min="6"
                     :max="36"
                     :step="1"
@@ -1916,9 +2071,17 @@
                   />
                 </div>
               </el-form-item>
-              <div v-if="anyNodeHasCustomFontSize" class="font-size-actions" style="margin-bottom: 10px">
+              <div class="font-global-actions">
+                <el-button size="small" plain @click="resetActiveGlobalFontToDefault">
+                  恢复{{ fontEditDimension === '3d' ? '3D默认(13)' : '2D默认(16)' }}
+                </el-button>
+                <el-button size="small" type="primary" plain @click="applyGlobalFontToAllDiagrams">
+                  应用到全部组态图
+                </el-button>
+              </div>
+              <div v-if="anyNodeHasCustomFontSize" class="font-size-actions" style="margin: 4px 0 10px">
                 <el-button link type="primary" size="small" @click="resetAllNodesCustomFontSize">
-                  重置单图元字号，统一跟随全局设置
+                  重置单图元{{ fontEditDimension === '3d' ? '3D' : '2D' }}字号，统一跟随全局设置
                 </el-button>
               </div>
 
@@ -2478,6 +2641,8 @@ import {
   resolveSymLinePortRatio,
   resolveBusbarEdgePortRatio,
   DEFAULT_NODE_FONT_CONFIG,
+  DEFAULT_NODE_FONT_CONFIG_2D,
+  DEFAULT_NODE_FONT_CONFIG_3D,
   resolveNodeFontSizes
 } from './scada/scadaSymbols'
 import ScadaSymbolNode from './scada/ScadaSymbolNode.vue'
@@ -2506,9 +2671,10 @@ const is3DScene = ref(false)
 const hasMounted3D = ref(false)
 const CREATE_NEW_OPTION_VALUE = '__create_blank__'
 const PRESET_TEMPLATE_ID_SET = new Set(PRESET_TEMPLATES.map((t) => t.id))
+const DEFAULT_PRESET_TEMPLATE_ID = PRESET_TEMPLATES[0]?.id || 'blank'
 
 const isViewActive = ref(true)
-const currentTemplateId = ref('integrated_microgrid')
+const currentTemplateId = ref(DEFAULT_PRESET_TEMPLATE_ID)
 const customDiagrams = ref([])
 const activeCustomDiagram = computed(
   () => customDiagrams.value.find((d) => d.id === currentTemplateId.value) || null
@@ -2564,9 +2730,11 @@ const canvasConfig = reactive({
   bgImageFit: 'fill',
   showGrid: true,
   gridSize: 20,
-  fontDefaultVersion: 2,
-  nameFontSize: DEFAULT_NODE_FONT_CONFIG.nameFontSize,
-  valueFontSize: DEFAULT_NODE_FONT_CONFIG.valueFontSize
+  fontDefaultVersion: 3,
+  nameFontSize: DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize,
+  valueFontSize: DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize,
+  nameFontSize3d: DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize,
+  valueFontSize3d: DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize
 })
 
 const isDarkTheme = ref(false)
@@ -2681,23 +2849,151 @@ const selectedEdge = computed(() =>
   selectedType.value === 'edge' ? edges.value.find((e) => e.id === selectedId.value) || null : null
 )
 
+const fontEditDimension = ref('2d')
+
+const clampCanvasGlobalFont = (val, fallback) => {
+  const n = Number(val)
+  if (!Number.isFinite(n) || n <= 0) return fallback
+  return Number(Math.max(6, Math.min(36, n)).toFixed(1))
+}
+
+const activeGlobalNameFontSize = computed({
+  get: () =>
+    fontEditDimension.value === '3d'
+      ? Number(canvasConfig.nameFontSize3d ?? DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize)
+      : Number(canvasConfig.nameFontSize ?? DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize),
+  set: (val) => {
+    if (fontEditDimension.value === '3d') {
+      canvasConfig.nameFontSize3d = clampCanvasGlobalFont(val, DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize)
+    } else {
+      canvasConfig.nameFontSize = clampCanvasGlobalFont(val, DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize)
+    }
+  }
+})
+
+const activeGlobalValueFontSize = computed({
+  get: () =>
+    fontEditDimension.value === '3d'
+      ? Number(canvasConfig.valueFontSize3d ?? DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize)
+      : Number(canvasConfig.valueFontSize ?? DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize),
+  set: (val) => {
+    if (fontEditDimension.value === '3d') {
+      canvasConfig.valueFontSize3d = clampCanvasGlobalFont(val, DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize)
+    } else {
+      canvasConfig.valueFontSize = clampCanvasGlobalFont(val, DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize)
+    }
+  }
+})
+
+const activeGlobalUnifiedFontSize = computed({
+  get: () => Number(((activeGlobalNameFontSize.value + activeGlobalValueFontSize.value) / 2).toFixed(1)),
+  set: (val) => {
+    const fallback =
+      fontEditDimension.value === '3d'
+        ? DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize
+        : DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize
+    const nextSize = clampCanvasGlobalFont(val, fallback)
+    if (fontEditDimension.value === '3d') {
+      canvasConfig.nameFontSize3d = nextSize
+      canvasConfig.valueFontSize3d = nextSize
+    } else {
+      canvasConfig.nameFontSize = nextSize
+      canvasConfig.valueFontSize = nextSize
+    }
+  }
+})
+
+const isActiveGlobalFontSplit = computed(
+  () => activeGlobalNameFontSize.value !== activeGlobalValueFontSize.value
+)
+
+const resetActiveGlobalFontToDefault = () => {
+  if (fontEditDimension.value === '3d') {
+    canvasConfig.nameFontSize3d = DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize
+    canvasConfig.valueFontSize3d = DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize
+    ElMessage.success('已恢复 3D 场景默认字号（名称 13 / 数值 13）')
+  } else {
+    canvasConfig.nameFontSize = DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize
+    canvasConfig.valueFontSize = DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize
+    ElMessage.success('已恢复 2D 画布默认字号（名称 16 / 数值 16）')
+  }
+  recordHistory()
+}
+
+const applyGlobalFontToAllDiagrams = () => {
+  stashCurrentTemplateSnapshot()
+  const is3D = fontEditDimension.value === '3d'
+  const dimLabel = is3D ? '3D' : '2D'
+  const targetName = activeGlobalNameFontSize.value
+  const targetVal = activeGlobalValueFontSize.value
+  let count = 0
+  Object.values(savedTemplatesByKey).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return
+    if (!entry.canvas || typeof entry.canvas !== 'object') entry.canvas = {}
+    if (is3D) {
+      entry.canvas.nameFontSize3d = targetName
+      entry.canvas.valueFontSize3d = targetVal
+    } else {
+      entry.canvas.nameFontSize = targetName
+      entry.canvas.valueFontSize = targetVal
+    }
+    entry.canvas.fontDefaultVersion = 3
+    count += 1
+  })
+  recordHistory()
+  saveToCurrentProject(true)
+  ElMessage.success(
+    `已将 ${dimLabel} 全局字号（名称 ${targetName} / 数值 ${targetVal}）应用到项目内全部 ${Math.max(1, count)} 张组态图`
+  )
+}
+
+const selectedNodeFonts2d = computed(() =>
+  selectedNode.value
+    ? resolveNodeFontSizes(selectedNode.value, canvasConfig, '2d')
+    : { nameSize: DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize, valueSize: DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize }
+)
+
+const selectedNodeFonts3d = computed(() =>
+  selectedNode.value
+    ? resolveNodeFontSizes(selectedNode.value, canvasConfig, '3d')
+    : { nameSize: DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize, valueSize: DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize }
+)
+
 const selectedNodeFonts = computed(() =>
-  selectedNode.value ? resolveNodeFontSizes(selectedNode.value, canvasConfig) : { ...DEFAULT_NODE_FONT_CONFIG }
+  fontEditDimension.value === '3d' ? selectedNodeFonts3d.value : selectedNodeFonts2d.value
 )
 
 const hasNodeCustomFontSize = computed(() => {
   const p = selectedNode.value?.props
-  return Boolean(p && (p.nameFontSize != null || p.valueFontSize != null))
+  if (!p) return false
+  if (fontEditDimension.value === '3d') {
+    return Boolean(p.nameFontSize3d != null || p.valueFontSize3d != null)
+  }
+  return Boolean(p.nameFontSize != null || p.valueFontSize != null)
 })
 
 const anyNodeHasCustomFontSize = computed(() =>
-  nodes.value.some((n) => n?.props && (n.props.nameFontSize != null || n.props.valueFontSize != null))
+  nodes.value.some((n) => {
+    const p = n?.props
+    if (!p) return false
+    return fontEditDimension.value === '3d'
+      ? p.nameFontSize3d != null || p.valueFontSize3d != null
+      : p.nameFontSize != null || p.valueFontSize != null
+  })
 )
 
-const updateSelectedNodeFontField = (field, rawVal) => {
+const updateSelectedNodeFontField = (kind, rawVal) => {
   const node = selectedNode.value
   if (!node) return
   if (!node.props) node.props = {}
+  const field =
+    fontEditDimension.value === '3d'
+      ? kind === 'name'
+        ? 'nameFontSize3d'
+        : 'valueFontSize3d'
+      : kind === 'name'
+        ? 'nameFontSize'
+        : 'valueFontSize'
   const n = Number(rawVal)
   if (!Number.isFinite(n) || n <= 0) {
     delete node.props[field]
@@ -2708,31 +3004,43 @@ const updateSelectedNodeFontField = (field, rawVal) => {
 
 const selectedNameFontSizeModel = computed({
   get: () => selectedNodeFonts.value.nameSize,
-  set: (val) => updateSelectedNodeFontField('nameFontSize', val)
+  set: (val) => updateSelectedNodeFontField('name', val)
 })
 
 const selectedValueFontSizeModel = computed({
   get: () => selectedNodeFonts.value.valueSize,
-  set: (val) => updateSelectedNodeFontField('valueFontSize', val)
+  set: (val) => updateSelectedNodeFontField('value', val)
 })
 
 const resetSelectedNodeFontSize = () => {
   const node = selectedNode.value
   if (!node?.props) return
-  delete node.props.nameFontSize
-  delete node.props.valueFontSize
+  if (fontEditDimension.value === '3d') {
+    delete node.props.nameFontSize3d
+    delete node.props.valueFontSize3d
+  } else {
+    delete node.props.nameFontSize
+    delete node.props.valueFontSize
+  }
   recordHistory()
 }
 
 const applySelectedFontSizeToMulti = () => {
   if (selectedIds.value.length < 2 || !selectedNode.value) return
   const { nameSize, valueSize } = selectedNodeFonts.value
+  const is3D = fontEditDimension.value === '3d'
   const idSet = new Set(selectedIds.value)
   nodes.value.forEach((n) => {
     if (!idSet.has(n.id)) return
     if (!n.props) n.props = {}
     if (n.type === 'text_label') {
-      n.props.fontSize = nameSize
+      if (is3D) n.props.fontSize3d = nameSize
+      else n.props.fontSize = nameSize
+    } else if (is3D) {
+      n.props.nameFontSize3d = nameSize
+      if (n.type !== 'zone_platform') {
+        n.props.valueFontSize3d = valueSize
+      }
     } else {
       n.props.nameFontSize = nameSize
       if (n.type !== 'zone_platform') {
@@ -2741,14 +3049,23 @@ const applySelectedFontSizeToMulti = () => {
     }
   })
   recordHistory()
-  ElMessage.success(`已将字号（名称 ${nameSize} / 数值 ${valueSize}）应用到所选 ${selectedIds.value.length} 项`)
+  ElMessage.success(
+    `已将 ${is3D ? '3D' : '2D'} 字号（名称 ${nameSize} / 数值 ${valueSize}）应用到所选 ${selectedIds.value.length} 项`
+  )
 }
 
 const resetAllNodesCustomFontSize = () => {
+  const is3D = fontEditDimension.value === '3d'
   let changed = 0
   nodes.value.forEach((n) => {
     if (!n?.props) return
-    if (n.props.nameFontSize != null || n.props.valueFontSize != null) {
+    if (is3D) {
+      if (n.props.nameFontSize3d != null || n.props.valueFontSize3d != null) {
+        delete n.props.nameFontSize3d
+        delete n.props.valueFontSize3d
+        changed++
+      }
+    } else if (n.props.nameFontSize != null || n.props.valueFontSize != null) {
       delete n.props.nameFontSize
       delete n.props.valueFontSize
       changed++
@@ -2756,7 +3073,7 @@ const resetAllNodesCustomFontSize = () => {
   })
   if (changed > 0) {
     recordHistory()
-    ElMessage.success(`已重置 ${changed} 个图元的独立字号，统一跟随全局配置`)
+    ElMessage.success(`已重置 ${changed} 个图元的独立 ${is3D ? '3D' : '2D'} 字号，统一跟随全局配置`)
   }
 }
 
@@ -2948,7 +3265,7 @@ const connectingState = reactive({
 // 撤销/重做历史栈与持久化状态管理
 const historyStack = ref([])
 const historyIndex = ref(-1)
-let activeTemplateSnapshotId = 'integrated_microgrid'
+let activeTemplateSnapshotId = DEFAULT_PRESET_TEMPLATE_ID
 let savedTemplatesByKey = {}
 let hasDirtyUserEdit = false
 let isHydratingSnapshot = false
@@ -3001,7 +3318,7 @@ const migrateLegacyNodes = (list) =>
   )
 
 const stashCurrentTemplateSnapshot = () => {
-  const tplKey = activeTemplateSnapshotId || currentTemplateId.value || 'integrated_microgrid'
+  const tplKey = activeTemplateSnapshotId || currentTemplateId.value || DEFAULT_PRESET_TEMPLATE_ID
   if (tplKey === CREATE_NEW_OPTION_VALUE) return
   if (canvasMode.value === 'rawSvg' && rawSvgHostRef.value?.innerHTML) {
     rawSvgCode.value = rawSvgHostRef.value.innerHTML
@@ -3130,16 +3447,26 @@ const applyCanvasConfigPatch = (patch = {}, resetFontsToDefault = false) => {
     Number(patch?.nameFontSize) === 11 &&
     Number(patch?.valueFontSize) === 12
   const fallbackName = resetFontsToDefault
-    ? DEFAULT_NODE_FONT_CONFIG.nameFontSize
-    : (canvasConfig.nameFontSize ?? DEFAULT_NODE_FONT_CONFIG.nameFontSize)
+    ? DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize
+    : (canvasConfig.nameFontSize ?? DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize)
   const fallbackVal = resetFontsToDefault
-    ? DEFAULT_NODE_FONT_CONFIG.valueFontSize
-    : (canvasConfig.valueFontSize ?? DEFAULT_NODE_FONT_CONFIG.valueFontSize)
+    ? DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize
+    : (canvasConfig.valueFontSize ?? DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize)
+  const fallbackName3d = resetFontsToDefault
+    ? DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize
+    : (canvasConfig.nameFontSize3d ?? DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize)
+  const fallbackVal3d = resetFontsToDefault
+    ? DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize
+    : (canvasConfig.valueFontSize3d ?? DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize)
   canvasConfig.nameFontSize =
     !isLegacyDefaultPair && Number(patch?.nameFontSize) > 0 ? Number(patch.nameFontSize) : fallbackName
   canvasConfig.valueFontSize =
     !isLegacyDefaultPair && Number(patch?.valueFontSize) > 0 ? Number(patch.valueFontSize) : fallbackVal
-  canvasConfig.fontDefaultVersion = 2
+  canvasConfig.nameFontSize3d =
+    Number(patch?.nameFontSize3d) > 0 ? Number(patch.nameFontSize3d) : fallbackName3d
+  canvasConfig.valueFontSize3d =
+    Number(patch?.valueFontSize3d) > 0 ? Number(patch.valueFontSize3d) : fallbackVal3d
+  canvasConfig.fontDefaultVersion = 3
 }
 
 const applySnapshot = (snapshotInput, markDirtyAfterHydrate = false) => {
@@ -3352,8 +3679,8 @@ const loadProjectDiagramOrDefault = async () => {
 
   savedTemplatesByKey = {}
   customDiagrams.value = []
-  currentTemplateId.value = 'integrated_microgrid'
-  activeTemplateSnapshotId = 'integrated_microgrid'
+  currentTemplateId.value = DEFAULT_PRESET_TEMPLATE_ID
+  activeTemplateSnapshotId = DEFAULT_PRESET_TEMPLATE_ID
   loadTemplate(currentTemplateId.value, true)
   hasDirtyUserEdit = false
   await syncProjectLoadCurve(true)
@@ -3436,8 +3763,11 @@ const confirmCreateDiagram = () => {
       canvasConfig.bgImageOpacity = 0.92
       canvasConfig.bgImageFit = 'fill'
       canvasConfig.showGrid = !useDark
-      canvasConfig.nameFontSize = DEFAULT_NODE_FONT_CONFIG.nameFontSize
-      canvasConfig.valueFontSize = DEFAULT_NODE_FONT_CONFIG.valueFontSize
+      canvasConfig.fontDefaultVersion = 3
+      canvasConfig.nameFontSize = DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize
+      canvasConfig.valueFontSize = DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize
+      canvasConfig.nameFontSize3d = DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize
+      canvasConfig.valueFontSize3d = DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize
       isDarkTheme.value = useDark
       nodes.value = []
       edges.value = []
@@ -3617,6 +3947,10 @@ const toggle3DScene = () => {
 }
 
 const handle3DSelectNode = (nodeId) => {
+  if (!nodeId) {
+    clearSelection()
+    return
+  }
   setNodeSelection([nodeId])
 }
 
@@ -5915,6 +6249,7 @@ const onKeyDown = (e) => {
 
 watch(is3DScene, (v) => {
   if (v) hasMounted3D.value = true
+  fontEditDimension.value = v ? '3d' : '2d'
 })
 
 watch(
@@ -6315,6 +6650,58 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 10px;
   margin: -6px 0 8px;
+}
+.font-dim-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+.font-dim-summary {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.3;
+}
+.font-dim-summary-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+}
+.font-split-note {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #d97706;
+  line-height: 1.35;
+}
+.font-global-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.font-global-actions .el-button {
+  flex: 1;
+}
+.font-popover-panel {
+  padding: 2px;
+}
+.font-popover-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
 }
 .color-picker-row {
   display: flex;

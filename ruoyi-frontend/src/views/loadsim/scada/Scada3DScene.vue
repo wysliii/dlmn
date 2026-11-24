@@ -6407,7 +6407,7 @@ const syncFloatingTagElement = (div, node, isDarkThemeScene, isZone = false) => 
   if (!div || !node) return
   const accent = node.props?.status === 'ALARM' ? '#ef4444' : node.color || '#0284c7'
   const valColor = get3DTagValColor(accent, isDarkThemeScene)
-  const { nameSize, valueSize } = resolveNodeFontSizes(node, props.canvasConfig)
+  const { nameSize, valueSize } = resolveNodeFontSizes(node, props.canvasConfig, '3d')
 
   if (isZone) {
     div.style.borderColor = accent
@@ -6930,6 +6930,8 @@ const onCanvasPointerUp = (e) => {
         emit('toggle-switch', targetNode)
       }
     }
+  } else {
+    emit('select-node', null)
   }
 }
 
@@ -7311,7 +7313,7 @@ const build3DSvgString = () => {
     const valStr = getNodeStatusValStr(item.node)
     const accent = item.node.props?.status === 'ALARM' ? '#ef4444' : item.node.color || '#0284c7'
     const valColor = get3DTagValColor(accent, th.isDark)
-    const { nameSize, valueSize } = resolveNodeFontSizes(item.node, props.canvasConfig)
+    const { nameSize, valueSize } = resolveNodeFontSizes(item.node, props.canvasConfig, '3d')
     interactiveLabels.push({
       p: [Number(worldPos.x.toFixed(2)), Number(item.yHeight.toFixed(2)), Number(labelZ.toFixed(2))],
       name: item.node.name || '',
@@ -7461,7 +7463,7 @@ const export3DPng = () => {
       const valStr = getNodeStatusValStr(item.node)
       const accent = item.node.props?.status === 'ALARM' ? '#ef4444' : item.node.color || '#0284c7'
       const valColor = get3DTagValColor(accent, th.isDark)
-      const { nameSize, valueSize } = resolveNodeFontSizes(item.node, props.canvasConfig)
+      const { nameSize, valueSize } = resolveNodeFontSizes(item.node, props.canvasConfig, '3d')
       const nPx = Math.max(9, Math.round(nameSize * 1.15))
       const vPx = Math.max(9, Math.round(valueSize * 1.15))
       const nameY = valStr ? sy - Math.max(7, Math.round((nPx + vPx) * 0.3)) : sy
@@ -7623,7 +7625,7 @@ const buildInteractive3DHtmlString = async () => {
       const wp = toWorld(it.node.x + it.node.width / 2, it.node.y + it.node.height / 2)
       const valText = getNodeStatusValStr(it.node)
       const accent = it.node.props?.status === 'ALARM' ? '#ef4444' : it.node.color || '#0284c7'
-      const { nameSize, valueSize } = resolveNodeFontSizes(it.node, props.canvasConfig)
+      const { nameSize, valueSize } = resolveNodeFontSizes(it.node, props.canvasConfig, '3d')
       return {
         x: Number(wp.x.toFixed(2)),
         y: Number(it.yHeight.toFixed(2)),
@@ -7955,7 +7957,7 @@ watch(
     props.nodes
       .map(
         (n) =>
-          `${n.id}:${n.name}:${n.color}:${n.props?.nameFontSize ?? ''}:${n.props?.valueFontSize ?? ''}:${n.props?.fontSize ?? ''}:${getNodeStatusValStr(n)}`
+          `${n.id}:${n.name}:${n.color}:${n.props?.nameFontSize3d ?? ''}:${n.props?.valueFontSize3d ?? ''}:${n.props?.fontSize3d ?? ''}:${getNodeStatusValStr(n)}`
       )
       .join('|'),
   () => {
@@ -7964,7 +7966,7 @@ watch(
 )
 
 watch(
-  () => [props.canvasConfig?.nameFontSize, props.canvasConfig?.valueFontSize],
+  () => [props.canvasConfig?.nameFontSize3d, props.canvasConfig?.valueFontSize3d],
   () => {
     if (props.active && !needsRebuild) updateDynamicNodeReadouts()
   }

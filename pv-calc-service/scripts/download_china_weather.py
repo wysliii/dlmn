@@ -44,7 +44,7 @@ from weather_standardizer import (  # noqa: E402
     WeatherDataQualityError,
     parse_nsrdb_himawari_csv,
     parse_pvgis_tmy_json,
-    standardize_to_utc8_8760,
+    standardize_to_utc_8760,
     validate_existing_standard_csv,
     write_standard_csv_atomic,
 )
@@ -218,6 +218,7 @@ class WeatherGridRecord:
     fallback_used: bool = False
     error_message: str | None = None
     attempts: int = 0
+    irradiance_time_offset_minutes: int = 30
 
 
 def load_region_seeds(
@@ -505,7 +506,9 @@ async def process_single_region(
             else:
                 raise ValueError(f"未知数据源: {src}")
 
-            standardized = standardize_to_utc8_8760(
+            default_offset_min = 30 if src == "PVGIS" else 0
+            offset_min = int(meta.get("irradiance_time_offset_minutes", default_offset_min))
+            standardized = standardize_to_utc_8760(
                 raw_points,
                 ref_year=cfg.ref_year,
                 lon_wgs84=seed.lon,
@@ -514,19 +517,20 @@ async def process_single_region(
                 source_lon=meta.get("source_lon"),
                 max_missing_hours=cfg.max_missing_hours,
                 verify_solar_alignment=True,
+                irradiance_time_offset_minutes=offset_min,
             )
             checksum = write_standard_csv_atomic(standardized.rows, local_path)
 
             fallback_used = idx > 0
             LOGGER.info(
-                "[%s %s] 成功完成: source=%s, altitude=%.1fm, interp=%d, leap_dropped=%d, half_hour=%s",
+                "[%s %s] 成功完成: source=%s, altitude=%.1fm, interp=%d, leap_dropped=%d, time_offset=%dmin",
                 seed.region_code,
                 seed.city,
                 src,
                 standardized.altitude_m,
                 standardized.interpolated_hours,
                 standardized.dropped_leap_hours,
-                standardized.half_hour_aligned,
+                standardized.irradiance_time_offset_minutes,
             )
             return WeatherGridRecord(
                 region_code=seed.region_code,
@@ -543,6 +547,7 @@ async def process_single_region(
                 status="READY",
                 fallback_used=fallback_used,
                 attempts=total_attempts,
+                irradiance_time_offset_minutes=standardized.irradiance_time_offset_minutes,
             )
         except Exception as exc:
             err_msg = f"{src}: {exc}"

@@ -1,5 +1,5 @@
 """
-中国区气象批量下载与 UTC+8 标准化单元测试（纯标准库 + 离线 Mock，无需外网）。
+中国区气象批量下载与原生 UTC 标准化单元测试（纯标准库 + 离线 Mock，无需外网）。
 """
 
 from __future__ import annotations
@@ -8,6 +8,7 @@ import asyncio
 import csv
 import io
 import json
+import math
 import sys
 import tempfile
 import time
@@ -36,20 +37,24 @@ from weather_standardizer import (  # noqa: E402
     WeatherDataQualityError,
     parse_nsrdb_himawari_csv,
     parse_pvgis_tmy_json,
-    standardize_to_utc8_8760,
+    standardize_to_utc_8760,
     validate_existing_standard_csv,
 )
 
 
-def _solar_ghi_for_utc_hour(hour_utc: int, *, peak_ghi: float = 800.0) -> float:
-    """构造中国区典型太阳曲线：04:00 UTC（即 12:00 CST 正午）达到峰值。"""
-    # 白天对应 UTC 23..23? 不，CST 06:00..18:00 对应 UTC 22:00..次日10:00
-    cst_hour = (hour_utc + 8) % 24
-    if 6 <= cst_hour <= 18:
-        # 在 cst_hour == 12 (hour_utc == 4) 时达到峰值
-        import math
-
-        angle = (cst_hour - 6) / 12.0 * math.pi
+def _solar_ghi_for_utc_hour(
+    hour_utc: float,
+    *,
+    lon_deg: float = 120.0,
+    daylight_hours: float = 12.0,
+    peak_ghi: float = 800.0,
+) -> float:
+    """按地方经度构造对称太阳日照曲线（lon=120°E 时正午为 04:00 UTC / 12:00 CST）。"""
+    local_solar_hour = (hour_utc + lon_deg / 15.0) % 24.0
+    half_span = daylight_hours / 2.0
+    diff = local_solar_hour - 12.0
+    if abs(diff) <= half_span:
+        angle = (diff + half_span) / daylight_hours * math.pi
         return round(peak_ghi * math.sin(angle), 3)
     return 0.0
 
@@ -62,10 +67,10 @@ def build_mock_pvgis_json(
     include_leap_day: bool = False,
     missing_utc_indices: set[int] | None = None,
     invert_day_night: bool = False,
+    daylight_hours: float = 12.0,
 ) -> dict[str, Any]:
-    """构造混合历史年份（如 1 月取 2016、12 月取 2019）的 PVGIS 5.3 TMY JSON。"""
+    """构造混合历史年份的 PVGIS 5.3 TMY JSON（原生 UTC）。"""
     missing_utc_indices = missing_utc_indices or set()
-    # 非闰年或闰年基准生成月日表，但各月替换不同历史年份以模拟真实 TMY
     base_year = 2016 if include_leap_day else 2019
     total_hours = 8784 if include_leap_day else 8760
     year_by_month = {
@@ -90,12 +95,12 @@ def build_mock_pvgis_json(
         dt = start + timedelta(hours=idx)
         tmy_year = year_by_month[dt.month]
         utc_h = (dt.hour + 12) % 24 if invert_day_night else dt.hour
-        ghi = _solar_ghi_for_utc_hour(utc_h)
-        # 在 12-31 20:00 UTC 打个明显标记，测试跨年环形卷绕落到 01-01 04:00+08:00
+        ghi = _solar_ghi_for_utc_hour(utc_h, lon_deg=lon, daylight_hours=daylight_hours)
+
         if dt.month == 12 and dt.day == 31 and dt.hour == 20:
             temp = -9.9
         elif dt.month == 1 and dt.day == 1 and dt.hour == 4:
-            temp = 18.8  # 01-01 04:00 UTC -> 01-01 12:00+08:00 正午
+            temp = 18.8
         else:
             temp = 15.0
 
@@ -136,13 +141,11 @@ def build_mock_nsrdb_csv(
     writer.writerow(["NSRDB", "1001", "Shanghai", "-", "China", f"{lat}", f"{lon}", f"{tz_offset}", f"{elevation}"])
     writer.writerow(["Year", "Month", "Day", "Hour", "Minute", "GHI", "DNI", "DHI", "Temperature", "Wind Speed"])
 
-    start = datetime(2020, 1, 1, 0, 0)
-    # 用 2019 非闰年步进，写入 year=2020 模拟 NSRDB tmy-2020
     non_leap_start = datetime(2019, 1, 1, 0, 0)
     for idx in range(8760):
         dt = non_leap_start + timedelta(hours=idx)
         utc_hour = (dt.hour - tz_offset) % 24
-        ghi = _solar_ghi_for_utc_hour(utc_hour)
+        ghi = _solar_ghi_for_utc_hour(utc_hour + minute / 60.0, lon_deg=lon)
         writer.writerow([
             2020,
             dt.month,
@@ -196,73 +199,110 @@ class FakeHttpFetcher:
 
 
 class WeatherStandardizerTests(unittest.TestCase):
-    def test_pvgis_utc_to_utc8_ring_alignment_and_leap_removal(self) -> None:
-        payload = build_mock_pvgis_json(include_leap_day=True)
+    def test_pvgis_native_utc_preservation_and_leap_removal(self) -> None:
+        payload = build_mock_pvgis_json(lon=120.0, include_leap_day=True)
         points, meta = parse_pvgis_tmy_json(payload)
         self.assertEqual(len(points), 8784)
         self.assertEqual(meta["altitude_m"], 12.5)
+        self.assertEqual(meta["irradiance_time_offset_minutes"], 30)
 
-        res = standardize_to_utc8_8760(
+        res = standardize_to_utc_8760(
             points,
             ref_year=2026,
-            lon_wgs84=121.4737,
+            lon_wgs84=120.0,
             altitude_m=meta["altitude_m"],
+            irradiance_time_offset_minutes=meta["irradiance_time_offset_minutes"],
         )
         self.assertEqual(len(res.rows), HOURS_PER_NON_LEAP_YEAR)
         self.assertEqual(res.dropped_leap_hours, 24)
         self.assertEqual(res.interpolated_hours, 0)
         self.assertFalse(res.half_hour_aligned)
+        self.assertEqual(res.irradiance_time_offset_minutes, 30)
 
-        # 首尾时间戳严格覆盖 2026-01-01T00:00:00+08:00 .. 2026-12-31T23:00:00+08:00
-        self.assertEqual(res.rows[0].timestamp, "2026-01-01T00:00:00+08:00")
-        self.assertEqual(res.rows[-1].timestamp, "2026-12-31T23:00:00+08:00")
+        # 原生 UTC 时间轴保持不变，不做 UTC+8 环形平移
+        self.assertEqual(res.rows[0].timestamp, "2026-01-01T00:00:00+00:00")
+        self.assertEqual(res.rows[-1].timestamp, "2026-12-31T23:00:00+00:00")
         self.assertFalse(any("-02-29T" in r.timestamp for r in res.rows))
 
-        # 验证跨年环形卷绕：12-31 20:00 UTC -> 01-01 04:00+08:00 (index=4)
-        self.assertEqual(res.rows[4].timestamp, "2026-01-01T04:00:00+08:00")
-        self.assertAlmostEqual(res.rows[4].temp_air, -9.9, places=3)
+        # 01-01 04:00 UTC 原位保留在 index=4，12-31 20:00 UTC 原位保留在 index=8756
+        self.assertEqual(res.rows[4].timestamp, "2026-01-01T04:00:00+00:00")
+        self.assertAlmostEqual(res.rows[4].temp_air, 18.8, places=3)
+        self.assertAlmostEqual(res.rows[4].ghi, 800.0, places=3)
 
-        # 验证正午对齐：01-01 04:00 UTC -> 01-01 12:00+08:00 (index=12)
-        self.assertEqual(res.rows[12].timestamp, "2026-01-01T12:00:00+08:00")
-        self.assertAlmostEqual(res.rows[12].temp_air, 18.8, places=3)
-        self.assertAlmostEqual(res.rows[12].ghi, 800.0, places=3)
-        self.assertEqual(res.rows[0].ghi, 0.0)
+        self.assertEqual(res.rows[8756].timestamp, "2026-12-31T20:00:00+00:00")
+        self.assertAlmostEqual(res.rows[8756].temp_air, -9.9, places=3)
 
-    def test_nsrdb_half_hour_alignment_conserves_annual_ghi(self) -> None:
+    def test_nsrdb_half_hour_keeps_native_timestamp_without_interpolation(self) -> None:
         csv_text = build_mock_nsrdb_csv(minute=30, tz_offset=0, elevation=15.0)
         points, meta = parse_nsrdb_himawari_csv(csv_text)
+        self.assertEqual(meta["irradiance_time_offset_minutes"], 0)
         raw_total_ghi = sum(p.ghi for p in points)
 
-        res = standardize_to_utc8_8760(
+        res = standardize_to_utc_8760(
             points,
             ref_year=2026,
             lon_wgs84=121.47,
             altitude_m=meta["altitude_m"],
+            irradiance_time_offset_minutes=meta["irradiance_time_offset_minutes"],
         )
-        self.assertTrue(res.half_hour_aligned)
+        self.assertFalse(res.half_hour_aligned)
+        self.assertEqual(res.irradiance_time_offset_minutes, 0)
         self.assertEqual(len(res.rows), 8760)
-        aligned_total_ghi = sum(r.ghi for r in res.rows)
-        self.assertLess(abs(aligned_total_ghi - raw_total_ghi), 2.0)  # 四舍五入3位小数微差以内
+        # 严格保留原生 :30 时间戳而不做插值平滑
+        self.assertEqual(res.rows[0].timestamp, "2026-01-01T00:30:00+00:00")
+        self.assertEqual(res.rows[-1].timestamp, "2026-12-31T23:30:00+00:00")
+        self.assertAlmostEqual(sum(r.ghi for r in res.rows), raw_total_ghi, places=2)
+
+    def test_extreme_east_west_china_longitudes_without_truncation(self) -> None:
+        # 1. 新疆喀什 (75.99°E)：夏至昼长 15 小时 -> 北京时间 22:00 CST (14:00 UTC) 仍有有效日照
+        kashi_payload = build_mock_pvgis_json(lat=39.4677, lon=75.9897, daylight_hours=15.5)
+        kashi_pts, kashi_meta = parse_pvgis_tmy_json(kashi_payload)
+        kashi_res = standardize_to_utc_8760(
+            kashi_pts,
+            ref_year=2026,
+            lon_wgs84=75.9897,
+            altitude_m=kashi_meta["altitude_m"],
+            irradiance_time_offset_minutes=30,
+        )
+        # 14:00 UTC 对应 22:00 CST，不能被旧 20:00 窗口截断
+        self.assertGreater(kashi_res.rows[14].ghi, 50.0)
+
+        # 2. 黑龙江抚远 (134.29°E)：夏至极长昼（含晨光约 16.5h）-> 北京时间 03:00 CST (19:00 UTC) 已有日出日照
+        fuyuan_payload = build_mock_pvgis_json(lat=48.3647, lon=134.2947, daylight_hours=16.5)
+        fuyuan_pts, fuyuan_meta = parse_pvgis_tmy_json(fuyuan_payload)
+        fuyuan_res = standardize_to_utc_8760(
+            fuyuan_pts,
+            ref_year=2026,
+            lon_wgs84=134.2947,
+            altitude_m=fuyuan_meta["altitude_m"],
+            irradiance_time_offset_minutes=30,
+        )
+        # 19:00 UTC 对应次日 03:00 CST，不能被旧 06:00 窗口截断
+        self.assertGreater(fuyuan_res.rows[19].ghi, 10.0)
 
     def test_missing_hours_interpolation_and_overflow_rejection(self) -> None:
-        # 缺失 6 小时（允许上限 24） -> 成功插值补齐
         payload_ok = build_mock_pvgis_json(missing_utc_indices={10, 11, 12, 100, 101, 102})
         pts_ok, _ = parse_pvgis_tmy_json(payload_ok)
-        res_ok = standardize_to_utc8_8760(pts_ok, ref_year=2026, lon_wgs84=121.47, max_missing_hours=24)
+        res_ok = standardize_to_utc_8760(
+            pts_ok,
+            ref_year=2026,
+            lon_wgs84=121.47,
+            max_missing_hours=24,
+            irradiance_time_offset_minutes=30,
+        )
         self.assertEqual(res_ok.interpolated_hours, 6)
         self.assertEqual(len(res_ok.rows), 8760)
 
-        # 缺失 48 小时 -> 抛出质量异常
         payload_bad = build_mock_pvgis_json(missing_utc_indices=set(range(100, 148)))
         pts_bad, _ = parse_pvgis_tmy_json(payload_bad)
         with self.assertRaises(WeatherDataQualityError):
-            standardize_to_utc8_8760(pts_bad, ref_year=2026, lon_wgs84=121.47, max_missing_hours=24)
+            standardize_to_utc_8760(pts_bad, ref_year=2026, lon_wgs84=121.47, max_missing_hours=24)
 
     def test_solar_alignment_guard_rejects_inverted_timezone(self) -> None:
         payload_inverted = build_mock_pvgis_json(invert_day_night=True)
         pts, _ = parse_pvgis_tmy_json(payload_inverted)
         with self.assertRaises(WeatherDataQualityError):
-            standardize_to_utc8_8760(pts, ref_year=2026, lon_wgs84=121.47, verify_solar_alignment=True)
+            standardize_to_utc_8760(pts, ref_year=2026, lon_wgs84=121.47, verify_solar_alignment=True)
 
 
 class DownloaderWorkflowTests(unittest.IsolatedAsyncioTestCase):
@@ -284,7 +324,6 @@ class DownloaderWorkflowTests(unittest.IsolatedAsyncioTestCase):
         kashi = RegionSeed("653101", "新疆维吾尔自治区", "喀什市", 39.4677, 75.9897)
 
         fetcher = FakeHttpFetcher()
-        # 上海先命中 NSRDB，但模拟 NSRDB 返回 400（非重试错误），触发自动降级至 PVGIS
         fetcher.push_nsrdb_responses(HttpResponse(400, "outside coverage", {}))
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -302,6 +341,7 @@ class DownloaderWorkflowTests(unittest.IsolatedAsyncioTestCase):
             sh_rec, ks_rec = records
             self.assertEqual(sh_rec.status, "READY")
             self.assertEqual(sh_rec.data_source, "PVGIS")
+            self.assertEqual(sh_rec.irradiance_time_offset_minutes, 30)
             self.assertTrue(sh_rec.fallback_used)
             self.assertEqual(sh_rec.file_path, "/data/weather/310100_31.2304_121.4737.csv")
 
@@ -309,13 +349,11 @@ class DownloaderWorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ks_rec.data_source, "PVGIS")
             self.assertFalse(ks_rec.fallback_used)
 
-            # 喀什 (lon < 80°E) 绝对不能请求 NSRDB，整轮仅有 1 次 NSRDB 调用（上海）和 2 次 PVGIS 调用
             nsrdb_calls = [c for c in fetcher.calls if "developer.nrel.gov" in c[0]]
             pvgis_calls = [c for c in fetcher.calls if "re.jrc.ec.europa.eu" in c[0]]
             self.assertEqual(len(nsrdb_calls), 1)
             self.assertEqual(len(pvgis_calls), 2)
 
-            # 验证落盘文件格式与 --skip-existing 复用
             local_csv = Path(sh_rec.local_file_path)
             is_valid, sha = validate_existing_standard_csv(local_csv)
             self.assertTrue(is_valid)
@@ -324,15 +362,14 @@ class DownloaderWorkflowTests(unittest.IsolatedAsyncioTestCase):
             with open(local_csv, "r", encoding="utf-8", newline="") as fh:
                 rows = list(csv.reader(fh))
             self.assertEqual(tuple(rows[0]), STANDARD_CSV_HEADER)
-            self.assertEqual(len(rows), 8761)  # 1 header + 8760 data rows
+            self.assertEqual(len(rows), 8761)
+            self.assertTrue(rows[1][0].endswith("+00:00"))
 
-            # 再次运行应命中本地校验跳过 HTTP 请求
             prev_call_count = len(fetcher.calls)
             records_cached = await run_batch_download([shanghai, kashi], cfg, fetcher=fetcher)
             self.assertEqual(len(fetcher.calls), prev_call_count)
             self.assertTrue(all(r.attempts == 0 and r.status == "READY" for r in records_cached))
 
-            # 验证 SQL 导出内容
             sql_text = generate_upsert_sql(records)
             self.assertIn("INSERT INTO `weather_grid_index`", sql_text)
             self.assertIn("ON DUPLICATE KEY UPDATE", sql_text)
@@ -381,7 +418,6 @@ class DownloaderWorkflowTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(4):
             await limiter.acquire()
         elapsed = time.monotonic() - t0
-        # 第 1 个令牌立即获取，后续 3 个按 10 req/s 至少耗费约 ~0.27s+
         self.assertGreaterEqual(elapsed, 0.25)
 
 

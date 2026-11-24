@@ -51,9 +51,7 @@ public class PvEstimateCacheService {
             double lossesPct,
             double dcAcRatio,
             WeatherGridIndex grid) {
-        String raw = String.format(
-                Locale.ROOT,
-                "lat=%.6f|lon=%.6f|alt=%.2f|cap=%.4f|tilt=%.2f|az=%.2f|loss=%.2f|ratio=%.3f|reg=%s|file=%s|sha=%s",
+        return buildCacheKey(
                 lat,
                 lon,
                 altitude,
@@ -62,6 +60,47 @@ public class PvEstimateCacheService {
                 azimuthNorm,
                 lossesPct,
                 dcAcRatio,
+                "open_rack_glass_polymer",
+                null,
+                null,
+                30,
+                grid);
+    }
+
+    public String buildCacheKey(
+            double lat,
+            double lon,
+            double altitude,
+            double capacityKw,
+            double tilt,
+            double azimuthNorm,
+            double lossesPct,
+            double dcAcRatio,
+            String mountingType,
+            Double dcLossesPct,
+            Double acLossesPct,
+            int irradianceTimeOffsetMinutes,
+            WeatherGridIndex grid) {
+        String mounting = (mountingType != null && !mountingType.trim().isEmpty())
+                ? mountingType.trim()
+                : "open_rack_glass_polymer";
+        String dcLossStr = dcLossesPct != null ? String.format(Locale.ROOT, "%.2f", dcLossesPct) : "auto";
+        String acLossStr = acLossesPct != null ? String.format(Locale.ROOT, "%.2f", acLossesPct) : "auto";
+        String raw = String.format(
+                Locale.ROOT,
+                "p0v2|lat=%.6f|lon=%.6f|alt=%.2f|cap=%.4f|tilt=%.2f|az=%.2f|loss=%.2f|ratio=%.3f|mnt=%s|dcl=%s|acl=%s|off=%d|reg=%s|file=%s|sha=%s",
+                lat,
+                lon,
+                altitude,
+                capacityKw,
+                tilt,
+                azimuthNorm,
+                lossesPct,
+                dcAcRatio,
+                mounting,
+                dcLossStr,
+                acLossStr,
+                irradianceTimeOffsetMinutes,
                 grid.getRegionCode() != null ? grid.getRegionCode() : "",
                 grid.getFilePath() != null ? grid.getFilePath() : "",
                 grid.getChecksumSha256() != null ? grid.getChecksumSha256() : "");

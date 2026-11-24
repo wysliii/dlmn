@@ -205,3 +205,96 @@ export function buildHourly8760Csv(hourlyAcKw, meta = {}) {
   }
   return lines.join('\n')
 }
+
+export const MOUNTING_TYPE_OPTIONS = [
+  {
+    value: 'open_rack_glass_polymer',
+    label: '地面开架单玻（默认）',
+    shortLabel: '地面开架单玻',
+    hint: '支架背风散热良好（玻璃/背板），适用于常规地面集中式电站'
+  },
+  {
+    value: 'open_rack_glass_glass',
+    label: '地面开架双玻',
+    shortLabel: '地面开架双玻',
+    hint: '双面玻璃组件地面开架安装，热容略高于单玻组件'
+  },
+  {
+    value: 'close_mount_glass_glass',
+    label: '工商业架空屋顶（间隙 ≥10 cm）',
+    shortLabel: '工商业架空屋顶',
+    hint: '屋面倾角或平铺支架留有 ≥10 cm 通风间隙，散热弱于地面开架'
+  },
+  {
+    value: 'insulated_back_glass_polymer',
+    label: '彩钢瓦贴面平铺 / BIPV（背部绝热）',
+    shortLabel: '彩钢瓦贴面/BIPV',
+    hint: '组件紧贴彩钢瓦屋面或建筑一体化安装，背部无对流散热、高温降额明显'
+  }
+]
+
+/**
+ * 获取安装方式元信息（非法/缺省值统一回退至 open_rack_glass_polymer）
+ */
+export function getMountingTypeMeta(value) {
+  return MOUNTING_TYPE_OPTIONS.find((item) => item.value === value) || MOUNTING_TYPE_OPTIONS[0]
+}
+
+/**
+ * 按与后端 pv_engine.resolve_dc_ac_losses 一致的总损耗守恒公式自动拆分直流前损与交流后损
+ */
+export function splitLossesConserving(lossesPct, { clampToEditableBounds = false } = {}) {
+  const loss = Math.max(0, Math.min(99.9, Number(lossesPct) || 0))
+  const targetFactor = 1.0 - loss / 100.0
+  const dcRaw = Math.min(loss * 0.714, loss)
+  const dc = clampToEditableBounds ? Math.max(0, Math.min(50, dcRaw)) : dcRaw
+  const dcFactor = 1.0 - dc / 100.0
+  const acRaw = dcFactor > 0 ? Math.max(0, (1.0 - targetFactor / dcFactor) * 100.0) : 0
+  const ac = clampToEditableBounds ? Math.max(0, Math.min(30, acRaw)) : acRaw
+  return {
+    dcLossesPct: Number(dc.toFixed(2)),
+    acLossesPct: Number(ac.toFixed(2))
+  }
+}
+
+/**
+ * 由直流前损与交流后损合并计算等效总非限发损耗 (%)
+ */
+export function combineDcAcLossesPct(dcLossesPct, acLossesPct) {
+  const dc = Math.max(0, Math.min(50, Number(dcLossesPct) || 0))
+  const ac = Math.max(0, Math.min(30, Number(acLossesPct) || 0))
+  const total = (1.0 - (1.0 - dc / 100.0) * (1.0 - ac / 100.0)) * 100.0
+  return Number(total.toFixed(2))
+}
+
+/**
+ * 组装 POST /api/pv/estimate 请求体（默认模式严格省略 dcLossesPct/acLossesPct 以保持向后兼容）
+ */
+export function buildPvEstimatePayload({ lat, lon, form, useSplitLosses = false, bypassCache = false }) {
+  const payload = {
+    lat,
+    lon,
+    capacityKw: Number(form.capacityKw),
+    tilt: Number(form.tilt),
+    azimuth: Number(normalizeAzimuth(form.azimuth).toFixed(2)),
+    dcAcRatio: Number(form.dcAcRatio),
+    mountingType: getMountingTypeMeta(form.mountingType).value,
+    bypassCache: Boolean(bypassCache)
+  }
+
+  if (useSplitLosses) {
+    const dcLossesPct = Number(form.dcLossesPct)
+    const acLossesPct = Number(form.acLossesPct)
+    payload.dcLossesPct = dcLossesPct
+    payload.acLossesPct = acLossesPct
+    payload.lossesPct = combineDcAcLossesPct(dcLossesPct, acLossesPct)
+  } else {
+    payload.lossesPct = Number(form.lossesPct)
+  }
+
+  if (form.altitude !== null && form.altitude !== undefined && form.altitude !== '') {
+    payload.altitude = Number(form.altitude)
+  }
+
+  return payload
+}

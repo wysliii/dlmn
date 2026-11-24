@@ -4296,10 +4296,14 @@ const valueTextColor = computed(() => {
 })
 
 const nodeFonts = computed(() =>
-  resolveNodeFontSizes(props.node, {
-    nameFontSize: props.defaultNameFontSize,
-    valueFontSize: props.defaultValueFontSize
-  })
+  resolveNodeFontSizes(
+    props.node,
+    {
+      nameFontSize: props.defaultNameFontSize,
+      valueFontSize: props.defaultValueFontSize
+    },
+    '2d'
+  )
 )
 const nameFs = computed(() => nodeFonts.value.nameSize)
 const valFs = computed(() => nodeFonts.value.valueSize)

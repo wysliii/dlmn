@@ -43,6 +43,11 @@ public class PvEstimateService {
         double azimuthNorm = ((rawAzimuth % 360.0) + 360.0) % 360.0;
         double lossesPct = request.getLossesPct() != null ? request.getLossesPct() : 14.0;
         double dcAcRatio = request.getDcAcRatio() != null ? request.getDcAcRatio() : 1.15;
+        String mountingType = (request.getMountingType() != null && !request.getMountingType().trim().isEmpty())
+                ? request.getMountingType().trim()
+                : "open_rack_glass_polymer";
+        Double dcLossesPct = request.getDcLossesPct();
+        Double acLossesPct = request.getAcLossesPct();
         boolean bypassCache = Boolean.TRUE.equals(request.getBypassCache());
 
         WeatherGridMatcherService.MatchedGridResult matched = gridMatcherService.matchNearest(lat, lon);
@@ -51,6 +56,8 @@ public class PvEstimateService {
         double effectiveAltitude = request.getAltitude() != null
                 ? request.getAltitude()
                 : (grid.getAltitude() != null ? grid.getAltitude().doubleValue() : 0.0);
+        String dataSource = grid.getDataSource() != null ? grid.getDataSource().trim() : "PVGIS";
+        int irradianceTimeOffsetMinutes = "NSRDB".equalsIgnoreCase(dataSource) ? 0 : 30;
 
         String cacheKey = cacheService.buildCacheKey(
                 lat,
@@ -61,6 +68,10 @@ public class PvEstimateService {
                 azimuthNorm,
                 lossesPct,
                 dcAcRatio,
+                mountingType,
+                dcLossesPct,
+                acLossesPct,
+                irradianceTimeOffsetMinutes,
                 grid);
 
         if (!bypassCache) {
@@ -85,6 +96,11 @@ public class PvEstimateService {
                 .lossesPct(lossesPct)
                 .dcAcRatio(dcAcRatio)
                 .weatherFilePath(grid.getFilePath())
+                .mountingType(mountingType)
+                .dcLossesPct(dcLossesPct)
+                .acLossesPct(acLossesPct)
+                .irradianceTimeOffsetMinutes(irradianceTimeOffsetMinutes)
+                .dataSource(dataSource)
                 .build();
 
         PythonPvSimulateResponse simResp = pythonPvCalcClient.simulate(simReq);

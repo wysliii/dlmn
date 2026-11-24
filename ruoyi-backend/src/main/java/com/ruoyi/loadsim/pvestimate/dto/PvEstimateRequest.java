@@ -6,6 +6,7 @@ import lombok.Data;
 import javax.validation.constraints.DecimalMax;
 import javax.validation.constraints.DecimalMin;
 import javax.validation.constraints.NotNull;
+import javax.validation.constraints.Pattern;
 import java.io.Serializable;
 
 /**
@@ -57,6 +58,32 @@ public class PvEstimateRequest implements Serializable {
     @DecimalMax(value = "3.0", message = "容配比 dcAcRatio 不能大于 3.0")
     @JsonAlias("dc_ac_ratio")
     private Double dcAcRatio = 1.15;
+
+    /**
+     * 组件安装方式（热力学模型参数映射）
+     */
+    @Pattern(
+            regexp = "^(open_rack_glass_polymer|open_rack_glass_glass|close_mount_glass_glass|insulated_back_glass_polymer)$",
+            message = "安装方式 mountingType 必须为 open_rack_glass_polymer、open_rack_glass_glass、close_mount_glass_glass 或 insulated_back_glass_polymer"
+    )
+    @JsonAlias("mounting_type")
+    private String mountingType = "open_rack_glass_polymer";
+
+    /**
+     * 直流侧损耗比例（%，如灰尘/失配/组串线损，为空时按综合损耗自动拆分或兼容旧逻辑）
+     */
+    @DecimalMin(value = "0.0", message = "直流侧损耗 dcLossesPct 不能小于 0%")
+    @DecimalMax(value = "50.0", message = "直流侧损耗 dcLossesPct 不能大于 50%")
+    @JsonAlias("dc_losses_pct")
+    private Double dcLossesPct;
+
+    /**
+     * 交流侧损耗比例（%，如箱变/交流汇流线损，为空时按综合损耗自动拆分或兼容旧逻辑）
+     */
+    @DecimalMin(value = "0.0", message = "交流侧损耗 acLossesPct 不能小于 0%")
+    @DecimalMax(value = "30.0", message = "交流侧损耗 acLossesPct 不能大于 30%")
+    @JsonAlias("ac_losses_pct")
+    private Double acLossesPct;
 
     /**
      * 是否强制跳过 Redis 缓存重新计算

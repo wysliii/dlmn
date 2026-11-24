@@ -16,7 +16,12 @@ import {
   findExtremeDays,
   formatAzimuthLabel,
   recommendedTiltByLat,
-  buildHourly8760Csv
+  buildHourly8760Csv,
+  MOUNTING_TYPE_OPTIONS,
+  getMountingTypeMeta,
+  splitLossesConserving,
+  combineDcAcLossesPct,
+  buildPvEstimatePayload
 } from '../pvEstimateUtils.js'
 
 test('GCJ-02 <-> WGS-84 高精度往返转换误差 < 1e-6°', () => {
@@ -105,4 +110,71 @@ test('8760 小时切片、闰日钳位、极值日识别与导出 CSV', () => {
   assert.equal(lines.length, 8761)
   assert.ok(lines[1].includes('2026-01-01T00:00:00+08:00'))
   assert.ok(lines[8760].includes('2026-12-31T23:00:00+08:00'))
+})
+
+test('P0 安装方式选项与未知枚举安全回退', () => {
+  assert.deepEqual(
+    MOUNTING_TYPE_OPTIONS.map((item) => item.value),
+    [
+      'open_rack_glass_polymer',
+      'open_rack_glass_glass',
+      'close_mount_glass_glass',
+      'insulated_back_glass_polymer'
+    ]
+  )
+  assert.equal(getMountingTypeMeta('insulated_back_glass_polymer').shortLabel, '彩钢瓦贴面/BIPV')
+  assert.equal(getMountingTypeMeta('unknown_type').value, 'open_rack_glass_polymer')
+  assert.equal(getMountingTypeMeta(null).value, 'open_rack_glass_polymer')
+})
+
+test('P0 直流前损与交流后损守恒拆分及可编辑边界钳位', () => {
+  const split14 = splitLossesConserving(14.0)
+  assert.deepEqual(split14, { dcLossesPct: 10, acLossesPct: 4.45 })
+  const combined14 = combineDcAcLossesPct(split14.dcLossesPct, split14.acLossesPct)
+  assert.ok(Math.abs(combined14 - 14.0) < 0.02, `期望等效总损耗接近 14.0%，实际=${combined14}`)
+
+  const clampedHigh = splitLossesConserving(80.0, { clampToEditableBounds: true })
+  assert.ok(clampedHigh.dcLossesPct <= 50)
+  assert.ok(clampedHigh.acLossesPct <= 30)
+})
+
+test('P0 测算请求体组装：默认模式省略细分损耗，专业模式透传细分损耗', () => {
+  const baseForm = {
+    capacityKw: 100,
+    tilt: 25,
+    azimuth: 180,
+    lossesPct: 14,
+    dcLossesPct: 10,
+    acLossesPct: 4.44,
+    dcAcRatio: 1.15,
+    mountingType: 'insulated_back_glass_polymer',
+    altitude: undefined
+  }
+
+  const defaultPayload = buildPvEstimatePayload({
+    lat: 31.2304,
+    lon: 121.4737,
+    form: baseForm,
+    useSplitLosses: false,
+    bypassCache: false
+  })
+  assert.equal(defaultPayload.mountingType, 'insulated_back_glass_polymer')
+  assert.equal(defaultPayload.lossesPct, 14)
+  assert.equal('dcLossesPct' in defaultPayload, false)
+  assert.equal('acLossesPct' in defaultPayload, false)
+  assert.equal('altitude' in defaultPayload, false)
+
+  const splitPayload = buildPvEstimatePayload({
+    lat: 31.2304,
+    lon: 121.4737,
+    form: { ...baseForm, dcLossesPct: 12, acLossesPct: 3.5, altitude: 15 },
+    useSplitLosses: true,
+    bypassCache: true
+  })
+  assert.equal(splitPayload.mountingType, 'insulated_back_glass_polymer')
+  assert.equal(splitPayload.dcLossesPct, 12)
+  assert.equal(splitPayload.acLossesPct, 3.5)
+  assert.equal(splitPayload.lossesPct, 15.08)
+  assert.equal(splitPayload.altitude, 15)
+  assert.equal(splitPayload.bypassCache, true)
 })

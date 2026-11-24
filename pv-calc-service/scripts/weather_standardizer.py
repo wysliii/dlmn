@@ -1,11 +1,12 @@
 """
-中国区典型气象年（TMY）数据解析、UTC+8 环形时间对齐、去闰日与 8760 小时质检模块。
+中国区典型气象年（TMY）数据解析、原生 UTC 标准化、去闰日与 8760 小时质检模块。
 
-核心约束：
+核心约束（P0 精度纠偏后）：
 1. 仅使用 Python 标准库，无第三方编译依赖，兼容 Python 3.11+。
-2. 所有输出时间轴严格对齐 UTC+8（北京时间），剔除 2 月 29 日，固定 8760 条逐小时记录。
+2. 停止 UTC+8 环形平移与半点线性插值：保留原生 UTC 时间轴（剔除 2 月 29 日），
+   太阳位置与区间中点对齐交由计算引擎通过 irradiance_time_offset_minutes 精确处理。
 3. 导出标准 UTF-8 CSV，严格包含 6 列：
-   timestamp, ghi, dni, dhi, temp_air, wind_speed
+   timestamp (ISO-8601 UTC), ghi, dni, dhi, temp_air, wind_speed
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
+UTC_TZ = timezone.utc
 UTC_PLUS_8 = timezone(timedelta(hours=8))
 HOURS_PER_NON_LEAP_YEAR = 8760
 MINUTES_PER_NON_LEAP_YEAR = HOURS_PER_NON_LEAP_YEAR * 60  # 525600
@@ -49,7 +51,7 @@ class RawWeatherPoint:
 
 @dataclass(frozen=True)
 class StandardWeatherRow:
-    """标准化后的 UTC+8 单小时气象记录。"""
+    """标准化后的原生 UTC 单小时气象记录。"""
 
     timestamp: str
     ghi: float
@@ -69,7 +71,8 @@ class StandardizedWeatherResult:
     source_lon: float | None
     interpolated_hours: int
     dropped_leap_hours: int
-    half_hour_aligned: bool
+    half_hour_aligned: bool = False
+    irradiance_time_offset_minutes: int = 0
 
 
 def _to_finite_float(raw: Any, field_name: str) -> float:
@@ -103,11 +106,8 @@ def parse_nsrdb_himawari_csv(csv_text: str) -> tuple[list[RawWeatherPoint], dict
     """
     解析 NSRDB Himawari TMY CSV 文本。
 
-    NSRDB 标准返回结构：
-    - 第 1 行：元数据键（如 Source,Location ID,City,State,Country,Latitude,Longitude,Time Zone,Elevation,...）
-    - 第 2 行：元数据值
-    - 第 3 行：数据表头（含 Year,Month,Day,Hour,Minute,GHI,DNI,DHI,Temperature,Wind Speed）
-    - 第 4 行起：逐小时数据
+    NSRDB Himawari 默认记录为整点瞬时或已按自身分钟标签对齐，
+    irradiance_time_offset_minutes 默认记为 0 分钟。
     """
     if not csv_text or not csv_text.strip():
         raise WeatherDataQualityError("NSRDB 响应内容为空")
@@ -124,7 +124,6 @@ def parse_nsrdb_himawari_csv(csv_text: str) -> tuple[list[RawWeatherPoint], dict
         stripped = [cell.strip() for cell in row]
         lower_set = {c.lower() for c in stripped}
 
-        # 识别数据表头行（不固定死在第 3 行，兼容 2~4 行元数据变体）
         if data_headers is None and {"year", "month", "day", "hour"}.issubset(lower_set):
             data_headers = stripped
             continue
@@ -214,6 +213,7 @@ def parse_nsrdb_himawari_csv(csv_text: str) -> tuple[list[RawWeatherPoint], dict
         "source_lat": None if math.isnan(src_lat) else src_lat,
         "source_lon": None if math.isnan(src_lon) else src_lon,
         "source_tz_offset_hours": tz_offset,
+        "irradiance_time_offset_minutes": 0,
     }
     return points, meta
 
@@ -222,9 +222,8 @@ def parse_pvgis_tmy_json(payload: dict[str, Any]) -> tuple[list[RawWeatherPoint]
     """
     解析 PVGIS 5.3 TMY JSON 响应体。
 
-    PVGIS 典型结构：
-    - inputs.location.{latitude, longitude, elevation}
-    - outputs.tmy_hourly: [{"time(UTC)": "20070101:0000", "G(h)": ..., "Gb(n)": ..., "Gd(h)": ..., "T2m": ..., "WS10m": ...}, ...]
+    PVGIS ERA5 整点标签实为该小时区间均值/积分，有效太阳位置对应 HH:30 区间中点，
+    irradiance_time_offset_minutes 默认记为 +30 分钟。
     """
     if not isinstance(payload, dict):
         raise WeatherDataQualityError("PVGIS 响应不是合法 JSON 对象")
@@ -279,6 +278,7 @@ def parse_pvgis_tmy_json(payload: dict[str, Any]) -> tuple[list[RawWeatherPoint]
         "source_lat": None if math.isnan(src_lat) else src_lat,
         "source_lon": None if math.isnan(src_lon) else src_lon,
         "source_tz_offset_hours": 0.0,
+        "irradiance_time_offset_minutes": 30,
     }
     return points, meta
 
@@ -334,31 +334,7 @@ def _interpolate_missing_ring(slots: list[tuple[float, float, float, float, floa
     return [item for item in filled if item is not None], len(missing_indices)
 
 
-def _align_subhour_ring_conserving(
-    raw_slots: list[tuple[float, float, float, float, float]],
-    minute_offset: int,
-) -> list[tuple[float, float, float, float, float]]:
-    """
-    将固定非整点偏移（例如 NSRDB 半点 :30）对齐至整点 :00 环形序列。
-    对相邻两点加权插值：y[i] = (1 - w) * x[(i - 1) % N] + w * x[i]，
-    其中 w = 1 - minute_offset / 60（当 minute_offset = 30 时 w = 0.5），
-    严格保持 sum(y) == sum(x)（全年总辐照量守恒）且消除相位偏移。
-    """
-    if minute_offset == 0:
-        return raw_slots
-    n = len(raw_slots)
-    w = 1.0 - (minute_offset / 60.0)
-    aligned: list[tuple[float, float, float, float, float]] = []
-    for i in range(n):
-        prev_item = raw_slots[(i - 1) % n]
-        curr_item = raw_slots[i]
-        aligned.append(
-            tuple(prev_item[k] * (1.0 - w) + curr_item[k] * w for k in range(5))  # type: ignore[misc]
-        )
-    return aligned
-
-
-def standardize_to_utc8_8760(
+def standardize_to_utc_8760(
     raw_points: Iterable[RawWeatherPoint],
     *,
     ref_year: int = 2026,
@@ -368,21 +344,21 @@ def standardize_to_utc8_8760(
     source_lon: float | None = None,
     max_missing_hours: int = 24,
     verify_solar_alignment: bool = True,
+    irradiance_time_offset_minutes: int = 0,
 ) -> StandardizedWeatherResult:
     """
-    将原始 TMY 气象记录标准化为：
+    将原始 TMY 气象记录标准化为原生 UTC 8760 小时 CSV：
     - 参考非闰年 ref_year（默认 2026 年，共 365 天 = 8760 小时）
     - 严格剔除 2 月 29 日
-    - 按 UTC+8（北京时间）在 8760 小时环上精确卷绕对齐
-    - 补齐微量缺时并做物理边界及正午太阳对齐自检
+    - 保留原生 UTC 时间轴（不做 UTC+8 环形平移，不做半点线性插值）
+    - 仅在 Asia/Shanghai 视图下结合经度做白天/深夜物理自检（无 06:00-20:00 硬截断）
     """
     if calendar.isleap(ref_year):
         raise ValueError(f"参考年份 ref_year={ref_year} 必须为非闰年以保证严格 8760 小时")
 
-    year_start = datetime(ref_year, 1, 1, 0, 0, tzinfo=UTC_PLUS_8)
+    year_start_utc = datetime(ref_year, 1, 1, 0, 0, tzinfo=UTC_TZ)
     dropped_leap_hours = 0
 
-    # 按转换到 UTC+8 后的“分钟槽位”（0 .. 525599）归并（支持重复点求平均）
     minute_buckets: dict[int, list[tuple[float, float, float, float, float]]] = {}
     observed_minutes: set[int] = set()
 
@@ -397,33 +373,32 @@ def standardize_to_utc8_8760(
             raise WeatherDataQualityError(f"非法时分: {pt.hour:02d}:{pt.minute:02d}")
 
         try:
-            # 全部使用 UTC+8 同结构参考日期计算年内相对偏移，避免 Python tzinfo 混算误差
-            local_naive = datetime(ref_year, pt.month, pt.day, pt.hour, pt.minute, tzinfo=UTC_PLUS_8)
+            point_dt = datetime(ref_year, pt.month, pt.day, pt.hour, pt.minute, tzinfo=UTC_TZ)
         except ValueError as exc:
             raise WeatherDataQualityError(f"非法非闰年日期: {pt.month:02d}-{pt.day:02d}") from exc
 
-        base_minutes = int(round((local_naive - year_start).total_seconds() / 60.0))
-        shift_minutes = int(round((8.0 - pt.source_tz_offset_hours) * 60.0))
-        utc8_minutes = (base_minutes + shift_minutes) % MINUTES_PER_NON_LEAP_YEAR
+        base_minutes = int(round((point_dt - year_start_utc).total_seconds() / 60.0))
+        if abs(pt.source_tz_offset_hours) > 1e-6:
+            shift_to_utc = int(round(-pt.source_tz_offset_hours * 60.0))
+            utc_minutes = (base_minutes + shift_to_utc) % MINUTES_PER_NON_LEAP_YEAR
+        else:
+            utc_minutes = base_minutes
 
-        minute_in_hour = utc8_minutes % 60
-        observed_minutes.add(minute_in_hour)
-
+        observed_minutes.add(utc_minutes % 60)
         sanitized = _sanitize_values(pt.ghi, pt.dni, pt.dhi, pt.temp_air, pt.wind_speed)
-        minute_buckets.setdefault(utc8_minutes, []).append(sanitized)
+        minute_buckets.setdefault(utc_minutes, []).append(sanitized)
 
     if not minute_buckets:
         raise WeatherDataQualityError("剔除闰日后未剩余任何有效气象记录")
 
     if len(observed_minutes) > 1:
-        raise WeatherDataQualityError(f"检测到混合分钟偏移 {sorted(observed_minutes)}，无法安全整点对齐")
+        raise WeatherDataQualityError(f"检测到混合分钟偏移 {sorted(observed_minutes)}，无法确定统一采样相位")
 
     minute_offset = next(iter(observed_minutes))
-    half_hour_aligned = minute_offset != 0
 
     slots: list[tuple[float, float, float, float, float] | None] = [None] * HOURS_PER_NON_LEAP_YEAR
-    for utc8_min, vals in minute_buckets.items():
-        hour_idx = (utc8_min // 60) % HOURS_PER_NON_LEAP_YEAR
+    for utc_min, vals in minute_buckets.items():
+        hour_idx = (utc_min // 60) % HOURS_PER_NON_LEAP_YEAR
         count = float(len(vals))
         avg_tuple = tuple(sum(v[k] for v in vals) / count for k in range(5))
         slots[hour_idx] = avg_tuple  # type: ignore[assignment]
@@ -435,9 +410,6 @@ def standardize_to_utc8_8760(
         )
 
     dense_slots, interpolated_hours = _interpolate_missing_ring(slots)
-    if half_hour_aligned:
-        dense_slots = _align_subhour_ring_conserving(dense_slots, minute_offset)
-
     if len(dense_slots) != HOURS_PER_NON_LEAP_YEAR:
         raise WeatherDataQualityError(f"标准化结果长度异常: {len(dense_slots)} != {HOURS_PER_NON_LEAP_YEAR}")
 
@@ -445,21 +417,35 @@ def standardize_to_utc8_8760(
     if total_ghi <= 0.0:
         raise WeatherDataQualityError("全年 GHI 总和 <= 0，气象数据无效")
 
-    # 中国区太阳时物理对齐自检：确保没有 UTC / UTC+8 符号写反
+    # 在 Asia/Shanghai 只读视图下结合地方经度做太阳对齐自检（不改动原生 UTC 时间轴，无固定 06:00-20:00 截断）
     if verify_solar_alignment and (lon_wgs84 is None or 70.0 <= lon_wgs84 <= 140.0):
-        day_ghi = [dense_slots[idx][0] for idx in range(HOURS_PER_NON_LEAP_YEAR) if 9 <= (idx % 24) <= 17]
-        night_ghi = [dense_slots[idx][0] for idx in range(HOURS_PER_NON_LEAP_YEAR) if 0 <= (idx % 24) <= 3]
-        avg_day = sum(day_ghi) / len(day_ghi)
-        avg_night = sum(night_ghi) / len(night_ghi)
-        if avg_day <= max(20.0, avg_night * 5.0) or avg_night > 5.0:
+        lon_ref = float(lon_wgs84) if lon_wgs84 is not None else 120.0
+        lon_shift_hours = (lon_ref - 120.0) / 15.0
+        noon_ghi: list[float] = []
+        midnight_ghi: list[float] = []
+
+        for hour_idx in range(HOURS_PER_NON_LEAP_YEAR):
+            dt_utc = year_start_utc + timedelta(hours=hour_idx, minutes=minute_offset)
+            dt_cst_mid = (dt_utc + timedelta(minutes=irradiance_time_offset_minutes)).astimezone(UTC_PLUS_8)
+            local_solar_hour = (dt_cst_mid.hour + dt_cst_mid.minute / 60.0 + lon_shift_hours) % 24.0
+            ghi_val = dense_slots[hour_idx][0]
+
+            if 10.0 <= local_solar_hour <= 14.0:
+                noon_ghi.append(ghi_val)
+            elif local_solar_hour >= 23.0 or local_solar_hour <= 1.0:
+                midnight_ghi.append(ghi_val)
+
+        avg_noon = sum(noon_ghi) / len(noon_ghi)
+        avg_midnight = sum(midnight_ghi) / len(midnight_ghi)
+        if avg_noon <= max(20.0, avg_midnight * 5.0) or avg_midnight > 5.0:
             raise WeatherDataQualityError(
-                f"UTC+8 太阳对齐物理自检失败: 白天(09-17时)平均GHI={avg_day:.2f} W/m², "
-                f"深夜(00-03时)平均GHI={avg_night:.2f} W/m²（可能时区偏移错误）"
+                f"Asia/Shanghai 视图太阳对齐物理自检失败 (lon={lon_ref:.2f}°E): "
+                f"地方正午平均GHI={avg_noon:.2f} W/m², 地方深夜平均GHI={avg_midnight:.2f} W/m²（可能时区偏移错误）"
             )
 
     rows: list[StandardWeatherRow] = []
     for hour_idx, (ghi, dni, dhi, temp_air, wind_speed) in enumerate(dense_slots):
-        ts = (year_start + timedelta(hours=hour_idx)).isoformat(timespec="seconds")
+        ts = (year_start_utc + timedelta(hours=hour_idx, minutes=minute_offset)).isoformat(timespec="seconds")
         rows.append(
             StandardWeatherRow(
                 timestamp=ts,
@@ -478,7 +464,34 @@ def standardize_to_utc8_8760(
         source_lon=source_lon,
         interpolated_hours=interpolated_hours,
         dropped_leap_hours=dropped_leap_hours,
-        half_hour_aligned=half_hour_aligned,
+        half_hour_aligned=False,
+        irradiance_time_offset_minutes=int(irradiance_time_offset_minutes),
+    )
+
+
+def standardize_to_utc8_8760(
+    raw_points: Iterable[RawWeatherPoint],
+    *,
+    ref_year: int = 2026,
+    lon_wgs84: float | None = None,
+    altitude_m: float = 0.0,
+    source_lat: float | None = None,
+    source_lon: float | None = None,
+    max_missing_hours: int = 24,
+    verify_solar_alignment: bool = True,
+    irradiance_time_offset_minutes: int = 0,
+) -> StandardizedWeatherResult:
+    """向后兼容别名：P0 改造后已统一保留原生 UTC 时间轴（委托 standardize_to_utc_8760）。"""
+    return standardize_to_utc_8760(
+        raw_points,
+        ref_year=ref_year,
+        lon_wgs84=lon_wgs84,
+        altitude_m=altitude_m,
+        source_lat=source_lat,
+        source_lon=source_lon,
+        max_missing_hours=max_missing_hours,
+        verify_solar_alignment=verify_solar_alignment,
+        irradiance_time_offset_minutes=irradiance_time_offset_minutes,
     )
 
 
@@ -526,7 +539,7 @@ def write_standard_csv_atomic(rows: Sequence[StandardWeatherRow], output_path: P
 
 def validate_existing_standard_csv(csv_path: Path) -> tuple[bool, str | None]:
     """
-    断点续传复用检查：确认已有本地 CSV 为合法 6 列 8760 行 UTC+8 文件并计算 SHA-256。
+    断点续传复用检查：确认已有本地 CSV 为合法 6 列 8760 行带时区文件（兼容原生 UTC 与历史 +08:00）并计算 SHA-256。
     """
     if not csv_path.is_file() or csv_path.stat().st_size == 0:
         return False, None
@@ -547,14 +560,23 @@ def validate_existing_standard_csv(csv_path: Path) -> tuple[bool, str | None]:
         return False, None
 
     row_count = 0
-    first_ts = ""
-    last_ts = ""
+    prev_dt: datetime | None = None
     for row in reader:
         if len(row) != 6:
             return False, None
         ts = row[0].strip()
-        if not ts.endswith("+08:00"):
+        try:
+            dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except ValueError:
             return False, None
+        if dt.tzinfo is None:
+            return False, None
+        if dt.month == 2 and dt.day == 29:
+            return False, None
+        if prev_dt is not None and dt <= prev_dt:
+            return False, None
+        prev_dt = dt
+
         for num_str in row[1:]:
             try:
                 val = float(num_str)
@@ -562,14 +584,9 @@ def validate_existing_standard_csv(csv_path: Path) -> tuple[bool, str | None]:
                 return False, None
             if not math.isfinite(val):
                 return False, None
-        if row_count == 0:
-            first_ts = ts
-        last_ts = ts
         row_count += 1
 
     if row_count != HOURS_PER_NON_LEAP_YEAR:
-        return False, None
-    if "T00:00:00+08:00" not in first_ts or "T23:00:00+08:00" not in last_ts:
         return False, None
 
     return True, hashlib.sha256(raw_bytes).hexdigest()

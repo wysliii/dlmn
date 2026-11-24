@@ -324,6 +324,11 @@ public class PvEstimateIntegrationTest {
         Assertions.assertEquals(10.0, sentToPython.path("altitude").asDouble(), 1e-6);
         Assertions.assertEquals("/data/weather/310100_31.2304_121.4737.csv",
                 sentToPython.path("weather_file_path").asText());
+        Assertions.assertEquals("open_rack_glass_polymer", sentToPython.path("mounting_type").asText());
+        Assertions.assertTrue(sentToPython.path("dc_losses_pct").isNull() || !sentToPython.has("dc_losses_pct"));
+        Assertions.assertTrue(sentToPython.path("ac_losses_pct").isNull() || !sentToPython.has("ac_losses_pct"));
+        Assertions.assertEquals(30, sentToPython.path("irradiance_time_offset_minutes").asInt());
+        Assertions.assertEquals("PVGIS", sentToPython.path("data_source").asText());
 
         Mockito.verify(stringRedisTemplate.opsForValue(), Mockito.times(1))
                 .set(anyString(), anyString(), eq(Duration.ofHours(24)));
@@ -351,6 +356,65 @@ public class PvEstimateIntegrationTest {
                 .andExpect(jsonPath("$.data.cacheHit").value(false));
 
         Assertions.assertEquals(2, PYTHON_CALL_COUNT.get());
+
+        // 4. 修改安装方式 mountingType：生成新缓存 Key 并透传到 Python
+        String changedMountingJson = "{"
+                + "\"lat\":31.2989,"
+                + "\"lon\":120.5853,"
+                + "\"capacityKw\":100.0,"
+                + "\"tilt\":30.0,"
+                + "\"azimuth\":180.0,"
+                + "\"lossesPct\":14.0,"
+                + "\"dcAcRatio\":1.15,"
+                + "\"mountingType\":\"insulated_back_glass_polymer\""
+                + "}";
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changedMountingJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.cacheHit").value(false));
+
+        Assertions.assertEquals(3, PYTHON_CALL_COUNT.get());
+        JsonNode sentMounting = objectMapper.readTree(lastPythonRequestBody);
+        Assertions.assertEquals("insulated_back_glass_polymer", sentMounting.path("mounting_type").asText());
+
+        // 5. 指定细分 dcLossesPct / acLossesPct：先 miss 回源透传，再请求命中缓存
+        String splitLossJson = "{"
+                + "\"lat\":31.2989,"
+                + "\"lon\":120.5853,"
+                + "\"capacityKw\":100.0,"
+                + "\"tilt\":30.0,"
+                + "\"azimuth\":180.0,"
+                + "\"lossesPct\":14.0,"
+                + "\"dcAcRatio\":1.15,"
+                + "\"mountingType\":\"insulated_back_glass_polymer\","
+                + "\"dcLossesPct\":10.5,"
+                + "\"acLossesPct\":3.5"
+                + "}";
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(splitLossJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.cacheHit").value(false));
+
+        Assertions.assertEquals(4, PYTHON_CALL_COUNT.get());
+        JsonNode sentSplitLoss = objectMapper.readTree(lastPythonRequestBody);
+        Assertions.assertEquals(10.5, sentSplitLoss.path("dc_losses_pct").asDouble(), 1e-6);
+        Assertions.assertEquals(3.5, sentSplitLoss.path("ac_losses_pct").asDouble(), 1e-6);
+
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(splitLossJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.cacheHit").value(true));
+
+        Assertions.assertEquals(4, PYTHON_CALL_COUNT.get());
     }
 
     @Test
@@ -373,6 +437,9 @@ public class PvEstimateIntegrationTest {
                 .andExpect(jsonPath("$.data.matchedGrid.regionCode").value("110100"));
 
         Assertions.assertEquals(1, PYTHON_CALL_COUNT.get());
+        JsonNode sentToPython = objectMapper.readTree(lastPythonRequestBody);
+        Assertions.assertEquals("NSRDB", sentToPython.path("data_source").asText());
+        Assertions.assertEquals(0, sentToPython.path("irradiance_time_offset_minutes").asInt());
     }
 
     @Test
@@ -437,6 +504,31 @@ public class PvEstimateIntegrationTest {
                         .header("Authorization", "Bearer " + authToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(badJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        // P0 新增枚举与直流/交流损耗越界校验返回 code=400
+        String badMountingJson = "{\"lat\":31.23,\"lon\":121.47,\"capacityKw\":100.0,\"tilt\":25.0,\"mountingType\":\"invalid_mount\"}";
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badMountingJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        String badDcLossJson = "{\"lat\":31.23,\"lon\":121.47,\"capacityKw\":100.0,\"tilt\":25.0,\"dcLossesPct\":55.0}";
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badDcLossJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        String badAcLossJson = "{\"lat\":31.23,\"lon\":121.47,\"capacityKw\":100.0,\"tilt\":25.0,\"acLossesPct\":35.0}";
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badAcLossJson))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(400));
 
