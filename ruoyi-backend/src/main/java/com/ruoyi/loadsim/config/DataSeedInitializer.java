@@ -80,6 +80,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             ensureProjectTreeSchemaUpgrades();
             ensureLogicalDeleteSchemaUpgrades();
             ensureProjectDataScopeAndAuditUpgrade();
+            ensureSecurityPolicyAndUserProfileUpgrades();
             initMenusAndRolesAndUsers();
             calendarService.ensureAndGetYearCalendarMap(2026);
 
@@ -433,7 +434,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "load_sim_task", "load_simulated_8760", "sys_load_calendar", "sys_menu",
                     "load_quality_issue", "sys_user", "sys_role", "manual_day_data",
                     "load_project_module_config", "load_categorized_dataset", "sys_logininfor", "sys_oper_log",
-                    "sys_map_config"
+                    "sys_map_config", "sys_security_policy"
             );
             for (String table : allTables) {
                 ensureColumnExists(table, "del_flag",
@@ -448,6 +449,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             tokenUniqueSpecs.put("manual_day_data", new String[]{"uk_manual_proj_date", "project_id, data_date, del_token"});
             tokenUniqueSpecs.put("load_project_module_config", new String[]{"uk_proj_module_cfg", "project_id, module_key, del_token"});
             tokenUniqueSpecs.put("sys_map_config", new String[]{"uk_map_provider", "provider, del_token"});
+            tokenUniqueSpecs.put("sys_security_policy", new String[]{"uk_sec_policy_key", "policy_key, del_token"});
 
             for (Map.Entry<String, String[]> entry : tokenUniqueSpecs.entrySet()) {
                 String table = entry.getKey();
@@ -502,6 +504,62 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "VARCHAR(255) DEFAULT NULL COMMENT '过期失效原因说明'");
         } catch (Exception e) {
             log.warn("检查权限与审计字段升级时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureSecurityPolicyAndUserProfileUpgrades() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_security_policy (" +
+                    "  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  policy_key VARCHAR(32) NOT NULL DEFAULT 'DEFAULT'," +
+                    "  login_lock_enabled INT NOT NULL DEFAULT 1," +
+                    "  max_login_attempts INT NOT NULL DEFAULT 5," +
+                    "  lock_mode VARCHAR(16) NOT NULL DEFAULT 'TIMED'," +
+                    "  lock_duration_minutes INT NOT NULL DEFAULT 10," +
+                    "  ip_lock_enabled INT NOT NULL DEFAULT 1," +
+                    "  ip_max_attempts INT NOT NULL DEFAULT 30," +
+                    "  ip_lock_minutes INT NOT NULL DEFAULT 5," +
+                    "  pwd_min_length INT NOT NULL DEFAULT 6," +
+                    "  pwd_require_uppercase INT NOT NULL DEFAULT 0," +
+                    "  pwd_require_lowercase INT NOT NULL DEFAULT 0," +
+                    "  pwd_require_digit INT NOT NULL DEFAULT 0," +
+                    "  pwd_require_special INT NOT NULL DEFAULT 0," +
+                    "  force_pwd_change_on_reset INT NOT NULL DEFAULT 0," +
+                    "  remark VARCHAR(500) DEFAULT ''," +
+                    "  update_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_sec_policy_key UNIQUE (policy_key, del_token)" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建 sys_security_policy 表时提示: {}", e.getMessage());
+        }
+        try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            if (product == null || !product.toLowerCase().contains("mysql")) {
+                return;
+            }
+            ensureColumnExists("sys_user", "department", "VARCHAR(128) DEFAULT '' COMMENT '所属部门'");
+            ensureColumnExists("sys_user", "post_name", "VARCHAR(64) DEFAULT '' COMMENT '岗位/职务'");
+            ensureColumnExists("sys_user", "phone", "VARCHAR(32) DEFAULT '' COMMENT '联系电话'");
+            ensureColumnExists("sys_user", "email", "VARCHAR(128) DEFAULT '' COMMENT '电子邮箱'");
+            ensureColumnExists("sys_user", "login_fail_count", "INT NOT NULL DEFAULT 0 COMMENT '连续登录失败次数'");
+            ensureColumnExists("sys_user", "locked_flag", "INT NOT NULL DEFAULT 0 COMMENT '锁定状态(0未锁定 1定时锁定 2永久/手动锁定)'");
+            ensureColumnExists("sys_user", "lock_until", "DATETIME DEFAULT NULL COMMENT '定时锁定截止时间'");
+            ensureColumnExists("sys_user", "lock_reason", "VARCHAR(255) DEFAULT '' COMMENT '账号锁定原因'");
+            ensureColumnExists("sys_user", "last_login_time", "DATETIME DEFAULT NULL COMMENT '最后登录时间'");
+            ensureColumnExists("sys_user", "last_login_ip", "VARCHAR(128) DEFAULT '' COMMENT '最后登录IP'");
+            ensureColumnExists("sys_user", "pwd_update_time", "DATETIME DEFAULT NULL COMMENT '密码最后修改时间'");
+            ensureColumnExists("sys_user", "must_change_pwd", "INT NOT NULL DEFAULT 0 COMMENT '是否强制下次登录修改密码(0否 1是)'");
+            ensureColumnExists("sys_user", "account_expire_time", "DATETIME DEFAULT NULL COMMENT '账号有效期截止时间(NULL为永久有效)'");
+            ensureColumnExists("sys_user", "create_by", "VARCHAR(64) DEFAULT 'admin' COMMENT '创建人'");
+            ensureColumnExists("sys_user", "update_by", "VARCHAR(64) DEFAULT '' COMMENT '更新人'");
+            ensureColumnExists("sys_user", "update_time", "DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间'");
+        } catch (Exception e) {
+            log.warn("检查用户安全与档案扩展字段升级时提示: {}", e.getMessage());
         }
     }
 

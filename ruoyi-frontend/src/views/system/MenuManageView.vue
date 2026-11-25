@@ -1,16 +1,26 @@
 <template>
   <div>
     <el-card class="box-card" shadow="never">
-      <div class="toolbar">
-        <div>
-          <h3 style="margin: 0 0 6px 0">系统菜单与按钮权限管理</h3>
-          <span style="color: #606266; font-size: 13px">
-            维护系统左侧菜单结构（目录 M / 菜单 C）与细粒度按钮权限标识（F）。
-          </span>
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><Menu /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              系统菜单与按钮权限管理
+              <el-tag size="small" type="primary" effect="plain">目录 M / 菜单 C / 按钮 F</el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              维护系统左侧动态菜单结构（目录 M / 菜单 C）与细粒度按钮权限标识（F），实时驱动权限树与导航栏展示。
+            </p>
+          </div>
         </div>
-        <el-button v-if="authStore.hasPermi('system:menu:edit')" type="primary" @click="openCreateDialog(0)">
-          <el-icon><Plus /></el-icon> 新增菜单
-        </el-button>
+        <div class="es-banner-actions">
+          <el-button v-if="authStore.hasPermi('system:menu:edit')" type="primary" @click="openCreateDialog(0)">
+            <el-icon><Plus /></el-icon> 新增菜单
+          </el-button>
+        </div>
       </div>
     </el-card>
 
@@ -209,9 +219,4 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 </style>

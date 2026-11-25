@@ -25,7 +25,7 @@
 
     <el-form label-width="95px" size="default">
       <el-row :gutter="16">
-        <el-col :span="10">
+        <el-col :xs="24" :sm="10">
           <el-form-item label="数据日期" required>
             <el-date-picker
               v-model="formData.date"
@@ -37,7 +37,7 @@
             />
           </el-form-item>
         </el-col>
-        <el-col :span="14">
+        <el-col :xs="24" :sm="14">
           <el-form-item label="备注说明">
             <el-input
               v-model="formData.remark"
@@ -55,7 +55,7 @@
         <template #label>
           <span><el-icon><DocumentCopy /></el-icon> 快捷批量粘贴 (推荐)</span>
         </template>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px">
           <div style="font-size: 13px; color: #606266">
             支持从 Excel 或文本直接粘贴负荷数值（支持换行、逗号、全半角空格与制表符）：
             <el-tag
@@ -66,7 +66,7 @@
               {{ parsedTip }}
             </el-tag>
           </div>
-          <div style="display: flex; gap: 6px">
+          <div style="display: flex; gap: 6px; flex-wrap: wrap">
             <el-button size="small" type="primary" plain @click="applyPreset('INDUSTRY')">典型两峰一谷工业</el-button>
             <el-button size="small" type="success" plain @click="applyPreset('COMMERCIAL')">典型商业日间高峰</el-button>
             <el-button size="small" type="warning" plain @click="applyPreset('RESIDENTIAL')">典型居民晚高峰</el-button>
@@ -106,11 +106,11 @@
 
     <!-- 24 小时曲线实时预览与统计指标 -->
     <el-card shadow="never" style="margin-bottom: 14px; background: #fafafa">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px">
         <span style="font-weight: 600; font-size: 13px; color: #303133">
           <el-icon><DataLine /></el-icon> 单日 24 小时负荷曲线实时预览 ({{ formData.date || '未选日期' }})
         </span>
-        <div style="display: flex; gap: 14px; font-size: 13px; color: #606266">
+        <div style="display: flex; gap: 10px 14px; flex-wrap: wrap; font-size: 13px; color: #606266">
           <span>日总电量：<strong style="color: #409EFF">{{ calcStats.energy.toFixed(4) }} kWh</strong></span>
           <span>最高峰值：<strong style="color: #F56C6C">{{ calcStats.peak.toFixed(4) }} kW</strong></span>
           <span>最低谷值：<strong style="color: #67C23A">{{ calcStats.valley.toFixed(4) }} kW</strong></span>
@@ -574,5 +574,18 @@ onBeforeUnmount(() => {
   color: #909399;
   font-weight: 600;
   text-align: center;
+}
+
+@media (max-width: 768px) {
+  .hourly-grid {
+    grid-template-columns: repeat(3, 1fr);
+    max-height: 280px;
+  }
+}
+
+@media (max-width: 420px) {
+  .hourly-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 </style>

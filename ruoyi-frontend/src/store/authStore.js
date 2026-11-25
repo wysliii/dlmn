@@ -11,6 +11,8 @@ export const useAuthStore = defineStore('auth', () => {
   const roleKey = ref(user.value?.roleKey || '')
   const permissions = ref(user.value?.permissions || [])
   const menus = ref(JSON.parse(localStorage.getItem(MENUS_KEY) || '[]'))
+  const passwordRuleHint = ref(user.value?.passwordRuleHint || '至少 6 位')
+  const mustChangePwd = ref(Boolean(user.value?.mustChangePwd))
   const lastSyncedAt = ref(0)
 
   const isLoggedIn = computed(() => Boolean(token.value))
@@ -20,18 +22,38 @@ export const useAuthStore = defineStore('auth', () => {
       token.value = data.token
       localStorage.setItem(TOKEN_KEY, data.token)
     }
+    const mustFlag = typeof data.mustChangePwd === 'boolean'
+      ? data.mustChangePwd
+      : Boolean(data.user?.mustChangePwd === 1)
+    const ruleHint = data.passwordRuleHint || user.value?.passwordRuleHint || '至少 6 位'
     const userObj = {
       ...data.user,
       roleKey: data.roleKey,
-      permissions: data.permissions || []
+      permissions: data.permissions || [],
+      mustChangePwd: mustFlag ? 1 : 0,
+      passwordRuleHint: ruleHint
     }
     user.value = userObj
     roleKey.value = data.roleKey || ''
     permissions.value = data.permissions || []
     menus.value = Array.isArray(data.menus) ? data.menus : []
+    mustChangePwd.value = mustFlag
+    passwordRuleHint.value = ruleHint
     lastSyncedAt.value = Date.now()
     localStorage.setItem(USER_KEY, JSON.stringify(userObj))
     localStorage.setItem(MENUS_KEY, JSON.stringify(menus.value))
+  }
+
+  const updateUserProfileLocal = (updatedUser) => {
+    if (!updatedUser) return
+    const merged = {
+      ...user.value,
+      ...updatedUser,
+      roleKey: roleKey.value || updatedUser.roleKey,
+      permissions: permissions.value
+    }
+    user.value = merged
+    localStorage.setItem(USER_KEY, JSON.stringify(merged))
   }
 
   const clearAuth = () => {
@@ -40,6 +62,8 @@ export const useAuthStore = defineStore('auth', () => {
     roleKey.value = ''
     permissions.value = []
     menus.value = []
+    mustChangePwd.value = false
+    passwordRuleHint.value = '至少 6 位'
     lastSyncedAt.value = 0
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
@@ -73,9 +97,12 @@ export const useAuthStore = defineStore('auth', () => {
     roleKey,
     permissions,
     menus,
+    passwordRuleHint,
+    mustChangePwd,
     lastSyncedAt,
     isLoggedIn,
     setAuth,
+    updateUserProfileLocal,
     clearAuth,
     hasPermi,
     hasRole

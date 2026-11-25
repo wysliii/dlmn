@@ -1,20 +1,29 @@
 <template>
   <div>
-    <el-alert
-      v-if="projectStore.currentProject"
-      :title="`当前项目：【${projectStore.currentProject.projectName}】 —— 自动检出夜间大于白天、休息日高于工作日、寒暑假低负荷及缺测/突变异常日，支持自动剔除与人工处置（被剔除的异常日不参与8760模拟参考池）`"
-      type="primary"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 14px"
-    />
+    <el-card v-if="projectStore.currentProject" class="box-card" shadow="never">
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><WarnTriangleFilled /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              【{{ projectStore.currentProject.projectName }}】数据质量检查与异常日处置中心
+            </h3>
+            <p class="es-banner-desc">
+              自动检出夜间大于白天、休息日高于工作日、寒暑假低负荷及缺测/突变异常日，支持自动剔除与人工处置（被剔除的异常日不参与 8760 模拟参考池）。
+            </p>
+          </div>
+        </div>
+      </div>
+    </el-card>
 
     <!-- 操作栏与核心健康度指标 -->
     <el-card shadow="never" style="margin-bottom: 14px">
       <template #header>
         <div class="card-header">
           <span><el-icon><WarnTriangleFilled /></el-icon> 数据质量检查与异常日处置中心</span>
-          <div v-if="authStore.hasPermi('loadsim:quality:handle')" style="display: flex; gap: 10px; align-items: center">
+          <div v-if="authStore.hasPermi('loadsim:quality:handle')" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
             <el-switch v-model="autoExcludeHigh" active-text="高危异常自动剔除" />
             <el-button type="primary" :loading="scanning" @click="runScan">
               <el-icon><Search /></el-icon> 一键质量扫描
@@ -33,26 +42,26 @@
       </template>
 
       <el-row :gutter="14">
-        <el-col :span="4">
+        <el-col :xs="12" :sm="8" :md="4" style="margin-bottom: 10px">
           <el-statistic title="已汇总总天数" :value="overview.totalDays || 0" suffix="天" />
         </el-col>
-        <el-col :span="4">
+        <el-col :xs="12" :sm="8" :md="4" style="margin-bottom: 10px">
           <el-statistic title="正常可用天数" :value="overview.normalDays || 0" suffix="天" />
         </el-col>
-        <el-col :span="4">
+        <el-col :xs="12" :sm="8" :md="4" style="margin-bottom: 10px">
           <el-statistic title="异常剔除(不参模拟)" :value="overview.excludedDays || 0" suffix="天" />
         </el-col>
-        <el-col :span="4">
+        <el-col :xs="12" :sm="8" :md="4" style="margin-bottom: 10px">
           <el-statistic title="待核查天数" :value="overview.suspectDays || 0" suffix="天" />
         </el-col>
-        <el-col :span="4">
+        <el-col :xs="12" :sm="8" :md="4" style="margin-bottom: 10px">
           <el-statistic title="干净工作日 vs 休息日均值(kWh)" :value="fmtVal(overview.cleanWorkdayAvgWh)">
             <template #suffix>
               <span style="font-size: 12px; color: #909399"> / {{ fmtVal(overview.cleanNonWorkdayAvgWh) }}</span>
             </template>
           </el-statistic>
         </el-col>
-        <el-col :span="4">
+        <el-col :xs="12" :sm="8" :md="4" style="margin-bottom: 10px">
           <el-statistic title="干净白天 vs 夜间均值(kW)" :value="fmtVal(overview.cleanDayAvgW)">
             <template #suffix>
               <span style="font-size: 12px; color: #909399"> / {{ fmtVal(overview.cleanNightAvgW) }}</span>
@@ -64,7 +73,7 @@
 
     <el-row :gutter="16">
       <!-- 左侧异常记录清单 -->
-      <el-col :span="14">
+      <el-col :xs="24" :lg="14">
         <el-card shadow="never">
           <template #header>
             <div class="card-header">
@@ -113,7 +122,7 @@
       </el-col>
 
       <!-- 右侧：异常日 vs 同月同类型典型日 24小时曲线对比 -->
-      <el-col :span="10">
+      <el-col :xs="24" :lg="10">
         <el-card shadow="never">
           <template #header>
             <div class="card-header">

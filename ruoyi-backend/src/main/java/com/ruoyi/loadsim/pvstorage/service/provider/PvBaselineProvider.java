@@ -106,12 +106,18 @@ public class PvBaselineProvider implements HourlySeriesProvider {
         LoadCategorizedDataset ds = (datasetId != null && datasetId > 0)
                 ? datasetService.getDatasetDetail(datasetId)
                 : datasetService.getActiveDataset(projectId, LoadCategorizedDataset.CAT_PV_BASELINE);
-        if (ds == null || !Objects.equals(ds.getProjectId(), projectId)) {
+        if (ds == null) {
+            return null;
+        }
+        if (datasetId != null && datasetId > 0 && !Objects.equals(ds.getProjectId(), projectId)) {
             return null;
         }
         List<Double> kwSeries = datasetService.extractNormalizedKwSeries(ds);
         if (kwSeries.isEmpty()) {
             return null;
+        }
+        if (ds.getReferenceCapKw() != null && ds.getReferenceCapKw().doubleValue() > 1e-6) {
+            context.setResolvedPvBaseCapRef(ds.getReferenceCapKw().doubleValue());
         }
         return SimulationRequestContext.alignSeriesByTimestamps(
                 kwSeries, ds.getTimestamps(), context.getTimeSlots(), userScale);

@@ -1,14 +1,24 @@
 <template>
   <div class="hp-data-page">
     <!-- 顶部当前项目与模块联动说明栏 -->
-    <el-alert
-      v-if="projectStore.currentProject"
-      :title="`当前项目：【${projectStore.currentProject.projectName}】 (${projectStore.currentProject.projectCode}) —— 在此上传或在【光储荷情况测算】中手动上传的 E列热泵负荷数据均自动归档保存在此二级菜单下`"
-      type="primary"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 14px"
-    />
+    <el-card v-if="projectStore.currentProject" class="box-card" shadow="never">
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><Upload /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              【{{ projectStore.currentProject.projectName }}】热泵负荷数据管理
+              <el-tag size="small" type="primary" effect="plain">{{ projectStore.currentProject.projectCode }}</el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              在此上传或在【光储荷情况测算】中手动上传的 E 列热泵负荷数据均自动归档保存在本模块下，供热泵策略与光储仿真统一调用。
+            </p>
+          </div>
+        </div>
+      </div>
+    </el-card>
 
     <el-row :gutter="16">
       <!-- 左侧：热泵负荷数据上传与粘贴录入 -->

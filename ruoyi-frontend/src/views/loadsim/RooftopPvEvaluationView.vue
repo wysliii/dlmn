@@ -5,7 +5,9 @@
       <template #header>
         <div class="page-header">
           <div class="header-left-group">
-            <el-icon color="#2563EB" :size="20"><Grid /></el-icon>
+            <div class="es-banner-icon" style="width: 34px; height: 34px; border-radius: 8px">
+              <el-icon :size="18"><Grid /></el-icon>
+            </div>
             <span class="header-title">
               【{{ projectStore.currentProject?.projectName || '当前项目' }}】混凝土屋面光伏容量简要评估
             </span>
@@ -23,6 +25,9 @@
             </el-button>
             <el-button type="success" size="small" plain @click="exportCadSvg">
               <el-icon><Download /></el-icon> 导出 CAD 图纸 (.svg)
+            </el-button>
+            <el-button size="small" plain @click="$router.push('/pv/generation-estimate')">
+              <el-icon><Sunny /></el-icon> 光伏发电量测算
             </el-button>
             <el-button type="warning" size="small" plain @click="goToPvStorage">
               带入光储测算 ({{ fmtKw(evalResult?.recommendedCapacityKw) }} kW) <el-icon><ArrowRight /></el-icon>
@@ -264,7 +269,7 @@
           </el-table-column>
           <el-table-column label="分栋推荐装机" width="155" align="right">
             <template #default="{ row }">
-              <span style="color: #2563eb; font-weight: 700">
+              <span style="color: var(--es-primary); font-weight: 700">
                 {{ row.recommendedModuleCount }} 块 / {{ fmtKw(row.recommendedCapacityKw) }} kW
               </span>
             </template>
@@ -323,7 +328,7 @@
           <template #header>
             <div class="card-title-row">
               <span>
-                工程参数配置 — <b style="color: #2563eb">{{ currentActiveBuildingName }}</b>
+                工程参数配置 — <b style="color: var(--es-primary)">{{ currentActiveBuildingName }}</b>
               </span>
               <el-button link type="primary" size="small" @click="resetBuildingDefaults">恢复默认值</el-button>
             </div>
@@ -2170,11 +2175,11 @@ onUnmounted(() => {
 .linkage-strip {
   margin-bottom: 12px;
   padding: 8px 12px;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  border-radius: 6px;
+  background: var(--es-primary-soft);
+  border: 1px solid var(--es-primary-soft-border);
+  border-radius: 8px;
   font-size: 12px;
-  color: #0369a1;
+  color: var(--es-primary-active);
   line-height: 1.5;
 }
 .field-sub-hint {
@@ -2209,8 +2214,8 @@ onUnmounted(() => {
   box-sizing: border-box;
 }
 .kpi-tile.kpi-highlight.is-area-limited {
-  background: #eff6ff;
-  border-color: #93c5fd;
+  background: var(--es-primary-soft);
+  border-color: var(--es-primary-soft-border);
 }
 .kpi-tile.kpi-highlight.is-load-limited {
   background: #fffbeb;
@@ -2236,7 +2241,7 @@ onUnmounted(() => {
   font-size: 12px;
   color: #475569;
 }
-.text-blue { color: #2563eb; }
+.text-blue { color: var(--es-primary); }
 .text-gray { color: #4b5563; }
 .text-indigo { color: #4338ca; }
 .text-teal { color: #0f766e; }

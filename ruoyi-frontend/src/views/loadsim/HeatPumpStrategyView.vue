@@ -42,28 +42,28 @@
 
     <!-- KPI 汇总卡片 -->
     <el-row :gutter="14" class="kpi-row" v-if="calcResult">
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
         <div class="kpi-box kpi-energy">
           <div class="kpi-label">全年热泵总耗电量 (365天)</div>
           <div class="kpi-val">{{ formatNum(calcResult.totalEnergyKwh, 1) }} <small>kWh</small></div>
           <div class="kpi-sub">折合 {{ formatNum((calcResult.totalEnergyKwh || 0) / 10000, 2) }} 万kWh</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
         <div class="kpi-box kpi-cost">
           <div class="kpi-label">全年热泵总电费支出</div>
           <div class="kpi-val">{{ formatNum(calcResult.totalCostYuan, 2) }} <small>元</small></div>
           <div class="kpi-sub">折合 {{ formatNum(calcResult.totalCostWanYuan, 4) }} 万元</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
         <div class="kpi-box kpi-price">
           <div class="kpi-label">热泵综合平均度电成本</div>
           <div class="kpi-val">{{ avgUnitPrice }} <small>元/kWh</small></div>
           <div class="kpi-sub">电价模式：{{ tariffConfig.tariffMode === 'FIXED' ? '固定电价' : '五段分时电价 (TOU)' }}</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
         <div class="kpi-box kpi-power">
           <div class="kpi-label">全年最大运行负荷峰值</div>
           <div class="kpi-val">{{ maxOperatingPowerKw }} <small>kW</small></div>
@@ -76,7 +76,7 @@
 
     <!-- 基础参数与电价设置 -->
     <el-row :gutter="14" style="margin-top: 14px">
-      <el-col :span="10">
+      <el-col :xs="24" :lg="10">
         <el-card shadow="never" class="config-card">
           <template #header>
             <div class="card-header">
@@ -146,7 +146,7 @@
         </el-card>
       </el-col>
 
-      <el-col :span="14">
+      <el-col :xs="24" :lg="14">
         <el-card shadow="never" class="chart-card">
           <template #header>
             <div class="card-header">

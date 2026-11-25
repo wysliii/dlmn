@@ -1,22 +1,33 @@
 <template>
   <div>
-    <!-- 当前所属项目提示栏 -->
-    <el-alert
-      v-if="projectStore.currentProject"
-      :title="`当前正在操作项目：【${projectStore.currentProject.projectName}】 (项目编码: ${projectStore.currentProject.projectCode} | 电压等级: ${projectStore.currentProject.voltageLevel}) —— 导入的负荷表将归属于该项目并在该项目内同一时刻相加`"
-      type="primary"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 14px"
-    />
+    <!-- 当前所属项目科技横幅 -->
+    <el-card v-if="projectStore.currentProject" class="box-card" shadow="never">
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><Upload /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              【{{ projectStore.currentProject.projectName }}】电力负荷数据管理
+              <el-tag size="small" type="primary" effect="plain">{{ projectStore.currentProject.projectCode }}</el-tag>
+              <el-tag size="small" type="success" effect="plain">{{ projectStore.currentProject.voltageLevel }}</el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              支持导入 CSV / Excel 24 小时表计负荷曲线或手工录入单日负荷，所有表计数据自动归属当前项目并在同一时刻累加聚合。
+            </p>
+          </div>
+        </div>
+      </div>
+    </el-card>
 
     <el-row :gutter="16">
-      <el-col :span="10">
+      <el-col :xs="24" :lg="10">
         <el-card class="box-card" shadow="never">
           <template #header>
             <div class="card-header">
               <span><el-icon><Upload /></el-icon> 上传 24 小时电力负荷表至当前项目</span>
-              <div>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px">
                 <el-button
                   v-if="authStore.hasPermi(['loadsim:raw:import', 'loadsim:sim:exec', 'loadsim:raw:remove'])"
                   type="warning"
@@ -100,7 +111,7 @@
       </el-col>
 
       <!-- 右侧：单批次24小时双轴曲线预览 -->
-      <el-col :span="14">
+      <el-col :xs="24" :lg="14">
         <el-card class="box-card" shadow="never">
           <template #header>
             <div class="card-header">
@@ -120,7 +131,7 @@
 
     <!-- 已导入批次与原始24小时明细表 -->
     <el-row :gutter="16">
-      <el-col :span="10">
+      <el-col :xs="24" :lg="10">
         <el-card class="box-card" shadow="never">
           <template #header>
             <div class="card-header">
@@ -154,7 +165,7 @@
         </el-card>
       </el-col>
 
-      <el-col :span="14">
+      <el-col :xs="24" :lg="14">
         <el-card class="box-card" shadow="never">
           <template #header>
             <div class="card-header">
@@ -168,7 +179,7 @@
             <el-table-column prop="timePoint" label="时间" width="80" align="center" />
             <el-table-column prop="activePower" label="总有功功率(kW)" min-width="130" align="right">
               <template #default="{ row }">
-                <span style="font-weight: 600; color: #409EFF">{{ Number(row.activePower).toFixed(4) }}</span>
+                <span style="font-weight: 600; color: var(--es-primary)">{{ Number(row.activePower).toFixed(4) }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="reactivePower" label="总无功功率(kW)" min-width="130" align="right">

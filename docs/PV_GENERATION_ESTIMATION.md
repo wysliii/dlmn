@@ -144,7 +144,10 @@ flowchart LR
 
 ### 4.3 Spring Boot 业务接入层
 1. **REST 接口与权限**：
-   - `POST /api/pv/estimate`：核心测算接口（`@PreAuthorize` 校验 `loadsim:pvestimate:view` / `loadsim:pvstorage:view` / `loadsim:rooftop:view`，`@Log` 记录操作审计）。
+   - `POST /api/pv/estimate`：核心测算接口（`@PreAuthorize` 校验 `loadsim:pvestimate:view` / `loadsim:pvstorage:view` / `loadsim:rooftop:view`，`@Log` 记录操作审计；支持可选 `projectId` 做项目叶子节点执行校验）。
+   - `GET /api/pv/estimate/saved?projectId=...`：读取当前项目在 `load_project_module_config`（`module_key = 'PV_ESTIMATE'`）中已绑定的选点、物理参数与测算结果。
+   - `POST /api/pv/estimate/save`：保存当前项目的 `PV_ESTIMATE` 测算方案（校验 `loadsim:pvstorage:exec` / `loadsim:pvdata:edit` / `loadsim:rooftop:edit`）。
+   - `POST /api/pv/estimate/sync-baseline`：保存 `PV_ESTIMATE` 并将 8760 小时出力序列（连同 `referenceCapKw = capacityKw`）归档为当前项目 `load_categorized_dataset` 的 `PV_BASELINE` 基准曲线；可选同时联动更新 `PV_STORAGE`（切换 AE 列为 `EXISTING_SERVICE`、对齐 `pvBaseCapRef` 并标记待重算），且结果汇总通过 `GET /api/loadsim/project/shared-context` 的 `pvEstimate` 字段透传。
    - `GET /api/pv/weather-grids/nearest?lat=...&lon=...`：供前端选点即时预览最近气象站。
    - `GET /api/pv/weather-grids`：返回所有 `READY` 状态网格列表，供地图散点展示。
 2. **Haversine 两阶段空间匹配**：

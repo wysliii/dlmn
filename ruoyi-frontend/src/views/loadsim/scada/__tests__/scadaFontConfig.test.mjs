@@ -13,6 +13,8 @@ import {
   getNodeFontBaselines,
   getSymbolViewBoxSize,
   getSymbolSvgScale,
+  hasPrimarySymbolCodeBadge,
+  resolvePrimarySymbolCodeVisible,
   resolveNodeFontSizes
 } from '../scadaSymbols.js'
 
@@ -175,4 +177,35 @@ test('ScadaSymbolNode.vue 中全部内嵌 <svg viewBox> 与 SYMBOL_VIEWBOX_MAP �
     )
   }
   assert.equal(foundTypes.size, Object.keys(SYMBOL_VIEWBOX_MAP).length, 'SYMBOL_VIEWBOX_MAP 不应包含多余或遗漏的图元类型')
+})
+
+test('hasPrimarySymbolCodeBadge 与 resolvePrimarySymbolCodeVisible 默认隐藏且支持全局/单图元独立控制', () => {
+  const badgeTypes = [
+    'sym_qf',
+    'sym_qs',
+    'sym_ql',
+    'sym_fuse_ql',
+    'sym_fuse_qs',
+    'sym_dropout_fuse',
+    'sym_fuse',
+    'sym_arrester',
+    'sym_hv_arrester',
+    'sym_reactor',
+    'sym_split_reactor',
+    'sym_ac_generator',
+    'sym_two_winding_tx'
+  ]
+  for (const t of badgeTypes) {
+    assert.equal(hasPrimarySymbolCodeBadge(t), true, `${t} 应支持种类符号框控制`)
+    assert.equal(resolvePrimarySymbolCodeVisible({ type: t, props: {} }), false, `${t} 默认应隐藏种类符号框`)
+    assert.equal(resolvePrimarySymbolCodeVisible({ type: t, props: {} }, false), false)
+    assert.equal(resolvePrimarySymbolCodeVisible({ type: t, props: {} }, true), true)
+    assert.equal(resolvePrimarySymbolCodeVisible({ type: t, props: { showSymbolCode: true } }, false), true)
+    assert.equal(resolvePrimarySymbolCodeVisible({ type: t, props: { showSymbolCode: false } }, true), false)
+  }
+
+  for (const nonBadge of ['sym_line', 'sym_other_load', 'sym_kitchen_load', 'pv_array', 'busbar']) {
+    assert.equal(hasPrimarySymbolCodeBadge(nonBadge), false, `${nonBadge} 不应包含种类符号框`)
+    assert.equal(resolvePrimarySymbolCodeVisible({ type: nonBadge, props: { showSymbolCode: true } }, true), false)
+  }
 })

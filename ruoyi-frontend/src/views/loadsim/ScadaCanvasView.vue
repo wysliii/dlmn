@@ -301,13 +301,49 @@
           <el-icon><FullScreen /></el-icon>
           {{ isFullscreen ? '退出' : '全屏' }}
         </el-button>
+
+        <template v-if="isMobile">
+          <el-button
+            v-if="mode === 'edit'"
+            size="small"
+            :type="mobileStencilOpen ? 'primary' : 'default'"
+            plain
+            @click="toggleMobileStencil"
+          >
+            图元
+          </el-button>
+          <el-button
+            size="small"
+            :type="mobileInspectorOpen ? 'primary' : 'default'"
+            plain
+            @click="toggleMobileInspector"
+          >
+            属性
+          </el-button>
+        </template>
       </div>
     </div>
 
     <!-- ==================== 主体三栏工作区 ==================== -->
     <div class="scada-body">
+      <div
+        v-if="isMobile && (mobileStencilOpen || mobileInspectorOpen)"
+        class="scada-mobile-backdrop"
+        @click="closeMobilePanels"
+      />
+
       <!-- 1. 左侧：组态图元组件库 / 图层管理面板 (编辑模式显示) -->
-      <aside v-show="mode === 'edit'" class="scada-stencil">
+      <aside
+        v-show="mode === 'edit'"
+        class="scada-stencil"
+        :class="{ 'is-mobile-drawer': isMobile, 'is-mobile-open': isMobile && mobileStencilOpen }"
+      >
+        <div v-if="isMobile" class="mobile-panel-bar">
+          <span>图元库与图层</span>
+          <el-button size="small" text @click="mobileStencilOpen = false">
+            <el-icon><Close /></el-icon> 关闭
+          </el-button>
+        </div>
         <div class="stencil-tabs">
           <button
             type="button"
@@ -374,6 +410,7 @@
                           theme="light"
                           :default-name-font-size="13"
                           :default-value-font-size="13"
+                          :default-show-symbol-code="canvasConfig.showPrimarySymbolCode"
                         />
                       </svg>
                     </div>
@@ -545,6 +582,10 @@
           @mousedown="onViewportMouseDown"
           @mousemove="onViewportMouseMove"
           @mouseup="onViewportMouseUp"
+          @touchstart="onViewportTouchStart"
+          @touchmove="onViewportTouchMove"
+          @touchend="onViewportTouchEnd"
+          @touchcancel="onViewportTouchEnd"
         >
           <div
             class="scada-canvas-transform"
@@ -852,6 +893,7 @@
                     :is-alarming="alarmingNodeIdSet.has(node.id)"
                     :default-name-font-size="canvasConfig.nameFontSize"
                     :default-value-font-size="canvasConfig.valueFontSize"
+                    :default-show-symbol-code="canvasConfig.showPrimarySymbolCode"
                     :editable="mode === 'edit'"
                     @toggle-door="handleToggleDoor"
                     @inspect-pack="handleInspectPack"
@@ -1036,7 +1078,16 @@
       </main>
 
       <!-- 3. 右侧：组态属性配置与数据修改面板 -->
-      <aside class="scada-inspector">
+      <aside
+        class="scada-inspector"
+        :class="{ 'is-mobile-drawer': isMobile, 'is-mobile-open': isMobile && mobileInspectorOpen }"
+      >
+        <div v-if="isMobile" class="mobile-panel-bar">
+          <span>属性与测控面板</span>
+          <el-button size="small" text @click="mobileInspectorOpen = false">
+            <el-icon><Close /></el-icon> 关闭
+          </el-button>
+        </div>
         <!-- 0. 整图 SVG 源码模式：测点实时编辑面板 -->
         <template v-if="canvasMode === 'rawSvg'">
           <div class="inspector-header">
@@ -1584,10 +1635,27 @@
                   </el-form-item>
                 </template>
                 <template v-else>
-                  <el-form-item label="符号文字符号">
+                  <el-form-item label="种类符号框">
+                    <div class="symbol-code-switch-row">
+                      <el-switch
+                        v-model="selectedNodeShowSymbolCodeModel"
+                        active-text="显示"
+                        inactive-text="隐藏"
+                        @change="recordHistory"
+                      />
+                      <el-button
+                        v-if="hasSelectedNodeCustomSymbolCode"
+                        link
+                        type="primary"
+                        size="small"
+                        @click="resetSelectedNodeShowSymbolCode"
+                      >跟随全局</el-button>
+                    </div>
+                  </el-form-item>
+                  <el-form-item v-if="selectedNodeShowSymbolCodeModel" label="符号文字符号">
                     <el-input v-model="selectedNode.props.symbolCode" placeholder="QF / QS / QL / FU / L / G / T" @change="recordHistory" />
                   </el-form-item>
-                  <el-form-item label="显示名称与符号框">
+                  <el-form-item label="显示名称与状态">
                     <el-switch v-model="selectedNode.props.showLabel" active-text="显示" inactive-text="纯符号" @change="recordHistory" />
                   </el-form-item>
                 </template>
@@ -2070,6 +2138,21 @@
               <div v-if="anyNodeHasCustomFontSize" class="font-size-actions" style="margin: 4px 0 10px">
                 <el-button link type="primary" size="small" @click="resetAllNodesCustomFontSize">
                   重置单图元{{ fontEditDimension === '3d' ? '3D' : '2D' }}字号，统一跟随全局设置
+                </el-button>
+              </div>
+
+              <div class="section-title">一次电气符号显示</div>
+              <el-form-item label="种类符号框">
+                <el-switch
+                  v-model="canvasConfig.showPrimarySymbolCode"
+                  active-text="显示"
+                  inactive-text="隐藏"
+                  @change="recordHistory"
+                />
+              </el-form-item>
+              <div v-if="anyNodeHasCustomSymbolCode" class="font-size-actions" style="margin: 0 0 10px">
+                <el-button link type="primary" size="small" @click="resetAllNodesCustomSymbolCode">
+                  重置单图元符号框设置，统一跟随全局
                 </el-button>
               </div>
 
@@ -2601,6 +2684,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { aggApi, scadaApi } from '@/api/loadsim'
+import { useViewport } from '@/composables/useViewport'
 import {
   SYMBOL_CATEGORIES,
   PRESET_TEMPLATES,
@@ -2612,6 +2696,8 @@ import {
   buildPackTelemetry,
   PRIMARY_2D_SWITCH_TYPES,
   isPrimary2DSymbol,
+  hasPrimarySymbolCodeBadge,
+  resolvePrimarySymbolCodeVisible,
   resolveSymLinePortRatio,
   resolveBusbarEdgePortRatio,
   DEFAULT_NODE_FONT_CONFIG,
@@ -2628,8 +2714,28 @@ defineOptions({ name: 'ScadaCanvasView' })
 
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
+const { isMobile } = useViewport()
 const canScadaEdit = computed(() => authStore.hasPermi('loadsim:scada:edit'))
 const canScadaRemove = computed(() => authStore.hasPermi('loadsim:scada:remove'))
+
+const mobileStencilOpen = ref(false)
+const mobileInspectorOpen = ref(false)
+const closeMobilePanels = () => {
+  mobileStencilOpen.value = false
+  mobileInspectorOpen.value = false
+}
+const toggleMobileStencil = () => {
+  mobileInspectorOpen.value = false
+  mobileStencilOpen.value = !mobileStencilOpen.value
+}
+const toggleMobileInspector = () => {
+  mobileStencilOpen.value = false
+  mobileInspectorOpen.value = !mobileInspectorOpen.value
+}
+watch(isMobile, (mobile) => {
+  if (!mobile) closeMobilePanels()
+  nextTick(() => resetView())
+})
 
 // 工作模式：edit | preview
 const mode = ref(canScadaEdit.value ? 'edit' : 'preview')
@@ -2708,7 +2814,8 @@ const canvasConfig = reactive({
   nameFontSize: DEFAULT_NODE_FONT_CONFIG_2D.nameFontSize,
   valueFontSize: DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize,
   nameFontSize3d: DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize,
-  valueFontSize3d: DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize
+  valueFontSize3d: DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize,
+  showPrimarySymbolCode: false
 })
 
 const isDarkTheme = ref(false)
@@ -3048,6 +3155,54 @@ const resetAllNodesCustomFontSize = () => {
   if (changed > 0) {
     recordHistory()
     ElMessage.success(`已重置 ${changed} 个图元的独立 ${is3D ? '3D' : '2D'} 字号，统一跟随全局配置`)
+  }
+}
+
+const hasSelectedNodeCustomSymbolCode = computed(() => {
+  const node = selectedNode.value
+  return Boolean(
+    node &&
+      hasPrimarySymbolCodeBadge(node.type) &&
+      typeof node.props?.showSymbolCode === 'boolean'
+  )
+})
+
+const anyNodeHasCustomSymbolCode = computed(() =>
+  nodes.value.some(
+    (n) => hasPrimarySymbolCodeBadge(n?.type) && typeof n?.props?.showSymbolCode === 'boolean'
+  )
+)
+
+const selectedNodeShowSymbolCodeModel = computed({
+  get: () =>
+    resolvePrimarySymbolCodeVisible(selectedNode.value, canvasConfig.showPrimarySymbolCode),
+  set: (val) => {
+    const node = selectedNode.value
+    if (!node || !hasPrimarySymbolCodeBadge(node.type)) return
+    if (!node.props) node.props = {}
+    node.props.showSymbolCode = Boolean(val)
+  }
+})
+
+const resetSelectedNodeShowSymbolCode = () => {
+  const node = selectedNode.value
+  if (!node?.props || !hasPrimarySymbolCodeBadge(node.type)) return
+  delete node.props.showSymbolCode
+  recordHistory()
+}
+
+const resetAllNodesCustomSymbolCode = () => {
+  let changed = 0
+  nodes.value.forEach((n) => {
+    if (!n?.props || !hasPrimarySymbolCodeBadge(n.type)) return
+    if (typeof n.props.showSymbolCode === 'boolean') {
+      delete n.props.showSymbolCode
+      changed++
+    }
+  })
+  if (changed > 0) {
+    recordHistory()
+    ElMessage.success(`已重置 ${changed} 个一次图元的种类符号框配置，统一跟随全局`)
   }
 }
 
@@ -3441,6 +3596,12 @@ const applyCanvasConfigPatch = (patch = {}, resetFontsToDefault = false) => {
   canvasConfig.valueFontSize3d =
     Number(patch?.valueFontSize3d) > 0 ? Number(patch.valueFontSize3d) : fallbackVal3d
   canvasConfig.fontDefaultVersion = 3
+  canvasConfig.showPrimarySymbolCode =
+    typeof patch?.showPrimarySymbolCode === 'boolean'
+      ? patch.showPrimarySymbolCode
+      : resetFontsToDefault
+        ? false
+        : Boolean(canvasConfig.showPrimarySymbolCode)
 }
 
 const applySnapshot = (snapshotInput, markDirtyAfterHydrate = false) => {
@@ -3742,6 +3903,7 @@ const confirmCreateDiagram = () => {
       canvasConfig.valueFontSize = DEFAULT_NODE_FONT_CONFIG_2D.valueFontSize
       canvasConfig.nameFontSize3d = DEFAULT_NODE_FONT_CONFIG_3D.nameFontSize
       canvasConfig.valueFontSize3d = DEFAULT_NODE_FONT_CONFIG_3D.valueFontSize
+      canvasConfig.showPrimarySymbolCode = false
       isDarkTheme.value = useDark
       nodes.value = []
       edges.value = []
@@ -4437,7 +4599,8 @@ const handleMinimapPan = ({ panX, panY }) => {
 }
 
 const adjustZoom = (delta) => {
-  const next = Math.min(2.2, Math.max(0.35, Number((zoom.value + delta).toFixed(2))))
+  const minZoom = isMobile.value ? 0.2 : 0.35
+  const next = Math.min(2.2, Math.max(minZoom, Number((zoom.value + delta).toFixed(2))))
   zoom.value = next
 }
 
@@ -4449,12 +4612,14 @@ const resetView = () => {
     return
   }
   syncViewportSize()
-  const vw = viewportRef.value.clientWidth - 24
-  const vh = viewportRef.value.clientHeight - 24
+  const padding = isMobile.value ? 12 : 24
+  const vw = Math.max(120, viewportRef.value.clientWidth - padding)
+  const vh = Math.max(120, viewportRef.value.clientHeight - padding)
   const scale = Math.min(vw / canvasConfig.width, vh / canvasConfig.height, 1)
-  zoom.value = Math.max(0.45, Number(scale.toFixed(2)))
-  pan.x = Math.max(10, Math.round((vw - canvasConfig.width * zoom.value) / 2))
-  pan.y = Math.max(10, Math.round((vh - canvasConfig.height * zoom.value) / 2))
+  const minZoom = isMobile.value ? 0.2 : 0.45
+  zoom.value = Math.max(minZoom, Number(scale.toFixed(2)))
+  pan.x = Math.max(6, Math.round((viewportRef.value.clientWidth - canvasConfig.width * zoom.value) / 2))
+  pan.y = Math.max(6, Math.round((viewportRef.value.clientHeight - canvasConfig.height * zoom.value) / 2))
 }
 
 const onCanvasWheel = (e) => {
@@ -4520,6 +4685,9 @@ const addNodeToCenter = (item) => {
   nodes.value.push(newNode)
   setNodeSelection([newNode.id])
   recordHistory()
+  if (isMobile.value) {
+    mobileStencilOpen.value = false
+  }
   ElMessage.success(`已添加【${item.name}】到画布`)
 }
 
@@ -4908,6 +5076,102 @@ const onViewportMouseUp = () => {
     if (shouldRecord) recordHistory()
   }
   isPanning.value = false
+}
+
+// 移动端单指拖动平移与双指捏合缩放
+const touchGesture = reactive({
+  mode: null, // 'pan' | 'pinch'
+  startX: 0,
+  startY: 0,
+  originX: 0,
+  originY: 0,
+  moved: false,
+  startDist: 0,
+  startZoom: 1,
+  anchorCanvasX: 0,
+  anchorCanvasY: 0
+})
+
+const getTouchDistance = (t1, t2) => {
+  const dx = t1.clientX - t2.clientX
+  const dy = t1.clientY - t2.clientY
+  return Math.hypot(dx, dy)
+}
+
+const onViewportTouchStart = (e) => {
+  if (!viewportRef.value) return
+  if (e.touches.length >= 2) {
+    const t1 = e.touches[0]
+    const t2 = e.touches[1]
+    const dist = getTouchDistance(t1, t2)
+    if (dist < 10) return
+    const rect = viewportRef.value.getBoundingClientRect()
+    const midX = (t1.clientX + t2.clientX) / 2 - rect.left
+    const midY = (t1.clientY + t2.clientY) / 2 - rect.top
+    touchGesture.mode = 'pinch'
+    touchGesture.startDist = dist
+    touchGesture.startZoom = zoom.value
+    touchGesture.anchorCanvasX = (midX - pan.x) / zoom.value
+    touchGesture.anchorCanvasY = (midY - pan.y) / zoom.value
+    isPanning.value = false
+    return
+  }
+  if (e.touches.length === 1) {
+    const t = e.touches[0]
+    touchGesture.mode = 'pan'
+    touchGesture.startX = t.clientX
+    touchGesture.startY = t.clientY
+    touchGesture.originX = pan.x
+    touchGesture.originY = pan.y
+    touchGesture.moved = false
+  }
+}
+
+const onViewportTouchMove = (e) => {
+  if (!viewportRef.value) return
+  if (touchGesture.mode === 'pinch' && e.touches.length >= 2) {
+    e.preventDefault()
+    const t1 = e.touches[0]
+    const t2 = e.touches[1]
+    const dist = getTouchDistance(t1, t2)
+    if (touchGesture.startDist <= 0) return
+    const minZoom = isMobile.value ? 0.2 : 0.35
+    const nextZoom = Math.min(2.2, Math.max(minZoom, Number((touchGesture.startZoom * (dist / touchGesture.startDist)).toFixed(3))))
+    const rect = viewportRef.value.getBoundingClientRect()
+    const midX = (t1.clientX + t2.clientX) / 2 - rect.left
+    const midY = (t1.clientY + t2.clientY) / 2 - rect.top
+    zoom.value = nextZoom
+    pan.x = Math.round(midX - touchGesture.anchorCanvasX * nextZoom)
+    pan.y = Math.round(midY - touchGesture.anchorCanvasY * nextZoom)
+    return
+  }
+  if (touchGesture.mode === 'pan' && e.touches.length === 1) {
+    const t = e.touches[0]
+    const dx = t.clientX - touchGesture.startX
+    const dy = t.clientY - touchGesture.startY
+    if (!touchGesture.moved && Math.hypot(dx, dy) < 6) return
+    touchGesture.moved = true
+    isPanning.value = true
+    e.preventDefault()
+    pan.x = Math.round(touchGesture.originX + dx)
+    pan.y = Math.round(touchGesture.originY + dy)
+  }
+}
+
+const onViewportTouchEnd = (e) => {
+  if (!e.touches || e.touches.length === 0) {
+    touchGesture.mode = null
+    touchGesture.moved = false
+    isPanning.value = false
+  } else if (e.touches.length === 1 && touchGesture.mode === 'pinch') {
+    const t = e.touches[0]
+    touchGesture.mode = 'pan'
+    touchGesture.startX = t.clientX
+    touchGesture.startY = t.clientY
+    touchGesture.originX = pan.x
+    touchGesture.originY = pan.y
+    touchGesture.moved = false
+  }
 }
 
 // ==================== 端口连线与正交路径算法 ====================
@@ -6472,6 +6736,7 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
   cursor: default;
+  touch-action: none;
 }
 .scada-viewport.is-panning {
   cursor: grab;
@@ -6624,6 +6889,11 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 10px;
   margin: -6px 0 8px;
+}
+.symbol-code-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .font-split-note {
   margin-top: 3px;
@@ -7544,5 +7814,106 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   width: 100%;
+}
+
+/* ==================== 移动端 / 平板端 SCADA 响应式适配 ==================== */
+.scada-body {
+  position: relative;
+}
+.scada-mobile-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(1px);
+}
+.mobile-panel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  background: #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+.scada-stencil.is-mobile-drawer,
+.scada-inspector.is-mobile-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 45;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.24);
+  transition: transform 0.22s ease;
+}
+.scada-stencil.is-mobile-drawer {
+  left: 0;
+  width: min(82vw, 290px);
+  transform: translateX(-105%);
+}
+.scada-stencil.is-mobile-drawer.is-mobile-open {
+  transform: translateX(0);
+}
+.scada-inspector.is-mobile-drawer {
+  right: 0;
+  width: min(86vw, 320px);
+  transform: translateX(105%);
+}
+.scada-inspector.is-mobile-drawer.is-mobile-open {
+  transform: translateX(0);
+}
+
+@media (max-width: 992px) {
+  .scada-workspace {
+    height: calc(100vh - 118px);
+    height: calc(100dvh - 118px);
+  }
+  .scada-workspace.is-fullscreen {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .scada-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    justify-content: flex-start;
+    padding: 6px 8px;
+    gap: 8px;
+  }
+  .toolbar-left,
+  .toolbar-center,
+  .toolbar-right {
+    flex-shrink: 0;
+  }
+  .toolbar-left .el-select {
+    width: 165px !important;
+  }
+  .scada-sim-bar {
+    padding: 6px 10px;
+    gap: 6px 10px;
+  }
+  .sim-bar-slider {
+    min-width: 120px;
+  }
+}
+
+@media (max-width: 640px) {
+  .bg-preset-dialog-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .cells-matrix-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .bg-crop-dialog-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .sim-bar-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 </style>

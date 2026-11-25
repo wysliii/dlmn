@@ -68,6 +68,7 @@ export const authApi = {
   login: (data) => http.post('/auth/login', data),
   getInfo: () => http.get('/auth/getInfo'),
   updatePwd: (data) => http.put('/auth/updatePwd', data),
+  updateProfile: (data) => http.put('/auth/profile', data),
   logout: () => http.post('/auth/logout')
 }
 
@@ -80,10 +81,19 @@ export const userApi = {
   saveMenu: (data) => http.post('/system/menu/save', data),
   deleteMenu: (menuId) => http.delete(`/system/menu/${menuId}`),
   listUsers: () => http.get('/system/user/list'),
+  queryUsersPage: (params) => http.get('/system/user/page', { params }),
+  getUserDetail: (userId) => http.get(`/system/user/${userId}`),
   createUser: (data) => http.post('/system/user/create', data),
   updateUser: (data) => http.put('/system/user/update', data),
+  updateStatus: (userId, status) => http.put(`/system/user/${userId}/status`, { status }),
   resetPwd: (data) => http.put('/system/user/resetPwd', data),
-  deleteUser: (userId) => http.delete(`/system/user/${userId}`)
+  lockUser: (userId, data) => http.post(`/system/user/${userId}/lock`, data),
+  unlockUser: (userId) => http.post(`/system/user/${userId}/unlock`),
+  forceLogout: (userId) => http.post(`/system/user/${userId}/force-logout`),
+  batchAction: (data) => http.post('/system/user/batch', data),
+  deleteUser: (userId) => http.delete(`/system/user/${userId}`),
+  getSecurityPolicy: () => http.get('/system/security-policy'),
+  saveSecurityPolicy: (data) => http.put('/system/security-policy', data)
 }
 
 export const auditLogApi = {
@@ -316,6 +326,10 @@ export const datasetApi = {
 
 export const pvEstimateApi = {
   estimate: (data, config = {}) => http.post('/pv/estimate', data, config),
+  getSaved: (projectId, config = {}) =>
+    http.get('/pv/estimate/saved', { params: { projectId }, ...config }),
+  save: (data, config = {}) => http.post('/pv/estimate/save', data, config),
+  syncBaseline: (data, config = {}) => http.post('/pv/estimate/sync-baseline', data, config),
   nearestWeatherGrid: (lat, lon, config = {}) =>
     http.get('/pv/weather-grids/nearest', { params: { lat, lon }, ...config }),
   listWeatherGrids: (config = {}) => http.get('/pv/weather-grids', config)

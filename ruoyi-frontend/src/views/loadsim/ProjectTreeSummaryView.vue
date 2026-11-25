@@ -5,7 +5,9 @@
       <template #header>
         <div class="page-header">
           <div class="header-left-group">
-            <el-icon color="#2563EB" :size="20"><DataAnalysis /></el-icon>
+            <div class="es-banner-icon" style="width: 34px; height: 34px; border-radius: 8px">
+              <el-icon :size="18"><DataAnalysis /></el-icon>
+            </div>
             <span class="header-title">项目树级统计中心与总表导出</span>
             <el-tag v-if="summaryData.rootProjectName" type="success" effect="dark">
               当前统计范围：{{ summaryData.rootProjectName }}
@@ -297,8 +299,8 @@
             <el-table-column prop="projectName" label="项目 / 分组层级" min-width="220" fixed="left">
               <template #default="{ row }">
                 <span style="display: inline-flex; align-items: center; gap: 5px">
-                  <el-icon v-if="row.nodeType === 'GROUP'" color="#E6A23C"><Folder /></el-icon>
-                  <el-icon v-else color="#409EFF"><Document /></el-icon>
+                  <el-icon v-if="row.nodeType === 'GROUP'" color="#f59e0b"><Folder /></el-icon>
+                  <el-icon v-else color="#1d4ed8"><Document /></el-icon>
                   <span :style="{ fontWeight: row.nodeType === 'GROUP' ? 700 : 500 }">{{ row.projectName }}</span>
                 </span>
               </template>
@@ -959,10 +961,10 @@ onBeforeUnmount(() => {
   cursor: help;
   border-bottom: 1px dashed #cbd5e1;
 }
-.text-blue { color: #2563eb; }
+.text-blue { color: var(--es-primary); }
 .text-indigo { color: #4338ca; }
 .text-teal { color: #0f766e; }
-.text-green { color: #16a34a; }
+.text-green { color: #059669; }
 .text-amber { color: #d97706; }
 
 .summary-strip-card :deep(.el-card__body) {
@@ -982,7 +984,7 @@ onBeforeUnmount(() => {
 .card-title {
   font-size: 14px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--es-text-primary);
 }
 .tab-toolbar {
   display: flex;
@@ -991,6 +993,12 @@ onBeforeUnmount(() => {
   margin-bottom: 10px;
 }
 :deep(.summary-group-row) {
-  background-color: #f0f9ff !important;
+  background-color: #eff6ff !important;
+}
+
+@media (max-width: 768px) {
+  .summary-strip .sep {
+    display: none;
+  }
 }
 </style>

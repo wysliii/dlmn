@@ -128,6 +128,7 @@ import {
   hasCabinetDoor,
   isPrimary2DSymbol,
   isPrimary2DSwitch,
+  resolvePrimarySymbolCodeVisible,
   resolveSymLinePortRatio,
   resolveBusbarEdgePortRatio,
   resolveNodeFontSizes
@@ -5278,7 +5279,8 @@ const build3DDeviceGroup = (node) => {
       sym_other_load: '',
       sym_kitchen_load: ''
     }
-    const codeText = node.props?.symbolCode || defaultCodeTable[node.type] || ''
+    const showCodeBadge = resolvePrimarySymbolCodeVisible(node, props.canvasConfig?.showPrimarySymbolCode)
+    const codeText = showCodeBadge ? (node.props?.symbolCode || defaultCodeTable[node.type] || '') : ''
     const ink = node.props?.status === 'ALARM' ? '#dc2626' : isSw && isRunning ? '#dc2626' : '#1e293b'
     addLabelDecal(
       g,
@@ -5575,7 +5577,7 @@ const build3DDeviceGroup = (node) => {
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
           ctx.fillText(codeText, cx, by + bh * 0.52)
-        } else {
+        } else if (node.type === 'sym_other_load' || node.type === 'sym_kitchen_load') {
           const footer =
             node.props?.activePower !== undefined
               ? `${node.props.activePower} ${node.props?.unit || 'kW'}`
@@ -6378,7 +6380,9 @@ const getNodeStatusValStr = (node) => {
     if (node.type === 'sym_line') return ''
     if (p.current !== undefined) return `${p.current}${p.unit || 'A'}`
     if (p.leakageCurrent !== undefined) return `${p.leakageCurrent}${p.unit || 'mA'}`
-    return p.symbolCode || ''
+    return resolvePrimarySymbolCodeVisible(node, props.canvasConfig?.showPrimarySymbolCode)
+      ? (p.symbolCode || '')
+      : ''
   }
   if (p.temperature !== undefined) {
     return `${p.temperature}℃`
@@ -7890,6 +7894,8 @@ const getSceneStructureSignature = () => {
         p.width3d,
         p.height3d,
         p.elevation3d,
+        p.showSymbolCode ?? '',
+        p.symbolCode ?? '',
         p.chargeMode,
         p.soc !== undefined ? Math.round(Number(p.soc)) : '',
         p.level !== undefined ? Math.round(Number(p.level)) : ''
@@ -7918,7 +7924,8 @@ const getSceneStructureSignature = () => {
       ].join('|')
     )
     .join(';')
-  return `${nSig}||${eSig}`
+  const cfgSig = props.canvasConfig?.showPrimarySymbolCode ? 1 : 0
+  return `${cfgSig}||${nSig}||${eSig}`
 }
 
 watch(getSceneStructureSignature, () => {

@@ -2,16 +2,21 @@
   <div>
     <!-- 顶部汇总操作与说明 -->
     <el-card class="box-card" shadow="never">
-      <div class="agg-toolbar">
-        <div>
-          <h3 style="margin: 0 0 6px 0">
-            【{{ projectStore.currentProject?.projectName || '当前项目' }}】同一时刻多表电力负荷累加总览
-          </h3>
-          <span style="color: #606266; font-size: 13px">
-            仅针对当前项目内上传的所有 24 小时表，按 <code>数据日期 + 时间点 (00:00 ~ 23:00)</code> 将 <strong>总有功功率(kW)</strong> 与 <strong>总无功功率(kW)</strong> 精确相加。
-          </span>
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><Histogram /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              【{{ projectStore.currentProject?.projectName || '当前项目' }}】同一时刻多表电力负荷累加总览
+            </h3>
+            <p class="es-banner-desc">
+              仅针对当前项目内上传的所有 24 小时表，按 <code>数据日期 + 时间点 (00:00 ~ 23:00)</code> 将 <strong>总有功功率(kW)</strong> 与 <strong>总无功功率(kW)</strong> 精确相加。
+            </p>
+          </div>
         </div>
-        <div style="display: flex; gap: 10px; align-items: center">
+        <div class="es-banner-actions">
           <el-button v-if="authStore.hasPermi('loadsim:agg:exec')" type="primary" :loading="loading" @click="handleExecuteAgg">
             <el-icon><Refresh /></el-icon> 重新计算当前项目同一时刻累加
           </el-button>
@@ -24,7 +29,7 @@
 
     <!-- 多表叠加 vs 累加总负荷对比曲线 -->
     <el-row :gutter="16">
-      <el-col :span="9">
+      <el-col :xs="24" :lg="9">
         <el-card class="box-card" shadow="never">
           <template #header>
             <div class="card-header">
@@ -63,7 +68,7 @@
         </el-card>
       </el-col>
 
-      <el-col :span="15">
+      <el-col :xs="24" :lg="15">
         <el-card class="box-card" shadow="never">
           <template #header>
             <div class="card-header">
@@ -95,7 +100,7 @@
         <el-table-column prop="timePoint" label="时间" width="110" align="center" />
         <el-table-column prop="totalActivePower" label="总有功功率(kW)" min-width="180" align="right">
           <template #default="{ row }">
-            <span style="font-weight: 700; color: #409EFF">{{ Number(row.totalActivePower).toFixed(4) }}</span>
+            <span style="font-weight: 700; color: var(--es-primary)">{{ Number(row.totalActivePower).toFixed(4) }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="totalReactivePower" label="总无功功率(kW)" min-width="180" align="right">

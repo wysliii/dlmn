@@ -1355,4 +1355,20 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: #606266;
 }
+
+@media (max-width: 768px) {
+  .map-canvas-wrap.is-amap {
+    height: 320px;
+  }
+  .amap-floating-search,
+  .amap-floating-search.is-expanded-search {
+    width: calc(100% - 20px);
+    left: 10px;
+    right: 10px;
+  }
+  .amap-layer-switch {
+    top: 58px;
+    right: 10px;
+  }
+}
 </style>

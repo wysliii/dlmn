@@ -2,12 +2,20 @@
   <div>
     <!-- 顶部工具栏 -->
     <el-card class="box-card" shadow="never">
-      <div class="proj-toolbar">
-        <div>
-          <h3 style="margin: 0 0 6px 0">电力负荷与光伏项目树级管理中心</h3>
-          <span style="color: #606266; font-size: 13px">
-            支持多级树形组织架构（如 <strong>乌拉特后旗 → 分类分组 → 具体项目</strong>）。每个具体项目的负荷与光伏测算独立隔离，分组目录可向下归集统计并导出总表。
-          </span>
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><FolderOpened /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              电力负荷与光伏项目树级管理中心
+              <el-tag size="small" type="primary" effect="plain">{{ projectStore.leafProjects.length }} 个测算项目</el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              支持多级树形组织架构（如 <strong>乌拉特后旗 → 分类分组 → 具体项目</strong>）。每个具体项目的负荷与光伏测算独立隔离，分组目录可向下归集统计并导出总表。
+            </p>
+          </div>
         </div>
         <div class="toolbar-actions">
           <el-button
@@ -89,9 +97,9 @@
         <el-table-column prop="projectName" label="项目 / 分组层级名称" min-width="260">
           <template #default="{ row }">
             <span class="node-name-cell">
-              <el-icon v-if="row.nodeType === 'GROUP'" color="#E6A23C" style="margin-right: 6px"><Folder /></el-icon>
-              <el-icon v-else color="#409EFF" style="margin-right: 6px"><Document /></el-icon>
-              <span :style="{ fontWeight: row.nodeType === 'GROUP' ? 700 : 600, color: '#303133' }">
+              <el-icon v-if="row.nodeType === 'GROUP'" color="#f59e0b" style="margin-right: 6px"><Folder /></el-icon>
+              <el-icon v-else color="#1d4ed8" style="margin-right: 6px"><Document /></el-icon>
+              <span :style="{ fontWeight: row.nodeType === 'GROUP' ? 700 : 600, color: 'var(--es-text-primary)' }">
                 {{ row.projectName }}
               </span>
               <el-tag
@@ -811,6 +819,12 @@ onMounted(() => {
   align-items: center;
 }
 :deep(.group-tree-row) {
-  background-color: #f0f9ff !important;
+  background-color: #eff6ff !important;
+}
+
+@media (max-width: 768px) {
+  .card-header .el-input {
+    width: 100% !important;
+  }
 }
 </style>

@@ -24,7 +24,9 @@ import {
   computeDcAcRatioFromInverter,
   splitLossesConserving,
   combineDcAcLossesPct,
-  buildPvEstimatePayload
+  buildPvEstimatePayload,
+  buildPvEstimateSaveConfig,
+  buildDefaultSyncedDatasetName
 } from '../pvEstimateUtils.js'
 
 test('GCJ-02 <-> WGS-84 高精度往返转换误差 < 1e-6°', () => {
@@ -205,4 +207,63 @@ test('P0 测算请求体组装：默认模式省略细分损耗，专业模式�
   assert.equal(splitPayload.inverterStartupPct, 1.0)
   assert.equal(splitPayload.altitude, 15)
   assert.equal(splitPayload.bypassCache, true)
+})
+
+test('项目绑定保存快照与同步基准曲线命名工具函数', () => {
+  const cfg = buildPvEstimateSaveConfig({
+    sourceCrs: 'GCJ-02',
+    inputLon: 121.4783,
+    inputLat: 31.2285,
+    wgsLon: 121.4737,
+    wgsLat: 31.2304,
+    selectedCityKey: '310100',
+    useSplitLosses: true,
+    form: {
+      capacityKw: 304,
+      tilt: 25,
+      azimuth: 360,
+      lossesPct: 14,
+      dcLossesPct: 10.5,
+      acLossesPct: 3.5,
+      dcAcRatio: 1.283,
+      inverterAcKw: 236.94,
+      mountingType: 'semi_integrated_rooftop',
+      gammaPdcPct: -0.3,
+      inverterStartupPct: 1.0,
+      altitude: ''
+    },
+    syncMeta: {
+      syncedDatasetId: 88,
+      syncedDatasetName: 'pvlib物理仿真_上海市_304kWp',
+      syncedReferenceCapKw: 304,
+      syncedAt: '2026-11-25 13:00:00'
+    }
+  })
+
+  assert.equal(cfg.sourceCrs, 'GCJ-02')
+  assert.equal(cfg.wgsLon, 121.4737)
+  assert.equal(cfg.useSplitLosses, true)
+  assert.equal(cfg.form.azimuth, 0)
+  assert.equal(cfg.form.altitude, null)
+  assert.equal(cfg.syncedDatasetId, 88)
+  assert.equal(cfg.syncedReferenceCapKw, 304)
+
+  assert.equal(
+    buildDefaultSyncedDatasetName({
+      matchedGrid: { city: '上海市' },
+      wgsLat: 31.2304,
+      wgsLon: 121.4737,
+      capacityKw: 304
+    }),
+    'pvlib物理仿真_上海市_304kWp'
+  )
+  assert.equal(
+    buildDefaultSyncedDatasetName({
+      matchedGrid: null,
+      wgsLat: 31.2304,
+      wgsLon: 121.4737,
+      capacityKw: 27.35
+    }),
+    'pvlib物理仿真_31.23N_121.47E_27.35kWp'
+  )
 })

@@ -288,6 +288,22 @@ CREATE TABLE `sys_user` (
   `status` CHAR(1) NOT NULL DEFAULT '0' COMMENT '账号状态 (0正常 1停用)',
   `data_scope` CHAR(1) NOT NULL DEFAULT '0' COMMENT '项目数据权限范围(0继承角色 1全部 2指定项目/子项目 3仅本人创建)',
   `pwd_ver` BIGINT NOT NULL DEFAULT 0 COMMENT '密码安全版本号(修改或重置密码后自增，使旧Token立即失效)',
+  `department` VARCHAR(128) DEFAULT '' COMMENT '所属部门',
+  `post_name` VARCHAR(64) DEFAULT '' COMMENT '岗位/职务',
+  `phone` VARCHAR(32) DEFAULT '' COMMENT '联系电话',
+  `email` VARCHAR(128) DEFAULT '' COMMENT '电子邮箱',
+  `login_fail_count` INT NOT NULL DEFAULT 0 COMMENT '连续登录失败次数',
+  `locked_flag` INT NOT NULL DEFAULT 0 COMMENT '锁定状态(0未锁定 1定时锁定 2永久/手动锁定)',
+  `lock_until` DATETIME DEFAULT NULL COMMENT '定时锁定截止时间',
+  `lock_reason` VARCHAR(255) DEFAULT '' COMMENT '账号锁定原因',
+  `last_login_time` DATETIME DEFAULT NULL COMMENT '最后登录时间',
+  `last_login_ip` VARCHAR(128) DEFAULT '' COMMENT '最后登录IP',
+  `pwd_update_time` DATETIME DEFAULT NULL COMMENT '密码最后修改时间',
+  `must_change_pwd` INT NOT NULL DEFAULT 0 COMMENT '是否强制下次登录修改密码(0否 1是)',
+  `account_expire_time` DATETIME DEFAULT NULL COMMENT '账号有效期截止时间(NULL为永久有效)',
+  `create_by` VARCHAR(64) DEFAULT 'admin' COMMENT '创建人',
+  `update_by` VARCHAR(64) DEFAULT '' COMMENT '更新人',
+  `update_time` DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
@@ -485,5 +501,34 @@ CREATE TABLE `sys_map_config` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_map_provider` (`provider`, `del_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运维管理-地图配置表';
+
+-- ----------------------------
+-- 14. 系统登录安全与密码策略配置表 (sys_security_policy)
+-- ----------------------------
+DROP TABLE IF EXISTS `sys_security_policy`;
+CREATE TABLE `sys_security_policy` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `policy_key` VARCHAR(32) NOT NULL DEFAULT 'DEFAULT' COMMENT '策略标识(DEFAULT=系统全局策略)',
+  `login_lock_enabled` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否开启登录失败锁定(1开启 0关闭)',
+  `max_login_attempts` INT NOT NULL DEFAULT 5 COMMENT '最大连续登录失败次数(1~20)',
+  `lock_mode` VARCHAR(16) NOT NULL DEFAULT 'TIMED' COMMENT '锁定方式: TIMED=定时自动解锁, PERMANENT=永久锁定需管理员手动解锁',
+  `lock_duration_minutes` INT NOT NULL DEFAULT 10 COMMENT '定时锁定时长(分钟, 1~10080)',
+  `ip_lock_enabled` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否开启来源IP防爆破保护(1开启 0关闭)',
+  `ip_max_attempts` INT NOT NULL DEFAULT 30 COMMENT '来源IP最大连续失败次数(5~500)',
+  `ip_lock_minutes` INT NOT NULL DEFAULT 5 COMMENT '来源IP锁定时长(分钟, 1~1440)',
+  `pwd_min_length` INT NOT NULL DEFAULT 6 COMMENT '密码最小长度(6~32)',
+  `pwd_require_uppercase` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '密码是否必须包含大写字母(1是 0否)',
+  `pwd_require_lowercase` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '密码是否必须包含小写字母(1是 0否)',
+  `pwd_require_digit` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '密码是否必须包含数字(1是 0否)',
+  `pwd_require_special` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '密码是否必须包含特殊字符(1是 0否)',
+  `force_pwd_change_on_reset` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '创建或重置密码时默认强制下次登录修改密码(1是 0否)',
+  `remark` VARCHAR(500) DEFAULT '' COMMENT '策略备注说明',
+  `update_by` VARCHAR(64) DEFAULT 'admin' COMMENT '最后更新人',
+  `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后更新时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_sec_policy_key` (`policy_key`, `del_token`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统登录安全与密码策略配置表';
 
 SET FOREIGN_KEY_CHECKS = 1;

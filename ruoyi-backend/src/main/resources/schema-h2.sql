@@ -137,6 +137,22 @@ CREATE TABLE IF NOT EXISTS sys_user (
   status CHAR(1) NOT NULL DEFAULT '0',
   data_scope CHAR(1) NOT NULL DEFAULT '0',
   pwd_ver BIGINT NOT NULL DEFAULT 0,
+  department VARCHAR(128) DEFAULT '',
+  post_name VARCHAR(64) DEFAULT '',
+  phone VARCHAR(32) DEFAULT '',
+  email VARCHAR(128) DEFAULT '',
+  login_fail_count INT NOT NULL DEFAULT 0,
+  locked_flag INT NOT NULL DEFAULT 0,
+  lock_until TIMESTAMP DEFAULT NULL,
+  lock_reason VARCHAR(255) DEFAULT '',
+  last_login_time TIMESTAMP DEFAULT NULL,
+  last_login_ip VARCHAR(128) DEFAULT '',
+  pwd_update_time TIMESTAMP DEFAULT NULL,
+  must_change_pwd INT NOT NULL DEFAULT 0,
+  account_expire_time TIMESTAMP DEFAULT NULL,
+  create_by VARCHAR(64) DEFAULT 'admin',
+  update_by VARCHAR(64) DEFAULT '',
+  update_time TIMESTAMP DEFAULT NULL,
   remark VARCHAR(500) DEFAULT NULL,
   create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   del_flag CHAR(1) NOT NULL DEFAULT '0',
@@ -355,5 +371,29 @@ CREATE TABLE IF NOT EXISTS sys_map_config (
   del_token BIGINT NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_map_provider ON sys_map_config (provider, del_token);
+
+CREATE TABLE IF NOT EXISTS sys_security_policy (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  policy_key VARCHAR(32) NOT NULL DEFAULT 'DEFAULT',
+  login_lock_enabled INT NOT NULL DEFAULT 1,
+  max_login_attempts INT NOT NULL DEFAULT 5,
+  lock_mode VARCHAR(16) NOT NULL DEFAULT 'TIMED',
+  lock_duration_minutes INT NOT NULL DEFAULT 10,
+  ip_lock_enabled INT NOT NULL DEFAULT 1,
+  ip_max_attempts INT NOT NULL DEFAULT 30,
+  ip_lock_minutes INT NOT NULL DEFAULT 5,
+  pwd_min_length INT NOT NULL DEFAULT 6,
+  pwd_require_uppercase INT NOT NULL DEFAULT 0,
+  pwd_require_lowercase INT NOT NULL DEFAULT 0,
+  pwd_require_digit INT NOT NULL DEFAULT 0,
+  pwd_require_special INT NOT NULL DEFAULT 0,
+  force_pwd_change_on_reset INT NOT NULL DEFAULT 0,
+  remark VARCHAR(500) DEFAULT '',
+  update_by VARCHAR(64) DEFAULT 'admin',
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sec_policy_key ON sys_security_policy (policy_key, del_token);
 
 

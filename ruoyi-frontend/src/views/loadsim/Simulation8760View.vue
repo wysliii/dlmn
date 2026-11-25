@@ -176,10 +176,10 @@
       </template>
 
       <el-row :gutter="16">
-        <el-col :span="11">
+        <el-col :xs="24" :lg="11">
           <div ref="partialSimChartRef" style="width: 100%; height: 320px"></div>
         </el-col>
-        <el-col :span="13">
+        <el-col :xs="24" :lg="13">
           <el-table :data="pagedPartialRows" border stripe size="small" max-height="280">
             <el-table-column prop="dataDate" label="数据日期" width="105" align="center" />
             <el-table-column prop="sampleMode" label="采样方式" width="95" align="center">
@@ -192,7 +192,7 @@
             <el-table-column prop="timePoint" label="时间" width="70" align="center" />
             <el-table-column prop="activePower" label="总有功(kW)" width="110" align="right">
               <template #default="{ row }">
-                <span style="font-weight: 700; color: #409EFF">{{ Number(row.activePower).toFixed(4) }}</span>
+                <span style="font-weight: 700; color: var(--es-primary)">{{ Number(row.activePower).toFixed(4) }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="reactivePower" label="总无功(kW)" width="105" align="right">
@@ -248,14 +248,14 @@
     <template v-else>
       <!-- 2. 核心指标卡片 -->
       <el-row :gutter="16" style="margin-bottom: 16px">
-        <el-col :span="6">
+        <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
           <el-card shadow="never" class="kpi-card">
             <div class="kpi-label">全年总小时数 (单表总行数)</div>
-            <div class="kpi-value" style="color: #409EFF">{{ currentTask.totalHours }} <small>小时</small></div>
+            <div class="kpi-value" style="color: var(--es-primary)">{{ currentTask.totalHours }} <small>小时</small></div>
             <div class="kpi-sub">所属项目：{{ projectStore.currentProject?.projectName }}</div>
           </el-card>
         </el-col>
-        <el-col :span="6">
+        <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
           <el-card shadow="never" class="kpi-card">
             <div class="kpi-label">实测填入天数 / 时序模拟天数</div>
             <div class="kpi-value" style="color: #67C23A">
@@ -264,7 +264,7 @@
             <div class="kpi-sub">严格按同月 + 工作日/非工作日 + 相近日期替代</div>
           </el-card>
         </el-col>
-        <el-col :span="6">
+        <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
           <el-card shadow="never" class="kpi-card">
             <div class="kpi-label">全年累计总有功用电量</div>
             <div class="kpi-value" style="color: #E6A23C">
@@ -273,7 +273,7 @@
             <div class="kpi-sub">模型：{{ currentTask.algorithmCode }} (K={{ currentTask.neighborK }})</div>
           </el-card>
         </el-col>
-        <el-col :span="6">
+        <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
           <el-card shadow="never" class="kpi-card">
             <div class="kpi-label">全年最高峰值有功负荷</div>
             <div class="kpi-value" style="color: #F56C6C">
@@ -286,7 +286,7 @@
 
       <!-- 3. 可视化分析图表区 -->
       <el-row :gutter="16">
-        <el-col :span="14">
+        <el-col :xs="24" :lg="14">
           <el-card class="box-card" shadow="never">
             <template #header>
               <div class="card-header">
@@ -298,7 +298,7 @@
           </el-card>
         </el-col>
 
-        <el-col :span="10">
+        <el-col :xs="24" :lg="10">
           <el-card class="box-card" shadow="never">
             <template #header>
               <div class="card-header">
@@ -374,7 +374,7 @@
           <el-table-column prop="timePoint" label="时间" width="90" align="center" />
           <el-table-column prop="activePower" label="总有功功率(kW)" width="145" align="right">
             <template #default="{ row }">
-              <span style="font-weight: 700; color: #409EFF">{{ Number(row.activePower).toFixed(4) }}</span>
+              <span style="font-weight: 700; color: var(--es-primary)">{{ Number(row.activePower).toFixed(4) }}</span>
             </template>
           </el-table-column>
           <el-table-column prop="reactivePower" label="总无功功率(kW)" width="145" align="right">
@@ -1016,9 +1016,9 @@ onBeforeUnmount(() => {
 .target-sim-bar {
   margin-top: 8px;
   padding: 12px 14px;
-  background: #f5f9ff;
-  border: 1px dashed #b3d8ff;
-  border-radius: 6px;
+  background: var(--es-primary-soft);
+  border: 1px dashed var(--es-primary-soft-border);
+  border-radius: 8px;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -1033,13 +1033,13 @@ onBeforeUnmount(() => {
 .target-sim-label {
   font-size: 13px;
   font-weight: 600;
-  color: #303133;
+  color: var(--es-text-primary);
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 .partial-sim-card {
-  border: 1px solid #d9ecff;
+  border: 1px solid var(--es-primary-soft-border);
 }
 .kpi-card {
   border-radius: 6px;
@@ -1060,5 +1060,26 @@ onBeforeUnmount(() => {
 .kpi-sub {
   font-size: 12px;
   color: #606266;
+}
+
+@media (max-width: 768px) {
+  .target-sim-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .target-sim-bar :deep(.el-divider--vertical) {
+    display: none;
+  }
+  .target-sim-group {
+    width: 100%;
+  }
+  .target-sim-group :deep(.el-date-editor) {
+    width: 100% !important;
+  }
+  .kpi-value {
+    font-size: 18px;
+  }
 }
 </style>

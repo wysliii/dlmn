@@ -33,6 +33,7 @@ public class SimulationRequestContext {
     private final Map<LocalDate, String> calendarMap;
     private final TouTariffConfig tariffConfig;
     private final HeatPumpStrategyConfig heatPumpConfig;
+    private Double resolvedPvBaseCapRef;
 
     public SimulationRequestContext(
             PvStorageSimulationRequest request,
@@ -59,6 +60,8 @@ public class SimulationRequestContext {
     public Map<LocalDate, String> getCalendarMap() { return calendarMap; }
     public TouTariffConfig getTariffConfig() { return tariffConfig; }
     public HeatPumpStrategyConfig getHeatPumpConfig() { return heatPumpConfig; }
+    public Double getResolvedPvBaseCapRef() { return resolvedPvBaseCapRef; }
+    public void setResolvedPvBaseCapRef(Double resolvedPvBaseCapRef) { this.resolvedPvBaseCapRef = resolvedPvBaseCapRef; }
 
     public boolean isWorkday(LocalDate date) {
         if (date == null) {

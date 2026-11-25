@@ -5,6 +5,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.system.domain.SysOperLog;
 import com.ruoyi.system.service.SysAuditLogService;
+import com.ruoyi.system.service.SysSecurityPolicyService;
 import com.ruoyi.system.service.SysUserService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -25,10 +26,15 @@ public class SysAuditLogController {
 
     private final SysAuditLogService auditLogService;
     private final SysUserService userService;
+    private final SysSecurityPolicyService securityPolicyService;
 
-    public SysAuditLogController(SysAuditLogService auditLogService, SysUserService userService) {
+    public SysAuditLogController(
+            SysAuditLogService auditLogService,
+            SysUserService userService,
+            SysSecurityPolicyService securityPolicyService) {
         this.auditLogService = auditLogService;
         this.userService = userService;
+        this.securityPolicyService = securityPolicyService;
     }
 
     // ==================== 登录日志管理 ====================
@@ -51,6 +57,7 @@ public class SysAuditLogController {
         Map<String, Object> stats = (Map<String, Object>) data.get("stats");
         if (stats != null) {
             stats.put("lockedUsers", userService.getLockedUsersRemainingSeconds());
+            stats.put("securityPolicy", securityPolicyService.getPolicyMap());
         }
         return AjaxResult.success(data);
     }

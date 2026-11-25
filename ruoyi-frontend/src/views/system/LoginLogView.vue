@@ -2,18 +2,53 @@
   <div>
     <!-- 页头与统计概览 -->
     <el-card class="box-card" shadow="never">
-      <div class="toolbar">
-        <div>
-          <h3 style="margin: 0 0 6px 0">登录日志审计管理</h3>
-          <span style="color: #606266; font-size: 13px">
-            完整记录系统账号登录成功、密码错误、防爆破锁定、停用拦截与安全退出事件，支持 IP / 终端溯源、报表导出及临时锁定解锁。
-          </span>
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><Key /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              登录日志审计管理
+              <el-tag size="small" type="primary" effect="plain">安全溯源</el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              完整记录系统账号登录成功、密码错误、防爆破锁定、停用拦截与安全退出事件，支持 IP / 终端溯源、报表导出及临时锁定解锁。
+            </p>
+          </div>
         </div>
-        <div class="kpi-row">
-          <el-tag type="info" size="large" effect="plain">累计记录：{{ stats.totalCount || 0 }}</el-tag>
-          <el-tag type="success" size="large" effect="plain">成功：{{ stats.successCount || 0 }}</el-tag>
-          <el-tag type="danger" size="large" effect="plain">失败/拦截：{{ stats.failCount || 0 }}</el-tag>
-          <el-tag type="primary" size="large" effect="plain">今日访问：{{ stats.todayCount || 0 }}</el-tag>
+        <div v-if="stats.securityPolicy" class="es-banner-actions">
+          <el-tag :type="stats.securityPolicy.loginLockEnabled ? 'warning' : 'info'" size="small" effect="plain">
+            当前策略：{{ stats.securityPolicy.policySummary }}
+          </el-tag>
+          <el-button
+            v-if="authStore.hasPermi('system:user:list')"
+            size="small"
+            type="primary"
+            plain
+            @click="router.push('/system/user')"
+          >
+            调整安全策略
+          </el-button>
+        </div>
+      </div>
+
+      <div class="es-kpi-grid">
+        <div class="es-kpi-card is-info">
+          <div class="es-kpi-label"><span>累计审计记录</span></div>
+          <div class="es-kpi-value">{{ stats.totalCount || 0 }}</div>
+        </div>
+        <div class="es-kpi-card is-success">
+          <div class="es-kpi-label"><span>认证成功</span></div>
+          <div class="es-kpi-value">{{ stats.successCount || 0 }}</div>
+        </div>
+        <div class="es-kpi-card is-danger">
+          <div class="es-kpi-label"><span>失败 / 拦截</span></div>
+          <div class="es-kpi-value">{{ stats.failCount || 0 }}</div>
+        </div>
+        <div class="es-kpi-card is-primary">
+          <div class="es-kpi-label"><span>今日访问事件</span></div>
+          <div class="es-kpi-value">{{ stats.todayCount || 0 }}</div>
         </div>
       </div>
 
@@ -26,9 +61,10 @@
         style="margin-top: 12px"
       >
         <template #title>
-          <span>当前存在 {{ lockedEntries.length }} 个账号因连续输错密码处于临时锁定状态：</span>
+          <span>当前存在 {{ lockedEntries.length }} 个账号处于锁定状态：</span>
           <span v-for="item in lockedEntries" :key="item.userName" class="locked-chip">
-            <strong>{{ item.userName }}</strong> (剩余 {{ item.remainSec }}s)
+            <strong>{{ item.userName }}</strong>
+            <span>{{ item.remainSec < 0 ? '（永久锁定，需手动解锁）' : `（剩余 ${item.remainSec}s）` }}</span>
             <el-button
               v-if="authStore.hasPermi('system:loginlog:unlock')"
               type="primary"
@@ -222,7 +258,7 @@
 
     <!-- 登录审计详情弹窗 -->
     <el-dialog v-model="detailVisible" title="登录审计详情" width="640px">
-      <el-descriptions v-if="currentDetail" :column="2" border size="default">
+      <el-descriptions v-if="currentDetail" :column="isPhone ? 1 : 2" border size="default">
         <el-descriptions-item label="日志编号">{{ currentDetail.infoId }}</el-descriptions-item>
         <el-descriptions-item label="访问时间">{{ currentDetail.loginTime }}</el-descriptions-item>
         <el-descriptions-item label="登录账号">{{ currentDetail.userName || '-' }}</el-descriptions-item>
@@ -255,11 +291,15 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { auditLogApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
+import { useViewport } from '@/composables/useViewport'
 
+const router = useRouter()
 const authStore = useAuthStore()
+const { isPhone } = useViewport()
 const canViewArchived = computed(() =>
   authStore.hasPermi('system:loginlog:remove') || authStore.hasRole(['admin', 'auditor'])
 )
@@ -401,28 +441,15 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.kpi-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
 .locked-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   margin-left: 10px;
-  padding: 2px 8px;
-  background: #fff;
-  border-radius: 4px;
-  border: 1px solid #f3d19e;
+  padding: 2px 10px;
+  background: #ffffff;
+  border-radius: 6px;
+  border: 1px solid #fcd34d;
 }
 .filter-form {
   margin-bottom: 10px;
@@ -445,11 +472,12 @@ onMounted(() => {
 }
 .ua-box {
   word-break: break-all;
-  font-family: monospace;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 12px;
-  color: #606266;
-  background: #f5f7fa;
-  padding: 8px;
-  border-radius: 4px;
+  color: #cbd5e1;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  padding: 10px 12px;
+  border-radius: 8px;
 }
 </style>

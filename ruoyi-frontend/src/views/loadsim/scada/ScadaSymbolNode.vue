@@ -3771,11 +3771,11 @@
           <path d="M 51 52 C 55 40, 63 40, 68 52 C 73 64, 81 64, 85 52" stroke-width="3.2" stroke-linecap="round" />
         </template>
         <template v-else>
-          <line x1="68" y1="0" x2="68" :y2="symShowLabel || isStencilNode ? 19 : 29" stroke-width="3.2" />
-          <circle cx="68" :cy="symShowLabel || isStencilNode ? 42 : 52" r="23" stroke-width="3.2" />
+          <line x1="68" y1="0" x2="68" :y2="(symShowLabel && !isStencilNode) || symShowBadge ? 19 : 29" stroke-width="3.2" />
+          <circle cx="68" :cy="(symShowLabel && !isStencilNode) || symShowBadge ? 42 : 52" r="23" stroke-width="3.2" />
           <path
             :d="
-              symShowLabel || isStencilNode
+              (symShowLabel && !isStencilNode) || symShowBadge
                 ? 'M 51 42 C 55 30, 63 30, 68 42 C 73 54, 81 54, 85 42'
                 : 'M 51 52 C 55 40, 63 40, 68 52 C 73 64, 81 64, 85 52'
             "
@@ -3900,14 +3900,14 @@
       </g>
 
       <!-- 配套标准文字符号框 [QF]/[QS]/[QL]/[Q]/[FU]/[F]/[L]/[G]/[T] 与设备名称 -->
-      <g v-if="(symShowLabel || isStencilNode) && !['sym_other_load', 'sym_kitchen_load'].includes(node.type)" style="pointer-events: none">
+      <g v-if="(symShowLabel || symShowBadge) && !['sym_other_load', 'sym_kitchen_load'].includes(node.type)" style="pointer-events: none">
         <!-- A. 分裂电抗器：竖向放下方中心空档，横向放右侧分支空档 -->
         <template v-if="node.type === 'sym_split_reactor'">
           <template v-if="symIsHoriz">
             <text
-              v-if="!isStencilNode"
+              v-if="!isStencilNode && symShowLabel"
               x="108"
-              :y="43 - Math.max(0, (nameFs - 9.5) * 0.4)"
+              :y="symShowBadge ? 43 - Math.max(0, (nameFs - 9.5) * 0.4) : 52 + nameFs * 0.35"
               text-anchor="middle"
               :fill="textColor"
               :font-size="nameFs"
@@ -3915,32 +3915,34 @@
             >
               {{ node.name }}
             </text>
-            <rect
-              x="93"
-              :y="isStencilNode ? 43 : 48"
-              width="30"
-              height="17"
-              rx="1.5"
-              :fill="symBadgeBg"
-              :stroke="symInkColor"
-              stroke-width="1.35"
-            />
-            <text
-              x="108"
-              :y="isStencilNode ? 55.5 : 60.5"
-              text-anchor="middle"
-              :fill="symInkColor"
-              font-size="11"
-              font-weight="700"
-            >
-              {{ symBadgeText }}
-            </text>
+            <template v-if="symShowBadge">
+              <rect
+                x="93"
+                :y="isStencilNode ? 43 : 48"
+                width="30"
+                height="17"
+                rx="1.5"
+                :fill="symBadgeBg"
+                :stroke="symInkColor"
+                stroke-width="1.35"
+              />
+              <text
+                x="108"
+                :y="isStencilNode ? 55.5 : 60.5"
+                text-anchor="middle"
+                :fill="symInkColor"
+                font-size="11"
+                font-weight="700"
+              >
+                {{ symBadgeText }}
+              </text>
+            </template>
           </template>
           <template v-else>
             <text
-              v-if="!isStencilNode"
+              v-if="!isStencilNode && symShowLabel"
               x="68"
-              :y="77 - Math.max(0, (nameFs - 9.5) * 0.4)"
+              :y="symShowBadge ? 77 - Math.max(0, (nameFs - 9.5) * 0.4) : 86 + Math.max(0, (nameFs - 11) * 0.25)"
               text-anchor="middle"
               :fill="textColor"
               :font-size="nameFs"
@@ -3948,26 +3950,28 @@
             >
               {{ node.name }}
             </text>
-            <rect
-              x="52"
-              :y="isStencilNode ? 73 : 82"
-              width="32"
-              height="17"
-              rx="1.5"
-              :fill="symBadgeBg"
-              :stroke="symInkColor"
-              stroke-width="1.35"
-            />
-            <text
-              x="68"
-              :y="isStencilNode ? 85.5 : 94.5"
-              text-anchor="middle"
-              :fill="symInkColor"
-              font-size="11"
-              font-weight="700"
-            >
-              {{ symBadgeText }}
-            </text>
+            <template v-if="symShowBadge">
+              <rect
+                x="52"
+                :y="isStencilNode ? 73 : 82"
+                width="32"
+                height="17"
+                rx="1.5"
+                :fill="symBadgeBg"
+                :stroke="symInkColor"
+                stroke-width="1.35"
+              />
+              <text
+                x="68"
+                :y="isStencilNode ? 85.5 : 94.5"
+                text-anchor="middle"
+                :fill="symInkColor"
+                font-size="11"
+                font-weight="700"
+              >
+                {{ symBadgeText }}
+              </text>
+            </template>
           </template>
         </template>
 
@@ -3975,9 +3979,9 @@
         <template v-else-if="node.type === 'sym_ac_generator'">
           <template v-if="symIsHoriz">
             <text
-              v-if="!isStencilNode"
+              v-if="!isStencilNode && symShowLabel"
               x="114"
-              :y="40 - Math.max(0, (nameFs - 9.5) * 0.4)"
+              :y="symShowBadge ? 40 - Math.max(0, (nameFs - 9.5) * 0.4) : 52 + nameFs * 0.35"
               text-anchor="middle"
               :fill="textColor"
               :font-size="nameFs"
@@ -3985,32 +3989,34 @@
             >
               {{ node.name }}
             </text>
-            <rect
-              x="98"
-              :y="isStencilNode ? 43 : 46"
-              width="32"
-              height="18"
-              rx="1.5"
-              :fill="symBadgeBg"
-              :stroke="symInkColor"
-              stroke-width="1.35"
-            />
-            <text
-              x="114"
-              :y="isStencilNode ? 56 : 59"
-              text-anchor="middle"
-              :fill="symInkColor"
-              font-size="11.5"
-              font-weight="700"
-            >
-              {{ symBadgeText }}
-            </text>
+            <template v-if="symShowBadge">
+              <rect
+                x="98"
+                :y="isStencilNode ? 43 : 46"
+                width="32"
+                height="18"
+                rx="1.5"
+                :fill="symBadgeBg"
+                :stroke="symInkColor"
+                stroke-width="1.35"
+              />
+              <text
+                x="114"
+                :y="isStencilNode ? 56 : 59"
+                text-anchor="middle"
+                :fill="symInkColor"
+                font-size="11.5"
+                font-weight="700"
+              >
+                {{ symBadgeText }}
+              </text>
+            </template>
           </template>
           <template v-else>
             <text
-              v-if="!isStencilNode"
+              v-if="!isStencilNode && symShowLabel"
               x="68"
-              :y="79 - Math.max(0, (nameFs - 9.5) * 0.4)"
+              :y="symShowBadge ? 79 - Math.max(0, (nameFs - 9.5) * 0.4) : 84 + Math.max(0, (nameFs - 11) * 0.35)"
               text-anchor="middle"
               :fill="textColor"
               :font-size="nameFs"
@@ -4018,56 +4024,60 @@
             >
               {{ node.name }}
             </text>
-            <rect
-              x="52"
-              :y="isStencilNode ? 74 : 84"
-              width="32"
-              height="17"
-              rx="1.5"
-              :fill="symBadgeBg"
-              :stroke="symInkColor"
-              stroke-width="1.35"
-            />
-            <text
-              x="68"
-              :y="isStencilNode ? 86.5 : 96.5"
-              text-anchor="middle"
-              :fill="symInkColor"
-              font-size="11.5"
-              font-weight="700"
-            >
-              {{ symBadgeText }}
-            </text>
+            <template v-if="symShowBadge">
+              <rect
+                x="52"
+                :y="isStencilNode ? 74 : 84"
+                width="32"
+                height="17"
+                rx="1.5"
+                :fill="symBadgeBg"
+                :stroke="symInkColor"
+                stroke-width="1.35"
+              />
+              <text
+                x="68"
+                :y="isStencilNode ? 86.5 : 96.5"
+                text-anchor="middle"
+                :fill="symInkColor"
+                font-size="11.5"
+                font-weight="700"
+              >
+                {{ symBadgeText }}
+              </text>
+            </template>
           </template>
         </template>
 
         <!-- C. 其余 10 项：横向放符号正下方单行，竖向放右侧（不遮挡上下连线轴） -->
         <template v-else-if="symIsHoriz">
-          <rect
-            :x="isStencilNode ? 51 : 10"
-            y="82"
-            :width="isStencilNode ? 34 : 28"
-            height="16"
-            rx="1.5"
-            :fill="symBadgeBg"
-            :stroke="symInkColor"
-            stroke-width="1.35"
-          />
+          <template v-if="symShowBadge">
+            <rect
+              :x="isStencilNode ? 51 : 10"
+              y="82"
+              :width="isStencilNode ? 34 : 28"
+              height="16"
+              rx="1.5"
+              :fill="symBadgeBg"
+              :stroke="symInkColor"
+              stroke-width="1.35"
+            />
+            <text
+              :x="isStencilNode ? 68 : 24"
+              y="93.8"
+              text-anchor="middle"
+              :fill="symInkColor"
+              :font-size="isStencilNode ? 11 : 10"
+              font-weight="700"
+            >
+              {{ symBadgeText }}
+            </text>
+          </template>
           <text
-            :x="isStencilNode ? 68 : 24"
-            y="93.8"
-            text-anchor="middle"
-            :fill="symInkColor"
-            :font-size="isStencilNode ? 11 : 10"
-            font-weight="700"
-          >
-            {{ symBadgeText }}
-          </text>
-          <text
-            v-if="!isStencilNode"
-            x="43"
+            v-if="!isStencilNode && symShowLabel"
+            :x="symShowBadge ? 43 : 68"
             :y="90 + nameFs * 0.36"
-            text-anchor="start"
+            :text-anchor="symShowBadge ? 'start' : 'middle'"
             :fill="textColor"
             :font-size="nameFs"
             font-weight="600"
@@ -4077,11 +4087,11 @@
         </template>
 
         <template v-else>
-          <template v-if="!isStencilNode">
+          <template v-if="!isStencilNode && symShowLabel">
             <text
               v-if="symNameLines.length === 1"
               x="114"
-              :y="36 - Math.max(0, (nameFs - 9.5) * 0.4)"
+              :y="symVertLabelLayout.line1SingleY"
               text-anchor="middle"
               :fill="textColor"
               :font-size="nameFs"
@@ -4092,7 +4102,7 @@
             <template v-else-if="symNameLines.length >= 2">
               <text
                 x="114"
-                :y="36.5 - Math.max(0, (nameFs - 9.5) * 0.35) - Math.max(10.5, nameFs * 1.15)"
+                :y="symVertLabelLayout.line1MultiY"
                 text-anchor="middle"
                 :fill="textColor"
                 :font-size="nameFs"
@@ -4102,7 +4112,7 @@
               </text>
               <text
                 x="114"
-                :y="36.5 - Math.max(0, (nameFs - 9.5) * 0.35)"
+                :y="symVertLabelLayout.line2MultiY"
                 text-anchor="middle"
                 :fill="textColor"
                 :font-size="nameFs"
@@ -4112,23 +4122,25 @@
               </text>
             </template>
           </template>
-          <rect
-            x="97"
-            y="42"
-            width="34"
-            height="19"
-            rx="1.5"
-            :fill="symBadgeBg"
-            :stroke="symInkColor"
-            stroke-width="1.35"
-          />
-          <text x="114" y="55.5" text-anchor="middle" :fill="symInkColor" font-size="11.5" font-weight="700">
-            {{ symBadgeText }}
-          </text>
+          <template v-if="symShowBadge">
+            <rect
+              x="97"
+              y="42"
+              width="34"
+              height="19"
+              rx="1.5"
+              :fill="symBadgeBg"
+              :stroke="symInkColor"
+              stroke-width="1.35"
+            />
+            <text x="114" y="55.5" text-anchor="middle" :fill="symInkColor" font-size="11.5" font-weight="700">
+              {{ symBadgeText }}
+            </text>
+          </template>
           <text
-            v-if="!isStencilNode && isPrimary2DSwitchNode"
+            v-if="!isStencilNode && symShowLabel && isPrimary2DSwitchNode"
             x="114"
-            :y="61 + Math.max(11, Number((valFs * 1.18).toFixed(1)))"
+            :y="symVertLabelLayout.statusY"
             text-anchor="middle"
             :fill="isRunning ? '#dc2626' : subTextColor"
             :font-size="valFs"
@@ -4201,7 +4213,8 @@ import {
   hasCabinetDoor,
   isPrimary2DSymbol,
   isPrimary2DSwitch,
-  resolveNodeFontSizes
+  resolveNodeFontSizes,
+  resolvePrimarySymbolCodeVisible
 } from './scadaSymbols'
 
 const props = defineProps({
@@ -4224,6 +4237,10 @@ const props = defineProps({
   defaultValueFontSize: {
     type: Number,
     default: DEFAULT_NODE_FONT_CONFIG.valueFontSize
+  },
+  defaultShowSymbolCode: {
+    type: Boolean,
+    default: false
   },
   editable: {
     type: Boolean,
@@ -4440,6 +4457,11 @@ const symBadgeBg = computed(() => (isLight.value ? '#ffffff' : '#0f172a'))
 const symBadgeText = computed(
   () => props.node.props?.symbolCode || PRIMARY_2D_DEFAULT_CODES[props.node.type] || ''
 )
+const symShowBadge = computed(
+  () =>
+    Boolean(symBadgeText.value) &&
+    resolvePrimarySymbolCodeVisible(props.node, props.defaultShowSymbolCode)
+)
 
 const symInkColor = computed(() => {
   if (isAlarmVisual.value) return '#dc2626'
@@ -4464,6 +4486,56 @@ const symNameLines = computed(() => {
   if (raw === '双绕组变压器') return ['双绕组', '变压器']
   const mid = Math.ceil(raw.length / 2)
   return [raw.slice(0, mid), raw.slice(mid)]
+})
+
+const symVertLabelLayout = computed(() => {
+  const sc = svgFontScale.value
+  const n = nameFs.value
+  const v = valFs.value
+  if (symShowBadge.value) {
+    const line2Y = 36.5 - Math.max(0, (n - 9.5) * 0.35)
+    return {
+      line1SingleY: Number((36 - Math.max(0, (n - 9.5) * 0.4)).toFixed(1)),
+      line1MultiY: Number((line2Y - Math.max(10.5, n * 1.15)).toFixed(1)),
+      line2MultiY: Number(line2Y.toFixed(1)),
+      statusY: Number((61 + Math.max(11, v * 1.18)).toFixed(1))
+    }
+  }
+  const lineGap = Math.max(10.5 / sc, n * 1.15)
+  const nameToStatusGap = Math.max(11 / sc, n * 0.25 + v * 0.96)
+  if (isPrimary2DSwitchNode.value) {
+    if (symNameLines.value.length === 0) {
+      return {
+        line1SingleY: 52,
+        line1MultiY: 52,
+        line2MultiY: 52,
+        statusY: Number((52 + v * 0.35).toFixed(1))
+      }
+    }
+    if (symNameLines.value.length === 1) {
+      const l1 = 52 - v * 0.25
+      return {
+        line1SingleY: Number(l1.toFixed(1)),
+        line1MultiY: Number(l1.toFixed(1)),
+        line2MultiY: Number(l1.toFixed(1)),
+        statusY: Number((l1 + nameToStatusGap).toFixed(1))
+      }
+    }
+    const l2 = 50 - Math.max(0, (n - 11) * 0.15)
+    return {
+      line1SingleY: Number(l2.toFixed(1)),
+      line1MultiY: Number((l2 - lineGap).toFixed(1)),
+      line2MultiY: Number(l2.toFixed(1)),
+      statusY: Number((l2 + nameToStatusGap).toFixed(1))
+    }
+  }
+  const multiL1 = 52 - n * 0.25
+  return {
+    line1SingleY: Number((52 + n * 0.35).toFixed(1)),
+    line1MultiY: Number(multiL1.toFixed(1)),
+    line2MultiY: Number((multiL1 + lineGap).toFixed(1)),
+    statusY: 52
+  }
 })
 
 const polarPt = (cx, cy, r, deg) => {

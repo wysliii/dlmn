@@ -2,7 +2,12 @@ package com.ruoyi.loadsim.pvestimate;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruoyi.loadsim.domain.LoadCategorizedDataset;
+import com.ruoyi.loadsim.domain.LoadProject;
+import com.ruoyi.loadsim.domain.LoadProjectModuleConfig;
 import com.ruoyi.loadsim.domain.WeatherGridIndex;
+import com.ruoyi.loadsim.mapper.LoadCategorizedDatasetMapper;
+import com.ruoyi.loadsim.mapper.LoadProjectModuleConfigMapper;
 import com.ruoyi.loadsim.mapper.WeatherGridIndexMapper;
 import com.ruoyi.loadsim.pvestimate.config.PvCalcClientConfig;
 import com.ruoyi.loadsim.pvestimate.config.PvCalcProperties;
@@ -10,7 +15,10 @@ import com.ruoyi.loadsim.pvestimate.dto.PythonPvSimulateRequest;
 import com.ruoyi.loadsim.pvestimate.exception.PvEstimateException;
 import com.ruoyi.loadsim.pvestimate.service.PythonPvCalcClient;
 import com.ruoyi.loadsim.pvestimate.service.WeatherGridMatcherService;
+import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
+import com.ruoyi.loadsim.service.LoadProjectService;
 import com.ruoyi.system.service.SysUserService;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
@@ -44,6 +52,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -90,6 +99,18 @@ public class PvEstimateIntegrationTest {
 
     @Autowired
     private SysUserService userService;
+
+    @Autowired
+    private LoadProjectService projectService;
+
+    @Autowired
+    private LoadProjectModuleConfigService moduleConfigService;
+
+    @Autowired
+    private LoadProjectModuleConfigMapper moduleConfigMapper;
+
+    @Autowired
+    private LoadCategorizedDatasetMapper categorizedDatasetMapper;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -607,5 +628,183 @@ public class PvEstimateIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.length()").value(3));
+    }
+
+    @Test
+    public void testProjectBindingSyncToBaselineAndPvStorageLinkage() throws Exception {
+        String suffix = String.valueOf(System.nanoTime());
+        LoadProject pA = new LoadProject();
+        pA.setProjectCode("PV-EST-A-" + suffix);
+        pA.setProjectName("光伏联动测试项目A");
+        pA.setDefaultYear(2026);
+        Long pidA = projectService.createProject(pA).getProjectId();
+
+        LoadProject pB = new LoadProject();
+        pB.setProjectCode("PV-EST-B-" + suffix);
+        pB.setProjectName("光伏联动隔离项目B");
+        pB.setDefaultYear(2026);
+        Long pidB = projectService.createProject(pB).getProjectId();
+
+        // 给项目 A 预先保存一个光储方案，验证后续 sync-baseline 能联动更新其 PV_BASELINE 与 pvBaseCapRef 并标记待重算
+        Map<String, Object> oldPvForm = new LinkedHashMap<>();
+        oldPvForm.put("projectId", pidA);
+        oldPvForm.put("simYear", 2026);
+        oldPvForm.put("pvInstalledCap", 187.0);
+        oldPvForm.put("pvBaseCapRef", 187.0);
+        moduleConfigService.savePayload(pidA, "PV_STORAGE",
+                Collections.singletonMap("form", oldPvForm),
+                Collections.singletonMap("kpi", Collections.singletonMap("totalPvGenKwh", 100.0)),
+                "tester");
+
+        // 1. 执行携带 projectId 的物理仿真测算（304 kWp）
+        String estReqJson = "{"
+                + "\"projectId\":" + pidA + ","
+                + "\"lat\":31.2304,"
+                + "\"lon\":121.4737,"
+                + "\"capacityKw\":304.0,"
+                + "\"tilt\":25.0,"
+                + "\"azimuth\":180.0"
+                + "}";
+        MvcResult estRes = mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(estReqJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.hourlyAcKw.length()").value(8760))
+                .andReturn();
+        Map<?, ?> estResultMap = objectMapper.convertValue(
+                objectMapper.readTree(estRes.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data"),
+                Map.class);
+
+        // 2. 保存并同步至当前项目光伏基准库 (PV_BASELINE) 与光储配置 (PV_STORAGE)
+        Map<String, Object> estForm = new LinkedHashMap<>();
+        estForm.put("capacityKw", 304.0);
+        estForm.put("tilt", 25.0);
+        estForm.put("azimuth", 180.0);
+        estForm.put("dcAcRatio", 1.15);
+        estForm.put("mountingType", "semi_integrated_rooftop");
+        Map<String, Object> estConfig = new LinkedHashMap<>();
+        estConfig.put("sourceCrs", "WGS-84");
+        estConfig.put("inputLon", 121.4737);
+        estConfig.put("inputLat", 31.2304);
+        estConfig.put("wgsLon", 121.4737);
+        estConfig.put("wgsLat", 31.2304);
+        estConfig.put("form", estForm);
+
+        Map<String, Object> syncBody = new LinkedHashMap<>();
+        syncBody.put("projectId", pidA);
+        syncBody.put("config", estConfig);
+        syncBody.put("result", estResultMap);
+        syncBody.put("setAsDefault", true);
+        syncBody.put("syncToPvStorage", true);
+        syncBody.put("syncInstalledCap", true);
+
+        MvcResult syncRes = mockMvc.perform(post("/api/pv/estimate/sync-baseline")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(syncBody)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.syncedDatasetId").isNumber())
+                .andExpect(jsonPath("$.data.pvStorageUpdated").value(true))
+                .andReturn();
+        long syncedDatasetId = objectMapper.readTree(syncRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("syncedDatasetId").asLong();
+
+        // 3. 验证项目 A 已持久化 PV_ESTIMATE，项目 B 严格隔离为空
+        mockMvc.perform(get("/api/pv/estimate/saved")
+                        .header("Authorization", "Bearer " + authToken)
+                        .param("projectId", String.valueOf(pidA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.exists").value(true))
+                .andExpect(jsonPath("$.data.config.syncedDatasetId").value(syncedDatasetId))
+                .andExpect(jsonPath("$.data.config.syncedReferenceCapKw").value(304.0));
+
+        mockMvc.perform(get("/api/pv/estimate/saved")
+                        .header("Authorization", "Bearer " + authToken)
+                        .param("projectId", String.valueOf(pidB)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.exists").value(false));
+
+        // 4. 验证 shared-context 正确透传 pvEstimate 摘要与 PV_BASELINE 数据集
+        mockMvc.perform(get("/api/loadsim/project/shared-context")
+                        .header("Authorization", "Bearer " + authToken)
+                        .param("projectId", String.valueOf(pidA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.pvEstimate.exists").value(true))
+                .andExpect(jsonPath("$.data.pvEstimate.capacityKw").value(304.0))
+                .andExpect(jsonPath("$.data.pvEstimate.syncedDatasetId").value(syncedDatasetId))
+                .andExpect(jsonPath("$.data.categorizedDatasets.pvBaselineList.length()").value(1))
+                .andExpect(jsonPath("$.data.categorizedDatasets.pvBaselineList[0].referenceCapKw").value(304.0))
+                .andExpect(jsonPath("$.data.pvStorage.stale").value(true))
+                .andExpect(jsonPath("$.data.pvStorage.pvInstalledCap").value(304.0));
+
+        // 5. 验证光储 8760 仿真使用 EXISTING_SERVICE 时自动对齐数据集 referenceCapKw=304.0，即使请求携带默认 187.0 也不会比例失真
+        // 桩数据为每天 8..16 点共 9 小时每小时 25.0 kW，全年 365 * 9 * 25.0 = 82125.0 kWh
+        Map<String, Object> simReq304 = new LinkedHashMap<>();
+        simReq304.put("projectId", pidA);
+        simReq304.put("simYear", 2026);
+        simReq304.put("pvInstalledCap", 304.0);
+        simReq304.put("pvBaseCapRef", 187.0);
+        simReq304.put("baseLoadSource", Collections.singletonMap("sourceMode", "BUILTIN_STRATEGY"));
+        simReq304.put("heatPumpSource", Collections.singletonMap("sourceMode", "PENDING_ZERO"));
+        simReq304.put("pvBaselineSource", Collections.singletonMap("sourceMode", "EXISTING_SERVICE"));
+
+        mockMvc.perform(post("/api/pv-storage/simulate-8760")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(simReq304)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.kpi.totalPvGenKwh").value(org.hamcrest.Matchers.closeTo(82125.0, 1e-2)));
+
+        // 将装机容量调整为 152.0 kWp（50%），总发电量应精确等比缩放至 41062.5 kWh
+        simReq304.put("pvInstalledCap", 152.0);
+        mockMvc.perform(post("/api/pv-storage/simulate-8760")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(simReq304)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.kpi.totalPvGenKwh").value(org.hamcrest.Matchers.closeTo(41062.5, 1e-2)));
+
+        // 6. 验证只读访客 (viewer) 禁止调用 /save 和 /sync-baseline（返回 403）
+        String viewerName = "pv_est_viewer_" + suffix;
+        userService.createUser(viewerName, "只读访客", "Pass@123456", "viewer", "只读权限校验");
+        MvcResult viewerLogin = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("{\"username\":\"%s\",\"password\":\"Pass@123456\"}", viewerName)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String viewerToken = objectMapper.readTree(viewerLogin.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("token").asText();
+
+        mockMvc.perform(post("/api/pv/estimate/save")
+                        .header("Authorization", "Bearer " + viewerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(syncBody)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(403));
+
+        mockMvc.perform(post("/api/pv/estimate/sync-baseline")
+                        .header("Authorization", "Bearer " + viewerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(syncBody)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // 7. 验证级联删除项目 A 后，PV_ESTIMATE 与 PV_BASELINE 彻底清理且项目 B 不受影响
+        projectService.deleteProject(pidA);
+        long remainModA = moduleConfigMapper.selectCount(
+                new LambdaQueryWrapper<LoadProjectModuleConfig>().eq(LoadProjectModuleConfig::getProjectId, pidA));
+        long remainDsA = categorizedDatasetMapper.selectCount(
+                new LambdaQueryWrapper<LoadCategorizedDataset>().eq(LoadCategorizedDataset::getProjectId, pidA));
+        Assertions.assertEquals(0L, remainModA);
+        Assertions.assertEquals(0L, remainDsA);
+        Assertions.assertNotNull(projectService.getProject(pidB));
     }
 }

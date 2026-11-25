@@ -155,6 +155,50 @@ public class AuthSessionManager {
 
     // ==================== 双维度防暴力破解 ====================
 
+    public void checkIpAllowed(String clientIp, boolean ipLockEnabled) {
+        if (!ipLockEnabled || !isTrackableIp(clientIp)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        Long ipLockUntil = ipLockUntilMap.get(clientIp);
+        if (ipLockUntil != null) {
+            if (now < ipLockUntil) {
+                long remainSec = (ipLockUntil - now) / 1000 + 1;
+                throw new IllegalArgumentException("当前来源 IP 连续失败次数过多，请 " + remainSec + " 秒后再试！");
+            } else {
+                ipLockUntilMap.remove(clientIp);
+            }
+        }
+    }
+
+    public void recordIpFailure(String clientIp, boolean ipLockEnabled, int ipMaxAttempts, long ipLockMinutes) {
+        if (!ipLockEnabled || !isTrackableIp(clientIp)) {
+            return;
+        }
+        if (ipRetryMap.size() >= MAX_IP_RETRIES && !ipRetryMap.containsKey(clientIp)) {
+            ipRetryMap.clear();
+        }
+        int limit = Math.max(1, ipMaxAttempts);
+        long lockMs = Math.max(1L, ipLockMinutes) * 60_000L;
+        int count = ipRetryMap.getOrDefault(clientIp, 0) + 1;
+        if (count >= limit) {
+            if (ipLockUntilMap.size() >= MAX_IP_RETRIES) {
+                pruneExpiredLocks(ipLockUntilMap, System.currentTimeMillis());
+            }
+            ipLockUntilMap.put(clientIp, System.currentTimeMillis() + lockMs);
+            ipRetryMap.remove(clientIp);
+        } else {
+            ipRetryMap.put(clientIp, count);
+        }
+    }
+
+    public void clearIpFailures(String clientIp) {
+        if (isTrackableIp(clientIp)) {
+            ipRetryMap.remove(clientIp);
+            ipLockUntilMap.remove(clientIp);
+        }
+    }
+
     public void checkLoginAllowed(String username, String clientIp) {
         long now = System.currentTimeMillis();
         Long lockUntil = accountLockUntilMap.get(username);

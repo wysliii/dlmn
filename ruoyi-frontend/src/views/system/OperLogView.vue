@@ -2,19 +2,43 @@
   <div>
     <!-- 页头与审计概览 -->
     <el-card class="box-card" shadow="never">
-      <div class="toolbar">
-        <div>
-          <h3 style="margin: 0 0 6px 0">操作日志审计管理</h3>
-          <span style="color: #606266; font-size: 13px">
-            自动捕获系统管理、项目维护、负荷导入/累加、8760模拟、光储/屋面评估、组态保存与越权拦截等关键行为，记录操作人、项目上下文、脱敏参数、响应及耗时。
-          </span>
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><Tickets /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              操作日志审计管理
+              <el-tag size="small" type="success" effect="plain">防篡改摘要校验</el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              自动捕获系统管理、项目维护、负荷导入/累加、8760模拟、光储/屋面评估、组态保存与越权拦截等关键行为，记录操作人、项目上下文、脱敏参数、响应及耗时。
+            </p>
+          </div>
         </div>
-        <div class="kpi-row">
-          <el-tag type="info" size="large" effect="plain">累计操作：{{ stats.totalCount || 0 }}</el-tag>
-          <el-tag type="success" size="large" effect="plain">正常：{{ stats.successCount || 0 }}</el-tag>
-          <el-tag type="danger" size="large" effect="plain">异常/拦截：{{ stats.failCount || 0 }}</el-tag>
-          <el-tag type="primary" size="large" effect="plain">今日操作：{{ stats.todayCount || 0 }}</el-tag>
-          <el-tag type="warning" size="large" effect="plain">平均耗时：{{ stats.avgCostTimeMs || 0 }} ms</el-tag>
+      </div>
+
+      <div class="es-kpi-grid">
+        <div class="es-kpi-card is-info">
+          <div class="es-kpi-label"><span>累计操作</span></div>
+          <div class="es-kpi-value">{{ stats.totalCount || 0 }}</div>
+        </div>
+        <div class="es-kpi-card is-success">
+          <div class="es-kpi-label"><span>正常执行</span></div>
+          <div class="es-kpi-value">{{ stats.successCount || 0 }}</div>
+        </div>
+        <div class="es-kpi-card is-danger">
+          <div class="es-kpi-label"><span>异常 / 拦截</span></div>
+          <div class="es-kpi-value">{{ stats.failCount || 0 }}</div>
+        </div>
+        <div class="es-kpi-card is-primary">
+          <div class="es-kpi-label"><span>今日操作</span></div>
+          <div class="es-kpi-value">{{ stats.todayCount || 0 }}</div>
+        </div>
+        <div class="es-kpi-card is-warning">
+          <div class="es-kpi-label"><span>平均接口耗时</span></div>
+          <div class="es-kpi-value">{{ stats.avgCostTimeMs || 0 }} <span style="font-size: 13px; font-weight: 500">ms</span></div>
         </div>
       </div>
     </el-card>
@@ -237,7 +261,7 @@
 
     <!-- 操作审计详情弹窗 -->
     <el-dialog v-model="detailVisible" title="操作审计详情" width="760px">
-      <el-descriptions v-if="currentDetail" :column="2" border size="default">
+      <el-descriptions v-if="currentDetail" :column="isPhone ? 1 : 2" border size="default">
         <el-descriptions-item label="日志编号">{{ currentDetail.operId }}</el-descriptions-item>
         <el-descriptions-item label="操作时间">{{ currentDetail.operTime }} ({{ currentDetail.costTime }} ms)</el-descriptions-item>
         <el-descriptions-item label="系统模块">{{ currentDetail.title }}</el-descriptions-item>
@@ -302,8 +326,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { auditLogApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
 import { useProjectStore } from '@/store/projectStore'
+import { useViewport } from '@/composables/useViewport'
 
 const authStore = useAuthStore()
+const { isPhone } = useViewport()
 const projectStore = useProjectStore()
 const canViewArchived = computed(() =>
   authStore.hasPermi('system:operlog:remove') || authStore.hasRole(['admin', 'auditor'])
@@ -494,19 +520,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.kpi-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
 .filter-form {
   margin-bottom: 10px;
 }
@@ -530,12 +543,14 @@ onMounted(() => {
   margin: 0;
   max-height: 240px;
   overflow: auto;
-  background: #f5f7fa;
-  padding: 10px;
-  border-radius: 4px;
-  font-family: Consolas, Monaco, monospace;
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #1e293b;
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, Monaco, monospace;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-all;
 }

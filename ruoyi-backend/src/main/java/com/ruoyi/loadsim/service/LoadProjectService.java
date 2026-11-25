@@ -474,7 +474,7 @@ public class LoadProjectService {
                 new LambdaQueryWrapper<LoadProjectModuleConfig>()
                         .eq(LoadProjectModuleConfig::getProjectId, projectId)
                         .in(LoadProjectModuleConfig::getModuleKey,
-                                Arrays.asList("PV_STORAGE", "ROOFTOP_PV", "SCADA_CANVAS", "HEAT_PUMP_CONFIG")));
+                                Arrays.asList("PV_STORAGE", "ROOFTOP_PV", "SCADA_CANVAS", "HEAT_PUMP_CONFIG", "PV_ESTIMATE")));
         return modCnt > 0;
     }
 

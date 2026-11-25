@@ -6,7 +6,7 @@
         <div class="toolbar-title-area">
           <h3 class="page-title">
             <el-icon color="#E6A23C" style="margin-right: 6px; vertical-align: -2px"><Sunny /></el-icon>
-            光伏发电量测算（pvlib 物理仿真）
+            【{{ projectStore.currentProject?.projectName || '当前项目' }}】光伏发电量测算（pvlib 物理仿真）
           </h3>
           <div class="badge-row">
             <el-tag size="small" type="primary" effect="plain">后端统一坐标系：WGS-84</el-tag>
@@ -22,8 +22,70 @@
           <el-button plain :loading="estimating" @click="runEstimate(true)">
             <el-icon><Refresh /></el-icon> 跳过缓存重算
           </el-button>
+          <el-button v-if="canSaveEstimate" type="primary" plain :loading="saving" @click="saveToProject(false)">
+            <el-icon><FolderChecked /></el-icon> 保存测算方案
+          </el-button>
+          <el-button
+            v-if="canSaveEstimate"
+            type="warning"
+            plain
+            :loading="syncing"
+            :disabled="!result?.hourlyAcKw?.length"
+            @click="openSyncDialog"
+          >
+            <el-icon><Connection /></el-icon> 同步至项目光储测算
+          </el-button>
           <el-button type="success" plain :disabled="!result" @click="handleExportCsv">
             <el-icon><Download /></el-icon> 导出 8760 小时 CSV
+          </el-button>
+        </div>
+      </div>
+
+      <!-- 项目绑定与上下游联动状态条 -->
+      <div class="linkage-banner">
+        <div class="linkage-items">
+          <span class="linkage-chip">
+            <strong>项目方案绑定：</strong>
+            <template v-if="savedMeta.exists">
+              <el-tag size="small" type="success" effect="plain">已绑定当前项目</el-tag>
+              <span v-if="savedMeta.updateTime" class="linkage-muted" style="margin-left: 6px">
+                保存于 {{ formatShortTime(savedMeta.updateTime) }}
+              </span>
+            </template>
+            <span v-else class="linkage-muted">当前项目暂未保存测算方案（执行测算后将自动绑定）</span>
+          </span>
+          <span class="linkage-divider">|</span>
+          <span v-if="rooftopSummary?.exists && rooftopSummary?.recommendedCapacityKw != null" class="linkage-chip">
+            <strong>屋面光伏推荐：</strong>
+            {{ Number(rooftopSummary.recommendedCapacityKw).toFixed(2) }} kWp
+            <el-button type="primary" link size="small" style="margin-left: 4px" @click="applyRooftopCapacity">
+              一键带入容量
+            </el-button>
+          </span>
+          <span v-else class="linkage-chip linkage-muted">
+            屋面光伏评估：暂未保存推荐容量
+          </span>
+          <span class="linkage-divider">|</span>
+          <span class="linkage-chip">
+            <strong>下游光储基准联动：</strong>
+            <template v-if="syncMeta.syncedDatasetId">
+              <el-tag size="small" type="warning" effect="plain">
+                已同步：{{ syncMeta.syncedDatasetName || `数据集 #${syncMeta.syncedDatasetId}` }}
+                ({{ Number(syncMeta.syncedReferenceCapKw || form.capacityKw).toFixed(2) }} kWp)
+              </el-tag>
+            </template>
+            <span v-else class="linkage-muted">尚未同步 8760h 曲线至光伏基准库</span>
+          </span>
+        </div>
+        <div class="linkage-nav">
+          <el-button link type="primary" size="small" @click="router.push('/loadsim/rooftop-pv')">
+            屋面评估 →
+          </el-button>
+          <el-button link type="warning" size="small" @click="router.push('/pv/baseline-data')">
+            光伏出力库 →
+          </el-button>
+          <el-button link type="success" size="small" @click="router.push('/loadsim/pv-storage')">
+            光储荷测算 →
           </el-button>
         </div>
       </div>
@@ -84,7 +146,7 @@
             </el-form-item>
 
             <el-row :gutter="10">
-              <el-col :span="12">
+              <el-col :xs="24" :sm="12">
                 <el-form-item label="原始经度 (°E)" label-width="104px">
                   <el-input-number
                     v-model="inputLon"
@@ -97,7 +159,7 @@
                   />
                 </el-form-item>
               </el-col>
-              <el-col :span="12">
+              <el-col :xs="24" :sm="12">
                 <el-form-item label="原始纬度 (°N)" label-width="104px">
                   <el-input-number
                     v-model="inputLat"
@@ -283,7 +345,7 @@
               </div>
               <div v-else class="split-loss-panel">
                 <el-row :gutter="10">
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <div class="split-loss-label">逆变器前直流损耗 (%)</div>
                     <el-input-number
                       v-model="form.dcLossesPct"
@@ -296,7 +358,7 @@
                     />
                     <div class="form-tip">积灰/遮挡/LID/失配/直流线损（限发前扣除）</div>
                   </el-col>
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <div class="split-loss-label">逆变器后交流损耗 (%)</div>
                     <el-input-number
                       v-model="form.acLossesPct"
@@ -320,7 +382,7 @@
             </el-form-item>
 
             <el-row :gutter="10">
-              <el-col :span="12">
+              <el-col :xs="24" :sm="12">
                 <el-form-item label="容配比 (DC/AC)" label-width="116px">
                   <el-input-number
                     v-model="form.dcAcRatio"
@@ -333,7 +395,7 @@
                   />
                 </el-form-item>
               </el-col>
-              <el-col :span="12">
+              <el-col :xs="24" :sm="12">
                 <el-form-item label="逆变器交流 (kW)" label-width="116px">
                   <el-input-number
                     v-model="form.inverterAcKw"
@@ -347,12 +409,12 @@
                 </el-form-item>
               </el-col>
             </el-row>
-            <div class="form-tip" style="margin: -10px 0 12px 116px">
+            <div class="form-tip form-tip-indented">
               容配比与逆变器额定交流功率双向联动，按装机容量自动换算（可直填项目逆变器总容量，如 304 kWp 配 237 kW）
             </div>
 
             <el-row :gutter="10">
-              <el-col :span="12">
+              <el-col :xs="24" :sm="12">
                 <el-form-item label="启动阈值 (%)" label-width="116px">
                   <el-input-number
                     v-model="form.inverterStartupPct"
@@ -364,7 +426,7 @@
                   />
                 </el-form-item>
               </el-col>
-              <el-col :span="12">
+              <el-col :xs="24" :sm="12">
                 <el-form-item label="海拔 (m, 可选)" label-width="116px">
                   <el-input-number
                     v-model="form.altitude"
@@ -377,7 +439,7 @@
                 </el-form-item>
               </el-col>
             </el-row>
-            <div class="form-tip" style="margin: -10px 0 0 116px">
+            <div class="form-tip form-tip-indented" style="margin-bottom: 0">
               低功率启动截止阈值（占逆变器额定直流输入比例，默认 1.0% 消除 &lt;1 kW 虚假微光出力，设 0 关闭）
             </div>
           </el-form>
@@ -532,14 +594,53 @@
         </template>
       </el-col>
     </el-row>
+
+    <!-- 同步至项目光伏基准库与光储测算弹窗 -->
+    <el-dialog v-model="syncDialog.visible" title="同步 8760h 光伏曲线至当前项目光储测算" width="520px">
+      <el-form label-width="155px" size="default">
+        <el-form-item label="归属项目">
+          <el-tag type="primary" effect="plain">{{ projectStore.currentProject?.projectName || '当前项目' }}</el-tag>
+        </el-form-item>
+        <el-form-item label="基准曲线名称" required>
+          <el-input v-model="syncDialog.datasetName" placeholder="如：pvlib物理仿真_上海市_100kWp" />
+        </el-form-item>
+        <el-form-item label="参照装机容量">
+          <span><b>{{ Number(form.capacityKw).toFixed(2) }} kWp</b>（年发电 {{ formatNumber(result?.annualAcKwh, 1) }} kWh）</span>
+        </el-form-item>
+        <el-form-item label="设为项目默认基准">
+          <el-switch v-model="syncDialog.setAsDefault" />
+          <span class="dialog-hint">在【光伏出力数据管理】设为默认生效曲线</span>
+        </el-form-item>
+        <el-form-item label="联动更新光储测算">
+          <el-switch v-model="syncDialog.syncToPvStorage" />
+          <span class="dialog-hint">将 AE 列自动切换为 EXISTING_SERVICE 并对齐基准容量</span>
+        </el-form-item>
+        <el-form-item v-if="syncDialog.syncToPvStorage" label="同步光储装机容量">
+          <el-switch v-model="syncDialog.syncInstalledCap" />
+          <span class="dialog-hint">同步将光储测算的装机容量更新为 {{ Number(form.capacityKw).toFixed(2) }} kWp</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="syncDialog.visible = false">取消</el-button>
+        <el-button type="primary" plain :loading="syncing" @click="submitSync(false)">
+          保存并同步曲线
+        </el-button>
+        <el-button type="warning" :loading="syncing" @click="submitSync(true)">
+          同步并前往光储测算
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { pvEstimateApi } from '@/api/loadsim'
+import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 import ChinaMapPicker from '@/views/loadsim/components/ChinaMapPicker.vue'
 import { parseCoordPairText, toWgs84 } from '@/utils/coordTransform'
 import {
@@ -548,8 +649,10 @@ import {
   GAMMA_PDC_PRESETS,
   MOUNTING_TYPE_OPTIONS,
   TYPICAL_DAY_PRESETS,
+  buildDefaultSyncedDatasetName,
   buildHourly8760Csv,
   buildPvEstimatePayload,
+  buildPvEstimateSaveConfig,
   combineDcAcLossesPct,
   computeDcAcRatioFromInverter,
   computeInverterAcKw,
@@ -594,6 +697,15 @@ const AZIMUTH_PRESETS = [
   { deg: 0, label: '正北 0°' }
 ]
 
+const router = useRouter()
+const projectStore = useProjectStore()
+const authStore = useAuthStore()
+
+const canSaveEstimate = computed(() =>
+  authStore.hasPermi(['loadsim:pvstorage:exec', 'loadsim:pvdata:edit', 'loadsim:rooftop:edit'])
+)
+const rooftopSummary = computed(() => projectStore.sharedContext?.rooftopPv || null)
+
 const sourceCrs = ref('WGS-84')
 const inputLon = ref(121.4737)
 const inputLat = ref(31.2304)
@@ -617,6 +729,25 @@ const form = reactive({
 
 const useSplitLosses = ref(false)
 const lastAppliedMeta = ref(null)
+const savedMeta = reactive({
+  exists: false,
+  updateTime: null
+})
+const syncMeta = reactive({
+  syncedDatasetId: null,
+  syncedDatasetName: '',
+  syncedReferenceCapKw: null,
+  syncedAt: ''
+})
+const saving = ref(false)
+const syncing = ref(false)
+const syncDialog = reactive({
+  visible: false,
+  datasetName: '',
+  setAsDefault: true,
+  syncToPvStorage: true,
+  syncInstalledCap: true
+})
 
 const weatherGrids = ref([])
 const previewGrid = ref(null)
@@ -807,6 +938,244 @@ function scheduleNearestGridPreview() {
   }, 350)
 }
 
+function formatShortTime(t) {
+  if (!t) return ''
+  return String(t).replace('T', ' ').substring(0, 19)
+}
+
+function applyRooftopCapacity() {
+  const rec = rooftopSummary.value
+  if (!rec?.exists || rec?.recommendedCapacityKw == null) {
+    ElMessage.info('当前项目尚未保存屋面光伏评估推荐装机容量')
+    return
+  }
+  form.capacityKw = Number(Number(rec.recommendedCapacityKw).toFixed(2))
+  form.inverterAcKw = computeInverterAcKw(form.capacityKw, form.dcAcRatio)
+  ElMessage.success(`已带入屋面光伏评估推荐装机容量 ${form.capacityKw} kWp`)
+}
+
+function buildCurrentSaveConfig() {
+  return buildPvEstimateSaveConfig({
+    sourceCrs: sourceCrs.value,
+    inputLon: inputLon.value,
+    inputLat: inputLat.value,
+    wgsLon: convertedWgs.value.lon,
+    wgsLat: convertedWgs.value.lat,
+    selectedCityKey: selectedCityKey.value,
+    useSplitLosses: useSplitLosses.value,
+    form,
+    syncMeta: syncMeta.syncedDatasetId ? { ...syncMeta } : null
+  })
+}
+
+function applySavedSnapshot(savedPayload) {
+  if (!savedPayload?.exists || !savedPayload?.config) return
+  const cfg = savedPayload.config
+  if (cfg.sourceCrs) sourceCrs.value = cfg.sourceCrs
+  if (cfg.inputLon != null) inputLon.value = Number(cfg.inputLon)
+  if (cfg.inputLat != null) inputLat.value = Number(cfg.inputLat)
+  selectedCityKey.value = cfg.selectedCityKey || ''
+  useSplitLosses.value = Boolean(cfg.useSplitLosses)
+
+  const f = cfg.form || {}
+  if (f.capacityKw != null) form.capacityKw = Number(f.capacityKw)
+  if (f.tilt != null) form.tilt = Number(f.tilt)
+  if (f.azimuth != null) form.azimuth = Number(f.azimuth)
+  if (f.lossesPct != null) form.lossesPct = Number(f.lossesPct)
+  if (f.dcLossesPct != null) form.dcLossesPct = Number(f.dcLossesPct)
+  if (f.acLossesPct != null) form.acLossesPct = Number(f.acLossesPct)
+  if (f.dcAcRatio != null) form.dcAcRatio = Number(f.dcAcRatio)
+  form.inverterAcKw =
+    f.inverterAcKw != null
+      ? Number(f.inverterAcKw)
+      : computeInverterAcKw(form.capacityKw, form.dcAcRatio)
+  if (f.mountingType) form.mountingType = f.mountingType
+  if (f.gammaPdcPct != null) form.gammaPdcPct = Number(f.gammaPdcPct)
+  if (f.inverterStartupPct != null) form.inverterStartupPct = Number(f.inverterStartupPct)
+  form.altitude = f.altitude != null && f.altitude !== '' ? Number(f.altitude) : undefined
+
+  syncMeta.syncedDatasetId = cfg.syncedDatasetId ?? null
+  syncMeta.syncedDatasetName = cfg.syncedDatasetName || ''
+  syncMeta.syncedReferenceCapKw = cfg.syncedReferenceCapKw ?? null
+  syncMeta.syncedAt = cfg.syncedAt || ''
+
+  savedMeta.exists = true
+  savedMeta.updateTime = savedPayload.updateTime || null
+
+  if (savedPayload.result && Array.isArray(savedPayload.result.hourlyAcKw) && savedPayload.result.hourlyAcKw.length > 0) {
+    result.value = savedPayload.result
+    lastAppliedMeta.value = {
+      mountingType: form.mountingType,
+      useSplitLosses: useSplitLosses.value,
+      lossesPct: form.lossesPct,
+      dcLossesPct: form.dcLossesPct,
+      acLossesPct: form.acLossesPct,
+      gammaPdcPct: form.gammaPdcPct,
+      inverterAcKw: form.inverterAcKw,
+      inverterStartupPct: form.inverterStartupPct
+    }
+    if (savedPayload.result.matchedGrid) {
+      previewGrid.value = savedPayload.result.matchedGrid
+    }
+  }
+}
+
+function resetToDefaults() {
+  sourceCrs.value = 'WGS-84'
+  inputLon.value = 121.4737
+  inputLat.value = 31.2304
+  selectedCityKey.value = '310100'
+  pasteCoordText.value = ''
+  Object.assign(form, {
+    capacityKw: 100.0,
+    tilt: 25.0,
+    azimuth: 180.0,
+    lossesPct: 14.0,
+    dcLossesPct: 10.0,
+    acLossesPct: 4.45,
+    dcAcRatio: 1.15,
+    inverterAcKw: computeInverterAcKw(100.0, 1.15),
+    mountingType: 'open_rack_glass_polymer',
+    gammaPdcPct: DEFAULT_GAMMA_PDC_PCT,
+    inverterStartupPct: DEFAULT_INVERTER_STARTUP_PCT,
+    altitude: undefined
+  })
+  useSplitLosses.value = false
+  lastAppliedMeta.value = null
+  result.value = null
+  savedMeta.exists = false
+  savedMeta.updateTime = null
+  syncMeta.syncedDatasetId = null
+  syncMeta.syncedDatasetName = ''
+  syncMeta.syncedReferenceCapKw = null
+  syncMeta.syncedAt = ''
+  if (monthlyChart) {
+    monthlyChart.dispose()
+    monthlyChart = null
+  }
+  if (dailyChart) {
+    dailyChart.dispose()
+    dailyChart = null
+  }
+}
+
+async function loadSavedForProject(pid) {
+  const targetPid = pid || projectStore.currentProjectId || 1
+  resetToDefaults()
+  try {
+    const [savedRes] = await Promise.all([
+      pvEstimateApi.getSaved(targetPid, { silentError: true }).catch(() => null),
+      projectStore.fetchSharedContext(targetPid)
+    ])
+    if (Number(targetPid) !== Number(projectStore.currentProjectId || 1)) return
+
+    if (savedRes?.data?.exists && savedRes.data?.config) {
+      applySavedSnapshot(savedRes.data)
+      if (result.value) {
+        await nextTick()
+        renderAllCharts()
+      }
+    } else if (rooftopSummary.value?.exists && Number(rooftopSummary.value.recommendedCapacityKw) > 0) {
+      form.capacityKw = Number(Number(rooftopSummary.value.recommendedCapacityKw).toFixed(2))
+      form.inverterAcKw = computeInverterAcKw(form.capacityKw, form.dcAcRatio)
+    }
+  } finally {
+    refreshNearestGridPreview()
+  }
+}
+
+async function saveToProject(silent = false) {
+  if (!canSaveEstimate.value) return false
+  const pid = projectStore.currentProjectId || 1
+  if (!silent) saving.value = true
+  try {
+    const res = await pvEstimateApi.save(
+      {
+        projectId: pid,
+        config: buildCurrentSaveConfig(),
+        result: result.value || null
+      },
+      silent ? { silentError: true } : {}
+    )
+    const saved = res?.data?.saved
+    if (saved) {
+      savedMeta.exists = Boolean(saved.exists)
+      savedMeta.updateTime = saved.updateTime || null
+    } else {
+      savedMeta.exists = true
+    }
+    await projectStore.fetchSharedContext(pid)
+    if (!silent) {
+      ElMessage.success('光伏发电量测算方案已保存并绑定至当前项目！')
+    }
+    return true
+  } catch {
+    return false
+  } finally {
+    if (!silent) saving.value = false
+  }
+}
+
+function openSyncDialog() {
+  if (!result.value?.hourlyAcKw?.length) {
+    ElMessage.warning('请先执行光伏测算获得 8760 小时出力曲线')
+    return
+  }
+  syncDialog.datasetName = buildDefaultSyncedDatasetName({
+    matchedGrid: result.value?.matchedGrid || previewGrid.value,
+    wgsLat: convertedWgs.value.lat,
+    wgsLon: convertedWgs.value.lon,
+    capacityKw: form.capacityKw
+  })
+  syncDialog.setAsDefault = true
+  syncDialog.syncToPvStorage = true
+  syncDialog.syncInstalledCap = true
+  syncDialog.visible = true
+}
+
+async function submitSync(goAfterSync = false) {
+  if (!syncDialog.datasetName || !syncDialog.datasetName.trim()) {
+    ElMessage.warning('请输入同步后的光伏基准曲线名称')
+    return
+  }
+  const pid = projectStore.currentProjectId || 1
+  syncing.value = true
+  try {
+    const res = await pvEstimateApi.syncBaseline({
+      projectId: pid,
+      config: buildCurrentSaveConfig(),
+      result: result.value,
+      datasetName: syncDialog.datasetName.trim(),
+      setAsDefault: syncDialog.setAsDefault,
+      syncToPvStorage: syncDialog.syncToPvStorage,
+      syncInstalledCap: syncDialog.syncToPvStorage ? syncDialog.syncInstalledCap : false
+    })
+    const syncedDs = res?.data?.syncedDataset
+    if (syncedDs) {
+      syncMeta.syncedDatasetId = syncedDs.datasetId
+      syncMeta.syncedDatasetName = syncedDs.datasetName
+      syncMeta.syncedReferenceCapKw = Number(syncedDs.referenceCapKw || form.capacityKw)
+      syncMeta.syncedAt = res?.data?.saved?.config?.syncedAt || ''
+    }
+    if (res?.data?.saved) {
+      savedMeta.exists = true
+      savedMeta.updateTime = res.data.saved.updateTime || savedMeta.updateTime
+    }
+    syncDialog.visible = false
+    await projectStore.fetchSharedContext(pid)
+    ElMessage.success(
+      res?.data?.pvStorageUpdated
+        ? '已同步至项目光伏基准库并联动更新光储荷测算配置！'
+        : '已保存并同步 8760h 光伏曲线至项目光伏基准库！'
+    )
+    if (goAfterSync) {
+      router.push('/loadsim/pv-storage')
+    }
+  } finally {
+    syncing.value = false
+  }
+}
+
 async function runEstimate(bypassCache = false) {
   const { lat, lon } = convertedWgs.value
   if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
@@ -848,6 +1217,9 @@ async function runEstimate(bypassCache = false) {
       useSplitLosses: useSplitLosses.value,
       bypassCache
     })
+    if (projectStore.currentProjectId) {
+      payload.projectId = projectStore.currentProjectId
+    }
 
     const res = await pvEstimateApi.estimate(payload)
     result.value = res.data
@@ -867,6 +1239,9 @@ async function runEstimate(bypassCache = false) {
     ElMessage.success(res.data?.cacheHit ? '测算完成（命中 Redis 24h 缓存）' : 'pvlib 物理仿真测算完成')
     await nextTick()
     renderAllCharts()
+    if (canSaveEstimate.value) {
+      await saveToProject(true)
+    }
   } catch (err) {
     // 全局拦截器已提示错误
   } finally {
@@ -1074,9 +1449,18 @@ watch([selectedDateStr, showMonthlyAvgOverlay], () => {
   }
 })
 
+watch(
+  () => projectStore.currentProjectId,
+  (newPid, oldPid) => {
+    if (newPid && newPid !== oldPid) {
+      loadSavedForProject(newPid)
+    }
+  }
+)
+
 onMounted(() => {
   fetchReadyWeatherGrids()
-  refreshNearestGridPreview()
+  loadSavedForProject(projectStore.currentProjectId || 1)
   window.addEventListener('resize', handleWindowResize)
 })
 
@@ -1135,6 +1519,55 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+.linkage-banner {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--es-primary-soft);
+  border: 1px solid var(--es-primary-soft-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--es-primary-active);
+}
+
+.linkage-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.linkage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.linkage-muted {
+  color: #64748b;
+}
+
+.linkage-divider {
+  color: #cbd5e1;
+}
+
+.linkage-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dialog-hint {
+  margin-left: 10px;
+  font-size: 12px;
+  color: #64748b;
+}
+
 .card-header {
   display: flex;
   align-items: center;
@@ -1145,9 +1578,9 @@ onBeforeUnmount(() => {
 .wgs-preview-box {
   margin-bottom: 12px;
   padding: 10px 12px;
-  border-radius: 6px;
-  background: #f0f7ff;
-  border: 1px solid #d9ecff;
+  border-radius: 8px;
+  background: var(--es-primary-soft);
+  border: 1px solid var(--es-primary-soft-border);
 }
 
 .wgs-preview-row {
@@ -1161,14 +1594,14 @@ onBeforeUnmount(() => {
 
 .wgs-label {
   font-size: 12px;
-  color: #606266;
+  color: var(--es-text-secondary);
 }
 
 .wgs-coords {
   font-family: Consolas, monospace;
   font-weight: 700;
   font-size: 13px;
-  color: #1d5fa7;
+  color: var(--es-primary-active);
 }
 
 .wgs-preview-sub {
@@ -1254,19 +1687,19 @@ onBeforeUnmount(() => {
 }
 
 .kpi-card {
-  border-top: 3px solid #409eff;
+  border-top: 3px solid var(--es-primary);
 }
 
 .kpi-blue {
-  border-top-color: #409eff;
+  border-top-color: var(--es-primary);
 }
 
 .kpi-green {
-  border-top-color: #67c23a;
+  border-top-color: var(--es-success);
 }
 
 .kpi-orange {
-  border-top-color: #e6a23c;
+  border-top-color: var(--es-warning);
 }
 
 .kpi-purple {
@@ -1358,5 +1791,15 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.form-tip-indented {
+  margin: -10px 0 12px 116px;
+}
+
+@media (max-width: 640px) {
+  .form-tip-indented {
+    margin: -4px 0 10px 0;
+  }
 }
 </style>

@@ -90,17 +90,20 @@ public class PvEss8760EngineService {
         applyTargetAnnualCalibration(heatPumpLoad, req.getHeatPumpSource());
         applyTargetAnnualCalibration(pvRawBaseline, req.getPvBaselineSource());
 
+        double pvBaseRef = (ctx.getResolvedPvBaseCapRef() != null && ctx.getResolvedPvBaseCapRef() > 1e-6)
+                ? ctx.getResolvedPvBaseCapRef()
+                : val(req.getPvBaseCapRef(), 187.0);
+        if (pvBaseRef <= 1e-9) {
+            pvBaseRef = 187.0;
+        }
+
         EngineRunContext runCtx = new EngineRunContext();
         List<PvStorageHourlyRow> allRows = runHourlyBalanceEngineInternal(
-                req, timeSlots, tariffConfig, baseLoad, heatPumpLoad, otherLoad, pvRawBaseline, runCtx);
+                req, timeSlots, tariffConfig, baseLoad, heatPumpLoad, otherLoad, pvRawBaseline, pvBaseRef, runCtx);
 
         PvStorageSimulationResult result = new PvStorageSimulationResult();
         result.setTotalHours(allRows.size());
         double pvCap = val(req.getPvInstalledCap(), 187.0);
-        double pvBaseRef = val(req.getPvBaseCapRef(), 187.0);
-        if (pvBaseRef <= 1e-9) {
-            pvBaseRef = 187.0;
-        }
         PvStorageSimulationResult.KpiSummary kpi = buildKpiSummary(
                 allRows, req.resolveEffectiveAccountingMode(), pvCap, pvBaseRef);
         result.setKpi(kpi);
@@ -143,8 +146,12 @@ public class PvEss8760EngineService {
             double[] heatPumpLoad,
             double[] otherLoad,
             double[] pvRawBaseline) {
+        double pvBaseRef = val(req != null ? req.getPvBaseCapRef() : null, 187.0);
+        if (pvBaseRef <= 1e-9) {
+            pvBaseRef = 187.0;
+        }
         return runHourlyBalanceEngineInternal(
-                req, timeSlots, tariffConfig, baseLoad, heatPumpLoad, otherLoad, pvRawBaseline, new EngineRunContext());
+                req, timeSlots, tariffConfig, baseLoad, heatPumpLoad, otherLoad, pvRawBaseline, pvBaseRef, new EngineRunContext());
     }
 
     private static class EngineRunContext {
@@ -161,6 +168,7 @@ public class PvEss8760EngineService {
             double[] heatPumpLoad,
             double[] otherLoad,
             double[] pvRawBaseline,
+            double pvBaseRefOverride,
             EngineRunContext runCtx) {
 
         double eMax = val(req.getEssMaxCapacity(), 0.0);
@@ -172,7 +180,7 @@ public class PvEss8760EngineService {
         double etaDis = val(req.getEssDischargeEff(), 0.92);
         double pTr = val(req.getTransformerPower(), 1152.0);
         double pvCap = val(req.getPvInstalledCap(), 187.0);
-        double pvBaseRef = val(req.getPvBaseCapRef(), 187.0);
+        double pvBaseRef = pvBaseRefOverride > 1e-9 ? pvBaseRefOverride : val(req.getPvBaseCapRef(), 187.0);
         if (pvBaseRef <= 1e-9) {
             pvBaseRef = 187.0;
         }
@@ -1773,10 +1781,12 @@ public class PvEss8760EngineService {
                 ? (Map<?, ?>) saved.get("calibrations") : null;
 
         PvStorageSimulationRequest.SourceConfig pvSrc = req.getPvBaselineSource();
+        boolean pvModeIsBuiltin = pvSrc == null || pvSrc.getSourceMode() == null
+                || "BUILTIN_STRATEGY".equalsIgnoreCase(pvSrc.getSourceMode());
         boolean pvReqHasExplicit = pvSrc != null
                 && (pvSrc.getBuiltinParams() != null || pvSrc.getTargetAnnualEnergyKwh() != null);
         Double savedBaseCap = toDouble(saved.get("pvBaseCapRef"));
-        if (savedBaseCap != null && savedBaseCap > 0
+        if (pvModeIsBuiltin && savedBaseCap != null && savedBaseCap > 0
                 && (req.getPvBaseCapRef() == null || (!pvReqHasExplicit && Math.abs(req.getPvBaseCapRef() - 187.0) < 1e-6))) {
             req.setPvBaseCapRef(savedBaseCap);
         }

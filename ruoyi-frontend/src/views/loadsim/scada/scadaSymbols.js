@@ -57,12 +57,42 @@ export const PRIMARY_2D_SYMBOL_TYPES = new Set([
   'sym_kitchen_load'
 ])
 
+export const PRIMARY_2D_BADGE_SYMBOL_TYPES = new Set([
+  'sym_qf',
+  'sym_qs',
+  'sym_ql',
+  'sym_fuse_ql',
+  'sym_fuse_qs',
+  'sym_dropout_fuse',
+  'sym_fuse',
+  'sym_arrester',
+  'sym_hv_arrester',
+  'sym_reactor',
+  'sym_split_reactor',
+  'sym_ac_generator',
+  'sym_two_winding_tx'
+])
+
 export function isPrimary2DSymbol(type) {
   return PRIMARY_2D_SYMBOL_TYPES.has(type)
 }
 
 export function isPrimary2DSwitch(type) {
   return PRIMARY_2D_SWITCH_TYPES.has(type)
+}
+
+export function hasPrimarySymbolCodeBadge(type) {
+  return PRIMARY_2D_BADGE_SYMBOL_TYPES.has(type)
+}
+
+/**
+ * 解析一次电气符号中间文字符号框（[QF]/[QS]/[QL] 等）是否显示，默认隐藏，支持画布全局与单图元独立控制
+ */
+export function resolvePrimarySymbolCodeVisible(node, globalShowSymbolCode = false) {
+  if (!hasPrimarySymbolCodeBadge(node?.type)) return false
+  const p = node?.props
+  if (typeof p?.showSymbolCode === 'boolean') return p.showSymbolCode
+  return Boolean(globalShowSymbolCode)
 }
 
 export const DEFAULT_NODE_FONT_CONFIG_2D = {

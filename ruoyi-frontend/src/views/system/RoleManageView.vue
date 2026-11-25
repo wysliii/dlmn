@@ -1,16 +1,26 @@
 <template>
   <div>
     <el-card class="box-card" shadow="never">
-      <div class="toolbar">
-        <div>
-          <h3 style="margin: 0 0 6px 0">角色与菜单权限管理</h3>
-          <span style="color: #606266; font-size: 13px">
-            仿照若依标准 RBAC 模式：创建角色后，在右侧树形权限中勾选该角色可访问的 <strong>目录、菜单与按钮权限</strong>，保存即刻生效。
-          </span>
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><UserFilled /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              角色与菜单权限管理
+              <el-tag size="small" type="primary" effect="plain">共 {{ roles.length }} 个角色</el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              基于企业级 RBAC 权限体系：按角色精细配置 <strong>目录、菜单、按钮及项目数据访问范围</strong>，保存即刻生效。
+            </p>
+          </div>
         </div>
-        <el-button v-if="authStore.hasPermi('system:role:edit')" type="primary" @click="openCreateDialog">
-          <el-icon><Plus /></el-icon> 新增角色
-        </el-button>
+        <div class="es-banner-actions">
+          <el-button v-if="authStore.hasPermi('system:role:edit')" type="primary" @click="openCreateDialog">
+            <el-icon><Plus /></el-icon> 新增角色
+          </el-button>
+        </div>
       </div>
     </el-card>
 
@@ -256,17 +266,13 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 .tree-box {
   width: 100%;
   max-height: 320px;
   overflow-y: auto;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  padding: 8px;
+  border: 1px solid var(--es-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--es-surface-sub);
 }
 </style>

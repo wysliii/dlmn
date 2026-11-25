@@ -1,0 +1,338 @@
+/* ==========================================================================
+   H5 / 移动端响应式适配样式表（仅在 <= 992px / <= 768px / <= 640px 生效）
+   保证桌面端 (> 992px) 原有排版与视觉体验完全不受影响
+   ========================================================================== */
+
+html,
+body,
+#app {
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.el-table__body-wrapper,
+.el-scrollbar__wrap {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ==================== 平板与小屏笔记本 (<= 992px) ==================== */
+@media (max-width: 992px) {
+  .ruoyi-layout {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .ruoyi-main {
+    padding: 12px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ==================== 手机端 H5 主体适配 (<= 768px) ==================== */
+@media (max-width: 768px) {
+  .ruoyi-main {
+    padding: 10px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .box-card {
+    margin-bottom: 10px;
+    border-radius: 10px;
+  }
+
+  .el-card__header {
+    padding: 10px 12px;
+  }
+
+  .el-card__body {
+    padding: 12px;
+  }
+
+  /* 页头横幅与操作按钮区 */
+  .es-page-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding-left: 10px;
+  }
+
+  .es-banner-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+  }
+
+  .es-banner-title {
+    font-size: 14.5px;
+    line-height: 1.4;
+  }
+
+  .es-banner-desc {
+    font-size: 12px;
+  }
+
+  .es-banner-actions,
+  .toolbar-actions,
+  .header-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .es-banner-actions .el-button + .el-button,
+  .toolbar-actions .el-button + .el-button,
+  .header-actions .el-button + .el-button {
+    margin-left: 0;
+  }
+
+  /* 通用卡片头部换行 */
+  .card-header,
+  .page-header,
+  .header-bar,
+  .toolbar-inner,
+  .tab-toolbar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .card-header > div,
+  .header-left-group,
+  .toolbar-title-area {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .header-title,
+  .page-title {
+    font-size: 14.5px !important;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+
+  /* 遥测 KPI 网格双列排版 */
+  .es-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    margin-top: 10px;
+  }
+
+  .es-kpi-card {
+    padding: 10px !important;
+  }
+
+  .es-kpi-value {
+    font-size: 17px !important;
+    word-break: break-word;
+  }
+
+  /* 联动状态条与过滤栏 */
+  .linkage-banner,
+  .linkage-strip,
+  .bill-ledger-strip,
+  .filter-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .linkage-divider {
+    display: none !important;
+  }
+
+  .filter-item {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .filter-item .el-select,
+  .filter-item .el-tree-select,
+  .filter-item .el-input {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  /* 弹窗、抽屉、气泡、消息框全宽化 */
+  .el-dialog {
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+    margin: 12px auto !important;
+    border-radius: 12px !important;
+  }
+
+  .el-dialog__header {
+    padding: 12px 14px !important;
+  }
+
+  .el-dialog__title {
+    font-size: 14.5px !important;
+    padding-right: 24px;
+    display: inline-block;
+    line-height: 1.35;
+  }
+
+  .el-dialog__body {
+    max-height: calc(100dvh - 148px);
+    overflow-y: auto;
+    padding: 14px !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .el-dialog__footer {
+    padding: 10px 14px !important;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .el-dialog__footer .el-button + .el-button {
+    margin-left: 0;
+  }
+
+  .el-drawer:not(.mobile-nav-drawer) {
+    max-width: 94vw !important;
+  }
+
+  .el-message-box {
+    width: calc(100vw - 28px) !important;
+    max-width: 420px !important;
+  }
+
+  .el-popover.el-popper {
+    max-width: calc(100vw - 20px) !important;
+  }
+
+  /* 日期范围选择器纵向堆叠，防止横向溢出屏幕 */
+  .el-picker-panel.el-date-range-picker {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+  }
+
+  .el-date-range-picker .el-picker-panel__body {
+    min-width: 0 !important;
+    display: flex;
+    flex-direction: column;
+    max-height: 72dvh;
+    overflow-y: auto;
+  }
+
+  .el-date-range-picker__content {
+    width: 100% !important;
+    float: none !important;
+  }
+
+  /* 表格紧凑排版并取消固定列 sticky 遮挡 */
+  .el-table {
+    font-size: 12px;
+  }
+
+  .el-table .cell {
+    padding: 0 6px;
+  }
+
+  .el-table th.el-table-fixed-column--left,
+  .el-table td.el-table-fixed-column--left,
+  .el-table th.el-table-fixed-column--right,
+  .el-table td.el-table-fixed-column--right {
+    position: static !important;
+  }
+
+  .el-table .el-table__fixed-right-patch {
+    display: none;
+  }
+
+  /* 行内表单自适应折行全宽 */
+  .el-form--inline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+
+  .el-form--inline .el-form-item {
+    width: 100%;
+    margin-right: 0 !important;
+    margin-bottom: 4px !important;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .el-form--inline .el-form-item__label {
+    width: auto !important;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 0 0 4px 0;
+    height: auto;
+    line-height: 1.3;
+  }
+
+  .el-form--inline .el-form-item__content {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .el-form--inline .el-input,
+  .el-form--inline .el-select,
+  .el-form--inline .el-date-editor,
+  .el-form--inline .el-input-number {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .el-radio-group {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .el-radio-button__inner {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .el-tabs__item {
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .el-pagination {
+    flex-wrap: wrap;
+    justify-content: center !important;
+    row-gap: 8px;
+    gap: 4px;
+  }
+}
+
+/* ==================== 窄屏手机表单标签置顶与分页精简 (<= 640px) ==================== */
+@media (max-width: 640px) {
+  .el-form:not(.el-form--inline):not(.keep-horizontal-form) .el-form-item {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 12px;
+  }
+
+  .el-form:not(.el-form--inline):not(.keep-horizontal-form) .el-form-item__label {
+    width: auto !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    padding: 0 0 4px 0 !important;
+    line-height: 1.35 !important;
+    height: auto !important;
+  }
+
+  .el-form:not(.el-form--inline):not(.keep-horizontal-form) .el-form-item__content {
+    margin-left: 0 !important;
+    width: 100%;
+  }
+
+  .el-pagination .el-pagination__jump,
+  .el-pagination .el-pagination__sizes {
+    display: none !important;
+  }
+}

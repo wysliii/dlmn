@@ -1,19 +1,26 @@
 <template>
   <div class="map-manage-page">
     <el-card class="box-card" shadow="never">
-      <div class="page-header">
-        <div>
-          <h3 class="page-title">
-            <el-icon color="#409EFF" style="margin-right: 6px; vertical-align: -2px"><MapLocation /></el-icon>
-            地图管理（高德地图配置）
-          </h3>
-          <p class="page-subtitle">
-            统一配置系统高德地图 Web 端 JS API Key 与安全密钥；未配置或停用时，业务页面将自动隐藏高德地图模块。
-          </p>
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="20"><MapLocation /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              地图管理（高德地图配置）
+              <el-tag size="small" type="info" effect="plain">GIS · 地理选址</el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              统一配置系统高德地图 Web 端 JS API Key 与安全密钥；未配置或停用时，业务页面将自动隐藏高德地图模块。
+            </p>
+          </div>
         </div>
-        <el-tag :type="statusTagType" size="large" effect="light">
-          {{ statusTagLabel }}
-        </el-tag>
+        <div class="es-banner-actions">
+          <el-tag :type="statusTagType" size="large" effect="light">
+            {{ statusTagLabel }}
+          </el-tag>
+        </div>
       </div>
     </el-card>
 
@@ -761,31 +768,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.page-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.page-title {
-  margin: 0 0 6px 0;
-  font-size: 16px;
-  color: #303133;
-}
-
-.page-subtitle {
-  margin: 0;
-  font-size: 13px;
-  color: #606266;
-}
-
 .card-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-weight: 600;
+  color: var(--es-text-primary);
 }
 
 .form-help {
@@ -793,25 +781,25 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   font-size: 12px;
   line-height: 1.5;
-  color: #909399;
+  color: var(--es-text-secondary);
 }
 
 .meta-summary {
   margin: 12px 0 18px 0;
-  padding: 10px 12px;
-  border-radius: 6px;
-  background: #f5f7fa;
-  border: 1px solid #ebeef5;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--es-surface-sub);
+  border: 1px solid var(--es-border);
   font-size: 12px;
-  color: #606266;
+  color: var(--es-text-regular);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .meta-label {
   font-weight: 600;
-  color: #303133;
+  color: var(--es-text-primary);
 }
 
 .form-actions {
@@ -827,16 +815,16 @@ onBeforeUnmount(() => {
 }
 
 .guide-box {
-  padding: 12px 14px;
-  border-radius: 6px;
-  background: #f8fafc;
-  border: 1px solid #e4e7ed;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--es-surface-sub);
+  border: 1px solid var(--es-border);
 }
 
 .guide-title {
   font-weight: 600;
   font-size: 13px;
-  color: #303133;
+  color: var(--es-text-primary);
   margin-bottom: 6px;
 }
 
@@ -845,17 +833,17 @@ onBeforeUnmount(() => {
   padding-left: 18px;
   font-size: 12px;
   line-height: 1.7;
-  color: #606266;
+  color: var(--es-text-regular);
 }
 
 .preview-wrap {
   position: relative;
   width: 100%;
   height: 400px;
-  border-radius: 6px;
-  border: 1px solid #e4e7ed;
+  border-radius: 10px;
+  border: 1px solid var(--es-border);
   overflow: hidden;
-  background: #fafafa;
+  background: var(--es-surface-sub);
 }
 
 .preview-floating-search {
@@ -864,10 +852,11 @@ onBeforeUnmount(() => {
   left: 10px;
   z-index: 500;
   width: min(330px, calc(100% - 136px));
-  background: #ffffff;
-  border-radius: 6px;
-  border: 1px solid #e4e7ed;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.16);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-radius: 8px;
+  border: 1px solid var(--es-border);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
   overflow: hidden;
 }
 
@@ -883,7 +872,7 @@ onBeforeUnmount(() => {
 }
 
 .preview-dropdown-body {
-  border-top: 1px solid #ebeef5;
+  border-top: 1px solid var(--es-border-soft);
   max-height: 240px;
   display: flex;
   flex-direction: column;
@@ -896,16 +885,16 @@ onBeforeUnmount(() => {
   padding: 5px 10px;
   font-size: 12px;
   font-weight: 600;
-  color: #606266;
-  background: #f5f7fa;
-  border-bottom: 1px solid #ebeef5;
+  color: var(--es-text-regular);
+  background: var(--es-surface-head);
+  border-bottom: 1px solid var(--es-border-soft);
   flex-shrink: 0;
 }
 
 .preview-search-msg {
   padding: 10px 12px;
   font-size: 12px;
-  color: #e6a23c;
+  color: var(--es-warning-deep);
   line-height: 1.5;
 }
 
@@ -923,7 +912,7 @@ onBeforeUnmount(() => {
   gap: 10px;
   padding: 8px 10px;
   cursor: pointer;
-  border-bottom: 1px solid #f2f4f7;
+  border-bottom: 1px solid var(--es-border-soft);
 }
 
 .preview-result-item:last-child {
@@ -931,7 +920,7 @@ onBeforeUnmount(() => {
 }
 
 .preview-result-item:hover {
-  background: #ecf5ff;
+  background: var(--es-primary-soft);
 }
 
 .poi-main {
@@ -942,7 +931,7 @@ onBeforeUnmount(() => {
 .poi-name {
   font-size: 13px;
   font-weight: 600;
-  color: #303133;
+  color: var(--es-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -951,7 +940,7 @@ onBeforeUnmount(() => {
 .poi-addr {
   margin-top: 2px;
   font-size: 11px;
-  color: #909399;
+  color: var(--es-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -960,8 +949,8 @@ onBeforeUnmount(() => {
 .poi-action {
   flex-shrink: 0;
   font-size: 12px;
-  color: #409eff;
-  font-weight: 500;
+  color: var(--es-primary);
+  font-weight: 600;
 }
 
 .preview-layer-switch {
@@ -971,11 +960,12 @@ onBeforeUnmount(() => {
   z-index: 500;
   display: flex;
   align-items: center;
-  background: #ffffff;
-  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-radius: 8px;
   padding: 2px;
-  border: 1px solid #e4e7ed;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  border: 1px solid var(--es-border);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
 }
 
 .layer-btn {
@@ -984,18 +974,18 @@ onBeforeUnmount(() => {
   padding: 5px 12px;
   font-size: 12px;
   font-weight: 500;
-  color: #606266;
+  color: var(--es-text-regular);
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: 6px;
   line-height: 1.2;
 }
 
 .layer-btn:hover {
-  color: #409eff;
+  color: var(--es-primary);
 }
 
 .layer-btn.active {
-  background: #409eff;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
   color: #ffffff;
 }
 

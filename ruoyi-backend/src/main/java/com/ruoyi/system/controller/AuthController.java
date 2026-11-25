@@ -8,8 +8,10 @@ import com.ruoyi.security.AuthSessionManager;
 import com.ruoyi.security.JwtTokenService;
 import com.ruoyi.security.LoginUser;
 import com.ruoyi.system.domain.SysRole;
+import com.ruoyi.system.domain.SysUser;
 import com.ruoyi.system.service.SysAuditLogService;
 import com.ruoyi.system.service.SysMenuService;
+import com.ruoyi.system.service.SysSecurityPolicyService;
 import com.ruoyi.system.service.SysUserService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
@@ -33,18 +35,21 @@ public class AuthController {
     private final JwtTokenService tokenService;
     private final SysAuditLogService auditLogService;
     private final AuthSessionManager sessionManager;
+    private final SysSecurityPolicyService securityPolicyService;
 
     public AuthController(
             SysUserService userService,
             SysMenuService menuService,
             JwtTokenService tokenService,
             SysAuditLogService auditLogService,
-            AuthSessionManager sessionManager) {
+            AuthSessionManager sessionManager,
+            SysSecurityPolicyService securityPolicyService) {
         this.userService = userService;
         this.menuService = menuService;
         this.tokenService = tokenService;
         this.auditLogService = auditLogService;
         this.sessionManager = sessionManager;
+        this.securityPolicyService = securityPolicyService;
     }
 
     @PostMapping("/login")
@@ -63,6 +68,8 @@ public class AuthController {
             res.put("roleKey", loginUser.getRoleKey());
             res.put("permissions", loginUser.getPermissions());
             res.put("menus", menuService.getDynamicRoutersForRole(role));
+            res.put("mustChangePwd", loginUser.getUser() != null && Integer.valueOf(1).equals(loginUser.getUser().getMustChangePwd()));
+            res.put("passwordRuleHint", securityPolicyService.getPasswordRuleHint());
 
             auditLogService.recordLoginEvent(
                     loginUser.getUsername(),
@@ -97,7 +104,24 @@ public class AuthController {
         res.put("roleKey", loginUser.getRoleKey());
         res.put("permissions", loginUser.getPermissions());
         res.put("menus", menuService.getDynamicRoutersForRole(role));
+        res.put("mustChangePwd", loginUser.getUser() != null && Integer.valueOf(1).equals(loginUser.getUser().getMustChangePwd()));
+        res.put("passwordRuleHint", securityPolicyService.getPasswordRuleHint());
         return AjaxResult.success(res);
+    }
+
+    @PutMapping("/profile")
+    @Log(title = "个人中心", businessType = BusinessType.UPDATE)
+    public AjaxResult updateProfile(@RequestBody Map<String, String> body) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        LoginUser loginUser = (LoginUser) auth.getPrincipal();
+        SysUser updated = userService.updateOwnProfile(
+                loginUser.getUserId(),
+                body != null ? body.get("nickName") : null,
+                body != null ? body.get("department") : null,
+                body != null ? body.get("postName") : null,
+                body != null ? body.get("phone") : null,
+                body != null ? body.get("email") : null);
+        return AjaxResult.success("个人资料更新成功！", updated);
     }
 
     @PutMapping("/updatePwd")

@@ -351,3 +351,68 @@ export function buildPvEstimatePayload({ lat, lon, form, useSplitLosses = false,
 
   return payload
 }
+
+/**
+ * 组装用于保存项目 PV_ESTIMATE 方案的持久化配置快照
+ */
+export function buildPvEstimateSaveConfig({
+  sourceCrs = 'WGS-84',
+  inputLon,
+  inputLat,
+  wgsLon,
+  wgsLat,
+  selectedCityKey = '',
+  useSplitLosses = false,
+  form,
+  syncMeta = null
+}) {
+  const cfg = {
+    sourceCrs,
+    inputLon: Number(inputLon),
+    inputLat: Number(inputLat),
+    wgsLon: Number(wgsLon),
+    wgsLat: Number(wgsLat),
+    selectedCityKey: selectedCityKey || '',
+    useSplitLosses: Boolean(useSplitLosses),
+    form: {
+      capacityKw: Number(form?.capacityKw ?? 100),
+      tilt: Number(form?.tilt ?? 25),
+      azimuth: Number(normalizeAzimuth(form?.azimuth ?? 180).toFixed(2)),
+      lossesPct: Number(form?.lossesPct ?? 14),
+      dcLossesPct: Number(form?.dcLossesPct ?? 10),
+      acLossesPct: Number(form?.acLossesPct ?? 4.45),
+      dcAcRatio: Number(form?.dcAcRatio ?? 1.15),
+      inverterAcKw: Number(form?.inverterAcKw ?? computeInverterAcKw(form?.capacityKw ?? 100, form?.dcAcRatio ?? 1.15)),
+      mountingType: getMountingTypeMeta(form?.mountingType).value,
+      gammaPdcPct: Number(form?.gammaPdcPct ?? DEFAULT_GAMMA_PDC_PCT),
+      inverterStartupPct: Number(form?.inverterStartupPct ?? DEFAULT_INVERTER_STARTUP_PCT),
+      altitude: form?.altitude !== null && form?.altitude !== undefined && form?.altitude !== '' ? Number(form.altitude) : null
+    }
+  }
+  if (syncMeta && typeof syncMeta === 'object') {
+    if (syncMeta.syncedDatasetId != null) cfg.syncedDatasetId = syncMeta.syncedDatasetId
+    if (syncMeta.syncedDatasetName) cfg.syncedDatasetName = syncMeta.syncedDatasetName
+    if (syncMeta.syncedReferenceCapKw != null) cfg.syncedReferenceCapKw = Number(syncMeta.syncedReferenceCapKw)
+    if (syncMeta.syncedAt) cfg.syncedAt = syncMeta.syncedAt
+  }
+  return cfg
+}
+
+/**
+ * 生成同步至项目光伏基准库 (PV_BASELINE) 的默认数据集名称
+ */
+export function buildDefaultSyncedDatasetName({ matchedGrid = null, wgsLat = null, wgsLon = null, capacityKw = 100 }) {
+  const city = matchedGrid?.city ? String(matchedGrid.city).trim() : ''
+  const locTag =
+    city ||
+    (Number.isFinite(Number(wgsLat)) && Number.isFinite(Number(wgsLon))
+      ? `${Number(wgsLat).toFixed(2)}N_${Number(wgsLon).toFixed(2)}E`
+      : '8760物理仿真')
+  const cap = Number(capacityKw)
+  const capStr = Number.isFinite(cap)
+    ? Math.abs(cap - Math.round(cap)) < 1e-4
+      ? String(Math.round(cap))
+      : cap.toFixed(2)
+    : '100'
+  return `pvlib物理仿真_${locTag}_${capStr}kWp`
+}

@@ -15,6 +15,9 @@
           </p>
         </div>
         <div class="header-actions">
+          <el-button size="small" plain @click="$router.push('/pv/generation-estimate')">
+            ☀️ 光伏发电量测算
+          </el-button>
           <el-button size="small" plain @click="$router.push('/loadsim/rooftop-pv')">
             🏢 混凝土屋面光伏评估
           </el-button>
@@ -33,28 +36,28 @@
 
     <!-- 默认激活数据集 KPI 概览 -->
     <el-row :gutter="14" class="kpi-row" v-if="activeDataset">
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
         <div class="kpi-box kpi-default">
           <div class="kpi-label">当前默认生效光伏基准曲线</div>
           <div class="kpi-val text-ellipsis" :title="activeDataset.datasetName">{{ activeDataset.datasetName }}</div>
           <div class="kpi-sub">点数：{{ activeDataset.pointCount }} 点 | 文件：{{ activeDataset.fileName || '-' }}</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
         <div class="kpi-box kpi-cap">
           <div class="kpi-label">基准参照装机容量 (AE列对应容量)</div>
           <div class="kpi-val">{{ formatNum(activeDataset.referenceCapKw || 187, 2) }} <small>kWp</small></div>
           <div class="kpi-sub">峰值出力：{{ formatNum(activeDataset.maxValueKw, 2) }} kW</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
         <div class="kpi-box kpi-energy">
           <div class="kpi-label">基准曲线累计发电量</div>
           <div class="kpi-val">{{ formatNum(activeDataset.totalEnergyKwh, 1) }} <small>kWh</small></div>
           <div class="kpi-sub">平均出力：{{ formatNum(activeDataset.avgValueKw, 2) }} kW</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
         <div class="kpi-box kpi-hours">
           <div class="kpi-label">等效年满发利用小时数</div>
           <div class="kpi-val">{{ calcEquivHours(activeDataset) }} <small>h</small></div>
@@ -65,7 +68,7 @@
 
     <!-- 列表与 24h 曲线预览 -->
     <el-row :gutter="14" style="margin-top: 14px">
-      <el-col :span="14">
+      <el-col :xs="24" :lg="14">
         <el-card shadow="never">
           <template #header>
             <div class="card-header">
@@ -141,7 +144,7 @@
         </el-card>
       </el-col>
 
-      <el-col :span="10">
+      <el-col :xs="24" :lg="10">
         <el-card shadow="never">
           <template #header>
             <div class="card-header">

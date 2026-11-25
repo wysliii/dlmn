@@ -5,7 +5,9 @@
       <template #header>
         <div class="card-header">
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
-            <el-icon color="#409EFF" :size="20"><SetUp /></el-icon>
+            <div class="es-banner-icon" style="width: 34px; height: 34px; border-radius: 8px">
+              <el-icon :size="18"><SetUp /></el-icon>
+            </div>
             <span class="header-title">
               【{{ projectStore.currentProject?.projectName || '当前项目' }}】内置曲线参数管理（含 8760 年电量等比例校准）
             </span>
@@ -146,7 +148,7 @@
               </div>
               <el-form :model="pvParams" label-width="135px" size="default" style="margin-top: 12px">
                 <el-row :gutter="16">
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <el-form-item label="基准装机(kWp)">
                       <el-input-number
                         v-model="pvBaseCapRef"
@@ -157,37 +159,37 @@
                       />
                     </el-form-item>
                   </el-col>
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <el-form-item label="峰值出力系数">
                       <el-input-number v-model="pvParams.pvPeakRatio" :min="0.1" :max="1.2" :step="0.02" :precision="2" style="width: 100%" />
                     </el-form-item>
                   </el-col>
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <el-form-item label="季节基准系数">
                       <el-input-number v-model="pvParams.pvSeasonBase" :min="0.2" :max="1.2" :step="0.02" :precision="2" style="width: 100%" />
                     </el-form-item>
                   </el-col>
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <el-form-item label="季节波动幅度">
                       <el-input-number v-model="pvParams.pvSeasonAmp" :min="0" :max="0.5" :step="0.02" :precision="2" style="width: 100%" />
                     </el-form-item>
                   </el-col>
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <el-form-item label="平均气象系数">
                       <el-input-number v-model="pvParams.pvWeatherBase" :min="0.2" :max="1.2" :step="0.02" :precision="2" style="width: 100%" />
                     </el-form-item>
                   </el-col>
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <el-form-item label="天气波动幅度">
                       <el-input-number v-model="pvParams.pvWeatherAmp" :min="0" :max="0.5" :step="0.02" :precision="2" style="width: 100%" />
                     </el-form-item>
                   </el-col>
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <el-form-item label="日内钟形指数">
                       <el-input-number v-model="pvParams.pvBellExp" :min="0.5" :max="3.0" :step="0.05" :precision="2" style="width: 100%" />
                     </el-form-item>
                   </el-col>
-                  <el-col :span="12">
+                  <el-col :xs="24" :sm="12">
                     <el-form-item label="日出 / 日落时刻">
                       <div style="display: flex; gap: 6px; width: 100%">
                         <el-input-number v-model="pvParams.pvSunriseBase" :min="4" :max="9" :step="0.5" :precision="1" :controls="false" style="flex: 1" />
@@ -231,31 +233,31 @@
             <span style="font-weight: 600">8760 小时生成与等比例校准结果</span>
           </template>
           <el-row :gutter="12">
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <div class="stat-box">
                 <div class="stat-label">原始年总电量</div>
                 <div class="stat-val">{{ fmtNum(previewData?.rawAnnualKwh) }} <small>kWh</small></div>
               </div>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <div class="stat-box highlight">
                 <div class="stat-label">校准后年总电量</div>
                 <div class="stat-val text-primary">{{ fmtNum(previewData?.calibratedAnnualKwh) }} <small>kWh</small></div>
               </div>
             </el-col>
-            <el-col :span="12" style="margin-top: 10px">
+            <el-col :xs="24" :sm="12" style="margin-top: 10px">
               <div class="stat-box">
                 <div class="stat-label">生效缩放系数</div>
                 <div class="stat-val">{{ Number(effectiveScaleRatio).toFixed(6) }}</div>
               </div>
             </el-col>
-            <el-col :span="12" style="margin-top: 10px">
+            <el-col :xs="24" :sm="12" style="margin-top: 10px">
               <div class="stat-box">
                 <div class="stat-label">全年最高峰值功率</div>
                 <div class="stat-val text-warning">{{ fmtNum(previewData?.calibratedPeakKw) }} <small>kW</small></div>
               </div>
             </el-col>
-            <el-col v-if="activeTab === 'PV_BASELINE'" :span="12" style="margin-top: 10px">
+            <el-col v-if="activeTab === 'PV_BASELINE'" :xs="24" :sm="12" style="margin-top: 10px">
               <div class="stat-box highlight-orange">
                 <div class="stat-label">
                   <el-icon style="vertical-align: -1px; margin-right: 2px"><Sunny /></el-icon>
@@ -267,7 +269,7 @@
                 </div>
               </div>
             </el-col>
-            <el-col v-if="activeTab === 'PV_BASELINE'" :span="12" style="margin-top: 10px">
+            <el-col v-if="activeTab === 'PV_BASELINE'" :xs="24" :sm="12" style="margin-top: 10px">
               <div class="stat-box highlight-orange">
                 <div class="stat-label">
                   <el-icon style="vertical-align: -1px; margin-right: 2px"><Sunny /></el-icon>
@@ -689,8 +691,8 @@ onUnmounted(() => {
   padding: 12px;
 }
 .stat-box.highlight {
-  background: #ecf5ff;
-  border-color: #b3d8ff;
+  background: var(--es-primary-soft);
+  border-color: var(--es-primary-soft-border);
 }
 .stat-box.highlight-orange {
   background: #fdf6ec;
@@ -698,17 +700,17 @@ onUnmounted(() => {
 }
 .stat-label {
   font-size: 12px;
-  color: #909399;
+  color: var(--es-text-secondary);
   margin-bottom: 4px;
 }
 .stat-val {
   font-size: 18px;
   font-weight: 700;
-  color: #303133;
+  color: var(--es-text-primary);
 }
-.text-primary { color: #409EFF; }
-.text-warning { color: #E6A23C; }
-.text-success { color: #67C23A; }
+.text-primary { color: var(--es-primary); }
+.text-warning { color: var(--es-warning-deep); }
+.text-success { color: var(--es-success-deep); }
 .pv-ref-tip {
   margin-top: 12px;
   background: #fdf6ec;

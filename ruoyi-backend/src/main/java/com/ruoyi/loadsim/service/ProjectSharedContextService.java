@@ -88,6 +88,7 @@ public class ProjectSharedContextService {
             navCtx.put("latestSimDayCurve", Collections.emptyList());
             navCtx.put("rooftopPv", Collections.singletonMap("exists", false));
             navCtx.put("pvStorage", Collections.singletonMap("exists", false));
+            navCtx.put("pvEstimate", Collections.singletonMap("exists", false));
             navCtx.put("builtinCurves", Collections.singletonMap("exists", false));
             navCtx.put("scadaCanvas", Collections.singletonMap("exists", false));
             navCtx.put("categorizedDatasets", Collections.emptyMap());
@@ -197,6 +198,7 @@ public class ProjectSharedContextService {
 
         Map<String, Object> rooftopSummary = buildRooftopSummary(pid);
         Map<String, Object> pvStorageSummary = buildPvStorageSummary(pid);
+        Map<String, Object> pvEstimateSummary = buildPvEstimateSummary(pid);
         Map<String, Object> builtinCurvesSummary = buildBuiltinCurvesSummary(pid);
         Map<String, Object> scadaSummary = buildScadaSummary(pid);
         Map<String, Object> datasetSummary = buildCategorizedDatasetSummary(pid);
@@ -213,6 +215,7 @@ public class ProjectSharedContextService {
         context.put("latestSimDayCurve", latestSimDayCurve);
         context.put("rooftopPv", rooftopSummary);
         context.put("pvStorage", pvStorageSummary);
+        context.put("pvEstimate", pvEstimateSummary);
         context.put("builtinCurves", builtinCurvesSummary);
         context.put("scadaCanvas", scadaSummary);
         context.put("categorizedDatasets", datasetSummary);
@@ -311,6 +314,53 @@ public class ProjectSharedContextService {
 
         out.put("kpi", res.get("kpi"));
         out.put("typicalDay24h", res.get("typicalDay24h"));
+        return out;
+    }
+
+    private Map<String, Object> buildPvEstimateSummary(Long pid) {
+        Map<String, Object> saved = moduleConfigService.getSavedPayload(pid, "PV_ESTIMATE");
+        Map<String, Object> out = new LinkedHashMap<>();
+        boolean exists = Boolean.TRUE.equals(saved.get("exists"));
+        out.put("exists", exists);
+        if (!exists) {
+            return out;
+        }
+        out.put("updateTime", saved.get("updateTime"));
+        out.put("stale", Boolean.TRUE.equals(saved.get("stale")));
+        out.put("staleReason", saved.get("staleReason"));
+        Map<String, Object> cfg = asMap(saved.get("config"));
+        Map<String, Object> form = cfg.get("form") instanceof Map ? asMap(cfg.get("form")) : cfg;
+        Map<String, Object> res = asMap(saved.get("result"));
+
+        out.put("sourceCrs", cfg.get("sourceCrs"));
+        out.put("wgsLat", cfg.get("wgsLat"));
+        out.put("wgsLon", cfg.get("wgsLon"));
+        out.put("capacityKw", form.get("capacityKw"));
+        out.put("tilt", form.get("tilt"));
+        out.put("azimuth", form.get("azimuth"));
+        out.put("mountingType", form.get("mountingType"));
+        out.put("dcAcRatio", form.get("dcAcRatio"));
+        out.put("lossesPct", form.get("lossesPct"));
+
+        out.put("syncedDatasetId", cfg.get("syncedDatasetId"));
+        out.put("syncedDatasetName", cfg.get("syncedDatasetName"));
+        out.put("syncedReferenceCapKw", cfg.get("syncedReferenceCapKw"));
+        out.put("syncedAt", cfg.get("syncedAt"));
+
+        out.put("annualAcKwh", res.get("annualAcKwh"));
+        out.put("specificYieldKwhPerKwp", res.get("specificYieldKwhPerKwp"));
+        out.put("performanceRatio", res.get("performanceRatio"));
+        out.put("capacityFactor", res.get("capacityFactor"));
+        Map<String, Object> rawGrid = asMap(res.get("matchedGrid"));
+        if (!rawGrid.isEmpty()) {
+            Map<String, Object> compactGrid = new LinkedHashMap<>();
+            compactGrid.put("regionCode", rawGrid.get("regionCode"));
+            compactGrid.put("province", rawGrid.get("province"));
+            compactGrid.put("city", rawGrid.get("city"));
+            compactGrid.put("dataSource", rawGrid.get("dataSource"));
+            compactGrid.put("distanceKm", rawGrid.get("distanceKm"));
+            out.put("matchedGrid", compactGrid);
+        }
         return out;
     }
 

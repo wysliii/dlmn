@@ -17,6 +17,12 @@ public class PvEstimateRequest implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /**
+     * 所属项目 ID（可选，用于项目级联动与权限校验；不传时按无状态测算兼容）
+     */
+    @JsonAlias("project_id")
+    private Long projectId;
+
     @NotNull(message = "纬度 lat 不能为空")
     @DecimalMin(value = "-90.0", message = "纬度 lat 不能小于 -90")
     @DecimalMax(value = "90.0", message = "纬度 lat 不能大于 90")

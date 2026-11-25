@@ -92,7 +92,7 @@ const minimapPreserveAspectRatio = computed(() => {
 
 const MINI_W = 196
 const MINI_H = 112
-const isCollapsed = ref(false)
+const isCollapsed = ref(typeof window !== 'undefined' && window.innerWidth <= 768)
 const miniSvgRef = ref(null)
 let dragging = false
 

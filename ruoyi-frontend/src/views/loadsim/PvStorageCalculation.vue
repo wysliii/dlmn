@@ -55,6 +55,41 @@
                 屋面光伏评估：暂未保存推荐方案
               </span>
               <span class="linkage-divider">|</span>
+              <span v-if="pvEstimateSummary?.exists" class="linkage-chip">
+                <strong>pvlib 发电量测算：</strong>
+                {{ Number(pvEstimateSummary.capacityKw || 0).toFixed(2) }} kWp
+                <template v-if="pvEstimateSummary.annualAcKwh != null">
+                  · 年发电 {{ (Number(pvEstimateSummary.annualAcKwh) / 10000).toFixed(2) }} 万kWh
+                  ({{ Number(pvEstimateSummary.specificYieldKwhPerKwp || 0).toFixed(1) }} h)
+                </template>
+                <el-button
+                  v-if="pvEstimateSummary.syncedDatasetId"
+                  type="primary"
+                  link
+                  size="small"
+                  style="margin-left: 4px"
+                  @click="applyPvEstimateBaseline(true)"
+                >
+                  采用 pvlib 曲线并重算
+                </el-button>
+                <el-button
+                  v-else
+                  type="warning"
+                  link
+                  size="small"
+                  style="margin-left: 4px"
+                  @click="$router.push('/pv/generation-estimate')"
+                >
+                  前往同步 →
+                </el-button>
+              </span>
+              <span v-else class="linkage-chip muted">
+                pvlib 发电量测算：暂未保存
+                <el-button link type="primary" size="small" style="margin-left: 4px" @click="$router.push('/pv/generation-estimate')">
+                  前往测算 →
+                </el-button>
+              </span>
+              <span class="linkage-divider">|</span>
               <span v-if="latestProjectSimTask" class="linkage-chip">
                 <strong>项目 8760 基础负荷：</strong>
                 任务 #{{ latestProjectSimTask.taskId }} ({{ latestProjectSimTask.simYear }}年 · {{ latestProjectSimTask.algorithmCode }})
@@ -107,7 +142,7 @@
                 <el-form-item label="光伏装机容量(kWp)">
                   <div class="input-with-action">
                     <el-input-number v-model="form.pvInstalledCap" :min="0" :precision="2" controls-position="right" style="flex: 1; min-width: 0" />
-                    <el-popover placement="bottom" :width="450" trigger="click">
+                    <el-popover placement="bottom" :width="isPhone ? '92vw' : 450" trigger="click">
                       <template #reference>
                         <el-button link type="primary" style="flex-shrink: 0">组件联动</el-button>
                       </template>
@@ -378,12 +413,37 @@
                     </el-button>
                   </div>
                 </div>
-                <el-select v-model="form.pvBaselineSource.sourceMode" style="width: 100%; margin-bottom: 8px">
+                <el-select
+                  v-model="form.pvBaselineSource.sourceMode"
+                  style="width: 100%; margin-bottom: 8px"
+                  @change="onPvBaselineModeChange"
+                >
                   <el-option label="内置典型全年辐照曲线 (BUILTIN_STRATEGY)" value="BUILTIN_STRATEGY" />
                   <el-option label="对接光伏出力数据管理模块 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
                   <el-option label="手动上传并归档至光伏库 (FILE_UPLOAD)" value="FILE_UPLOAD" />
                   <el-option label="无光伏置零 (PENDING_ZERO)" value="PENDING_ZERO" />
                 </el-select>
+                <div v-if="form.pvBaselineSource.sourceMode === 'EXISTING_SERVICE'" style="margin-bottom: 8px">
+                  <el-select
+                    v-if="pvBaselineDatasets.length > 0"
+                    v-model="form.pvBaselineSource.datasetId"
+                    size="small"
+                    placeholder="自动使用项目默认光伏基准曲线"
+                    clearable
+                    style="width: 100%"
+                    @change="onPvBaselineDatasetChange"
+                  >
+                    <el-option
+                      v-for="ds in pvBaselineDatasets"
+                      :key="ds.datasetId"
+                      :label="`${ds.isDefault === 1 ? '[默认] ' : ''}${ds.datasetName} (${Number(ds.referenceCapKw || 187).toFixed(1)}kWp · ${ds.pointCount}h)`"
+                      :value="ds.datasetId"
+                    />
+                  </el-select>
+                  <div v-else style="font-size: 11px; color: #909399">
+                    暂无已保存光伏基准曲线，可在「光伏发电量测算」一键同步或前往「光伏出力库」上传
+                  </div>
+                </div>
                 <div class="source-sub">
                   <span>缩放系数：</span>
                   <el-input-number
@@ -761,7 +821,7 @@
                 <el-radio-button label="TOU">分时电价 (10kV)</el-radio-button>
                 <el-radio-button label="FIXED">固定电价 (学校等适用)</el-radio-button>
               </el-radio-group>
-              <span v-if="tariffConfig.pricingMode === 'FIXED'" style="font-size: 13px; color: #409EFF">
+              <span v-if="tariffConfig.pricingMode === 'FIXED'" style="font-size: 13px; color: var(--es-primary)">
                 固定电价 (元/kWh)：
                 <el-input-number v-model="tariffConfig.fixedPrice" :min="0" :step="0.01" :precision="4" size="small" style="width: 130px" />
               </span>
@@ -1167,42 +1227,42 @@
         </div>
         <el-form :model="builtinDialog.pvParams" label-width="140px" size="default">
           <el-row :gutter="16">
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="峰值出力系数">
                 <el-input-number v-model="builtinDialog.pvParams.pvPeakRatio" :min="0.1" :max="1.2" :step="0.02" :precision="2" style="width: 100%" />
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="日内钟形指数">
                 <el-input-number v-model="builtinDialog.pvParams.pvBellExp" :min="0.5" :max="3.0" :step="0.05" :precision="2" style="width: 100%" />
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="季节基准系数">
                 <el-input-number v-model="builtinDialog.pvParams.pvSeasonBase" :min="0.2" :max="1.2" :step="0.02" :precision="2" style="width: 100%" />
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="季节波动幅度">
                 <el-input-number v-model="builtinDialog.pvParams.pvSeasonAmp" :min="0" :max="0.5" :step="0.02" :precision="2" style="width: 100%" />
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="平均气象系数">
                 <el-input-number v-model="builtinDialog.pvParams.pvWeatherBase" :min="0.2" :max="1.2" :step="0.02" :precision="2" style="width: 100%" />
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="天气波动幅度">
                 <el-input-number v-model="builtinDialog.pvParams.pvWeatherAmp" :min="0" :max="0.5" :step="0.02" :precision="2" style="width: 100%" />
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="基准日出时刻(h)">
                 <el-input-number v-model="builtinDialog.pvParams.pvSunriseBase" :min="4" :max="9" :step="0.5" :precision="1" style="width: 100%" />
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :xs="24" :sm="12">
               <el-form-item label="基准日落时刻(h)">
                 <el-input-number v-model="builtinDialog.pvParams.pvSunsetBase" :min="15" :max="21" :step="0.5" :precision="1" style="width: 100%" />
               </el-form-item>
@@ -1252,9 +1312,11 @@ import { Sunny, Cpu, Download, Plus, Delete, FolderChecked } from '@element-plus
 import { pvStorageApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
+import { useViewport } from '@/composables/useViewport'
 
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
+const { isPhone } = useViewport()
 const canEditPvStorage = computed(() => authStore.hasPermi('loadsim:pvstorage:exec'))
 
 const configCollapsed = ref(false)
@@ -1501,6 +1563,21 @@ const pvBaselineEquivInfo = computed(() => {
       desc: `内置基准总电量约 ${(21.31 * factor).toFixed(2)}万 kWh / 基准容量 ${baseCap}kWp（内蒙古/西北高辐照区 1300~1750h）`
     }
   }
+  if (form.pvBaselineSource.sourceMode === 'EXISTING_SERVICE' && selectedPvBaselineDataset.value) {
+    const ds = selectedPvBaselineDataset.value
+    const dsCap = Number(ds.referenceCapKw || baseCap || 187)
+    const dsEnergy = Number(ds.totalEnergyKwh || 0)
+    const factor = Number(form.pvBaselineSource.scaleFactor || 1)
+    const h = dsCap > 0 ? (dsEnergy * factor) / dsCap : 0
+    return {
+      hours: h,
+      text: `${h.toFixed(1)} h`,
+      status: h >= 900 && h <= 1800 ? 'normal' : h < 900 ? 'low' : 'high',
+      tagType: h >= 900 && h <= 1800 ? 'success' : h < 900 ? 'warning' : 'danger',
+      tagText: h >= 900 && h <= 1800 ? '合理 (900~1800h)' : h < 900 ? '偏低 (<900h)' : '偏高 (>1800h)',
+      desc: `光伏出力库 [${ds.datasetName}]：年基准发电 ${fmtNum(dsEnergy * factor)} kWh / 参照装机 ${dsCap.toFixed(2)} kWp`
+    }
+  }
   return {
     hours: 1139.3,
     text: '约 1,139.3 h',
@@ -1590,7 +1667,59 @@ let heatmapChart = null
 const projectSimTasks = computed(() => projectStore.sharedContext?.simTasks || [])
 const latestProjectSimTask = computed(() => projectStore.sharedContext?.latestSimTask || null)
 const rooftopSummary = computed(() => projectStore.sharedContext?.rooftopPv || null)
+const pvEstimateSummary = computed(() => projectStore.sharedContext?.pvEstimate || null)
+const pvBaselineDatasets = computed(() => projectStore.sharedContext?.categorizedDatasets?.pvBaselineList || [])
+const activePvBaselineDataset = computed(
+  () => pvBaselineDatasets.value.find((d) => d.isDefault === 1) || pvBaselineDatasets.value[0] || null
+)
+const selectedPvBaselineDataset = computed(() => {
+  const id = form.pvBaselineSource?.datasetId
+  return (id ? pvBaselineDatasets.value.find((d) => Number(d.datasetId) === Number(id)) : null) || activePvBaselineDataset.value
+})
 const lastSimulatedDigest = ref('')
+
+const syncPvBaseCapRefFromSelectedDataset = () => {
+  if (form.pvBaselineSource?.sourceMode !== 'EXISTING_SERVICE') return
+  const ds = selectedPvBaselineDataset.value
+  if (ds && Number(ds.referenceCapKw) > 0) {
+    form.pvBaseCapRef = Number(Number(ds.referenceCapKw).toFixed(2))
+  }
+}
+
+const onPvBaselineModeChange = (mode) => {
+  if (mode === 'EXISTING_SERVICE') {
+    if (!form.pvBaselineSource.datasetId && activePvBaselineDataset.value) {
+      form.pvBaselineSource.datasetId = activePvBaselineDataset.value.datasetId
+    }
+    syncPvBaseCapRefFromSelectedDataset()
+  }
+}
+
+const onPvBaselineDatasetChange = () => {
+  syncPvBaseCapRefFromSelectedDataset()
+}
+
+const applyPvEstimateBaseline = async (autoRun = true) => {
+  const est = pvEstimateSummary.value
+  if (!est?.exists || !est?.syncedDatasetId) {
+    ElMessage.info('当前项目尚未同步 pvlib 发电量测算曲线')
+    return
+  }
+  form.pvBaselineSource.sourceMode = 'EXISTING_SERVICE'
+  form.pvBaselineSource.datasetId = est.syncedDatasetId
+  form.pvBaselineSource.scaleFactor = 1.0
+  form.pvBaselineSource.targetAnnualEnergyKwh = null
+  form.pvBaselineSource.customSeries = null
+  form.pvBaselineSource.customTimestamps = null
+  const refCap = Number(est.syncedReferenceCapKw || est.capacityKw || form.pvBaseCapRef || 187)
+  if (refCap > 0) {
+    form.pvBaseCapRef = Number(refCap.toFixed(2))
+  }
+  ElMessage.success(`已切换 AE 列为 pvlib 8760h 物理出力曲线（参照基准 ${form.pvBaseCapRef} kWp）`)
+  if (autoRun) {
+    await runSimulation(true)
+  }
+}
 
 const applyPvModulesCalc = () => {
   const totalCount = totalPvModuleCount.value
@@ -1692,7 +1821,7 @@ const applyBuiltinCurvesConfig = (builtinPayload, { forceSwitchMode = false } = 
   const cfg = builtinPayload?.config
   if (!cfg || typeof cfg !== 'object') return false
 
-  if (cfg.pvBaseCapRef && Number(cfg.pvBaseCapRef) > 0) {
+  if (cfg.pvBaseCapRef && Number(cfg.pvBaseCapRef) > 0 && (form.pvBaselineSource.sourceMode === 'BUILTIN_STRATEGY' || forceSwitchMode)) {
     form.pvBaseCapRef = Number(cfg.pvBaseCapRef)
   }
 
@@ -2152,7 +2281,15 @@ const computeSimDigest = (explicitPid) => {
     core.baseLoadSource?.sourceMode === 'EXISTING_SERVICE'
       ? core.baseLoadSource?.simTaskId || latestProjectSimTask.value?.taskId || null
       : null
-  return JSON.stringify({ core, upstreamTaskId })
+  const resolvedPvDatasetId =
+    core.pvBaselineSource?.sourceMode === 'EXISTING_SERVICE'
+      ? core.pvBaselineSource?.datasetId || activePvBaselineDataset.value?.datasetId || null
+      : null
+  const resolvedPvDatasetCap =
+    core.pvBaselineSource?.sourceMode === 'EXISTING_SERVICE'
+      ? selectedPvBaselineDataset.value?.referenceCapKw || core.pvBaseCapRef || null
+      : null
+  return JSON.stringify({ core, upstreamTaskId, resolvedPvDatasetId, resolvedPvDatasetCap })
 }
 
 const isResultStale = computed(() => {
@@ -2562,6 +2699,7 @@ const loadSavedForProject = async (pid) => {
     if (savedRes?.data?.exists && savedRes.data?.config) {
       applyConfigSnapshot(savedRes.data.config)
       form.projectId = pid
+      syncPvBaseCapRefFromSelectedDataset()
       loaded = true
       pvStorageUpdateTs = savedRes.data.updateTime ? new Date(savedRes.data.updateTime).getTime() : 0
       const savedDigest = savedRes.data.config.savedSimDigest || ''
@@ -2581,6 +2719,7 @@ const loadSavedForProject = async (pid) => {
         try {
           applyConfigSnapshot(JSON.parse(raw))
           form.projectId = pid
+          syncPvBaseCapRefFromSelectedDataset()
           loaded = true
         } catch (_) {}
       }
@@ -2588,6 +2727,16 @@ const loadSavedForProject = async (pid) => {
 
     if (!loaded && rooftopSummary.value?.exists && rooftopSummary.value?.recommendedCapacityKw != null) {
       await applyRooftopCapacity(false)
+    } else if (!loaded && pvEstimateSummary.value?.exists && Number(pvEstimateSummary.value.capacityKw) > 0) {
+      form.pvInstalledCap = Number(Number(pvEstimateSummary.value.capacityKw).toFixed(2))
+    }
+
+    if (!loaded && activePvBaselineDataset.value) {
+      form.pvBaselineSource.sourceMode = 'EXISTING_SERVICE'
+      form.pvBaselineSource.datasetId = activePvBaselineDataset.value.datasetId
+      form.pvBaselineSource.scaleFactor = 1.0
+      form.pvBaselineSource.targetAnnualEnergyKwh = null
+      syncPvBaseCapRefFromSelectedDataset()
     }
 
     // 检查「内置曲线参数管理」是否有更新，自动同步并打破旧结果缓存
@@ -2660,11 +2809,11 @@ onUnmounted(() => {
   gap: 8px;
   padding: 8px 12px;
   margin-bottom: 10px;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  border-radius: 6px;
+  background: var(--es-primary-soft);
+  border: 1px solid var(--es-primary-soft-border);
+  border-radius: 8px;
   font-size: 12px;
-  color: #0369a1;
+  color: var(--es-primary-active);
 }
 .linkage-items {
   display: flex;
@@ -2811,10 +2960,10 @@ onUnmounted(() => {
   cursor: help;
   border-bottom: 1px dashed #cbd5e1;
 }
-.text-primary { color: #409EFF; }
-.text-success { color: #67C23A; }
-.text-warning { color: #E6A23C; }
-.text-danger { color: #F56C6C; }
+.text-primary { color: var(--es-primary); }
+.text-success { color: var(--es-success-deep); }
+.text-warning { color: var(--es-warning-deep); }
+.text-danger { color: var(--es-danger); }
 .text-info { color: #00897B; }
 .bill-ledger-strip {
   margin-top: 12px;
@@ -2849,7 +2998,7 @@ onUnmounted(() => {
   color: #1e293b;
   margin: 4px 0 10px;
   padding-left: 8px;
-  border-left: 3px solid #409EFF;
+  border-left: 3px solid var(--es-primary);
 }
 .formula-step-card {
   background: #f8fafc;
@@ -2899,10 +3048,14 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .pv-equiv-bar .equiv-main {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
   font-size: 12px;
 }
 .pv-equiv-bar .equiv-title {
@@ -2917,15 +3070,16 @@ onUnmounted(() => {
 }
 .target-calib-tag {
   margin-top: 6px;
-  padding: 3px 8px;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  border-radius: 4px;
+  padding: 4px 10px;
+  background: var(--es-primary-soft);
+  border: 1px solid var(--es-primary-soft-border);
+  border-radius: 6px;
   font-size: 12px;
-  color: #0369a1;
+  color: var(--es-primary-active);
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 </style>

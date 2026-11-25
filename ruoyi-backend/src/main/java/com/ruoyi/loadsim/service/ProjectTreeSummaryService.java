@@ -3,6 +3,7 @@ package com.ruoyi.loadsim.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruoyi.loadsim.domain.LoadCategorizedDataset;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.domain.LoadProjectModuleConfig;
 import com.ruoyi.loadsim.domain.LoadSimTask;
@@ -46,6 +47,9 @@ public class ProjectTreeSummaryService {
 
     @Autowired(required = false)
     private ProjectAccessService projectAccessService;
+
+    @Autowired(required = false)
+    private CategorizedDatasetService categorizedDatasetService;
 
     public ProjectTreeSummaryService(
             LoadProjectService projectService,
@@ -306,11 +310,27 @@ public class ProjectTreeSummaryService {
                         }
                     }
                     req.setPvInstalledCap(recCap);
+                    List<LoadCategorizedDataset> directPvList = categorizedDatasetService != null
+                            ? categorizedDatasetService.listDatasets(pid, LoadCategorizedDataset.CAT_PV_BASELINE, false)
+                            : Collections.emptyList();
+                    if (!directPvList.isEmpty()) {
+                        LoadCategorizedDataset pvDs = directPvList.get(0);
+                        PvStorageSimulationRequest.SourceConfig pvSrc = new PvStorageSimulationRequest.SourceConfig("EXISTING_SERVICE");
+                        pvSrc.setDatasetId(pvDs.getDatasetId());
+                        req.setPvBaselineSource(pvSrc);
+                        if (pvDs.getReferenceCapKw() != null && pvDs.getReferenceCapKw().doubleValue() > 0) {
+                            req.setPvBaseCapRef(pvDs.getReferenceCapKw().doubleValue());
+                        }
+                    }
                     PvStorageSimulationResult res = pvEssEngineService.simulate(req);
                     Map<String, Object> autoForm = new LinkedHashMap<>();
                     autoForm.put("projectId", pid);
                     autoForm.put("simYear", req.getSimYear());
                     autoForm.put("pvInstalledCap", req.getPvInstalledCap());
+                    autoForm.put("pvBaseCapRef", req.getPvBaseCapRef());
+                    if (req.getPvBaselineSource() != null) {
+                        autoForm.put("pvBaselineSource", req.getPvBaselineSource());
+                    }
                     autoForm.put("essMaxCapacity", req.getEssMaxCapacity());
                     autoForm.put("transformerPower", req.getTransformerPower());
                     moduleConfigService.savePayload(pid, "PV_STORAGE", Collections.singletonMap("form", autoForm), res, username);

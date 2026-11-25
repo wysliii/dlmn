@@ -3,7 +3,7 @@
     :model-value="modelValue"
     title="SCADA 实时阈值告警与确认中心 (Alarm Console)"
     direction="rtl"
-    size="480px"
+    :size="isPhone ? '92vw' : '480px'"
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="alarm-drawer-body">
@@ -108,6 +108,9 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import { useViewport } from '@/composables/useViewport'
+
+const { isPhone } = useViewport()
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

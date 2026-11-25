@@ -3,9 +3,11 @@
     <el-card class="box-card" shadow="never">
       <template #header>
         <div class="card-header">
-          <span>
-            <el-icon><Calendar /></el-icon>
-            工作日 / 非工作日（周末与法定节假日）日历配置
+          <span style="display: inline-flex; align-items: center; gap: 8px">
+            <span class="es-banner-icon" style="width: 30px; height: 30px; border-radius: 8px">
+              <el-icon :size="16"><Calendar /></el-icon>
+            </span>
+            <span>工作日 / 非工作日（周末与法定节假日）日历配置</span>
           </span>
           <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">
             <el-select v-model="scopeMode" size="small" style="width: 210px" @change="fetchCalendar">
@@ -238,5 +240,13 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   font-weight: 600;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .card-header .el-select {
+    width: 100% !important;
+  }
 }
 </style>

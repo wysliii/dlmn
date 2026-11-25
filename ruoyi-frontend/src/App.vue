@@ -4,67 +4,148 @@
 
   <!-- 主管理后台布局 -->
   <el-container v-else class="ruoyi-layout">
-    <!-- 深色左侧动态菜单栏（根据当前用户角色菜单权限动态渲染） -->
-    <el-aside :width="isCollapse ? '64px' : '235px'" class="ruoyi-sidebar">
-      <div class="sidebar-logo">
-        <el-icon :size="24" color="#409EFF"><Lightning /></el-icon>
-        <span v-show="!isCollapse" class="logo-title">蒙科能碳项目管理</span>
+    <!-- 桌面端：深空碳蓝左侧动态菜单栏（根据当前用户角色菜单权限动态渲染） -->
+    <el-aside v-if="!isMobile" :width="isCollapse ? '68px' : '248px'" class="ruoyi-sidebar">
+      <div class="sidebar-logo" :class="{ 'is-collapsed': isCollapse }">
+        <EnergyLogo :size="34" glow />
+        <div v-show="!isCollapse" class="logo-text-group">
+          <span class="logo-title">蒙科新能源</span>
+          <span class="logo-subtitle">MENGKE NEW ENERGY</span>
+        </div>
       </div>
-      <el-menu
-        :default-active="activeMenu"
-        class="sidebar-menu"
-        background-color="#304156"
-        text-color="#bfcbd9"
-        active-text-color="#409EFF"
-        :collapse="isCollapse"
-        router
-      >
-        <template v-for="menu in authStore.menus" :key="menu.menuId">
-          <!-- 目录 M（含子菜单） -->
-          <el-sub-menu v-if="menu.children && menu.children.length > 0" :index="menu.path || String(menu.menuId)">
-            <template #title>
-              <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
-              <span>{{ menu.menuName }}</span>
-            </template>
-            <el-menu-item
-              v-for="sub in menu.children"
-              :key="sub.menuId"
-              :index="sub.path"
-            >
-              <el-icon><component :is="sub.icon || 'Document'" /></el-icon>
-              <template #title>{{ sub.menuName }}</template>
-            </el-menu-item>
-          </el-sub-menu>
 
-          <!-- 一级菜单 C -->
-          <el-menu-item v-else :index="menu.path">
-            <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
-            <template #title>{{ menu.menuName }}</template>
-          </el-menu-item>
-        </template>
-      </el-menu>
+      <el-scrollbar class="sidebar-scroll">
+        <el-menu
+          :default-active="activeMenu"
+          class="sidebar-menu"
+          background-color="transparent"
+          text-color="#94a3b8"
+          active-text-color="#93c5fd"
+          :collapse="isCollapse"
+          router
+        >
+          <template v-for="menu in authStore.menus" :key="menu.menuId">
+            <!-- 目录 M（含子菜单） -->
+            <el-sub-menu v-if="menu.children && menu.children.length > 0" :index="menu.path || String(menu.menuId)">
+              <template #title>
+                <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
+                <span>{{ menu.menuName }}</span>
+              </template>
+              <el-menu-item
+                v-for="sub in menu.children"
+                :key="sub.menuId"
+                :index="sub.path"
+              >
+                <el-icon><component :is="sub.icon || 'Document'" /></el-icon>
+                <template #title>{{ sub.menuName }}</template>
+              </el-menu-item>
+            </el-sub-menu>
+
+            <!-- 一级菜单 C -->
+            <el-menu-item v-else :index="menu.path">
+              <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
+              <template #title>{{ menu.menuName }}</template>
+            </el-menu-item>
+          </template>
+        </el-menu>
+      </el-scrollbar>
+
+      <div v-show="!isCollapse" class="sidebar-footer">
+        <span class="sidebar-status-dot"></span>
+        <span>BESS · 8760 · SCADA</span>
+      </div>
     </el-aside>
 
+    <!-- 移动端 / 平板端：抽屉式动态菜单栏 -->
+    <el-drawer
+      v-if="isMobile"
+      v-model="mobileMenuVisible"
+      direction="ltr"
+      :with-header="false"
+      size="264px"
+      class="mobile-nav-drawer"
+    >
+      <div class="mobile-drawer-shell">
+        <div class="sidebar-logo">
+          <EnergyLogo :size="34" glow />
+          <div class="logo-text-group">
+            <span class="logo-title">蒙科新能源</span>
+            <span class="logo-subtitle">MENGKE NEW ENERGY</span>
+          </div>
+          <el-button class="mobile-drawer-close" text @click="mobileMenuVisible = false">
+            <el-icon :size="18"><Close /></el-icon>
+          </el-button>
+        </div>
+
+        <el-scrollbar class="sidebar-scroll">
+          <el-menu
+            :default-active="activeMenu"
+            class="sidebar-menu"
+            background-color="transparent"
+            text-color="#94a3b8"
+            active-text-color="#93c5fd"
+            :collapse="false"
+            router
+            @select="mobileMenuVisible = false"
+          >
+            <template v-for="menu in authStore.menus" :key="menu.menuId">
+              <el-sub-menu v-if="menu.children && menu.children.length > 0" :index="menu.path || String(menu.menuId)">
+                <template #title>
+                  <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
+                  <span>{{ menu.menuName }}</span>
+                </template>
+                <el-menu-item
+                  v-for="sub in menu.children"
+                  :key="sub.menuId"
+                  :index="sub.path"
+                >
+                  <el-icon><component :is="sub.icon || 'Document'" /></el-icon>
+                  <template #title>{{ sub.menuName }}</template>
+                </el-menu-item>
+              </el-sub-menu>
+
+              <el-menu-item v-else :index="menu.path">
+                <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
+                <template #title>{{ menu.menuName }}</template>
+              </el-menu-item>
+            </template>
+          </el-menu>
+        </el-scrollbar>
+
+        <div class="sidebar-footer">
+          <span class="sidebar-status-dot"></span>
+          <span>BESS · 8760 · SCADA</span>
+        </div>
+      </div>
+    </el-drawer>
+
     <!-- 右侧主内容区 -->
-    <el-container>
-      <el-header class="ruoyi-header" height="56px">
+    <el-container class="ruoyi-main-container">
+      <el-header class="ruoyi-header" :height="isPhone ? '52px' : '60px'">
         <div class="header-left">
-          <el-button link @click="isCollapse = !isCollapse">
-            <el-icon :size="20">
-              <Expand v-if="isCollapse" />
-              <Fold v-else />
+          <el-button class="collapse-btn" text @click="handleToggleSidebar">
+            <el-icon :size="18">
+              <template v-if="isMobile">
+                <Close v-if="mobileMenuVisible" />
+                <Expand v-else />
+              </template>
+              <template v-else>
+                <Expand v-if="isCollapse" />
+                <Fold v-else />
+              </template>
             </el-icon>
           </el-button>
-          <el-breadcrumb separator="/">
-            <el-breadcrumb-item>蒙科能碳项目管理</el-breadcrumb-item>
-            <el-breadcrumb-item>{{ currentTitle }}</el-breadcrumb-item>
+          <span v-if="isPhone" class="mobile-header-title">{{ currentTitle }}</span>
+          <el-breadcrumb v-else separator="/">
+            <el-breadcrumb-item>蒙科新能源</el-breadcrumb-item>
+            <el-breadcrumb-item class="breadcrumb-current">{{ currentTitle }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>
 
-        <!-- 顶部全局当前项目树形切换器 + 用户菜单 -->
+        <!-- 顶部全局当前项目树形切换器（桌面端内联） + 用户菜单 -->
         <div class="header-right">
-          <div v-if="authStore.hasPermi('loadsim:project:list')" class="project-switcher">
-            <el-icon color="#409EFF"><FolderOpened /></el-icon>
+          <div v-if="!isMobile && authStore.hasPermi('loadsim:project:list')" class="project-switcher">
+            <el-icon color="#93c5fd"><FolderOpened /></el-icon>
             <span class="switcher-label">当前项目：</span>
             <el-tree-select
               :model-value="projectStore.currentProjectId"
@@ -76,7 +157,7 @@
               :filter-node-method="filterProjectTreeNode"
               placeholder="搜索或选择当前工作项目"
               size="default"
-              style="width: 280px"
+              style="width: 270px"
               @change="handleProjectChange"
             >
               <template #default="{ data }">
@@ -113,8 +194,7 @@
             </el-tree-select>
             <el-button
               v-if="authStore.hasPermi('loadsim:project:add')"
-              type="primary"
-              plain
+              class="header-create-btn"
               size="small"
               @click="openQuickCreateDialog"
             >
@@ -124,15 +204,19 @@
 
           <el-dropdown @command="handleUserCommand">
             <span class="user-dropdown">
-              <el-icon><UserFilled /></el-icon>
-              <span>{{ authStore.user?.nickName || authStore.user?.username || '用户' }}</span>
-              <el-tag size="small" :type="authStore.roleKey === 'admin' ? 'danger' : 'info'">
+              <span class="user-avatar-badge">{{ userInitial }}</span>
+              <span class="user-name-text">{{ authStore.user?.nickName || authStore.user?.username || '用户' }}</span>
+              <el-tag class="user-role-tag" size="small" :type="authStore.roleKey === 'admin' ? 'danger' : 'primary'" effect="dark">
                 {{ authStore.user?.roleName || authStore.roleKey }}
               </el-tag>
-              <el-icon><ArrowDown /></el-icon>
+              <el-icon class="user-arrow"><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item v-if="isMobile" disabled class="mobile-user-meta">
+                  {{ authStore.user?.nickName || authStore.user?.username || '用户' }} · {{ authStore.user?.roleName || authStore.roleKey }}
+                </el-dropdown-item>
+                <el-dropdown-item :divided="isMobile" command="profile">个人资料</el-dropdown-item>
                 <el-dropdown-item command="pwd">修改登录密码</el-dropdown-item>
                 <el-dropdown-item divided command="logout">安全退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -141,14 +225,74 @@
         </div>
       </el-header>
 
+      <!-- 移动端专属项目切换子栏 -->
+      <div v-if="isMobile && authStore.hasPermi('loadsim:project:list')" class="mobile-project-bar">
+        <el-icon color="#93c5fd" style="flex-shrink: 0"><FolderOpened /></el-icon>
+        <el-tree-select
+          :model-value="projectStore.currentProjectId"
+          :data="headerTreeOptions"
+          node-key="projectId"
+          :props="treeSelectProps"
+          default-expand-all
+          filterable
+          :filter-node-method="filterProjectTreeNode"
+          placeholder="选择当前工作项目"
+          size="small"
+          class="mobile-project-select"
+          @change="handleProjectChange"
+        >
+          <template #default="{ data }">
+            <span class="tree-opt-node">
+              <el-tag
+                size="small"
+                :type="data.nodeType === 'GROUP' ? 'warning' : 'primary'"
+                effect="plain"
+                style="margin-right: 6px"
+              >
+                {{ data.nodeType === 'GROUP' ? '目录' : (data.voltageLevel || '10kV') }}
+              </el-tag>
+              <span>{{ data.projectName }}</span>
+              <el-tag
+                v-if="data.readOnlyNavGroup"
+                size="small"
+                type="info"
+                effect="plain"
+                style="margin-left: 6px"
+              >
+                只读目录
+              </el-tag>
+              <el-tag
+                v-else-if="data.hasStaleModules"
+                size="small"
+                type="danger"
+                effect="plain"
+                style="margin-left: 6px"
+              >
+                待重算
+              </el-tag>
+            </span>
+          </template>
+        </el-tree-select>
+        <el-button
+          v-if="authStore.hasPermi('loadsim:project:add')"
+          class="header-create-btn mobile-create-btn"
+          size="small"
+          @click="openQuickCreateDialog"
+        >
+          <el-icon><Plus /></el-icon>
+          <span v-if="!isPhone">新建项目</span>
+        </el-button>
+      </div>
+
       <el-main class="ruoyi-main">
         <router-view v-if="projectStore.initialized" v-slot="{ Component }">
           <keep-alive :include="['ScadaCanvasView']">
             <component :is="Component" />
           </keep-alive>
         </router-view>
-        <div v-else style="padding: 60px 20px; text-align: center; color: #909399;">
-          正在加载当前项目工作空间与模块联动上下文...
+        <div v-else class="workspace-loading">
+          <span class="loading-energy-dot"></span>
+          <span>正在加载当前项目工作空间与模块联动上下文...</span>
         </div>
       </el-main>
     </el-container>
@@ -218,19 +362,72 @@
       </template>
     </el-dialog>
 
-    <!-- 修改个人密码弹窗 -->
-    <el-dialog v-model="pwdDialogVisible" title="修改当前账号登录密码" width="420px">
-      <el-form :model="pwdForm" label-width="85px">
+    <!-- 个人资料弹窗 -->
+    <el-dialog v-model="profileDialogVisible" title="个人资料维护" width="460px">
+      <el-form :model="profileForm" label-width="85px">
+        <el-form-item label="登录账号">
+          <el-input :model-value="authStore.user?.username || ''" disabled />
+        </el-form-item>
+        <el-form-item label="用户昵称" required>
+          <el-input v-model="profileForm.nickName" placeholder="请输入用户昵称" maxlength="64" />
+        </el-form-item>
+        <el-form-item label="所属部门">
+          <el-input v-model="profileForm.department" placeholder="例如：综合能源部" maxlength="128" />
+        </el-form-item>
+        <el-form-item label="岗位职务">
+          <el-input v-model="profileForm.postName" placeholder="例如：负荷分析工程师" maxlength="64" />
+        </el-form-item>
+        <el-form-item label="联系电话">
+          <el-input v-model="profileForm.phone" placeholder="请输入联系电话" maxlength="24" />
+        </el-form-item>
+        <el-form-item label="电子邮箱">
+          <el-input v-model="profileForm.email" placeholder="请输入电子邮箱" maxlength="128" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="profileDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingProfile" @click="submitUpdateProfile">保存资料</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 修改个人密码弹窗（支持首次/重置强制改密锁定引导） -->
+    <el-dialog
+      v-model="pwdDialogVisible"
+      :title="forcePwdMode ? '首次登录 / 密码安全升级（请修改初始密码）' : '修改当前账号登录密码'"
+      width="450px"
+      :close-on-click-modal="!forcePwdMode"
+      :close-on-press-escape="!forcePwdMode"
+      :show-close="!forcePwdMode"
+    >
+      <el-alert
+        v-if="forcePwdMode"
+        title="管理员要求您在继续使用系统前修改登录密码，修改成功后请使用新密码重新登录。"
+        type="warning"
+        show-icon
+        :closable="false"
+        style="margin-bottom: 14px"
+      />
+      <el-alert
+        :title="`密码策略要求：${authStore.passwordRuleHint || '至少 6 位'}`"
+        type="info"
+        :closable="false"
+        style="margin-bottom: 14px"
+      />
+      <el-form :model="pwdForm" label-width="90px">
         <el-form-item label="原密码" required>
           <el-input v-model="pwdForm.oldPassword" type="password" show-password placeholder="请输入原密码" />
         </el-form-item>
         <el-form-item label="新密码" required>
-          <el-input v-model="pwdForm.newPassword" type="password" show-password placeholder="至少6位新密码" />
+          <el-input v-model="pwdForm.newPassword" type="password" show-password placeholder="请输入新密码" />
+        </el-form-item>
+        <el-form-item label="确认新密码" required>
+          <el-input v-model="pwdForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="pwdDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitUpdatePwd">确认修改</el-button>
+        <el-button v-if="forcePwdMode" type="danger" plain @click="performForceLogoutForPwd">退出登录</el-button>
+        <el-button v-else @click="pwdDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingPwd" @click="submitUpdatePwd">确认修改</el-button>
       </template>
     </el-dialog>
   </el-container>
@@ -245,16 +442,31 @@ import { useAuthStore } from '@/store/authStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
 import { projectApi, authApi } from '@/api/loadsim'
 import { resolveFirstPermittedPath } from '@/router'
+import EnergyLogo from '@/components/EnergyLogo.vue'
+import { useViewport } from '@/composables/useViewport'
 
 const route = useRoute()
 const router = useRouter()
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
 const mapConfigStore = useMapConfigStore()
+const { isMobile, isPhone } = useViewport()
 
 const isCollapse = ref(false)
+const mobileMenuVisible = ref(false)
+const handleToggleSidebar = () => {
+  if (isMobile.value) {
+    mobileMenuVisible.value = !mobileMenuVisible.value
+  } else {
+    isCollapse.value = !isCollapse.value
+  }
+}
 const activeMenu = computed(() => route.path)
 const currentTitle = computed(() => route.meta?.title || '负荷项目管理')
+const userInitial = computed(() => {
+  const name = authStore.user?.nickName || authStore.user?.username || 'U'
+  return String(name).trim().charAt(0).toUpperCase()
+})
 
 const treeSelectProps = {
   label: 'projectName',
@@ -320,7 +532,19 @@ const openQuickCreateDialog = () => {
 }
 
 const pwdDialogVisible = ref(false)
-const pwdForm = ref({ oldPassword: '', newPassword: '' })
+const forcePwdMode = ref(false)
+const savingPwd = ref(false)
+const pwdForm = ref({ oldPassword: '', newPassword: '', confirmPassword: '' })
+
+const profileDialogVisible = ref(false)
+const savingProfile = ref(false)
+const profileForm = ref({
+  nickName: '',
+  department: '',
+  postName: '',
+  phone: '',
+  email: ''
+})
 
 const handleProjectChange = (pid) => {
   if (!pid) return
@@ -355,8 +579,19 @@ const submitQuickCreate = async () => {
 }
 
 const handleUserCommand = (cmd) => {
-  if (cmd === 'pwd') {
-    pwdForm.value = { oldPassword: '', newPassword: '' }
+  if (cmd === 'profile') {
+    const u = authStore.user || {}
+    profileForm.value = {
+      nickName: u.nickName || '',
+      department: u.department || '',
+      postName: u.postName || '',
+      phone: u.phone || '',
+      email: u.email || ''
+    }
+    profileDialogVisible.value = true
+  } else if (cmd === 'pwd') {
+    forcePwdMode.value = Boolean(authStore.mustChangePwd || authStore.user?.mustChangePwd === 1)
+    pwdForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
     pwdDialogVisible.value = true
   } else if (cmd === 'logout') {
     ElMessageBox.confirm('确认退出当前登录账号吗？', '安全提示', { type: 'warning' })
@@ -376,10 +611,63 @@ const handleUserCommand = (cmd) => {
   }
 }
 
-const submitUpdatePwd = async () => {
-  await authApi.updatePwd(pwdForm.value)
-  ElMessage.success('密码修改成功！')
+const submitUpdateProfile = async () => {
+  if (!profileForm.value.nickName?.trim()) {
+    ElMessage.warning('用户昵称不能为空！')
+    return
+  }
+  savingProfile.value = true
+  try {
+    const res = await authApi.updateProfile(profileForm.value)
+    if (res?.data) {
+      authStore.updateUserProfileLocal(res.data)
+    }
+    ElMessage.success('个人资料更新成功！')
+    profileDialogVisible.value = false
+  } finally {
+    savingProfile.value = false
+  }
+}
+
+const performForceLogoutForPwd = async () => {
+  try {
+    await authApi.logout()
+  } catch (e) {
+    // ignore
+  }
   pwdDialogVisible.value = false
+  forcePwdMode.value = false
+  authStore.clearAuth()
+  projectStore.resetStore()
+  mapConfigStore.reset()
+  router.push('/login')
+}
+
+const submitUpdatePwd = async () => {
+  if (!pwdForm.value.oldPassword || !pwdForm.value.newPassword) {
+    ElMessage.warning('请输入原密码和新密码！')
+    return
+  }
+  if (pwdForm.value.newPassword !== pwdForm.value.confirmPassword) {
+    ElMessage.warning('两次输入的新密码不一致！')
+    return
+  }
+  savingPwd.value = true
+  try {
+    await authApi.updatePwd({
+      oldPassword: pwdForm.value.oldPassword,
+      newPassword: pwdForm.value.newPassword
+    })
+    ElMessage.success('密码修改成功，请使用新密码重新登录！')
+    pwdDialogVisible.value = false
+    forcePwdMode.value = false
+    authStore.clearAuth()
+    projectStore.resetStore()
+    mapConfigStore.reset()
+    router.push('/login')
+  } finally {
+    savingPwd.value = false
+  }
 }
 
 let syncInFlight = null
@@ -413,6 +701,11 @@ const ensureSessionAndProjects = async () => {
       }
       return
     }
+    if (authStore.mustChangePwd || authStore.user?.mustChangePwd === 1) {
+      forcePwdMode.value = true
+      pwdForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
+      pwdDialogVisible.value = true
+    }
     if (!projectStore.initialized) {
       if (authStore.hasPermi('loadsim:project:list')) {
         await projectStore.fetchProjects()
@@ -426,6 +719,7 @@ const ensureSessionAndProjects = async () => {
 watch(
   () => route.path,
   () => {
+    mobileMenuVisible.value = false
     ensureSessionAndProjects()
   }
 )
@@ -440,84 +734,324 @@ html, body, #app {
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
-  background-color: #f0f2f5;
+  background-color: var(--es-canvas, #eef3f8);
 }
 .ruoyi-layout {
   height: 100vh;
 }
 .ruoyi-sidebar {
-  background-color: #304156;
-  transition: width 0.25s;
-  overflow-x: hidden;
-  box-shadow: 2px 0 6px rgba(0, 21, 41, 0.35);
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #06142e 0%, #0a1f47 55%, #071736 100%);
+  border-right: 1px solid rgba(96, 165, 250, 0.16);
+  transition: width 0.24s ease;
+  overflow: hidden;
+  box-shadow: 4px 0 22px rgba(4, 12, 31, 0.28);
 }
 .sidebar-logo {
-  height: 56px;
+  height: 60px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background-color: #2b2f3a;
-  color: #fff;
-  font-weight: 600;
-  font-size: 15px;
+  justify-content: flex-start;
+  padding: 0 16px;
+  gap: 11px;
+  flex-shrink: 0;
+  background: rgba(4, 12, 31, 0.68);
+  border-bottom: 1px solid rgba(96, 165, 250, 0.16);
   white-space: nowrap;
+}
+.sidebar-logo.is-collapsed {
+  justify-content: center;
+  padding: 0;
+}
+.logo-text-group {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.logo-title {
+  color: #f8fafc;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.6px;
+}
+.logo-subtitle {
+  color: #60a5fa;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  margin-top: 2px;
+}
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
 }
 .sidebar-menu {
   border-right: none !important;
+  padding: 10px 8px;
+}
+.sidebar-menu.el-menu--collapse {
+  padding: 10px 4px;
+}
+.sidebar-menu .el-menu-item,
+.sidebar-menu .el-sub-menu__title {
+  border-radius: 8px;
+  margin-bottom: 3px;
+  height: 42px;
+  line-height: 42px;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+.sidebar-menu .el-menu-item:hover,
+.sidebar-menu .el-sub-menu__title:hover {
+  background-color: rgba(59, 130, 246, 0.16) !important;
+  color: #eff6ff !important;
+}
+.sidebar-menu .el-sub-menu .el-menu {
+  background-color: rgba(4, 12, 31, 0.4) !important;
+  border-radius: 8px;
+  margin: 2px 0 4px;
+  padding: 3px 0;
+}
+.sidebar-menu .el-menu-item.is-active {
+  position: relative;
+  background: linear-gradient(90deg, rgba(29, 78, 216, 0.36) 0%, rgba(59, 130, 246, 0.18) 100%) !important;
+  color: #93c5fd !important;
+  font-weight: 600;
+}
+.sidebar-menu .el-menu-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%);
+  box-shadow: 0 0 8px rgba(96, 165, 250, 0.85);
+}
+.sidebar-footer {
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: 0.8px;
+  color: #93c5fd;
+  background: rgba(4, 12, 31, 0.56);
+  border-top: 1px solid rgba(96, 165, 250, 0.14);
+}
+.sidebar-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #60a5fa;
+  box-shadow: 0 0 8px rgba(96, 165, 250, 0.9);
+}
+.ruoyi-main-container {
+  min-width: 0;
+  background-color: var(--es-canvas, #e6edf7);
 }
 .ruoyi-header {
-  background: #fff;
+  background: linear-gradient(90deg, #081a3a 0%, #0d2a5c 58%, #103574 100%);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+  border-bottom: 1px solid rgba(96, 165, 250, 0.24);
+  box-shadow: 0 4px 16px rgba(6, 20, 46, 0.18);
+}
+.ruoyi-header :deep(.el-breadcrumb__inner) {
+  color: #93c5fd;
+}
+.ruoyi-header :deep(.el-breadcrumb__separator) {
+  color: #60a5fa;
 }
 .header-left {
   display: flex;
   align-items: center;
   gap: 12px;
 }
+.collapse-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  color: #eff6ff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(147, 197, 253, 0.24);
+}
+.collapse-btn:hover {
+  color: #ffffff;
+  background: rgba(59, 130, 246, 0.3);
+  border-color: rgba(147, 197, 253, 0.45);
+}
+.breadcrumb-current :deep(.el-breadcrumb__inner) {
+  font-weight: 600;
+  color: #ffffff;
+}
 .header-right {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   font-size: 13px;
-  color: #606266;
+  color: #dbeafe;
 }
 .project-switcher {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #f5f7fa;
-  padding: 4px 12px;
-  border-radius: 6px;
-  border: 1px solid #e4e7ed;
+  background: rgba(255, 255, 255, 0.09);
+  padding: 4px 10px 4px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(147, 197, 253, 0.24);
 }
 .switcher-label {
   font-weight: 600;
-  color: #303133;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+.header-create-btn {
+  background: rgba(37, 99, 235, 0.35);
+  border: 1px solid rgba(147, 197, 253, 0.42);
+  color: #eff6ff;
+}
+.header-create-btn:hover {
+  background: rgba(59, 130, 246, 0.55);
+  border-color: #93c5fd;
+  color: #ffffff;
 }
 .tree-opt-node {
   display: inline-flex;
   align-items: center;
 }
 .user-dropdown {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   cursor: pointer;
+  padding: 4px 10px 4px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(147, 197, 253, 0.26);
   font-weight: 500;
-  color: #303133;
+  color: #ffffff;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+.user-dropdown:hover {
+  border-color: rgba(147, 197, 253, 0.55);
+  background: rgba(59, 130, 246, 0.28);
+}
+.user-avatar-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  background: linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%);
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.45);
+}
+.user-name-text {
+  font-weight: 600;
+  color: #ffffff;
+}
+.user-arrow {
+  color: #bfdbfe;
+  font-size: 12px;
 }
 .ruoyi-main {
   padding: 16px;
   overflow-y: auto;
+  background-color: var(--es-canvas, #e6edf7);
 }
-.box-card {
-  margin-bottom: 16px;
-  border-radius: 6px;
+.workspace-loading {
+  padding: 72px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--es-text-secondary, #52678e);
+  font-size: 14px;
+}
+.loading-energy-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
+  box-shadow: 0 0 10px rgba(37, 99, 235, 0.65);
+}
+
+/* ==================== 移动端 / 平板端 H5 布局适配 ==================== */
+.mobile-nav-drawer .el-drawer__body {
+  padding: 0 !important;
+  background: linear-gradient(180deg, #06142e 0%, #0a1f47 55%, #071736 100%) !important;
+  overflow: hidden;
+}
+.mobile-drawer-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.mobile-drawer-close {
+  margin-left: auto;
+  color: #bfdbfe !important;
+  padding: 4px !important;
+}
+.mobile-header-title {
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100vw - 140px);
+}
+.mobile-project-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: linear-gradient(90deg, #0b2452 0%, #10326e 100%);
+  border-bottom: 1px solid rgba(96, 165, 250, 0.22);
+  flex-shrink: 0;
+}
+.mobile-project-select {
+  flex: 1;
+  min-width: 0;
+}
+.mobile-create-btn {
+  flex-shrink: 0;
+  padding: 5px 10px;
+}
+
+@media (max-width: 992px) {
+  .ruoyi-header {
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .header-left {
+    min-width: 0;
+    gap: 8px;
+  }
+  .header-right {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .user-dropdown {
+    padding: 3px 8px 3px 4px;
+    gap: 4px;
+  }
+  .user-name-text,
+  .user-role-tag {
+    display: none;
+  }
 }
 </style>
