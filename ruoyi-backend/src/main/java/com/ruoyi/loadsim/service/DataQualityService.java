@@ -28,6 +28,9 @@ public class DataQualityService {
     private final CalendarService calendarService;
     private final LoadProjectMapper projectMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LoadProjectModuleConfigService moduleConfigService;
+
     public DataQualityService(
             LoadAggregatedDataMapper aggregatedDataMapper,
             LoadQualityIssueMapper issueMapper,
@@ -279,6 +282,12 @@ public class DataQualityService {
             newIssues++;
         }
 
+        if (moduleConfigService != null && (newIssues > 0 || autoExcludeHighSeverity)) {
+            moduleConfigService.markModulesStale(
+                    pid,
+                    Arrays.asList("PV_STORAGE", "ROOFTOP_PV"),
+                    "数据质量扫描与异常剔除已更新，建议重算光储与屋面方案");
+        }
         Map<String, Object> result = getProjectQualityOverview(pid);
         result.put("newIssuesDetected", newIssues);
         return result;
@@ -395,6 +404,12 @@ public class DataQualityService {
         for (LocalDate date : touchedDates) {
             applyDateAction(pid, date, action, op, now);
         }
+        if (moduleConfigService != null) {
+            moduleConfigService.markModulesStale(
+                    pid,
+                    Arrays.asList("PV_STORAGE", "ROOFTOP_PV"),
+                    "异常日数据处置(" + action + ")已生效，建议重算光储与屋面方案");
+        }
         return getProjectQualityOverview(pid);
     }
 
@@ -406,6 +421,12 @@ public class DataQualityService {
         Long pid = projectId != null ? projectId : 1L;
         String op = (operator != null && !operator.trim().isEmpty()) ? operator : "admin";
         applyDateAction(pid, date, action, op, new Date());
+        if (moduleConfigService != null) {
+            moduleConfigService.markModulesStale(
+                    pid,
+                    Arrays.asList("PV_STORAGE", "ROOFTOP_PV"),
+                    "日期 " + date + " 质量状态已处置(" + action + ")，建议重算光储与屋面方案");
+        }
         return getProjectQualityOverview(pid);
     }
 

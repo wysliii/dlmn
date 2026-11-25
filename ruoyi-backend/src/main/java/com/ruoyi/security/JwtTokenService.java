@@ -44,7 +44,10 @@ public class JwtTokenService {
         claims.put("uid", loginUser.getUserId());
         claims.put("username", loginUser.getUsername());
         claims.put("roleKey", loginUser.getRoleKey());
-        claims.put("perms", loginUser.getPermissions());
+        long pwdVer = (loginUser.getUser() != null && loginUser.getUser().getPwdVer() != null)
+                ? loginUser.getUser().getPwdVer()
+                : 0L;
+        claims.put("pwdVer", pwdVer);
 
         long now = System.currentTimeMillis();
         Date issuedAt = new Date(now);
@@ -52,6 +55,7 @@ public class JwtTokenService {
 
         return Jwts.builder()
                 .setClaims(claims)
+                .setId(UUID.randomUUID().toString())
                 .setSubject(loginUser.getUsername())
                 .setIssuedAt(issuedAt)
                 .setExpiration(expiration)

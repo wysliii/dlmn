@@ -415,6 +415,43 @@ public class PvEstimateIntegrationTest {
                 .andExpect(jsonPath("$.data.cacheHit").value(true));
 
         Assertions.assertEquals(4, PYTHON_CALL_COUNT.get());
+
+        // 6. 指定半集成架空屋顶 + 温度系数 gammaPdc + 逆变器启动阈值 inverterStartupPct：先 miss 透传再命中缓存
+        String semiRooftopJson = "{"
+                + "\"lat\":31.2989,"
+                + "\"lon\":120.5853,"
+                + "\"capacityKw\":100.0,"
+                + "\"tilt\":30.0,"
+                + "\"azimuth\":180.0,"
+                + "\"lossesPct\":14.0,"
+                + "\"dcAcRatio\":1.15,"
+                + "\"mountingType\":\"semi_integrated_rooftop\","
+                + "\"gammaPdc\":-0.003,"
+                + "\"inverterStartupPct\":1.0"
+                + "}";
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(semiRooftopJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.cacheHit").value(false));
+
+        Assertions.assertEquals(5, PYTHON_CALL_COUNT.get());
+        JsonNode sentSemiRooftop = objectMapper.readTree(lastPythonRequestBody);
+        Assertions.assertEquals("semi_integrated_rooftop", sentSemiRooftop.path("mounting_type").asText());
+        Assertions.assertEquals(-0.003, sentSemiRooftop.path("gamma_pdc").asDouble(), 1e-6);
+        Assertions.assertEquals(1.0, sentSemiRooftop.path("inverter_startup_pct").asDouble(), 1e-6);
+
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(semiRooftopJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.cacheHit").value(true));
+
+        Assertions.assertEquals(5, PYTHON_CALL_COUNT.get());
     }
 
     @Test
@@ -529,6 +566,30 @@ public class PvEstimateIntegrationTest {
                         .header("Authorization", "Bearer " + authToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(badAcLossJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        String badGammaPositiveJson = "{\"lat\":31.23,\"lon\":121.47,\"capacityKw\":100.0,\"tilt\":25.0,\"gammaPdc\":0.003}";
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badGammaPositiveJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        String badGammaTooNegJson = "{\"lat\":31.23,\"lon\":121.47,\"capacityKw\":100.0,\"tilt\":25.0,\"gammaPdc\":-0.35}";
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badGammaTooNegJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        String badStartupJson = "{\"lat\":31.23,\"lon\":121.47,\"capacityKw\":100.0,\"tilt\":25.0,\"inverterStartupPct\":8.0}";
+        mockMvc.perform(post("/api/pv/estimate")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badStartupJson))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(400));
 

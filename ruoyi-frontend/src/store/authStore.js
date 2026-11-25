@@ -56,6 +56,17 @@ export const useAuthStore = defineStore('auth', () => {
     return permissions.value.includes(perm)
   }
 
+  const hasRole = (role) => {
+    if (!role) return true
+    const current = roleKey.value || user.value?.roleKey || ''
+    if (!current) return false
+    if (Array.isArray(role)) {
+      if (role.length === 0) return true
+      return role.includes(current)
+    }
+    return current === role
+  }
+
   return {
     token,
     user,
@@ -66,6 +77,7 @@ export const useAuthStore = defineStore('auth', () => {
     isLoggedIn,
     setAuth,
     clearAuth,
-    hasPermi
+    hasPermi,
+    hasRole
   }
 })

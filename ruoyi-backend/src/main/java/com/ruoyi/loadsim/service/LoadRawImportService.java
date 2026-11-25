@@ -6,6 +6,11 @@ import com.ruoyi.loadsim.domain.LoadRawData;
 import com.ruoyi.loadsim.mapper.LoadImportBatchMapper;
 import com.ruoyi.loadsim.mapper.LoadRawDataMapper;
 import org.apache.poi.ss.usermodel.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -15,6 +20,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -30,6 +38,9 @@ public class LoadRawImportService {
     private final LoadImportBatchMapper batchMapper;
     private final LoadRawDataMapper rawDataMapper;
     private final LoadAggregationService aggregationService;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
 
     public LoadRawImportService(
             LoadImportBatchMapper batchMapper,
@@ -180,7 +191,7 @@ public class LoadRawImportService {
         batch.setRecordCount(rows.size());
         batch.setDateRange(minDate + " ~ " + maxDate);
         batch.setRemark(remark != null ? remark : (granularityMin < 60 ? granularityMin + "分钟采样已按小时均值归并" : "表计24小时负荷采样导入"));
-        batch.setCreateBy("admin");
+        batch.setCreateBy(resolveCurrentUsername());
         batch.setCreateTime(new Date());
         batch.setDelFlag("0");
         batchMapper.insert(batch);
@@ -196,9 +207,59 @@ public class LoadRawImportService {
             }
             row.setCreateTime(now);
             row.setDelFlag("0");
-            rawDataMapper.insert(row);
         }
+        batchInsertRawRows(rows, now);
         return batch;
+    }
+
+    private void batchInsertRawRows(final List<LoadRawData> rows, final Date now) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        if (jdbcTemplate == null) {
+            for (LoadRawData row : rows) {
+                rawDataMapper.insert(row);
+            }
+            return;
+        }
+        String sql = "INSERT INTO load_raw_data (" +
+                "project_id, batch_id, meter_code, source_file, data_date, sample_mode, time_point, " +
+                "hour_index, active_power, reactive_power, sample_count, create_time, del_flag" +
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        final Timestamp ts = new Timestamp(now.getTime());
+        jdbcTemplate.batchUpdate(sql, new BatchPreparedStatementSetter() {
+            @Override
+            public void setValues(PreparedStatement ps, int i) throws SQLException {
+                LoadRawData r = rows.get(i);
+                ps.setLong(1, r.getProjectId());
+                ps.setLong(2, r.getBatchId());
+                ps.setString(3, r.getMeterCode());
+                ps.setString(4, r.getSourceFile());
+                ps.setDate(5, java.sql.Date.valueOf(r.getDataDate()));
+                ps.setString(6, r.getSampleMode());
+                ps.setString(7, r.getTimePoint());
+                ps.setInt(8, r.getHourIndex());
+                ps.setBigDecimal(9, r.getActivePower());
+                ps.setBigDecimal(10, r.getReactivePower());
+                ps.setInt(11, r.getSampleCount() != null ? r.getSampleCount() : 1);
+                ps.setTimestamp(12, ts);
+                ps.setString(13, "0");
+            }
+
+            @Override
+            public int getBatchSize() {
+                return rows.size();
+            }
+        });
+    }
+
+    private String resolveCurrentUsername() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getName() != null && !auth.getName().trim().isEmpty()
+                && !"anonymousUser".equalsIgnoreCase(auth.getName())) {
+            return auth.getName().trim();
+        }
+        return "admin";
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -214,6 +275,14 @@ public class LoadRawImportService {
         rawDataMapper.delete(new LambdaQueryWrapper<LoadRawData>().eq(LoadRawData::getBatchId, batchId));
         batchMapper.deleteById(batchId);
         return aggregationService.aggregateProjectSameTimePoints(pid);
+    }
+
+    public Long getBatchProjectId(Long batchId) {
+        if (batchId == null) {
+            return null;
+        }
+        LoadImportBatch batch = batchMapper.selectById(batchId);
+        return batch != null ? batch.getProjectId() : null;
     }
 
     public List<LoadImportBatch> listBatches(Long projectId) {
@@ -233,10 +302,14 @@ public class LoadRawImportService {
         if (batchId != null) {
             wrapper.eq(LoadRawData::getBatchId, batchId);
         }
-        if (dataDate != null && !dataDate.trim().isEmpty()) {
+        boolean hasDateFilter = dataDate != null && !dataDate.trim().isEmpty();
+        if (hasDateFilter) {
             wrapper.eq(LoadRawData::getDataDate, LocalDate.parse(dataDate.trim()));
         }
         wrapper.orderByAsc(LoadRawData::getDataDate, LoadRawData::getBatchId, LoadRawData::getHourIndex);
+        if (batchId == null && !hasDateFilter) {
+            wrapper.last("LIMIT 10000");
+        }
         return rawDataMapper.selectList(wrapper);
     }
 

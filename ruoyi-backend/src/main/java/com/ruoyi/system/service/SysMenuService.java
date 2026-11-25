@@ -1,12 +1,24 @@
 package com.ruoyi.system.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.ruoyi.security.AuthSessionManager;
+import com.ruoyi.security.LoginUser;
+import com.ruoyi.security.ProjectAccessService;
 import com.ruoyi.system.domain.SysMenu;
 import com.ruoyi.system.domain.SysRole;
 import com.ruoyi.system.domain.SysRoleMenu;
+import com.ruoyi.system.domain.SysRoleProject;
+import com.ruoyi.system.domain.SysUser;
+import com.ruoyi.system.domain.SysUserRole;
 import com.ruoyi.system.mapper.SysMenuMapper;
 import com.ruoyi.system.mapper.SysRoleMapper;
 import com.ruoyi.system.mapper.SysRoleMenuMapper;
+import com.ruoyi.system.mapper.SysRoleProjectMapper;
+import com.ruoyi.system.mapper.SysUserMapper;
+import com.ruoyi.system.mapper.SysUserRoleMapper;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,7 +26,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * 若依系统菜单与角色菜单权限树服务
+ * 若依系统菜单与角色菜单/项目数据权限树服务
  */
 @Service
 public class SysMenuService {
@@ -22,14 +34,29 @@ public class SysMenuService {
     private final SysMenuMapper menuMapper;
     private final SysRoleMapper roleMapper;
     private final SysRoleMenuMapper roleMenuMapper;
+    private final SysRoleProjectMapper roleProjectMapper;
+    private final SysUserRoleMapper userRoleMapper;
+    private final SysUserMapper userMapper;
+    private final AuthSessionManager sessionManager;
+    private final ProjectAccessService projectAccessService;
 
     public SysMenuService(
             SysMenuMapper menuMapper,
             SysRoleMapper roleMapper,
-            SysRoleMenuMapper roleMenuMapper) {
+            SysRoleMenuMapper roleMenuMapper,
+            SysRoleProjectMapper roleProjectMapper,
+            SysUserRoleMapper userRoleMapper,
+            SysUserMapper userMapper,
+            AuthSessionManager sessionManager,
+            ProjectAccessService projectAccessService) {
         this.menuMapper = menuMapper;
         this.roleMapper = roleMapper;
         this.roleMenuMapper = roleMenuMapper;
+        this.roleProjectMapper = roleProjectMapper;
+        this.userRoleMapper = userRoleMapper;
+        this.userMapper = userMapper;
+        this.sessionManager = sessionManager;
+        this.projectAccessService = projectAccessService;
     }
 
     public List<SysMenu> listAllMenus() {
@@ -42,7 +69,7 @@ public class SysMenuService {
         List<SysMenu> all = listAllMenus().stream()
                 .filter(m -> includeButtons || !"F".equals(m.getMenuType()))
                 .collect(Collectors.toList());
-        return assembleTree(all, 0L);
+        return assembleTree(all, 0L, new HashSet<>());
     }
 
     /**
@@ -61,7 +88,7 @@ public class SysMenuService {
                 .collect(Collectors.toList());
 
         if ("admin".equalsIgnoreCase(role.getRoleKey())) {
-            return assembleTree(allNavMenus, 0L);
+            return assembleTree(allNavMenus, 0L, new HashSet<>());
         }
 
         Set<Long> allowedMenuIds = getMenuIdsByRoleId(role.getRoleId());
@@ -73,7 +100,8 @@ public class SysMenuService {
         for (SysMenu m : allNavMenus) {
             if (allowedMenuIds.contains(m.getMenuId())) {
                 Long pid = m.getParentId();
-                while (pid != null && pid > 0L) {
+                Set<Long> guard = new HashSet<>();
+                while (pid != null && pid > 0L && guard.add(pid)) {
                     effectiveNavIds.add(pid);
                     SysMenu parent = navById.get(pid);
                     pid = parent != null ? parent.getParentId() : null;
@@ -83,7 +111,7 @@ public class SysMenuService {
         List<SysMenu> filtered = allNavMenus.stream()
                 .filter(m -> effectiveNavIds.contains(m.getMenuId()))
                 .collect(Collectors.toList());
-        return assembleTree(filtered, 0L);
+        return assembleTree(filtered, 0L, new HashSet<>());
     }
 
     public Set<Long> getMenuIdsByRoleId(Long roleId) {
@@ -166,6 +194,11 @@ public class SysMenuService {
 
     @Transactional(rollbackFor = Exception.class)
     public SysRole saveRoleWithMenus(SysRole role, List<Long> menuIds) {
+        return saveRoleWithMenus(role, menuIds, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public SysRole saveRoleWithMenus(SysRole role, List<Long> menuIds, List<Long> projectIds) {
         if (role.getRoleKey() == null || role.getRoleKey().trim().isEmpty()) {
             throw new IllegalArgumentException("角色权限字符不能为空！");
         }
@@ -176,6 +209,18 @@ public class SysMenuService {
         role.setRoleName(role.getRoleName().trim());
         if (role.getStatus() == null || role.getStatus().trim().isEmpty()) {
             role.setStatus("0");
+        }
+        String normScope = normalizeRoleDataScope(role.getDataScope());
+        role.setDataScope(normScope);
+
+        boolean isSuperAdmin = projectAccessService.isCurrentOperatorSuperAdmin();
+        if ("admin".equalsIgnoreCase(role.getRoleKey()) && !isSuperAdmin) {
+            throw new AccessDeniedException("仅超级管理员允许创建或修改 admin 角色！");
+        }
+
+        // 防越权授权：非超级管理员只能分配自身已拥有的权限菜单，且只能分配自身可见的项目范围
+        if (!isSuperAdmin) {
+            validateNonSuperAdminRoleGrant(menuIds, normScope, projectIds);
         }
 
         // 计算权限字符串摘要
@@ -228,10 +273,32 @@ public class SysMenuService {
         // 更新角色-菜单关联表
         if (!"admin".equalsIgnoreCase(role.getRoleKey()) && menuIds != null) {
             roleMenuMapper.delete(new LambdaQueryWrapper<SysRoleMenu>().eq(SysRoleMenu::getRoleId, role.getRoleId()));
-            for (Long mid : menuIds) {
-                roleMenuMapper.insert(new SysRoleMenu(role.getRoleId(), mid));
+            Set<Long> uniqueMenus = new LinkedHashSet<>(menuIds);
+            for (Long mid : uniqueMenus) {
+                if (mid != null && mid > 0L) {
+                    roleMenuMapper.insert(new SysRoleMenu(role.getRoleId(), mid));
+                }
             }
         }
+
+        // 更新角色-项目数据权限关联表
+        if (!"admin".equalsIgnoreCase(role.getRoleKey())) {
+            if ("2".equals(normScope)) {
+                if (projectIds != null) {
+                    roleProjectMapper.delete(new LambdaQueryWrapper<SysRoleProject>().eq(SysRoleProject::getRoleId, role.getRoleId()));
+                    Set<Long> uniqueProjs = new LinkedHashSet<>(projectIds);
+                    for (Long pid : uniqueProjs) {
+                        if (pid != null && pid > 0L) {
+                            roleProjectMapper.insert(new SysRoleProject(role.getRoleId(), pid));
+                        }
+                    }
+                }
+            } else {
+                roleProjectMapper.delete(new LambdaQueryWrapper<SysRoleProject>().eq(SysRoleProject::getRoleId, role.getRoleId()));
+            }
+        }
+
+        sessionManager.evictAllUsers();
         return role;
     }
 
@@ -247,7 +314,18 @@ public class SysMenuService {
         if ("admin".equalsIgnoreCase(role.getRoleKey())) {
             throw new IllegalArgumentException("超级管理员角色不允许删除！");
         }
+        List<SysUserRole> userLinks = userRoleMapper.selectList(
+                new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getRoleId, roleId));
+        if (!userLinks.isEmpty()) {
+            List<Long> uids = userLinks.stream().map(SysUserRole::getUserId).collect(Collectors.toList());
+            List<SysUser> activeUsers = userMapper.selectBatchIds(uids);
+            if (!activeUsers.isEmpty()) {
+                throw new IllegalArgumentException("该角色下仍有 " + activeUsers.size() + " 个在用账号，请先变更账号角色或删除账号后再删除角色！");
+            }
+        }
+        roleProjectMapper.delete(new LambdaQueryWrapper<SysRoleProject>().eq(SysRoleProject::getRoleId, roleId));
         roleMapper.deleteById(roleId);
+        sessionManager.evictAllUsers();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -267,15 +345,22 @@ public class SysMenuService {
         if (menu.getStatus() == null) {
             menu.setStatus("0");
         }
-        if (menu.getMenuId() == null) {
-            menu.setDelFlag("0");
-            menuMapper.insert(menu);
-        } else {
+        if (menu.getMenuId() != null) {
+            if (Objects.equals(menu.getMenuId(), menu.getParentId())) {
+                throw new IllegalArgumentException("上级菜单不能选择自身！");
+            }
+            if (menu.getParentId() > 0L && wouldCreateMenuCycle(menu.getMenuId(), menu.getParentId())) {
+                throw new IllegalArgumentException("不能将菜单移动至其下属子菜单下，请避免循环层级！");
+            }
             if (menuMapper.selectById(menu.getMenuId()) == null) {
                 throw new IllegalArgumentException("菜单不存在或已被删除！");
             }
             menuMapper.updateById(menu);
+        } else {
+            menu.setDelFlag("0");
+            menuMapper.insert(menu);
         }
+        sessionManager.evictAllUsers();
         return menu;
     }
 
@@ -284,15 +369,81 @@ public class SysMenuService {
         if (menuId == null) {
             return;
         }
+        long childCount = menuMapper.selectCount(
+                new LambdaQueryWrapper<SysMenu>().eq(SysMenu::getParentId, menuId));
+        if (childCount > 0) {
+            throw new IllegalArgumentException("存在子菜单或下属权限按钮，不允许直接删除，请先删除子节点！");
+        }
         menuMapper.deleteById(menuId);
+        sessionManager.evictAllUsers();
     }
 
-    private List<SysMenu> assembleTree(List<SysMenu> list, Long parentId) {
+    private void validateNonSuperAdminRoleGrant(List<Long> menuIds, String normScope, List<Long> projectIds) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof LoginUser)) {
+            return;
+        }
+        LoginUser lu = (LoginUser) auth.getPrincipal();
+        Set<String> callerPerms = lu.getPermissions() != null ? lu.getPermissions() : Collections.emptySet();
+        if (menuIds != null && !menuIds.isEmpty()) {
+            List<SysMenu> menus = menuMapper.selectBatchIds(menuIds);
+            for (SysMenu m : menus) {
+                if (m.getPerms() != null && !m.getPerms().trim().isEmpty()) {
+                    if (!callerPerms.contains(m.getPerms().trim())) {
+                        throw new AccessDeniedException("越权授权拒绝：当前账号不具备 [" + m.getPerms().trim() + "] 权限，无法授予给其他角色！");
+                    }
+                }
+            }
+        }
+        if (!projectAccessService.isUnrestricted()) {
+            if ("1".equals(normScope)) {
+                throw new AccessDeniedException("当前账号不具备全量项目数据权限，禁止创建/修改全部项目范围的角色！");
+            }
+            if ("2".equals(normScope) && projectIds != null) {
+                for (Long pid : projectIds) {
+                    if (pid != null && pid > 0L && !projectAccessService.canAccessProject(pid)) {
+                        throw new AccessDeniedException("越权授权拒绝：无权分配未授权的项目 (ID=" + pid + ")！");
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean wouldCreateMenuCycle(Long menuId, Long newParentId) {
+        List<SysMenu> all = listAllMenus();
+        Map<Long, SysMenu> byId = new HashMap<>();
+        for (SysMenu m : all) {
+            byId.put(m.getMenuId(), m);
+        }
+        Long curr = newParentId;
+        Set<Long> visited = new HashSet<>();
+        while (curr != null && curr > 0L && visited.add(curr)) {
+            if (Objects.equals(curr, menuId)) {
+                return true;
+            }
+            SysMenu parent = byId.get(curr);
+            curr = parent != null ? parent.getParentId() : null;
+        }
+        return false;
+    }
+
+    private String normalizeRoleDataScope(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return "1";
+        }
+        String s = raw.trim();
+        if ("1".equals(s) || "2".equals(s) || "3".equals(s)) {
+            return s;
+        }
+        return "1";
+    }
+
+    private List<SysMenu> assembleTree(List<SysMenu> list, Long parentId, Set<Long> visited) {
         List<SysMenu> tree = new ArrayList<>();
         for (SysMenu m : list) {
             Long pid = m.getParentId() != null ? m.getParentId() : 0L;
-            if (Objects.equals(pid, parentId)) {
-                m.setChildren(assembleTree(list, m.getMenuId()));
+            if (Objects.equals(pid, parentId) && m.getMenuId() != null && visited.add(m.getMenuId())) {
+                m.setChildren(assembleTree(list, m.getMenuId(), visited));
                 tree.add(m);
             }
         }

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 MountingType = Literal[
     "open_rack_glass_polymer",
     "open_rack_glass_glass",
+    "semi_integrated_rooftop",
     "close_mount_glass_glass",
     "insulated_back_glass_polymer",
 ]
@@ -49,6 +50,20 @@ class PVSimulateRequest(BaseModel):
     mounting_type: MountingType = Field(
         default="open_rack_glass_polymer",
         description="安装方式热力学参数档位",
+    )
+    gamma_pdc: float | None = Field(
+        default=None,
+        ge=-0.01,
+        le=-0.0005,
+        allow_inf_nan=False,
+        description="组件功率温度系数 (/°C)，如 N型 TOPCon -0.0030、单晶 PERC -0.0035；缺省时采用服务默认值",
+    )
+    inverter_startup_pct: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=5.0,
+        allow_inf_nan=False,
+        description="逆变器低功率启动截止阈值 (% 逆变器额定直流输入功率，默认 1.0%，设 0 关闭)",
     )
     irradiance_time_offset_minutes: int | None = Field(
         default=None,

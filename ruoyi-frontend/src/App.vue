@@ -90,6 +90,24 @@
                     {{ data.nodeType === 'GROUP' ? '目录' : (data.voltageLevel || '10kV') }}
                   </el-tag>
                   <span>{{ data.projectName }}</span>
+                  <el-tag
+                    v-if="data.readOnlyNavGroup"
+                    size="small"
+                    type="info"
+                    effect="plain"
+                    style="margin-left: 6px"
+                  >
+                    只读目录
+                  </el-tag>
+                  <el-tag
+                    v-else-if="data.hasStaleModules"
+                    size="small"
+                    type="danger"
+                    effect="plain"
+                    style="margin-left: 6px"
+                  >
+                    待重算
+                  </el-tag>
                 </span>
               </template>
             </el-tree-select>
@@ -149,7 +167,7 @@
             v-model="newProjForm.parentId"
             :data="parentSelectOptions"
             node-key="projectId"
-            :props="{ label: 'projectName', children: 'children', value: 'projectId' }"
+            :props="quickParentTreeProps"
             check-strictly
             default-expand-all
             style="width: 100%"
@@ -224,6 +242,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
+import { useMapConfigStore } from '@/store/mapConfigStore'
 import { projectApi, authApi } from '@/api/loadsim'
 import { resolveFirstPermittedPath } from '@/router'
 
@@ -231,6 +250,7 @@ const route = useRoute()
 const router = useRouter()
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
+const mapConfigStore = useMapConfigStore()
 
 const isCollapse = ref(false)
 const activeMenu = computed(() => route.path)
@@ -258,6 +278,13 @@ const parentSelectOptions = computed(() => [
   }
 ])
 
+const quickParentTreeProps = {
+  label: 'projectName',
+  children: 'children',
+  value: 'projectId',
+  disabled: (data) => data.projectId !== 0 && (data.nodeType !== 'GROUP' || Boolean(data.readOnlyNavGroup))
+}
+
 const filterProjectTreeNode = (value, data) => {
   if (!value) return true
   const kw = String(value).toLowerCase()
@@ -270,18 +297,21 @@ const filterProjectTreeNode = (value, data) => {
 
 const quickCreateDialogVisible = ref(false)
 const creating = ref(false)
-const createEmptyProjForm = () => ({
-  parentId: projectStore.rootGroupNode?.projectId || 0,
-  nodeType: 'PROJECT',
-  orderNum: 0,
-  projectName: '',
-  projectCode: '',
-  regionName: projectStore.rootGroupNode?.regionName || '乌拉特后旗',
-  voltageLevel: '10kV',
-  sceneType: 'GENERAL',
-  defaultYear: 2026,
-  remark: ''
-})
+const createEmptyProjForm = () => {
+  const writableGroup = projectStore.projects.find((p) => p.nodeType === 'GROUP' && !p.readOnlyNavGroup)
+  return {
+    parentId: writableGroup?.projectId || 0,
+    nodeType: 'PROJECT',
+    orderNum: 0,
+    projectName: '',
+    projectCode: '',
+    regionName: projectStore.rootGroupNode?.regionName || '乌拉特后旗',
+    voltageLevel: '10kV',
+    sceneType: 'GENERAL',
+    defaultYear: 2026,
+    remark: ''
+  }
+}
 const newProjForm = ref(createEmptyProjForm())
 
 const openQuickCreateDialog = () => {
@@ -338,6 +368,7 @@ const handleUserCommand = (cmd) => {
         }
         authStore.clearAuth()
         projectStore.resetStore()
+        mapConfigStore.reset()
         ElMessage.success('已安全退出登录')
         router.push('/login')
       })

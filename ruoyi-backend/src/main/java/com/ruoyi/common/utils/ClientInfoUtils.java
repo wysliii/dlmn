@@ -11,52 +11,46 @@ public final class ClientInfoUtils {
 
     private static final String UNKNOWN = "unknown";
     private static final Pattern VERSION_PATTERN = Pattern.compile("(Edg|Edge|Chrome|Firefox|OPR|Version|Safari)/([0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern IPV4_PATTERN = Pattern.compile(
+            "^((25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.){3}(25[0-5]|2[0-4]\\d|[01]?\\d\\d?)$");
+    private static final Pattern IPV6_PATTERN = Pattern.compile("^[0-9a-fA-F:]+$");
 
     private ClientInfoUtils() {
     }
 
     /**
-     * 从反向代理头与请求体中提取真实客户端 IP
+     * 从反向代理头与请求体中提取真实客户端 IP（仅当直连来源为可信内网/本地代理且头内容为合法IP格式时才采信代理头）
      */
     public static String getClientIp(HttpServletRequest request) {
         if (request == null) {
             return "local";
         }
-        String[] headerNames = {
-                "X-Forwarded-For",
-                "X-Real-IP",
-                "Proxy-Client-IP",
-                "WL-Proxy-Client-IP",
-                "HTTP_CLIENT_IP",
-                "HTTP_X_FORWARDED_FOR"
-        };
+        String remoteAddr = normalizeIpLiteral(request.getRemoteAddr());
         String ip = null;
-        for (String header : headerNames) {
-            ip = request.getHeader(header);
-            if (isValidIp(ip)) {
-                break;
-            }
-        }
-        if (!isValidIp(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        if (ip != null && ip.contains(",")) {
-            for (String part : ip.split(",")) {
-                String trimmed = part.trim();
-                if (isValidIp(trimmed)) {
-                    ip = trimmed;
+        if (isTrustedProxy(remoteAddr)) {
+            String[] headerNames = {
+                    "X-Forwarded-For",
+                    "X-Real-IP",
+                    "Proxy-Client-IP",
+                    "WL-Proxy-Client-IP",
+                    "HTTP_CLIENT_IP",
+                    "HTTP_X_FORWARDED_FOR"
+            };
+            for (String header : headerNames) {
+                String candidate = extractFirstValidIp(request.getHeader(header));
+                if (candidate != null) {
+                    ip = candidate;
                     break;
                 }
             }
         }
+        if (ip == null) {
+            ip = remoteAddr;
+        }
         if (ip == null || ip.trim().isEmpty()) {
             return "unknown";
         }
-        ip = ip.trim();
-        if ("0:0:0:0:0:0:0:1".equals(ip) || "::1".equals(ip)) {
-            return "127.0.0.1";
-        }
-        return truncate(ip, 128);
+        return truncate(ip.trim(), 128);
     }
 
     /**
@@ -173,8 +167,49 @@ public final class ClientInfoUtils {
         return name;
     }
 
-    private static boolean isValidIp(String ip) {
-        return ip != null && !ip.trim().isEmpty() && !UNKNOWN.equalsIgnoreCase(ip.trim());
+    private static String extractFirstValidIp(String rawHeader) {
+        if (rawHeader == null || rawHeader.trim().isEmpty()) {
+            return null;
+        }
+        String[] parts = rawHeader.split(",");
+        for (String part : parts) {
+            String normalized = normalizeIpLiteral(part);
+            if (isValidIpLiteral(normalized)) {
+                return normalized;
+            }
+        }
+        return null;
+    }
+
+    private static String normalizeIpLiteral(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || UNKNOWN.equalsIgnoreCase(trimmed)) {
+            return null;
+        }
+        if ("0:0:0:0:0:0:0:1".equals(trimmed) || "::1".equals(trimmed)) {
+            return "127.0.0.1";
+        }
+        return trimmed;
+    }
+
+    private static boolean isValidIpLiteral(String ip) {
+        if (ip == null || ip.isEmpty() || UNKNOWN.equalsIgnoreCase(ip)) {
+            return false;
+        }
+        if (IPV4_PATTERN.matcher(ip).matches()) {
+            return true;
+        }
+        return ip.contains(":") && ip.length() <= 45 && IPV6_PATTERN.matcher(ip).matches();
+    }
+
+    private static boolean isTrustedProxy(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isEmpty()) {
+            return true; // MockMvc / 单元测试无远端地址
+        }
+        return "127.0.0.1".equals(remoteAddr) || isPrivateIpv4(remoteAddr);
     }
 
     private static boolean isPrivateIpv4(String ip) {

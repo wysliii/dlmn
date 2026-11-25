@@ -151,6 +151,63 @@ export function resolveNodeFontSizes(node, globalConfig = DEFAULT_NODE_FONT_CONF
 }
 
 /**
+ * 各组态设备内嵌 SVG 图元的基准 viewBox 尺寸（用于按比例反向补偿字号，使画布上的文字视觉大小严格统一）
+ */
+export const SYMBOL_VIEWBOX_MAP = {
+  distribution_room: [200, 172],
+  pv_array: [185, 158],
+  wind_turbine: [170, 178],
+  bess_skid: [225, 162],
+  stacked_battery: [145, 184],
+  ci_ess_cabinet: [155, 184],
+  liquid_bess_container: [235, 160],
+  ac_bess_container: [230, 160],
+  bess_rack_container: [225, 160],
+  battery_rack: [135, 192],
+  lfp_cell: [140, 164],
+  ev_charger: [185, 166],
+  heat_pump: [200, 166],
+  oil_transformer: [175, 168],
+  rccb: [150, 175],
+  vcb_breaker: [186, 184],
+  hv_switchgear: [240, 168],
+  smart_meter: [175, 132],
+  grid_source: [175, 168],
+  water_tank: [175, 168],
+  water_pump: [155, 152],
+  valve: [140, 120],
+  building_load: [200, 168],
+  onoff_valve: [145, 126],
+  heat_exchanger: [185, 162],
+  cooling_tower: [185, 166],
+  string_inverter: [130, 150],
+  smoke_detector: [140, 156],
+  fire_power_monitor: [146, 188],
+  fire_alarm_controller: [195, 194],
+  sound_light_alarm: [130, 156],
+  fire_network_switch: [196, 124],
+  fire_pump: [160, 188],
+  exit_sign: [196, 128],
+  hydrant_button: [130, 156]
+}
+
+export function getSymbolViewBoxSize(type) {
+  if (SYMBOL_VIEWBOX_MAP[type]) return SYMBOL_VIEWBOX_MAP[type]
+  if (isPrimary2DSymbol(type) && type !== 'sym_line') return [136, 104]
+  return null
+}
+
+export function getSymbolSvgScale(type, width, height) {
+  const vb = getSymbolViewBoxSize(type)
+  if (!vb) return 1
+  const w = Number(width)
+  const h = Number(height)
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return 1
+  const raw = Math.min(w / vb[0], h / vb[1])
+  return Math.max(0.15, raw)
+}
+
+/**
  * 根据储能节点当前工况生成指定电池簇/Pack 及 16 串 LFP 电芯实时监测明细
  */
 export function buildPackTelemetry(node, clusterIdx = 1, packIdx = 1) {

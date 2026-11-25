@@ -51,7 +51,7 @@ from weather_standardizer import (  # noqa: E402
 
 LOGGER = logging.getLogger("china_weather_downloader")
 
-NSRDB_HIMAWARI_TMY_URL = "https://developer.nrel.gov/api/nsrdb/v2/solar/himawari-tmy-download.csv"
+NSRDB_HIMAWARI_TMY_URL = "https://developer.nlr.gov/api/nsrdb/v2/solar/himawari-tmy-download.csv"
 PVGIS_TMY_V53_URL = "https://re.jrc.ec.europa.eu/api/v5_3/tmy"
 EAST_WEST_LON_THRESHOLD = 80.0
 PVGIS_HARD_MAX_RPS = 10.0
@@ -155,6 +155,7 @@ class DownloaderConfig:
     max_backoff_sec: float = 60.0
     timeout_sec: float = 45.0
     skip_existing: bool = True
+    upgrade_to_nsrdb: bool = False
     max_missing_hours: int = 24
     region_codes: tuple[str, ...] = ()
     limit: int | None = None
@@ -193,6 +194,7 @@ class DownloaderConfig:
             max_backoff_sec=max(0.05, float(self.max_backoff_sec)),
             timeout_sec=max(1.0, float(self.timeout_sec)),
             skip_existing=bool(self.skip_existing),
+            upgrade_to_nsrdb=bool(self.upgrade_to_nsrdb),
             max_missing_hours=max(0, int(self.max_missing_hours)),
             region_codes=tuple(c.strip() for c in self.region_codes if c.strip()),
             limit=self.limit,
@@ -419,6 +421,72 @@ def _infer_source_from_existing(seed: RegionSeed, has_nrel_key: bool, force_sour
     return chain[0]
 
 
+def load_existing_manifest(output_dir: Path) -> dict[str, dict[str, Any]]:
+    """读取已有的 weather_manifest.json，返回按 region_code 索引的记录映射。"""
+    manifest_path = output_dir / "weather_manifest.json"
+    if not manifest_path.is_file():
+        return {}
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        LOGGER.warning("读取既有气象清单 %s 失败，将忽略并重扫: %s", manifest_path, exc)
+        return {}
+    records = data.get("records")
+    if not isinstance(records, list):
+        return {}
+    return {
+        str(rec["region_code"]).strip(): rec
+        for rec in records
+        if isinstance(rec, dict) and rec.get("region_code")
+    }
+
+
+def _record_from_manifest_dict(raw: dict[str, Any]) -> WeatherGridRecord:
+    src = str(raw.get("data_source") or "PVGIS")
+    return WeatherGridRecord(
+        region_code=str(raw["region_code"]),
+        province=str(raw.get("province") or ""),
+        city=str(raw.get("city") or ""),
+        lat=float(raw["lat"]),
+        lon=float(raw["lon"]),
+        altitude=float(raw.get("altitude") or 0.0),
+        data_source=src,
+        file_path=str(raw.get("file_path") or ""),
+        local_file_path=str(raw.get("local_file_path") or ""),
+        row_count=int(raw.get("row_count") or 0),
+        checksum_sha256=raw.get("checksum_sha256"),
+        status=str(raw.get("status") or "READY"),
+        fallback_used=bool(raw.get("fallback_used", False)),
+        error_message=raw.get("error_message"),
+        attempts=int(raw.get("attempts") or 0),
+        irradiance_time_offset_minutes=int(
+            raw.get("irradiance_time_offset_minutes", 30 if src == "PVGIS" else 0)
+        ),
+    )
+
+
+def _merge_manifest_records(
+    existing_manifest: Mapping[str, dict[str, Any]],
+    new_records: Sequence[WeatherGridRecord],
+) -> list[WeatherGridRecord]:
+    """按 region_code 合并增量记录与既有清单，保留未参与本次运行的网格条目顺序。"""
+    if not existing_manifest:
+        return list(new_records)
+    updated_map = {r.region_code: r for r in new_records}
+    merged: list[WeatherGridRecord] = []
+    seen: set[str] = set()
+    for code, raw in existing_manifest.items():
+        if code in updated_map:
+            merged.append(updated_map[code])
+        else:
+            merged.append(_record_from_manifest_dict(raw))
+        seen.add(code)
+    for rec in new_records:
+        if rec.region_code not in seen:
+            merged.append(rec)
+    return merged
+
+
 async def process_single_region(
     seed: RegionSeed,
     cfg: DownloaderConfig,
@@ -429,25 +497,46 @@ async def process_single_region(
     nsrdb_limiter: AsyncTokenBucketRateLimiter,
     nsrdb_sem: asyncio.Semaphore,
     sleep_fn: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    existing_record: dict[str, Any] | None = None,
 ) -> WeatherGridRecord:
     """下载、标准化并原子写入单个行政区划点的 8760 小时气象 CSV。"""
     filename = build_weather_filename(seed)
     local_path = cfg.output_dir / filename
     db_file_path = f"{cfg.db_path_prefix}/{filename}"
 
+    preserved_existing: WeatherGridRecord | None = None
+    need_nsrdb_upgrade = False
+
     if cfg.skip_existing:
         is_valid, existing_sha = validate_existing_standard_csv(local_path)
         if is_valid:
-            inferred_src = _infer_source_from_existing(seed, bool(cfg.nrel_api_key), cfg.force_source)
-            LOGGER.info("[%s %s] 本地已存在合法 8760 标准文件，跳过下载", seed.region_code, seed.city)
-            return WeatherGridRecord(
+            if existing_record is not None and existing_record.get("checksum_sha256") == existing_sha:
+                recorded_source = (
+                    str(existing_record.get("data_source") or "").strip().upper()
+                    or _infer_source_from_existing(seed, bool(cfg.nrel_api_key), cfg.force_source)
+                )
+                recorded_altitude = float(existing_record.get("altitude") or 0.0)
+                default_off = 30 if recorded_source == "PVGIS" else 0
+                recorded_offset = int(existing_record.get("irradiance_time_offset_minutes", default_off))
+            else:
+                recorded_source = _infer_source_from_existing(seed, bool(cfg.nrel_api_key), cfg.force_source)
+                recorded_altitude = 0.0
+                recorded_offset = 30 if recorded_source == "PVGIS" else 0
+
+            need_nsrdb_upgrade = (
+                cfg.upgrade_to_nsrdb
+                and bool(cfg.nrel_api_key)
+                and seed.lon >= EAST_WEST_LON_THRESHOLD
+                and recorded_source != "NSRDB"
+            )
+            preserved_existing = WeatherGridRecord(
                 region_code=seed.region_code,
                 province=seed.province,
                 city=seed.city,
                 lat=seed.lat,
                 lon=seed.lon,
-                altitude=0.0,
-                data_source=inferred_src,
+                altitude=recorded_altitude,
+                data_source=recorded_source,
                 file_path=db_file_path,
                 local_file_path=str(local_path),
                 row_count=HOURS_PER_NON_LEAP_YEAR,
@@ -455,9 +544,20 @@ async def process_single_region(
                 status="READY",
                 fallback_used=False,
                 attempts=0,
+                irradiance_time_offset_minutes=recorded_offset,
             )
+            if not need_nsrdb_upgrade:
+                LOGGER.info(
+                    "[%s %s] 本地已存在合法 8760 标准文件 (%s)，跳过下载",
+                    seed.region_code,
+                    seed.city,
+                    recorded_source,
+                )
+                return preserved_existing
 
-    source_chain = select_source_chain(seed.lon, cfg.force_source, bool(cfg.nrel_api_key))
+    source_chain = ["NSRDB"] if need_nsrdb_upgrade else select_source_chain(
+        seed.lon, cfg.force_source, bool(cfg.nrel_api_key)
+    )
     total_attempts = 0
     errors: list[str] = []
 
@@ -563,6 +663,33 @@ async def process_single_region(
                 )
 
     combined_err = " | ".join(errors)
+    if need_nsrdb_upgrade and preserved_existing is not None:
+        LOGGER.warning(
+            "[%s %s] NSRDB 升级失败 (%s)，保留本地既有 %s 文件继续可用",
+            seed.region_code,
+            seed.city,
+            combined_err,
+            preserved_existing.data_source,
+        )
+        return WeatherGridRecord(
+            region_code=preserved_existing.region_code,
+            province=preserved_existing.province,
+            city=preserved_existing.city,
+            lat=preserved_existing.lat,
+            lon=preserved_existing.lon,
+            altitude=preserved_existing.altitude,
+            data_source=preserved_existing.data_source,
+            file_path=preserved_existing.file_path,
+            local_file_path=preserved_existing.local_file_path,
+            row_count=preserved_existing.row_count,
+            checksum_sha256=preserved_existing.checksum_sha256,
+            status="READY",
+            fallback_used=True,
+            error_message=combined_err,
+            attempts=total_attempts,
+            irradiance_time_offset_minutes=preserved_existing.irradiance_time_offset_minutes,
+        )
+
     LOGGER.error("[%s %s] 所有数据源均失败: %s", seed.region_code, seed.city, combined_err)
     return WeatherGridRecord(
         region_code=seed.region_code,
@@ -611,6 +738,8 @@ async def run_batch_download(
     )
     nsrdb_sem = asyncio.Semaphore(norm_cfg.nsrdb_concurrency)
 
+    existing_manifest = load_existing_manifest(norm_cfg.output_dir)
+
     async def execute_with_fetcher(active_fetcher: AsyncHttpFetcher) -> list[WeatherGridRecord]:
         tasks = [
             process_single_region(
@@ -622,6 +751,7 @@ async def run_batch_download(
                 nsrdb_limiter=nsrdb_limiter,
                 nsrdb_sem=nsrdb_sem,
                 sleep_fn=sleep_fn,
+                existing_record=existing_manifest.get(seed.region_code),
             )
             for seed in seeds
         ]
@@ -811,6 +941,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-backoff", type=float, default=60.0, help="指数退避最大间隔秒数")
     parser.add_argument("--timeout", type=float, default=45.0, help="单次 HTTP 超时秒数")
     parser.add_argument("--overwrite", action="store_true", help="忽略本地已存在合法 CSV，强制重新下载")
+    parser.add_argument(
+        "--upgrade-to-nsrdb",
+        action="store_true",
+        help="对东经 >= 80°E 且当前非 NSRDB 的既有网格增量升级为 NSRDB Himawari 4km（已为 NSRDB 及西部网格跳过）",
+    )
     parser.add_argument("--output-sql", type=Path, default=None, help="导出幂等 weather_grid_index 入库 SQL 路径")
     parser.add_argument("--mysql-host", type=str, default=os.getenv("MYSQL_HOST", ""), help="MySQL 主机（传入时自动执行入库）")
     parser.add_argument("--mysql-port", type=int, default=int(os.getenv("MYSQL_PORT", "3306")), help="MySQL 端口")
@@ -828,6 +963,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         level=getattr(logging, args.log_level),
         format="%(asctime)s [%(levelname)s] %(name)s - %(message)s",
     )
+
+    if (
+        args.nrel_api_key.strip()
+        and args.force_source != "pvgis"
+        and args.nrel_email.strip().lower().endswith("@example.com")
+    ):
+        LOGGER.error(
+            "developer.nlr.gov 会拒绝占位邮箱 (%s)，请通过 --nrel-email 或环境变量 NREL_EMAIL 传入真实可用邮箱地址",
+            args.nrel_email,
+        )
+        return 2
 
     codes = tuple(c.strip() for c in args.region_codes.split(",") if c.strip())
     seeds = load_region_seeds(args.regions_csv, region_codes=codes, limit=args.limit)
@@ -850,16 +996,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_backoff_sec=args.max_backoff,
         timeout_sec=args.timeout,
         skip_existing=not args.overwrite,
+        upgrade_to_nsrdb=args.upgrade_to_nsrdb,
         region_codes=codes,
         limit=args.limit,
     )
 
+    existing_manifest = load_existing_manifest(cfg.output_dir) if (codes or args.limit is not None) else {}
     records = asyncio.run(run_batch_download(seeds, cfg))
-    manifest_path = write_manifest(records, cfg.output_dir)
+    output_records = _merge_manifest_records(existing_manifest, records) if existing_manifest else records
+    manifest_path = write_manifest(output_records, cfg.output_dir)
 
     if args.output_sql is not None:
         args.output_sql.parent.mkdir(parents=True, exist_ok=True)
-        args.output_sql.write_text(generate_upsert_sql(records), encoding="utf-8")
+        args.output_sql.write_text(generate_upsert_sql(output_records), encoding="utf-8")
         LOGGER.info("已导出入库 SQL: %s", args.output_sql)
 
     if args.mysql_host:

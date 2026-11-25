@@ -51,7 +51,7 @@ public class LoadProjectController {
 
     @GetMapping("/shared-context")
     @PreAuthorize("@ss.hasPermi('loadsim:project:list')")
-    public AjaxResult getSharedContext(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
+    public AjaxResult getSharedContext(@RequestParam(value = "projectId", required = false) Long projectId) {
         return AjaxResult.success(sharedContextService.getSharedContext(projectId));
     }
 
@@ -65,6 +65,22 @@ public class LoadProjectController {
     @PreAuthorize("@ss.hasPermi('loadsim:project:list')")
     public AjaxResult getProject(@PathVariable Long projectId) {
         return AjaxResult.success(projectService.getProject(projectId));
+    }
+
+    @GetMapping("/{groupId:\\d+}/group-config")
+    @PreAuthorize("@ss.hasPermi('loadsim:project:list')")
+    public AjaxResult getGroupSharedConfig(@PathVariable Long groupId) {
+        return AjaxResult.success(projectService.getGroupSharedConfig(groupId));
+    }
+
+    @PostMapping("/{groupId:\\d+}/group-config")
+    @PreAuthorize("@ss.hasPermi('loadsim:project:edit')")
+    @Log(title = "分组共享配置", businessType = BusinessType.UPDATE)
+    public AjaxResult saveGroupSharedConfig(
+            @PathVariable Long groupId,
+            @RequestBody(required = false) Map<String, Object> body) {
+        return AjaxResult.success("分组共享配置保存并联动生效！",
+                projectService.saveGroupSharedConfig(groupId, body != null ? body : Collections.emptyMap()));
     }
 
     @PostMapping("/create")
@@ -120,9 +136,10 @@ public class LoadProjectController {
             @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) Integer simYear,
             @RequestParam(defaultValue = "false") Boolean onlyCalculated,
-            @RequestParam(required = false) String selectedProjectIds) {
+            @RequestParam(required = false) String selectedProjectIds,
+            @RequestParam(defaultValue = "INDEPENDENT_SUM") String aggregationMode) {
         List<Long> selectedIds = parseCommaIds(selectedProjectIds);
-        return AjaxResult.success(treeSummaryService.getTreeSummary(projectId, simYear, onlyCalculated, selectedIds));
+        return AjaxResult.success(treeSummaryService.getTreeSummary(projectId, simYear, onlyCalculated, selectedIds, aggregationMode));
     }
 
     @PostMapping("/tree-summary/execute")
@@ -134,8 +151,10 @@ public class LoadProjectController {
         Boolean onlyCalculated = parseBoolean(body != null ? body.get("onlyCalculated") : null, false);
         Boolean recalcMissing = parseBoolean(body != null ? body.get("recalcMissing") : null, false);
         List<Long> selectedIds = parseLongList(body != null ? body.get("selectedProjectIds") : null);
+        String aggregationMode = body != null && body.get("aggregationMode") != null
+                ? String.valueOf(body.get("aggregationMode")) : "INDEPENDENT_SUM";
         Map<String, Object> summary = treeSummaryService.executeTreeSummary(
-                projectId, simYear, onlyCalculated, recalcMissing, selectedIds);
+                projectId, simYear, onlyCalculated, recalcMissing, selectedIds, aggregationMode);
         return AjaxResult.success("项目树级合并统计完成！", summary);
     }
 
@@ -147,10 +166,11 @@ public class LoadProjectController {
             @RequestParam(required = false) Integer simYear,
             @RequestParam(defaultValue = "false") Boolean onlyCalculated,
             @RequestParam(defaultValue = "false") Boolean includeHourly8760,
-            @RequestParam(required = false) String selectedProjectIds) throws Exception {
+            @RequestParam(required = false) String selectedProjectIds,
+            @RequestParam(defaultValue = "INDEPENDENT_SUM") String aggregationMode) throws Exception {
         List<Long> selectedIds = parseCommaIds(selectedProjectIds);
         byte[] bytes = treeSummaryService.exportTreeSummaryExcel(
-                projectId, simYear, onlyCalculated, includeHourly8760, selectedIds);
+                projectId, simYear, onlyCalculated, includeHourly8760, selectedIds, aggregationMode);
         return buildExcelResponse(bytes, projectId, simYear);
     }
 
@@ -163,8 +183,10 @@ public class LoadProjectController {
         Boolean onlyCalculated = parseBoolean(body != null ? body.get("onlyCalculated") : null, false);
         Boolean includeHourly8760 = parseBoolean(body != null ? body.get("includeHourly8760") : null, false);
         List<Long> selectedIds = parseLongList(body != null ? body.get("selectedProjectIds") : null);
+        String aggregationMode = body != null && body.get("aggregationMode") != null
+                ? String.valueOf(body.get("aggregationMode")) : "INDEPENDENT_SUM";
         byte[] bytes = treeSummaryService.exportTreeSummaryExcel(
-                projectId, simYear, onlyCalculated, includeHourly8760, selectedIds);
+                projectId, simYear, onlyCalculated, includeHourly8760, selectedIds, aggregationMode);
         return buildExcelResponse(bytes, projectId, simYear);
     }
 

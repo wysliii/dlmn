@@ -31,6 +31,7 @@ public class SysOperLog implements Serializable {
     private String operNickName;
     private String roleKey;
     private Long projectId;
+    private String projectName;
     private String operUrl;
     private String operIp;
     private String operLocation;
@@ -47,6 +48,7 @@ public class SysOperLog implements Serializable {
     private Date operTime;
 
     private Long costTime;
+    private String recordHash;
 
     /** 删除标志（0代表存在 2代表删除） */
     @TableLogic(value = "0", delval = "2")
@@ -58,7 +60,7 @@ public class SysOperLog implements Serializable {
     private String businessTypeLabel;
 
     @TableField(exist = false)
-    private String projectName;
+    private Boolean hashVerified;
 
     public Long getOperId() { return operId; }
     public void setOperId(Long operId) { this.operId = operId; }
@@ -102,10 +104,14 @@ public class SysOperLog implements Serializable {
     public void setOperTime(Date operTime) { this.operTime = operTime; }
     public Long getCostTime() { return costTime; }
     public void setCostTime(Long costTime) { this.costTime = costTime; }
+    public String getRecordHash() { return recordHash; }
+    public void setRecordHash(String recordHash) { this.recordHash = recordHash; }
     public String getDelFlag() { return delFlag; }
     public void setDelFlag(String delFlag) { this.delFlag = delFlag; }
     public String getBusinessTypeLabel() { return businessTypeLabel; }
     public void setBusinessTypeLabel(String businessTypeLabel) { this.businessTypeLabel = businessTypeLabel; }
     public String getProjectName() { return projectName; }
     public void setProjectName(String projectName) { this.projectName = projectName; }
+    public Boolean getHashVerified() { return hashVerified; }
+    public void setHashVerified(Boolean hashVerified) { this.hashVerified = hashVerified; }
 }

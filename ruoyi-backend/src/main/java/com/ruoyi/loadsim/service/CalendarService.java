@@ -1,16 +1,24 @@
 package com.ruoyi.loadsim.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.domain.SysLoadCalendar;
+import com.ruoyi.loadsim.mapper.LoadProjectMapper;
 import com.ruoyi.loadsim.mapper.SysLoadCalendarMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.*;
 
 /**
- * 工作日 / 非工作日历与法定节假日管理服务
+ * 工作日 / 非工作日历与法定节假日管理服务（支持 全局 -> 多级分组目录 -> 独立子项目 继承覆盖）
  */
 @Service
 public class CalendarService {
@@ -18,6 +26,15 @@ public class CalendarService {
     public static final long GLOBAL_PROJECT_ID = 0L;
 
     private final SysLoadCalendarMapper calendarMapper;
+
+    @Autowired(required = false)
+    private LoadProjectMapper projectMapper;
+
+    @Autowired(required = false)
+    private LoadProjectModuleConfigService moduleConfigService;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
 
     public CalendarService(SysLoadCalendarMapper calendarMapper) {
         this.calendarMapper = calendarMapper;
@@ -33,7 +50,7 @@ public class CalendarService {
                         .eq(SysLoadCalendar::getProjectId, GLOBAL_PROJECT_ID)
                         .eq(SysLoadCalendar::getCalYear, year));
         if (count < 360) {
-            initYearCalendar(GLOBAL_PROJECT_ID, year);
+            rebuildGlobalYearInternal(year);
         }
     }
 
@@ -46,27 +63,27 @@ public class CalendarService {
     }
 
     /**
-     * 返回指定项目的全年日历映射（全局法定节假日基线 + 该项目独立覆盖）
+     * 返回指定项目的全年日历映射（全局基准 -> 祖级分组覆盖 -> 本项目覆盖）
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<LocalDate, String> ensureAndGetYearCalendarMap(Long projectId, int year) {
         ensureBaselineYearInitialized(year);
-        List<SysLoadCalendar> baseList = calendarMapper.selectList(
+        long pid = normalizeProjectId(projectId);
+        List<Long> chain = buildInheritanceChain(pid);
+        List<SysLoadCalendar> allRows = calendarMapper.selectList(
                 new LambdaQueryWrapper<SysLoadCalendar>()
-                        .eq(SysLoadCalendar::getProjectId, GLOBAL_PROJECT_ID)
+                        .in(SysLoadCalendar::getProjectId, chain)
                         .eq(SysLoadCalendar::getCalYear, year)
                         .orderByAsc(SysLoadCalendar::getCalDate));
-        Map<LocalDate, String> map = new HashMap<>(400);
-        for (SysLoadCalendar item : baseList) {
-            map.put(item.getCalDate(), item.getDayType());
+
+        Map<Long, List<SysLoadCalendar>> byLayer = new HashMap<>();
+        for (SysLoadCalendar item : allRows) {
+            byLayer.computeIfAbsent(normalizeProjectId(item.getProjectId()), k -> new ArrayList<>()).add(item);
         }
-        long pid = normalizeProjectId(projectId);
-        if (pid > 0L) {
-            List<SysLoadCalendar> overrides = calendarMapper.selectList(
-                    new LambdaQueryWrapper<SysLoadCalendar>()
-                            .eq(SysLoadCalendar::getProjectId, pid)
-                            .eq(SysLoadCalendar::getCalYear, year));
-            for (SysLoadCalendar item : overrides) {
+
+        Map<LocalDate, String> map = new HashMap<>(400);
+        for (Long layerPid : chain) {
+            for (SysLoadCalendar item : byLayer.getOrDefault(layerPid, Collections.emptyList())) {
                 map.put(item.getCalDate(), item.getDayType());
             }
         }
@@ -82,7 +99,7 @@ public class CalendarService {
     }
 
     /**
-     * 重置日历：projectId > 0 仅清空该项目自定义覆盖（恢复全局基准），projectId = 0 重建全局法定日历
+     * 重置日历：projectId > 0 仅清空该项目自定义覆盖（恢复全局/分组基准），projectId = 0 重建全局法定日历
      */
     @Transactional(rollbackFor = Exception.class)
     public void initYearCalendar(Long projectId, int year) {
@@ -92,8 +109,14 @@ public class CalendarService {
                     new LambdaQueryWrapper<SysLoadCalendar>()
                             .eq(SysLoadCalendar::getProjectId, pid)
                             .eq(SysLoadCalendar::getCalYear, year));
+            notifyCalendarStale(pid);
             return;
         }
+        rebuildGlobalYearInternal(year);
+        notifyCalendarStale(GLOBAL_PROJECT_ID);
+    }
+
+    private void rebuildGlobalYearInternal(int year) {
         calendarMapper.delete(
                 new LambdaQueryWrapper<SysLoadCalendar>()
                         .eq(SysLoadCalendar::getProjectId, GLOBAL_PROJECT_ID)
@@ -104,6 +127,8 @@ public class CalendarService {
 
         LocalDate start = LocalDate.of(year, 1, 1);
         LocalDate end = LocalDate.of(year, 12, 31);
+        Date now = new Date();
+        List<SysLoadCalendar> batchList = new ArrayList<>(366);
 
         for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
             SysLoadCalendar cal = new SysLoadCalendar();
@@ -127,10 +152,43 @@ public class CalendarService {
                 cal.setDayType("WORKDAY");
                 cal.setHolidayName("工作日");
             }
-            cal.setUpdateTime(new Date());
+            cal.setUpdateTime(now);
             cal.setDelFlag("0");
             cal.setDelToken(0L);
-            calendarMapper.insert(cal);
+            batchList.add(cal);
+        }
+
+        if (jdbcTemplate != null && !batchList.isEmpty()) {
+            String sql = "INSERT INTO sys_load_calendar (" +
+                    "project_id, cal_date, cal_year, cal_month, day_of_week, day_type, holiday_name, " +
+                    "update_time, del_flag, del_token" +
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            final Timestamp ts = new Timestamp(now.getTime());
+            jdbcTemplate.batchUpdate(sql, new BatchPreparedStatementSetter() {
+                @Override
+                public void setValues(PreparedStatement ps, int i) throws SQLException {
+                    SysLoadCalendar c = batchList.get(i);
+                    ps.setLong(1, c.getProjectId());
+                    ps.setDate(2, java.sql.Date.valueOf(c.getCalDate()));
+                    ps.setInt(3, c.getCalYear());
+                    ps.setInt(4, c.getCalMonth());
+                    ps.setInt(5, c.getDayOfWeek());
+                    ps.setString(6, c.getDayType());
+                    ps.setString(7, c.getHolidayName());
+                    ps.setTimestamp(8, ts);
+                    ps.setString(9, "0");
+                    ps.setLong(10, 0L);
+                }
+
+                @Override
+                public int getBatchSize() {
+                    return batchList.size();
+                }
+            });
+        } else {
+            for (SysLoadCalendar cal : batchList) {
+                calendarMapper.insert(cal);
+            }
         }
     }
 
@@ -140,35 +198,37 @@ public class CalendarService {
 
     public List<SysLoadCalendar> listByYearAndMonth(Long projectId, int year, Integer month) {
         ensureBaselineYearInitialized(year);
-        LambdaQueryWrapper<SysLoadCalendar> baseWrapper = new LambdaQueryWrapper<SysLoadCalendar>()
-                .eq(SysLoadCalendar::getProjectId, GLOBAL_PROJECT_ID)
-                .eq(SysLoadCalendar::getCalYear, year);
-        if (month != null && month >= 1 && month <= 12) {
-            baseWrapper.eq(SysLoadCalendar::getCalMonth, month);
-        }
-        baseWrapper.orderByAsc(SysLoadCalendar::getCalDate);
-        List<SysLoadCalendar> baseList = calendarMapper.selectList(baseWrapper);
-
         long pid = normalizeProjectId(projectId);
-        if (pid <= 0L) {
-            return baseList;
-        }
-        LambdaQueryWrapper<SysLoadCalendar> ovWrapper = new LambdaQueryWrapper<SysLoadCalendar>()
-                .eq(SysLoadCalendar::getProjectId, pid)
+        List<Long> chain = buildInheritanceChain(pid);
+
+        LambdaQueryWrapper<SysLoadCalendar> wrapper = new LambdaQueryWrapper<SysLoadCalendar>()
+                .in(SysLoadCalendar::getProjectId, chain)
                 .eq(SysLoadCalendar::getCalYear, year);
         if (month != null && month >= 1 && month <= 12) {
-            ovWrapper.eq(SysLoadCalendar::getCalMonth, month);
+            wrapper.eq(SysLoadCalendar::getCalMonth, month);
         }
-        List<SysLoadCalendar> overrides = calendarMapper.selectList(ovWrapper);
-        if (overrides.isEmpty()) {
-            return baseList;
+        wrapper.orderByAsc(SysLoadCalendar::getCalDate);
+        List<SysLoadCalendar> allRows = calendarMapper.selectList(wrapper);
+
+        Map<Long, String> projNames = loadProjectNames(chain);
+        Map<Long, List<SysLoadCalendar>> byLayer = new HashMap<>();
+        for (SysLoadCalendar item : allRows) {
+            byLayer.computeIfAbsent(normalizeProjectId(item.getProjectId()), k -> new ArrayList<>()).add(item);
         }
+
         Map<LocalDate, SysLoadCalendar> merged = new TreeMap<>();
-        for (SysLoadCalendar item : baseList) {
-            merged.put(item.getCalDate(), item);
-        }
-        for (SysLoadCalendar item : overrides) {
-            merged.put(item.getCalDate(), item);
+        for (Long layerPid : chain) {
+            String scope = layerPid == GLOBAL_PROJECT_ID
+                    ? "GLOBAL"
+                    : (layerPid == pid ? "PROJECT" : "GROUP");
+            String scopeName = layerPid == GLOBAL_PROJECT_ID
+                    ? "全局法定节假日"
+                    : projNames.getOrDefault(layerPid, "节点 #" + layerPid);
+            for (SysLoadCalendar item : byLayer.getOrDefault(layerPid, Collections.emptyList())) {
+                item.setSourceScope(scope);
+                item.setSourceProjectName(scopeName);
+                merged.put(item.getCalDate(), item);
+            }
         }
         return new ArrayList<>(merged.values());
     }
@@ -180,6 +240,12 @@ public class CalendarService {
 
     @Transactional(rollbackFor = Exception.class)
     public SysLoadCalendar updateDayType(Long projectId, LocalDate date, String dayType, String holidayName) {
+        SysLoadCalendar cal = updateDayTypeInternal(projectId, date, dayType, holidayName);
+        notifyCalendarStale(normalizeProjectId(projectId));
+        return cal;
+    }
+
+    private SysLoadCalendar updateDayTypeInternal(Long projectId, LocalDate date, String dayType, String holidayName) {
         ensureBaselineYearInitialized(date.getYear());
         long pid = normalizeProjectId(projectId);
         SysLoadCalendar cal = calendarMapper.selectOne(
@@ -228,10 +294,66 @@ public class CalendarService {
         String targetType = (dayType != null && !dayType.trim().isEmpty()) ? dayType.trim() : "VACATION";
         int count = 0;
         for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {
-            updateDayType(projectId, d, targetType, holidayName);
+            updateDayTypeInternal(projectId, d, targetType, holidayName);
             count++;
         }
+        notifyCalendarStale(normalizeProjectId(projectId));
         return count;
+    }
+
+    private List<Long> buildInheritanceChain(long pid) {
+        List<Long> chain = new ArrayList<>();
+        chain.add(GLOBAL_PROJECT_ID);
+        if (pid <= GLOBAL_PROJECT_ID || projectMapper == null) {
+            return chain;
+        }
+        LoadProject proj = projectMapper.selectById(pid);
+        if (proj != null && proj.getAncestors() != null && !proj.getAncestors().trim().isEmpty()) {
+            for (String part : proj.getAncestors().split(",")) {
+                String trimmed = part.trim();
+                if (!trimmed.isEmpty()) {
+                    try {
+                        long ancId = Long.parseLong(trimmed);
+                        if (ancId > GLOBAL_PROJECT_ID && ancId != pid && !chain.contains(ancId)) {
+                            chain.add(ancId);
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        if (!chain.contains(pid)) {
+            chain.add(pid);
+        }
+        return chain;
+    }
+
+    private Map<Long, String> loadProjectNames(List<Long> chain) {
+        List<Long> ids = new ArrayList<>();
+        for (Long id : chain) {
+            if (id != null && id > GLOBAL_PROJECT_ID) {
+                ids.add(id);
+            }
+        }
+        if (ids.isEmpty() || projectMapper == null) {
+            return Collections.emptyMap();
+        }
+        Map<Long, String> map = new HashMap<>();
+        for (LoadProject p : projectMapper.selectBatchIds(ids)) {
+            map.put(p.getProjectId(), p.getProjectName());
+        }
+        return map;
+    }
+
+    private void notifyCalendarStale(long pid) {
+        if (moduleConfigService == null) {
+            return;
+        }
+        String reason = pid <= GLOBAL_PROJECT_ID
+                ? "全局节假日日历基准已更新，请重新测算光储及热泵策略"
+                : "所属项目或分组工作日历已调整，请重新测算光储及热泵策略";
+        moduleConfigService.markSubtreeModulesStale(
+                pid, Arrays.asList("PV_STORAGE", "ROOFTOP_PV", "HEAT_PUMP_CONFIG"), reason);
     }
 
     private String defaultHolidayLabel(String dayType, boolean isUpdate) {

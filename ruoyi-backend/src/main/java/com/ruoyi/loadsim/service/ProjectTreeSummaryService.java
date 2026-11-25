@@ -15,8 +15,10 @@ import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationResult;
 import com.ruoyi.loadsim.pvstorage.domain.TouTariffConfig;
 import com.ruoyi.loadsim.pvstorage.service.engine.PvEss8760EngineService;
 import com.ruoyi.security.PermissionService;
+import com.ruoyi.security.ProjectAccessService;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -42,6 +44,9 @@ public class ProjectTreeSummaryService {
     private final PermissionService permissionService;
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private ProjectAccessService projectAccessService;
+
     public ProjectTreeSummaryService(
             LoadProjectService projectService,
             LoadProjectModuleConfigMapper moduleConfigMapper,
@@ -60,7 +65,7 @@ public class ProjectTreeSummaryService {
     }
 
     /**
-     * 执行树级合并统计（可选对仅保存配置但缺少测算结果的节点进行补算）
+     * 执行树级合并统计（可选对仅保存配置、缺少结果或过期(stale)的节点进行补算）
      */
     public Map<String, Object> executeTreeSummary(
             Long projectId,
@@ -68,14 +73,25 @@ public class ProjectTreeSummaryService {
             Boolean onlyCalculated,
             Boolean recalcMissing,
             List<Long> selectedProjectIds) {
+        return executeTreeSummary(projectId, simYear, onlyCalculated, recalcMissing, selectedProjectIds, "INDEPENDENT_SUM");
+    }
 
+    public Map<String, Object> executeTreeSummary(
+            Long projectId,
+            Integer simYear,
+            Boolean onlyCalculated,
+            Boolean recalcMissing,
+            List<Long> selectedProjectIds,
+            String aggregationMode) {
+
+        validateSummaryScopeAccess(projectId, selectedProjectIds);
         if (Boolean.TRUE.equals(recalcMissing)) {
             if (!permissionService.hasPermi("loadsim:pvstorage:exec")) {
                 throw new AccessDeniedException("当前账号缺少光储仿真执行权限 (loadsim:pvstorage:exec)，禁止触发缺失项目补算！");
             }
             recalculateMissingPvStorage(projectId, simYear, selectedProjectIds);
         }
-        return getTreeSummary(projectId, simYear, onlyCalculated, selectedProjectIds);
+        return getTreeSummary(projectId, simYear, onlyCalculated, selectedProjectIds, aggregationMode);
     }
 
     /**
@@ -86,8 +102,19 @@ public class ProjectTreeSummaryService {
             Integer simYear,
             Boolean onlyCalculated,
             List<Long> selectedProjectIds) {
+        return getTreeSummary(projectId, simYear, onlyCalculated, selectedProjectIds, "INDEPENDENT_SUM");
+    }
 
-        SummaryBundle bundle = computeBundle(projectId, simYear, Boolean.TRUE.equals(onlyCalculated), selectedProjectIds);
+    public Map<String, Object> getTreeSummary(
+            Long projectId,
+            Integer simYear,
+            Boolean onlyCalculated,
+            List<Long> selectedProjectIds,
+            String aggregationMode) {
+
+        validateSummaryScopeAccess(projectId, selectedProjectIds);
+        String cleanMode = normalizeAggregationMode(aggregationMode);
+        SummaryBundle bundle = computeBundle(projectId, simYear, Boolean.TRUE.equals(onlyCalculated), selectedProjectIds, cleanMode);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("rootProjectId", bundle.rootNode.project.getProjectId());
@@ -95,6 +122,9 @@ public class ProjectTreeSummaryService {
         out.put("rootNodeType", bundle.rootNode.project.getNodeType());
         out.put("simYearFilter", simYear);
         out.put("onlyCalculated", Boolean.TRUE.equals(onlyCalculated));
+        out.put("aggregationMode", cleanMode);
+        out.put("staleNodeCount", bundle.rootNode.rollup.staleNodeCount);
+        out.put("parkBusMetrics", bundle.parkBusMetrics);
         out.put("rootSummary", bundle.rootNode.toSummaryMap(false));
         out.put("treeNodes", Collections.singletonList(bundle.rootNode.toSummaryMap(true)));
 
@@ -128,8 +158,20 @@ public class ProjectTreeSummaryService {
             Boolean onlyCalculated,
             Boolean includeHourly8760,
             List<Long> selectedProjectIds) throws Exception {
+        return exportTreeSummaryExcel(projectId, simYear, onlyCalculated, includeHourly8760, selectedProjectIds, "INDEPENDENT_SUM");
+    }
 
-        SummaryBundle bundle = computeBundle(projectId, simYear, Boolean.TRUE.equals(onlyCalculated), selectedProjectIds);
+    public byte[] exportTreeSummaryExcel(
+            Long projectId,
+            Integer simYear,
+            Boolean onlyCalculated,
+            Boolean includeHourly8760,
+            List<Long> selectedProjectIds,
+            String aggregationMode) throws Exception {
+
+        validateSummaryScopeAccess(projectId, selectedProjectIds);
+        String cleanMode = normalizeAggregationMode(aggregationMode);
+        SummaryBundle bundle = computeBundle(projectId, simYear, Boolean.TRUE.equals(onlyCalculated), selectedProjectIds, cleanMode);
 
         try (SXSSFWorkbook wb = new SXSSFWorkbook(500);
              ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
@@ -152,14 +194,39 @@ public class ProjectTreeSummaryService {
         }
     }
 
-    // ==================== 缺失项目自动补算 ====================
+    private String normalizeAggregationMode(String raw) {
+        if (raw != null && "UNIFIED_PARK_BUS".equalsIgnoreCase(raw.trim())) {
+            return "UNIFIED_PARK_BUS";
+        }
+        return "INDEPENDENT_SUM";
+    }
+
+    private void validateSummaryScopeAccess(Long projectId, List<Long> selectedProjectIds) {
+        if (projectAccessService == null || projectAccessService.isUnrestricted()) {
+            return;
+        }
+        if (projectId != null && projectId > 0L) {
+            projectAccessService.checkCanViewTreeOrSummaryNode(projectId);
+        }
+        if (selectedProjectIds != null) {
+            for (Long sid : selectedProjectIds) {
+                if (sid != null && sid > 0L && !projectAccessService.canAccessProject(sid)) {
+                    throw new AccessDeniedException("当前账号未获授权访问指定的子项目 ID: " + sid);
+                }
+            }
+        }
+    }
+
+    // ==================== 缺失/过期项目自动补算 ====================
 
     private void recalculateMissingPvStorage(Long rootProjectId, Integer simYear, List<Long> selectedProjectIds) {
         List<LoadProject> subtree = projectService.getSubtreePreOrder(rootProjectId);
         Set<Long> selectedSet = toIdSet(selectedProjectIds);
         List<Long> ids = new ArrayList<>();
         for (LoadProject p : subtree) {
-            if (!p.isGroupNode() && (selectedSet.isEmpty() || selectedSet.contains(p.getProjectId()))) {
+            if (!p.isGroupNode()
+                    && (projectAccessService == null || projectAccessService.canAccessProject(p.getProjectId()))
+                    && (selectedSet.isEmpty() || selectedSet.contains(p.getProjectId()))) {
                 ids.add(p.getProjectId());
             }
         }
@@ -190,11 +257,34 @@ public class ProjectTreeSummaryService {
         for (Long pid : ids) {
             LoadProjectModuleConfig mc = pvCfgByPid.get(pid);
             if (mc != null && mc.getConfigJson() != null && !mc.getConfigJson().trim().isEmpty()) {
-                if (mc.getResultJson() != null && !mc.getResultJson().trim().isEmpty()) {
+                boolean missingRes = mc.getResultJson() == null || mc.getResultJson().trim().isEmpty();
+                boolean isStale = Integer.valueOf(1).equals(mc.getStaleFlag());
+                Map<String, Object> cfgMap;
+                try {
+                    cfgMap = asMap(objectMapper.readValue(mc.getConfigJson(), Object.class));
+                } catch (Exception e) {
+                    continue;
+                }
+                Map<String, Object> formMap = cfgMap.get("form") instanceof Map ? asMap(cfgMap.get("form")) : cfgMap;
+                Integer cfgYear = asInteger(formMap.get("simYear"), null);
+                boolean yearMismatch = simYear != null && !Objects.equals(simYear, cfgYear);
+                if (!missingRes && !isStale && !yearMismatch) {
                     continue;
                 }
                 try {
-                    Map<String, Object> cfgMap = asMap(objectMapper.readValue(mc.getConfigJson(), Object.class));
+                    if (simYear != null) {
+                        if (cfgMap.get("form") instanceof Map) {
+                            Map<String, Object> mutableForm = new LinkedHashMap<>(formMap);
+                            mutableForm.put("simYear", simYear);
+                            Map<String, Object> mutableCfg = new LinkedHashMap<>(cfgMap);
+                            mutableCfg.put("form", mutableForm);
+                            cfgMap = mutableCfg;
+                        } else {
+                            Map<String, Object> mutableCfg = new LinkedHashMap<>(cfgMap);
+                            mutableCfg.put("simYear", simYear);
+                            cfgMap = mutableCfg;
+                        }
+                    }
                     PvStorageSimulationRequest req = buildRequestFromSavedConfig(pid, cfgMap, simYear, false);
                     PvStorageSimulationResult res = pvEssEngineService.simulate(req);
                     moduleConfigService.savePayload(pid, "PV_STORAGE", cfgMap, res, username);
@@ -236,7 +326,8 @@ public class ProjectTreeSummaryService {
             Long rootProjectId,
             Integer simYear,
             boolean onlyCalculated,
-            List<Long> selectedProjectIds) {
+            List<Long> selectedProjectIds,
+            String aggregationMode) {
 
         List<LoadProject> tree = projectService.listProjectTree();
         if (tree.isEmpty()) {
@@ -290,10 +381,11 @@ public class ProjectTreeSummaryService {
             rootEntry = createEmptyEntry(rootProj, 0);
         }
 
-        // 合并月度、24h典型日、365天逐日曲线
+        // 合并月度、24h典型日、365天逐日曲线（跨年份按 MM-dd 对齐避免翻倍错行）
         List<NodeEntry> flatNodes = new ArrayList<>();
         collectNodeEntriesPreOrder(rootEntry, flatNodes);
 
+        int displayYear = (simYear != null && simYear > 0) ? simYear : resolveDominantYear(flatNodes, rootProj.getDefaultYear());
         double[][] monthlyAcc = new double[13][14];
         double[][] hourly24Acc = new double[24][9];
         Map<String, double[]> daily365Acc = new TreeMap<>();
@@ -309,14 +401,171 @@ public class ProjectTreeSummaryService {
             accumulateDaily365(entry.ownPvResultMap, daily365Acc, daily365Month, daily365Type);
         }
 
+        Map<String, Object> parkBusMetrics = computeParkBusAndCoincidentMetrics(
+                rootEntry, flatNodes, simYear, aggregationMode);
+
         SummaryBundle bundle = new SummaryBundle();
         bundle.rootNode = rootEntry;
         bundle.flatNodes = flatNodes;
         bundle.moduleByProj = moduleByProj;
+        bundle.aggregationMode = aggregationMode;
+        bundle.parkBusMetrics = parkBusMetrics;
         bundle.monthlyMerged = buildMonthlyMergedRows(monthlyAcc);
         bundle.typicalDay24hMerged = buildTypicalDay24hRows(hourly24Acc);
-        bundle.daily365Merged = buildDaily365Rows(daily365Acc, daily365Month, daily365Type);
+        bundle.daily365Merged = buildDaily365Rows(daily365Acc, daily365Month, daily365Type, displayYear);
         return bundle;
+    }
+
+    private int resolveDominantYear(List<NodeEntry> flatNodes, Integer fallbackYear) {
+        for (NodeEntry entry : flatNodes) {
+            if (entry.includedInAggregation && entry.pvSimYear != null) {
+                return entry.pvSimYear;
+            }
+        }
+        return (fallbackYear != null && fallbackYear > 0) ? fallbackYear : 2026;
+    }
+
+    private Map<String, Object> computeParkBusAndCoincidentMetrics(
+            NodeEntry rootEntry,
+            List<NodeEntry> flatNodes,
+            Integer simYear,
+            String aggregationMode) {
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("aggregationMode", aggregationMode);
+
+        List<NodeEntry> includedLeaves = new ArrayList<>();
+        for (NodeEntry entry : flatNodes) {
+            if (entry.includedInAggregation && !entry.isGroup() && entry.ownPvConfigMap != null) {
+                includedLeaves.add(entry);
+            }
+        }
+        if (includedLeaves.isEmpty()) {
+            out.put("evaluatedLeafCount", 0);
+            return out;
+        }
+        // 为避免树下规模过大造成查询耗时，仅在统一母线模式或子项目数 <= 24 时执行 8760 同时率与余电互济计算
+        boolean isUnified = "UNIFIED_PARK_BUS".equalsIgnoreCase(aggregationMode);
+        if (!isUnified && includedLeaves.size() > 24) {
+            out.put("evaluatedLeafCount", 0);
+            return out;
+        }
+
+        final int hours = 8760;
+        double[] parkLoad = new double[hours];
+        double[] parkPvGen = new double[hours];
+        double[] sumLeafDirect = new double[hours];
+        double[] sumLeafPvToEss = new double[hours];
+        double[] sumLeafEssDischarge = new double[hours];
+
+        double sumIndPeakLoadKw = 0.0;
+        double totalTransformerKw = 0.0;
+        double indDirectKwh = 0.0;
+        double indPvGenKwh = 0.0;
+        double indPvToEssKwh = 0.0;
+        double indGridBuyKwh = 0.0;
+        double indCurtailKwh = 0.0;
+        int evaluatedCount = 0;
+
+        for (NodeEntry entry : includedLeaves) {
+            try {
+                Integer targetYear = simYear != null ? simYear : entry.pvSimYear;
+                PvStorageSimulationRequest req = buildRequestFromSavedConfig(
+                        entry.project.getProjectId(), entry.ownPvConfigMap, targetYear, true);
+                PvStorageSimulationResult res = pvEssEngineService.simulate(req);
+                List<PvStorageHourlyRow> rows = res != null ? res.getHourlyRows() : null;
+                if (rows == null || rows.isEmpty()) {
+                    continue;
+                }
+                evaluatedCount++;
+                totalTransformerKw += Math.max(0.0, entry.own.transformerPowerKw);
+                double leafPeak = 0.0;
+                int limit = Math.min(hours, rows.size());
+                for (int t = 0; t < limit; t++) {
+                    PvStorageHourlyRow row = rows.get(t);
+                    double ld = row.getTotalLoad();
+                    if (ld > leafPeak) {
+                        leafPeak = ld;
+                    }
+                    parkLoad[t] += ld;
+                    parkPvGen[t] += row.getPvPower();
+                    sumLeafDirect[t] += row.getPvDirectToLoad();
+                    sumLeafPvToEss[t] += row.getPvToEssCharge();
+                    sumLeafEssDischarge[t] += (row.getOverloadEssDischarge() + row.getPeakArbitrageEssDischarge());
+
+                    indPvGenKwh += row.getPvPower();
+                    indDirectKwh += row.getPvDirectToLoad();
+                    indPvToEssKwh += row.getPvToEssCharge();
+                    indGridBuyKwh += row.getGridActualSupply();
+                    indCurtailKwh += row.getPvCurtailment();
+                }
+                sumIndPeakLoadKw += leafPeak;
+            } catch (Exception ignored) {
+            }
+        }
+
+        if (evaluatedCount == 0) {
+            out.put("evaluatedLeafCount", 0);
+            return out;
+        }
+
+        double coincidentPeakLoadKw = 0.0;
+        double unifiedDirectKwh = 0.0;
+        double unifiedPvToEssKwh = 0.0;
+        double unifiedCurtailKwh = 0.0;
+        double unifiedGridBuyKwh = 0.0;
+        double interProjectMutualPvKwh = 0.0;
+        int coincidentOverloadHours = 0;
+
+        for (int t = 0; t < hours; t++) {
+            if (parkLoad[t] > coincidentPeakLoadKw) {
+                coincidentPeakLoadKw = parkLoad[t];
+            }
+            double parkDir = Math.min(parkPvGen[t], parkLoad[t]);
+            double pvRem = Math.max(0.0, parkPvGen[t] - parkDir);
+            double ldRem = Math.max(0.0, parkLoad[t] - parkDir);
+            double pvToEss = Math.min(pvRem, sumLeafPvToEss[t]);
+            double curtail = Math.max(0.0, pvRem - pvToEss);
+            double essOut = Math.min(ldRem, sumLeafEssDischarge[t]);
+            double gridBuy = Math.max(0.0, ldRem - essOut);
+
+            unifiedDirectKwh += parkDir;
+            unifiedPvToEssKwh += pvToEss;
+            unifiedCurtailKwh += curtail;
+            unifiedGridBuyKwh += gridBuy;
+            interProjectMutualPvKwh += Math.max(0.0, parkDir - sumLeafDirect[t]);
+            if (totalTransformerKw > 0.0 && gridBuy > totalTransformerKw) {
+                coincidentOverloadHours++;
+            }
+        }
+
+        double coincidenceFactor = sumIndPeakLoadKw > 1e-6 ? (coincidentPeakLoadKw / sumIndPeakLoadKw) : 1.0;
+        double unifiedSelfUseKwh = unifiedDirectKwh + unifiedPvToEssKwh;
+        double unifiedSelfUseRate = indPvGenKwh > 1e-6 ? (unifiedSelfUseKwh / indPvGenKwh * 100.0) : 0.0;
+        double indSelfUseRate = indPvGenKwh > 1e-6 ? ((indDirectKwh + indPvToEssKwh) / indPvGenKwh * 100.0) : 0.0;
+
+        rootEntry.rollup.sumIndividualPeakLoadKw = sumIndPeakLoadKw;
+        rootEntry.rollup.coincidentPeakLoadKw = coincidentPeakLoadKw;
+        rootEntry.rollup.coincidenceFactor = coincidenceFactor;
+        rootEntry.rollup.coincidentOverloadHours = coincidentOverloadHours;
+
+        out.put("evaluatedLeafCount", evaluatedCount);
+        out.put("sumIndividualPeakLoadKw", round2(sumIndPeakLoadKw));
+        out.put("coincidentPeakLoadKw", round2(coincidentPeakLoadKw));
+        out.put("coincidenceFactor", round4(coincidenceFactor));
+        out.put("coincidentOverloadHours", coincidentOverloadHours);
+        out.put("totalTransformerCapKw", round2(totalTransformerKw));
+        out.put("independentPvSelfUseKwh", round2(indDirectKwh + indPvToEssKwh));
+        out.put("independentPvSelfUseRate", round2(indSelfUseRate));
+        out.put("independentCurtailmentKwh", round2(indCurtailKwh));
+        out.put("independentGridBuyKwh", round2(indGridBuyKwh));
+        out.put("unifiedBusDirectKwh", round2(unifiedDirectKwh));
+        out.put("unifiedBusSelfUseKwh", round2(unifiedSelfUseKwh));
+        out.put("unifiedBusSelfUseRate", round2(unifiedSelfUseRate));
+        out.put("unifiedBusCurtailmentKwh", round2(unifiedCurtailKwh));
+        out.put("unifiedBusGridBuyKwh", round2(unifiedGridBuyKwh));
+        out.put("interProjectMutualPvKwh", round2(interProjectMutualPvKwh));
+        return out;
     }
 
     private NodeEntry buildNodeEntryTree(
@@ -335,9 +584,10 @@ public class ProjectTreeSummaryService {
         // 提取当前节点自身数据（GROUP 节点通常自身无模块数据，但若存在也可兼容读取）
         populateOwnMetrics(entry, proj, mods, simTask, simYear);
 
+        boolean selfAuthorized = projectAccessService == null || projectAccessService.canAccessProject(proj.getProjectId());
         boolean selfSelected = selectedSet.isEmpty() || selectedSet.contains(proj.getProjectId());
         boolean selfHasCalc = entry.own.pvCalculatedCount > 0 || entry.own.rooftopCalculatedCount > 0;
-        boolean includeSelf = !entry.isGroup() && selfSelected && (!onlyCalculated || selfHasCalc);
+        boolean includeSelf = !entry.isGroup() && selfAuthorized && selfSelected && (!onlyCalculated || selfHasCalc);
         entry.includedInAggregation = includeSelf;
 
         List<LoadProject> children = proj.getChildren() != null ? proj.getChildren() : Collections.emptyList();
@@ -413,6 +663,8 @@ public class ProjectTreeSummaryService {
         // 混凝土屋面光伏评估 (ROOFTOP_PV)
         LoadProjectModuleConfig roofCfg = mods.get("ROOFTOP_PV");
         if (roofCfg != null) {
+            entry.rooftopStale = Integer.valueOf(1).equals(roofCfg.getStaleFlag());
+            entry.rooftopStaleReason = roofCfg.getStaleReason();
             Map<String, Object> cfg = parseJsonMap(roofCfg.getConfigJson());
             Map<String, Object> form = cfg.get("form") instanceof Map ? asMap(cfg.get("form")) : cfg;
             Map<String, Object> res = parseJsonMap(roofCfg.getResultJson());
@@ -439,6 +691,8 @@ public class ProjectTreeSummaryService {
         // 光伏情况测算 (PV_STORAGE)
         LoadProjectModuleConfig pvCfg = mods.get("PV_STORAGE");
         if (pvCfg != null) {
+            entry.pvStale = Integer.valueOf(1).equals(pvCfg.getStaleFlag());
+            entry.pvStaleReason = pvCfg.getStaleReason();
             Map<String, Object> cfg = parseJsonMap(pvCfg.getConfigJson());
             Map<String, Object> form = cfg.get("form") instanceof Map ? asMap(cfg.get("form")) : cfg;
             Map<String, Object> res = parseJsonMap(pvCfg.getResultJson());
@@ -495,6 +749,9 @@ public class ProjectTreeSummaryService {
                     m.annualExtrapolatedTotalRev = m.annualExtrapolatedPvRev + m.annualExtrapolatedEssRev;
                 }
             }
+        }
+        if (entry.pvStale || entry.rooftopStale) {
+            m.staleNodeCount = 1;
         }
         m.recomputeRatios();
     }
@@ -618,29 +875,38 @@ public class ProjectTreeSummaryService {
             Map<String, Object> d = asMap(item);
             String date = asString(d.get("date"), "");
             if (date.isEmpty()) continue;
-            double[] vec = dailyAcc.computeIfAbsent(date, k -> new double[4]);
+            // 按月-日(MM-dd)对齐不同年份样本，避免跨年份累加膨胀出多倍天数
+            String key = (date.length() >= 10 && date.charAt(4) == '-') ? date.substring(5, 10) : date;
+            if ("02-29".equals(key)) {
+                continue;
+            }
+            double[] vec = dailyAcc.computeIfAbsent(key, k -> new double[4]);
             vec[0] += asDouble(d.get("totalLoadKwh"), 0.0);
             vec[1] += asDouble(d.get("pvGenKwh"), 0.0);
             vec[2] += asDouble(d.get("pvRevenueYuan"), 0.0);
             vec[3] += asDouble(d.get("essRevenueYuan"), 0.0);
-            monthMap.putIfAbsent(date, asInt(d.get("month"), 0));
-            typeMap.putIfAbsent(date, asString(d.get("workdayType"), ""));
+            monthMap.putIfAbsent(key, asInt(d.get("month"), 0));
+            typeMap.putIfAbsent(key, asString(d.get("workdayType"), ""));
         }
     }
 
     private List<Map<String, Object>> buildDaily365Rows(
             Map<String, double[]> dailyAcc,
             Map<String, Integer> monthMap,
-            Map<String, String> typeMap) {
+            Map<String, String> typeMap,
+            int displayYear) {
 
         List<Map<String, Object>> list = new ArrayList<>(dailyAcc.size());
         for (Map.Entry<String, double[]> e : dailyAcc.entrySet()) {
-            String date = e.getKey();
+            String key = e.getKey();
+            String displayDate = (key.length() == 5 && key.charAt(2) == '-')
+                    ? (displayYear + "-" + key)
+                    : key;
             double[] vec = e.getValue();
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("date", date);
-            row.put("month", monthMap.getOrDefault(date, 0));
-            row.put("workdayType", typeMap.getOrDefault(date, ""));
+            row.put("date", displayDate);
+            row.put("month", monthMap.getOrDefault(key, 0));
+            row.put("workdayType", typeMap.getOrDefault(key, ""));
             row.put("totalLoadKwh", round2(vec[0]));
             row.put("pvGenKwh", round2(vec[1]));
             row.put("pvRevenueYuan", round2(vec[2]));
@@ -1239,6 +1505,8 @@ public class ProjectTreeSummaryService {
         NodeEntry rootNode;
         List<NodeEntry> flatNodes;
         Map<Long, Map<String, LoadProjectModuleConfig>> moduleByProj;
+        String aggregationMode;
+        Map<String, Object> parkBusMetrics;
         List<Map<String, Object>> monthlyMerged;
         List<Map<String, Object>> typicalDay24hMerged;
         List<Map<String, Object>> daily365Merged;
@@ -1255,6 +1523,10 @@ public class ProjectTreeSummaryService {
         Integer pvSimYear;
         Date pvStorageUpdateTime;
         Date rooftopUpdateTime;
+        boolean pvStale;
+        String pvStaleReason;
+        boolean rooftopStale;
+        String rooftopStaleReason;
         String baseLoadSourceMode;
         String heatPumpSourceMode;
         Double roofLengthEwM;
@@ -1295,11 +1567,18 @@ public class ProjectTreeSummaryService {
             map.put("depth", depth);
             map.put("treePath", project.getTreePath());
             map.put("includedInAggregation", includedInAggregation);
+            map.put("readOnlyNavGroup", Boolean.TRUE.equals(project.getReadOnlyNavGroup()));
 
             map.put("pvStatusLabel", resolvePvStatusLabel());
             map.put("pvSimYear", pvSimYear);
             map.put("pvStorageUpdateTime", pvStorageUpdateTime);
             map.put("rooftopUpdateTime", rooftopUpdateTime);
+            map.put("pvStale", pvStale);
+            map.put("pvStaleReason", pvStaleReason != null ? pvStaleReason : "");
+            map.put("rooftopStale", rooftopStale);
+            map.put("rooftopStaleReason", rooftopStaleReason != null ? rooftopStaleReason : "");
+            map.put("hasStaleModules", isGroup() ? rollup.staleNodeCount > 0 : (pvStale || rooftopStale));
+            map.put("staleNodeCount", isGroup() ? rollup.staleNodeCount : ((pvStale || rooftopStale) ? 1 : 0));
             map.put("baseLoadSourceMode", baseLoadSourceMode);
             map.put("heatPumpSourceMode", heatPumpSourceMode);
             map.put("roofLengthEwM", roofLengthEwM);
@@ -1335,11 +1614,16 @@ public class ProjectTreeSummaryService {
         int rooftopCalculatedCount;
         int simTaskProjectCount;
         int scadaConfiguredCount;
+        int staleNodeCount;
 
         int pvModuleCount;
         double pvInstalledCapKw;
         double essMaxCapacityKwh;
         double transformerPowerKw;
+        double sumIndividualPeakLoadKw;
+        double coincidentPeakLoadKw;
+        double coincidenceFactor;
+        int coincidentOverloadHours;
 
         double totalBaseLoadKwh;
         double totalHeatPumpKwh;
@@ -1397,6 +1681,7 @@ public class ProjectTreeSummaryService {
             this.rooftopCalculatedCount += o.rooftopCalculatedCount;
             this.simTaskProjectCount += o.simTaskProjectCount;
             this.scadaConfiguredCount += o.scadaConfiguredCount;
+            this.staleNodeCount += o.staleNodeCount;
 
             this.pvModuleCount += o.pvModuleCount;
             this.pvInstalledCapKw += o.pvInstalledCapKw;
@@ -1466,11 +1751,16 @@ public class ProjectTreeSummaryService {
             m.put("rooftopCalculatedCount", rooftopCalculatedCount);
             m.put("simTaskProjectCount", simTaskProjectCount);
             m.put("scadaConfiguredCount", scadaConfiguredCount);
+            m.put("staleNodeCount", staleNodeCount);
 
             m.put("pvModuleCount", pvModuleCount);
             m.put("pvInstalledCapKw", round2(pvInstalledCapKw));
             m.put("essMaxCapacityKwh", round2(essMaxCapacityKwh));
             m.put("transformerPowerKw", round2(transformerPowerKw));
+            m.put("sumIndividualPeakLoadKw", round2(sumIndividualPeakLoadKw));
+            m.put("coincidentPeakLoadKw", round2(coincidentPeakLoadKw));
+            m.put("coincidenceFactor", round4(coincidenceFactor));
+            m.put("coincidentOverloadHours", coincidentOverloadHours);
 
             m.put("totalBaseLoadKwh", round2(totalBaseLoadKwh));
             m.put("totalHeatPumpKwh", round2(totalHeatPumpKwh));
@@ -1614,7 +1904,18 @@ public class ProjectTreeSummaryService {
 
     private void setStr(Row r, int col, String val, CellStyle style) {
         Cell c = r.createCell(col);
-        c.setCellValue(val != null ? val : "");
+        String safeVal = val != null ? val : "";
+        if (!safeVal.isEmpty()) {
+            String trimmed = safeVal.trim();
+            char rawFirst = safeVal.charAt(0);
+            char trimFirst = trimmed.isEmpty() ? rawFirst : trimmed.charAt(0);
+            if (rawFirst == '=' || rawFirst == '+' || rawFirst == '-' || rawFirst == '@'
+                    || rawFirst == '\t' || rawFirst == '\r'
+                    || trimFirst == '=' || trimFirst == '+' || trimFirst == '-' || trimFirst == '@') {
+                safeVal = "'" + safeVal;
+            }
+        }
+        c.setCellValue(safeVal);
         c.setCellStyle(style);
     }
 

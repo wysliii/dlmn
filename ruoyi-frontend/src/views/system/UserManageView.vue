@@ -30,6 +30,16 @@
             <el-tag v-else type="info" size="small">{{ row.roleName }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="项目范围覆盖" width="150" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.dataScope === '2'" type="warning" size="small">
+              独立子项目 ({{ Array.isArray(row.projectIds) ? row.projectIds.length : 0 }})
+            </el-tag>
+            <el-tag v-else-if="row.dataScope === '3'" type="info" size="small">仅本人创建</el-tag>
+            <el-tag v-else-if="row.dataScope === '1'" type="success" size="small">全部项目</el-tag>
+            <el-tag v-else size="small" effect="plain">继承角色范围</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="status" label="状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="row.status === '0' ? 'success' : 'danger'" size="small">
@@ -102,6 +112,35 @@
             <el-radio label="1">停用</el-radio>
           </el-radio-group>
         </el-form-item>
+        <el-form-item v-if="form.username !== 'admin'" label="项目范围">
+          <el-select v-model="form.dataScope" style="width: 100%">
+            <el-option label="继承所属角色范围（默认）" value="0" />
+            <el-option label="全部项目" value="1" />
+            <el-option label="精细授权到单个子项目 / 分组" value="2" />
+            <el-option label="仅本人创建的项目" value="3" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="form.username !== 'admin' && form.dataScope === '2'" label="授权子项目">
+          <div style="width: 100%; max-height: 210px; overflow-y: auto; border: 1px solid #dcdfe6; border-radius: 4px; padding: 8px">
+            <el-tree
+              ref="userProjectTreeRef"
+              :data="projectStore.projectTree"
+              show-checkbox
+              node-key="projectId"
+              default-expand-all
+              check-strictly
+              :props="{ label: 'projectName', children: 'children' }"
+            >
+              <template #default="{ data }">
+                <span>
+                  {{ data.projectName }}
+                  <el-tag v-if="data.nodeType === 'GROUP'" size="small" type="warning" style="margin-left: 6px">目录(含子孙)</el-tag>
+                  <el-tag v-else size="small" type="success" style="margin-left: 6px">子项目</el-tag>
+                </span>
+              </template>
+            </el-tree>
+          </div>
+        </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="form.remark" type="textarea" :rows="2" />
         </el-form-item>
@@ -115,17 +154,21 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { userApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
+import { useProjectStore } from '@/store/projectStore'
 
 const authStore = useAuthStore()
+const projectStore = useProjectStore()
 
 const users = ref([])
 const roles = ref([])
 const dialogVisible = ref(false)
 const saving = ref(false)
+const userProjectTreeRef = ref(null)
+const pendingUserProjectIds = ref([])
 
 const form = ref({
   userId: null,
@@ -133,14 +176,25 @@ const form = ref({
   nickName: '',
   password: '',
   roleKey: 'operator',
+  dataScope: '0',
   status: '0',
   remark: ''
 })
 
 const fetchData = async () => {
-  const [uRes, rRes] = await Promise.all([userApi.listUsers(), userApi.listRoles()])
+  const [uRes, rRes] = await Promise.all([
+    userApi.listUsers(),
+    userApi.listRoles(),
+    projectStore.fetchProjects().catch(() => [])
+  ])
   users.value = uRes.data || []
   roles.value = rRes.data || []
+}
+
+const syncUserProjectTree = () => {
+  nextTick(() => {
+    userProjectTreeRef.value?.setCheckedKeys(pendingUserProjectIds.value || [])
+  })
 }
 
 const openCreateDialog = () => {
@@ -150,25 +204,34 @@ const openCreateDialog = () => {
     nickName: '',
     password: '',
     roleKey: 'operator',
+    dataScope: '0',
     status: '0',
     remark: ''
   }
+  pendingUserProjectIds.value = []
   dialogVisible.value = true
+  syncUserProjectTree()
 }
 
 const openEditDialog = (row) => {
-  form.value = { ...row }
+  form.value = { dataScope: '0', ...row }
+  pendingUserProjectIds.value = Array.isArray(row.projectIds) ? [...row.projectIds] : []
   dialogVisible.value = true
+  syncUserProjectTree()
 }
 
 const submitForm = async () => {
   saving.value = true
   try {
+    const projectIds = form.value.dataScope === '2'
+      ? (userProjectTreeRef.value?.getCheckedKeys() || pendingUserProjectIds.value || [])
+      : []
+    const payload = { ...form.value, projectIds }
     if (form.value.userId) {
-      await userApi.updateUser(form.value)
+      await userApi.updateUser(payload)
       ElMessage.success('用户信息更新成功！')
     } else {
-      await userApi.createUser(form.value)
+      await userApi.createUser(payload)
       ElMessage.success('新增用户成功！')
     }
     dialogVisible.value = false

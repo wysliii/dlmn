@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.ruoyi.loadsim.domain.*;
 import com.ruoyi.loadsim.mapper.*;
+import com.ruoyi.security.ProjectAccessService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -31,6 +32,12 @@ public class LoadProjectService {
 
     @Autowired(required = false)
     private LoadCategorizedDatasetMapper categorizedDatasetMapper;
+
+    @Autowired(required = false)
+    private ProjectAccessService projectAccessService;
+
+    @Autowired(required = false)
+    private LoadProjectModuleConfigService moduleConfigService;
 
     public LoadProjectService(
             LoadProjectMapper projectMapper,
@@ -61,6 +68,7 @@ public class LoadProjectService {
     public List<LoadProject> listProjects() {
         List<LoadProject> projects = projectMapper.selectList(
                 new LambdaQueryWrapper<LoadProject>().orderByAsc(LoadProject::getProjectId));
+        projects = filterProjectsByAccessScope(projects);
         enrichProjectsMetadata(projects);
         return projects;
     }
@@ -72,8 +80,29 @@ public class LoadProjectService {
         List<LoadProject> projects = projectMapper.selectList(
                 new LambdaQueryWrapper<LoadProject>()
                         .orderByAsc(LoadProject::getOrderNum, LoadProject::getProjectId));
+        projects = filterProjectsByAccessScope(projects);
         enrichProjectsMetadata(projects);
         return assembleProjectTree(projects);
+    }
+
+    private List<LoadProject> filterProjectsByAccessScope(List<LoadProject> projects) {
+        if (projectAccessService == null || projects == null || projects.isEmpty()) {
+            return projects;
+        }
+        ProjectAccessService.AccessScope scope = projectAccessService.resolveCurrentScope();
+        if (scope.isUnrestricted()) {
+            return projects;
+        }
+        List<LoadProject> visible = new ArrayList<>();
+        for (LoadProject p : projects) {
+            if (scope.getVisibleTreeNodeIds().contains(p.getProjectId())) {
+                if (p.isGroupNode() && !scope.getAccessibleNodeIds().contains(p.getProjectId())) {
+                    p.setReadOnlyNavGroup(true);
+                }
+                visible.add(p);
+            }
+        }
+        return visible;
     }
 
     /**
@@ -128,11 +157,30 @@ public class LoadProjectService {
 
     public LoadProject getProject(Long projectId) {
         if (projectId == null) {
+            if (projectAccessService != null) {
+                Long target = projectAccessService.resolveTargetLeafProjectId(null);
+                if (target != null) {
+                    LoadProject resolved = projectMapper.selectById(target);
+                    if (resolved != null && resolved.isGroupNode() && !projectAccessService.canAccessProject(target)) {
+                        resolved.setReadOnlyNavGroup(true);
+                    }
+                    return resolved;
+                }
+            }
             List<LoadProject> list = projectMapper.selectList(
                     new LambdaQueryWrapper<LoadProject>().orderByAsc(LoadProject::getProjectId));
             return list.isEmpty() ? null : list.get(0);
         }
-        return projectMapper.selectById(projectId);
+        if (projectAccessService != null) {
+            projectAccessService.checkCanViewTreeOrSummaryNode(projectId);
+        }
+        LoadProject p = projectMapper.selectById(projectId);
+        if (p != null && p.isGroupNode() && projectAccessService != null
+                && !projectAccessService.isUnrestricted()
+                && !projectAccessService.canAccessProject(projectId)) {
+            p.setReadOnlyNavGroup(true);
+        }
+        return p;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -146,11 +194,17 @@ public class LoadProjectService {
         project.setNodeType(cleanNodeType);
 
         Long parentId = (project.getParentId() != null && project.getParentId() > 0L) ? project.getParentId() : 0L;
+        if (parentId > 0L && projectAccessService != null) {
+            projectAccessService.checkProjectReadable(parentId);
+        }
         String ancestors = "0";
         if (parentId > 0L) {
             LoadProject parent = projectMapper.selectById(parentId);
             if (parent == null) {
                 throw new IllegalArgumentException("指定的上级分组/父项目不存在或已被删除！");
+            }
+            if (!parent.isGroupNode()) {
+                throw new IllegalArgumentException("父节点 [" + parent.getProjectName() + "] 为独立子项目(PROJECT)，禁止在其下挂载子节点；请先创建或选择【汇总目录(GROUP)】！");
             }
             String parentAnc = (parent.getAncestors() != null && !parent.getAncestors().trim().isEmpty())
                     ? parent.getAncestors().trim()
@@ -195,6 +249,9 @@ public class LoadProjectService {
         project.setDelFlag("0");
         project.setDelToken(0L);
         projectMapper.insert(project);
+        if (projectAccessService != null) {
+            projectAccessService.autoGrantCreatedProjectIfRestricted(project.getProjectId());
+        }
         return project;
     }
 
@@ -202,6 +259,9 @@ public class LoadProjectService {
     public LoadProject updateProject(LoadProject project) {
         if (project.getProjectId() == null) {
             throw new IllegalArgumentException("项目ID不能为空！");
+        }
+        if (projectAccessService != null) {
+            projectAccessService.checkProjectReadable(project.getProjectId());
         }
         LoadProject existing = projectMapper.selectById(project.getProjectId());
         if (existing == null) {
@@ -231,7 +291,22 @@ public class LoadProjectService {
             project.setSceneType(project.getSceneType().trim().toUpperCase());
         }
         if (project.getNodeType() != null && !project.getNodeType().trim().isEmpty()) {
-            project.setNodeType(normalizeNodeType(project.getNodeType()));
+            String nextType = normalizeNodeType(project.getNodeType());
+            String curType = existing.isGroupNode() ? LoadProject.NODE_TYPE_GROUP : LoadProject.NODE_TYPE_PROJECT;
+            if (!Objects.equals(curType, nextType)) {
+                if (LoadProject.NODE_TYPE_PROJECT.equals(nextType)) {
+                    long childCnt = projectMapper.selectCount(
+                            new LambdaQueryWrapper<LoadProject>().eq(LoadProject::getParentId, project.getProjectId()));
+                    if (childCnt > 0) {
+                        throw new IllegalArgumentException("当前汇总目录下尚有子节点，禁止直接转换为独立子项目(PROJECT)！");
+                    }
+                } else {
+                    if (hasLeafBusinessData(project.getProjectId())) {
+                        throw new IllegalArgumentException("当前子项目已包含负荷数据或评估/测算方案，禁止直接转换为汇总目录(GROUP)！");
+                    }
+                }
+            }
+            project.setNodeType(nextType);
         }
 
         // 若请求中显式指定了 parentId 且与原 parentId 不同，则校验环路并级联更新祖级路径
@@ -241,6 +316,9 @@ public class LoadProjectService {
             Long newParentId = project.getParentId() > 0L ? project.getParentId() : 0L;
             project.setParentId(newParentId);
             if (!Objects.equals(oldParentId, newParentId)) {
+                if (newParentId > 0L && projectAccessService != null) {
+                    projectAccessService.checkProjectReadable(newParentId);
+                }
                 applyReparenting(existing, newParentId);
                 project.setAncestors(existing.getAncestors());
             }
@@ -258,6 +336,9 @@ public class LoadProjectService {
         if (projectId == null || projectId <= 0L) {
             throw new IllegalArgumentException("项目ID不能为空！");
         }
+        if (projectAccessService != null) {
+            projectAccessService.checkProjectReadable(projectId);
+        }
         LoadProject existing = projectMapper.selectById(projectId);
         if (existing == null) {
             throw new IllegalArgumentException("未找到对应项目或分组节点！");
@@ -265,6 +346,9 @@ public class LoadProjectService {
         Long cleanParentId = (targetParentId != null && targetParentId > 0L) ? targetParentId : 0L;
         Long oldParentId = existing.getParentId() != null ? existing.getParentId() : 0L;
         if (!Objects.equals(oldParentId, cleanParentId)) {
+            if (cleanParentId > 0L && projectAccessService != null) {
+                projectAccessService.checkProjectReadable(cleanParentId);
+            }
             applyReparenting(existing, cleanParentId);
             existing.setParentId(cleanParentId);
         }
@@ -284,6 +368,9 @@ public class LoadProjectService {
             throw new IllegalArgumentException("请至少选择一个要移动的项目或分组！");
         }
         Long cleanParentId = (targetParentId != null && targetParentId > 0L) ? targetParentId : 0L;
+        if (cleanParentId > 0L && projectAccessService != null) {
+            projectAccessService.checkProjectReadable(cleanParentId);
+        }
         if (cleanParentId > 0L && projectMapper.selectById(cleanParentId) == null) {
             throw new IllegalArgumentException("目标父节点不存在或已被删除！");
         }
@@ -292,6 +379,9 @@ public class LoadProjectService {
         for (Long pid : uniqueIds) {
             if (pid == null || pid <= 0L) {
                 continue;
+            }
+            if (projectAccessService != null) {
+                projectAccessService.checkProjectReadable(pid);
             }
             if (Objects.equals(pid, cleanParentId)) {
                 throw new IllegalArgumentException("不能将节点移动到其自身目录下！");
@@ -315,6 +405,9 @@ public class LoadProjectService {
     public void deleteProject(Long projectId) {
         if (projectId == null) {
             return;
+        }
+        if (projectAccessService != null) {
+            projectAccessService.checkProjectReadable(projectId);
         }
         LoadProject existing = projectMapper.selectById(projectId);
         if (existing == null) {
@@ -355,6 +448,167 @@ public class LoadProjectService {
             categorizedDatasetMapper.delete(new LambdaQueryWrapper<LoadCategorizedDataset>().eq(LoadCategorizedDataset::getProjectId, projectId));
         }
         projectMapper.deleteById(projectId);
+        if (projectAccessService != null) {
+            projectAccessService.cleanupMappingsOnProjectDelete(projectId);
+        }
+    }
+
+    private boolean hasLeafBusinessData(Long projectId) {
+        if (projectId == null) {
+            return false;
+        }
+        if (batchMapper.selectCount(new LambdaQueryWrapper<LoadImportBatch>().eq(LoadImportBatch::getProjectId, projectId)) > 0) {
+            return true;
+        }
+        if (manualDayDataMapper.selectCount(new LambdaQueryWrapper<ManualDayData>().eq(ManualDayData::getProjectId, projectId)) > 0) {
+            return true;
+        }
+        if (simTaskMapper.selectCount(new LambdaQueryWrapper<LoadSimTask>().eq(LoadSimTask::getProjectId, projectId)) > 0) {
+            return true;
+        }
+        if (categorizedDatasetMapper != null && categorizedDatasetMapper.selectCount(
+                new LambdaQueryWrapper<LoadCategorizedDataset>().eq(LoadCategorizedDataset::getProjectId, projectId)) > 0) {
+            return true;
+        }
+        long modCnt = moduleConfigMapper.selectCount(
+                new LambdaQueryWrapper<LoadProjectModuleConfig>()
+                        .eq(LoadProjectModuleConfig::getProjectId, projectId)
+                        .in(LoadProjectModuleConfig::getModuleKey,
+                                Arrays.asList("PV_STORAGE", "ROOFTOP_PV", "SCADA_CANVAS", "HEAT_PUMP_CONFIG")));
+        return modCnt > 0;
+    }
+
+    public Map<String, Object> getGroupSharedConfig(Long groupId) {
+        if (groupId == null || groupId <= 0L) {
+            throw new IllegalArgumentException("分组节点ID必须大于 0！");
+        }
+        if (projectAccessService != null) {
+            projectAccessService.checkProjectReadable(groupId);
+        }
+        LoadProject group = projectMapper.selectById(groupId);
+        if (group == null) {
+            throw new IllegalArgumentException("未找到指定的分组目录: " + groupId);
+        }
+        if (!group.isGroupNode()) {
+            throw new IllegalArgumentException("节点 [" + group.getProjectName() + "] 为独立子项目(PROJECT)，仅汇总目录(GROUP)支持分组共享配置！");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("groupId", groupId);
+        out.put("groupName", group.getProjectName());
+        if (moduleConfigService != null) {
+            Map<String, Object> saved = moduleConfigService.getSavedPayload(groupId, "GROUP_SHARED_CONFIG");
+            out.put("exists", Boolean.TRUE.equals(saved.get("exists")));
+            out.put("config", saved.get("config"));
+            out.put("updateBy", saved.get("updateBy"));
+            out.put("updateTime", saved.get("updateTime"));
+        } else {
+            out.put("exists", false);
+        }
+        return out;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> saveGroupSharedConfig(Long groupId, Map<String, Object> body) {
+        if (groupId == null || groupId <= 0L) {
+            throw new IllegalArgumentException("分组节点ID必须大于 0！");
+        }
+        if (projectAccessService != null) {
+            projectAccessService.checkProjectReadable(groupId);
+        }
+        LoadProject group = projectMapper.selectById(groupId);
+        if (group == null) {
+            throw new IllegalArgumentException("未找到指定的分组目录: " + groupId);
+        }
+        if (!group.isGroupNode()) {
+            throw new IllegalArgumentException("节点 [" + group.getProjectName() + "] 为独立子项目(PROJECT)，无法保存分组共享配置！");
+        }
+        if (moduleConfigService == null) {
+            throw new IllegalStateException("模块配置服务不可用");
+        }
+
+        Object rawCfg = (body != null && body.get("config") instanceof Map) ? body.get("config") : body;
+        Map<String, Object> cleanCfg = (rawCfg instanceof Map)
+                ? new LinkedHashMap<>((Map<String, Object>) rawCfg)
+                : new LinkedHashMap<>();
+        String operator = resolveCurrentUsername();
+        moduleConfigService.savePayload(groupId, "GROUP_SHARED_CONFIG", cleanCfg, null, operator);
+
+        boolean cascadeBasicAttrs = Boolean.TRUE.equals(cleanCfg.get("cascadeBasicAttrsToChildren"))
+                || (body != null && Boolean.TRUE.equals(body.get("cascadeBasicAttrsToChildren")));
+        boolean cascadeTariff = Boolean.TRUE.equals(cleanCfg.get("cascadeTariffToChildren"))
+                || (body != null && Boolean.TRUE.equals(body.get("cascadeTariffToChildren")));
+
+        List<LoadProject> allNodes = projectMapper.selectList(new LambdaQueryWrapper<>());
+        Set<Long> descendantIds = collectDescendantIds(allNodes, groupId);
+        List<Long> childLeafIds = new ArrayList<>();
+        for (LoadProject node : allNodes) {
+            if (descendantIds.contains(node.getProjectId()) && !node.isGroupNode()) {
+                childLeafIds.add(node.getProjectId());
+            }
+        }
+
+        int cascadedBasicCount = 0;
+        if (cascadeBasicAttrs && !childLeafIds.isEmpty()) {
+            String regionName = cleanCfg.get("regionName") != null ? String.valueOf(cleanCfg.get("regionName")).trim() : null;
+            String voltageLevel = cleanCfg.get("voltageLevel") != null ? String.valueOf(cleanCfg.get("voltageLevel")).trim() : null;
+            Integer defaultYear = null;
+            if (cleanCfg.get("defaultYear") instanceof Number) {
+                defaultYear = ((Number) cleanCfg.get("defaultYear")).intValue();
+            }
+            String sceneType = cleanCfg.get("sceneType") != null ? String.valueOf(cleanCfg.get("sceneType")).trim().toUpperCase(Locale.ROOT) : null;
+
+            for (Long cid : childLeafIds) {
+                LoadProject patch = new LoadProject();
+                patch.setProjectId(cid);
+                boolean changed = false;
+                if (regionName != null && !regionName.isEmpty()) {
+                    patch.setRegionName(regionName);
+                    changed = true;
+                }
+                if (voltageLevel != null && !voltageLevel.isEmpty()) {
+                    patch.setVoltageLevel(voltageLevel);
+                    changed = true;
+                }
+                if (defaultYear != null && defaultYear >= 2000 && defaultYear <= 2100) {
+                    patch.setDefaultYear(defaultYear);
+                    changed = true;
+                }
+                if (sceneType != null && !sceneType.isEmpty()) {
+                    patch.setSceneType(sceneType);
+                    changed = true;
+                }
+                if (changed) {
+                    projectMapper.updateById(patch);
+                    cascadedBasicCount++;
+                }
+            }
+        }
+
+        int cascadedTariffCount = 0;
+        if (cascadeTariff && cleanCfg.get("tariffConfig") instanceof Map && !childLeafIds.isEmpty()) {
+            Object sharedTariff = cleanCfg.get("tariffConfig");
+            for (Long cid : childLeafIds) {
+                Map<String, Object> saved = moduleConfigService.getSavedPayload(cid, "PV_STORAGE");
+                if (Boolean.TRUE.equals(saved.get("exists")) && saved.get("config") instanceof Map) {
+                    Map<String, Object> childPvCfg = new LinkedHashMap<>((Map<String, Object>) saved.get("config"));
+                    childPvCfg.put("tariffConfig", sharedTariff);
+                    moduleConfigService.savePayload(cid, "PV_STORAGE", childPvCfg, null, operator);
+                    cascadedTariffCount++;
+                }
+            }
+        }
+
+        moduleConfigService.markSubtreeModulesStale(
+                groupId,
+                Arrays.asList("PV_STORAGE", "ROOFTOP_PV", "HEAT_PUMP_CONFIG"),
+                "所属分组 [" + group.getProjectName() + "] 共享参数配置已更新，建议重新计算子项目方案");
+
+        Map<String, Object> out = getGroupSharedConfig(groupId);
+        out.put("cascadedBasicCount", cascadedBasicCount);
+        out.put("cascadedTariffCount", cascadedTariffCount);
+        out.put("affectedChildCount", childLeafIds.size());
+        return out;
     }
 
     private void applyReparenting(LoadProject node, Long newParentId) {
@@ -372,6 +626,9 @@ public class LoadProjectService {
             Set<Long> descendantIds = collectDescendantIds(allNodes, nodeId);
             if (descendantIds.contains(newParentId)) {
                 throw new IllegalArgumentException("不能将节点移动到其下级子节点之下，请避免循环层级！");
+            }
+            if (!targetParent.isGroupNode()) {
+                throw new IllegalArgumentException("父节点 [" + targetParent.getProjectName() + "] 为独立子项目(PROJECT)，禁止在其下挂载子节点；请先创建或选择【汇总目录(GROUP)】！");
             }
             String parentAnc = (targetParent.getAncestors() != null && !targetParent.getAncestors().trim().isEmpty())
                     ? targetParent.getAncestors().trim()
@@ -477,15 +734,22 @@ public class LoadProjectService {
 
         Set<Long> hasPvStorageIds = new HashSet<>();
         Set<Long> hasRooftopPvIds = new HashSet<>();
+        Map<Long, Integer> staleCountMap = new HashMap<>();
         List<LoadProjectModuleConfig> modConfigs = moduleConfigMapper.selectList(
                 new LambdaQueryWrapper<LoadProjectModuleConfig>()
-                        .select(LoadProjectModuleConfig::getProjectId, LoadProjectModuleConfig::getModuleKey)
-                        .in(LoadProjectModuleConfig::getModuleKey, Arrays.asList("PV_STORAGE", "ROOFTOP_PV")));
+                        .select(LoadProjectModuleConfig::getProjectId,
+                                LoadProjectModuleConfig::getModuleKey,
+                                LoadProjectModuleConfig::getStaleFlag)
+                        .in(LoadProjectModuleConfig::getModuleKey,
+                                Arrays.asList("PV_STORAGE", "ROOFTOP_PV", "HEAT_PUMP_CONFIG")));
         for (LoadProjectModuleConfig mc : modConfigs) {
             if ("PV_STORAGE".equalsIgnoreCase(mc.getModuleKey())) {
                 hasPvStorageIds.add(mc.getProjectId());
             } else if ("ROOFTOP_PV".equalsIgnoreCase(mc.getModuleKey())) {
                 hasRooftopPvIds.add(mc.getProjectId());
+            }
+            if (Integer.valueOf(1).equals(mc.getStaleFlag())) {
+                staleCountMap.merge(mc.getProjectId(), 1, Integer::sum);
             }
         }
 
@@ -510,6 +774,9 @@ public class LoadProjectService {
             p.setSimTaskCount(simTaskCntMap.getOrDefault(pid, 0L));
             p.setHasPvStorage(hasPvStorageIds.contains(pid));
             p.setHasRooftopPv(hasRooftopPvIds.contains(pid));
+            int staleCnt = staleCountMap.getOrDefault(pid, 0);
+            p.setStaleModuleCount(staleCnt);
+            p.setHasStaleModules(staleCnt > 0);
             if (p.getParentId() != null && p.getParentId() > 0L) {
                 p.setParentName(nameMap.getOrDefault(p.getParentId(), ""));
             } else {
@@ -561,6 +828,7 @@ public class LoadProjectService {
         long rSim = node.getSimTaskCount() != null ? node.getSimTaskCount() : 0L;
         int rPv = Boolean.TRUE.equals(node.getHasPvStorage()) && !node.isGroupNode() ? 1 : 0;
         int rRoof = Boolean.TRUE.equals(node.getHasRooftopPv()) && !node.isGroupNode() ? 1 : 0;
+        int rStale = (!node.isGroupNode() && node.getStaleModuleCount() != null) ? node.getStaleModuleCount() : 0;
 
         for (LoadProject child : children) {
             computeTreeRollup(child, level + 1, currentPath);
@@ -570,6 +838,7 @@ public class LoadProjectService {
             rSim += (child.getRollupSimTaskCount() != null ? child.getRollupSimTaskCount() : 0L);
             rPv += (child.getRollupPvStorageCount() != null ? child.getRollupPvStorageCount() : 0);
             rRoof += (child.getRollupRooftopPvCount() != null ? child.getRollupRooftopPvCount() : 0);
+            rStale += (child.getStaleModuleCount() != null ? child.getStaleModuleCount() : 0);
         }
 
         node.setDescendantProjectCount(descProjCnt);
@@ -578,6 +847,8 @@ public class LoadProjectService {
         node.setRollupSimTaskCount(rSim);
         node.setRollupPvStorageCount(rPv);
         node.setRollupRooftopPvCount(rRoof);
+        node.setStaleModuleCount(rStale);
+        node.setHasStaleModules(rStale > 0);
     }
 
     private void collectPreOrder(LoadProject node, List<LoadProject> out) {

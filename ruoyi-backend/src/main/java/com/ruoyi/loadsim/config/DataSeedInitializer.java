@@ -75,9 +75,11 @@ public class DataSeedInitializer implements CommandLineRunner {
             ensureModuleConfigTableExists();
             ensureCategorizedDatasetTableExists();
             ensureAuditLogTablesExist();
+            ensureMapConfigTableExists();
             ensureSceneAndCalendarSchemaUpgrades();
             ensureProjectTreeSchemaUpgrades();
             ensureLogicalDeleteSchemaUpgrades();
+            ensureProjectDataScopeAndAuditUpgrade();
             initMenusAndRolesAndUsers();
             calendarService.ensureAndGetYearCalendarMap(2026);
 
@@ -205,6 +207,8 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "  module_key VARCHAR(64) NOT NULL," +
                     "  config_json LONGTEXT NOT NULL," +
                     "  result_json LONGTEXT DEFAULT NULL," +
+                    "  stale_flag INT NOT NULL DEFAULT 0," +
+                    "  stale_reason VARCHAR(255) DEFAULT NULL," +
                     "  update_by VARCHAR(64) DEFAULT 'admin'," +
                     "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
                     "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
@@ -279,6 +283,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "  oper_nick_name VARCHAR(64) DEFAULT ''," +
                     "  role_key VARCHAR(64) DEFAULT ''," +
                     "  project_id BIGINT DEFAULT NULL," +
+                    "  project_name VARCHAR(128) DEFAULT NULL," +
                     "  oper_url VARCHAR(255) DEFAULT ''," +
                     "  oper_ip VARCHAR(128) DEFAULT ''," +
                     "  oper_location VARCHAR(255) DEFAULT ''," +
@@ -290,11 +295,34 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "  error_msg VARCHAR(2000) DEFAULT ''," +
                     "  oper_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
                     "  cost_time BIGINT NOT NULL DEFAULT 0," +
+                    "  record_hash VARCHAR(64) DEFAULT NULL," +
                     "  del_flag CHAR(1) NOT NULL DEFAULT '0'" +
                     ")"
             );
         } catch (Exception e) {
             log.warn("检查或创建审计日志表时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureMapConfigTableExists() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_map_config (" +
+                    "  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  provider VARCHAR(32) NOT NULL DEFAULT 'AMAP'," +
+                    "  enabled INT NOT NULL DEFAULT 1," +
+                    "  amap_key VARCHAR(256) NOT NULL DEFAULT ''," +
+                    "  amap_security_code VARCHAR(256) NOT NULL DEFAULT ''," +
+                    "  remark VARCHAR(500) DEFAULT ''," +
+                    "  update_by VARCHAR(64) DEFAULT ''," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_map_provider UNIQUE (provider, del_token)" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建 sys_map_config 表时提示: {}", e.getMessage());
         }
     }
 
@@ -404,7 +432,8 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "load_project", "load_import_batch", "load_raw_data", "load_aggregated_data",
                     "load_sim_task", "load_simulated_8760", "sys_load_calendar", "sys_menu",
                     "load_quality_issue", "sys_user", "sys_role", "manual_day_data",
-                    "load_project_module_config", "load_categorized_dataset", "sys_logininfor", "sys_oper_log"
+                    "load_project_module_config", "load_categorized_dataset", "sys_logininfor", "sys_oper_log",
+                    "sys_map_config"
             );
             for (String table : allTables) {
                 ensureColumnExists(table, "del_flag",
@@ -418,6 +447,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             tokenUniqueSpecs.put("sys_role", new String[]{"uk_role_key", "role_key, del_token"});
             tokenUniqueSpecs.put("manual_day_data", new String[]{"uk_manual_proj_date", "project_id, data_date, del_token"});
             tokenUniqueSpecs.put("load_project_module_config", new String[]{"uk_proj_module_cfg", "project_id, module_key, del_token"});
+            tokenUniqueSpecs.put("sys_map_config", new String[]{"uk_map_provider", "provider, del_token"});
 
             for (Map.Entry<String, String[]> entry : tokenUniqueSpecs.entrySet()) {
                 String table = entry.getKey();
@@ -429,6 +459,49 @@ public class DataSeedInitializer implements CommandLineRunner {
             }
         } catch (Exception e) {
             log.warn("检查逻辑删除表结构升级时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureProjectDataScopeAndAuditUpgrade() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_role_project (" +
+                    "  role_id BIGINT NOT NULL," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  PRIMARY KEY (role_id, project_id)" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_user_project (" +
+                    "  user_id BIGINT NOT NULL," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  PRIMARY KEY (user_id, project_id)" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查项目数据权限关联表时提示: {}", e.getMessage());
+        }
+        try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            if (product == null || !product.toLowerCase().contains("mysql")) {
+                return;
+            }
+            ensureColumnExists("sys_role", "data_scope",
+                    "CHAR(1) NOT NULL DEFAULT '1' COMMENT '项目数据权限范围(1全部 2指定项目/子项目 3仅本人创建)'");
+            ensureColumnExists("sys_user", "data_scope",
+                    "CHAR(1) NOT NULL DEFAULT '0' COMMENT '项目数据权限范围(0继承角色 1全部 2指定项目/子项目 3仅本人创建)'");
+            ensureColumnExists("sys_user", "pwd_ver",
+                    "BIGINT NOT NULL DEFAULT 0 COMMENT '密码安全版本号'");
+            ensureColumnExists("sys_oper_log", "project_name",
+                    "VARCHAR(128) DEFAULT NULL COMMENT '关联项目名称快照'");
+            ensureColumnExists("sys_oper_log", "record_hash",
+                    "VARCHAR(64) DEFAULT NULL COMMENT 'SHA-256防篡改完整性摘要'");
+            ensureColumnExists("load_project_module_config", "stale_flag",
+                    "INT NOT NULL DEFAULT 0 COMMENT '过期失效标志(0最新有效 1上游变更待重算)'");
+            ensureColumnExists("load_project_module_config", "stale_reason",
+                    "VARCHAR(255) DEFAULT NULL COMMENT '过期失效原因说明'");
+        } catch (Exception e) {
+            log.warn("检查权限与审计字段升级时提示: {}", e.getMessage());
         }
     }
 
@@ -528,8 +601,13 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(3001L, "组态画布编辑", 3000L, 1, "", "", "F", "loadsim:scada:edit", "#"));
             seeds.add(buildMenu(3002L, "组态画布删除", 3000L, 2, "", "", "F", "loadsim:scada:remove", "#"));
 
-            // 一级菜单 6：系统管理
-            seeds.add(buildMenu(100L, "系统管理", 0L, 6, "/system", null, "M", "", "Setting"));
+            // 一级菜单 6：运维管理
+            seeds.add(buildMenu(6000L, "运维管理", 0L, 6, "/ops", null, "M", "", "Tools"));
+            seeds.add(buildMenu(6001L, "地图管理", 6000L, 1, "/ops/map-manage", "ops/MapManageView", "C", "ops:map:view", "MapLocation"));
+            seeds.add(buildMenu(60011L, "地图配置修改", 6001L, 1, "", "", "F", "ops:map:edit", "#"));
+
+            // 一级菜单 7：系统管理
+            seeds.add(buildMenu(100L, "系统管理", 0L, 7, "/system", null, "M", "", "Setting"));
             seeds.add(buildMenu(101L, "用户管理", 100L, 1, "/system/user", "system/UserManageView", "C", "system:user:list", "User"));
             seeds.add(buildMenu(1011L, "用户新增", 101L, 1, "", "", "F", "system:user:add", "#"));
             seeds.add(buildMenu(1012L, "用户修改", 101L, 2, "", "", "F", "system:user:edit", "#"));
@@ -654,7 +732,20 @@ public class DataSeedInitializer implements CommandLineRunner {
                 menuMapper.insert(buildMenu(4003L, "光伏发电量测算", 4000L, 5, "/pv/generation-estimate", "loadsim/PvGenerationEstimateView", "C", "loadsim:pvestimate:view", "Sunny"));
                 grantMenuIfRoleHasAnyRequired(4003L, "loadsim:pvestimate:view", Arrays.asList(2007L, 4000L));
             }
-            updateMenuParentAndOrderIfPresent(100L, 0L, 6, null);
+            if (!menuExistsInDbIncludingDeleted(6000L)) {
+                menuMapper.insert(buildMenu(6000L, "运维管理", 0L, 6, "/ops", null, "M", "", "Tools"));
+            } else {
+                updateMenuParentAndOrderIfPresent(6000L, 0L, 6, "运维管理");
+            }
+            if (!menuExistsInDbIncludingDeleted(6001L)) {
+                menuMapper.insert(buildMenu(6001L, "地图管理", 6000L, 1, "/ops/map-manage", "ops/MapManageView", "C", "ops:map:view", "MapLocation"));
+            } else {
+                updateMenuParentAndOrderIfPresent(6001L, 6000L, 1, "地图管理");
+            }
+            if (!menuExistsInDbIncludingDeleted(60011L)) {
+                menuMapper.insert(buildMenu(60011L, "地图配置修改", 6001L, 1, "", "", "F", "ops:map:edit", "#"));
+            }
+            updateMenuParentAndOrderIfPresent(100L, 0L, 7, null);
             if (!menuExistsInDbIncludingDeleted(1022L)) {
                 menuMapper.insert(buildMenu(1022L, "角色删除", 102L, 2, "", "", "F", "system:role:remove", "#"));
             }
@@ -720,6 +811,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             viewerRole.setRoleKey("viewer");
             viewerRole.setRoleName("只读访客");
             viewerRole.setStatus("0");
+            viewerRole.setDataScope("1");
             viewerRole.setRemark("仅可查看各项目负荷曲线与导出8760结果表");
             menuService.saveRoleWithMenus(viewerRole, Arrays.asList(
                     1000L, 2001L, 2009L, 20091L, 2005L,
@@ -728,6 +820,30 @@ public class DataSeedInitializer implements CommandLineRunner {
                     4000L, 4001L, 4002L, 4003L, 2007L, 20072L, 2008L,
                     3000L
             ));
+
+            SysRole auditorRole = new SysRole();
+            auditorRole.setRoleKey("auditor");
+            auditorRole.setRoleName("安全审计员");
+            auditorRole.setStatus("0");
+            auditorRole.setDataScope("1");
+            auditorRole.setRemark("专责审计系统登录日志与操作审计日志（仅查看与导出，不含删除及业务修改）");
+            menuService.saveRoleWithMenus(auditorRole, Arrays.asList(
+                    100L, 104L, 1042L, 105L, 1052L
+            ));
+        } else {
+            Integer auditorExists = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_role WHERE role_key = 'auditor'", Integer.class);
+            if (auditorExists == null || auditorExists == 0) {
+                SysRole auditorRole = new SysRole();
+                auditorRole.setRoleKey("auditor");
+                auditorRole.setRoleName("安全审计员");
+                auditorRole.setStatus("0");
+                auditorRole.setDataScope("1");
+                auditorRole.setRemark("专责审计系统登录日志与操作审计日志（仅查看与导出，不含删除及业务修改）");
+                menuService.saveRoleWithMenus(auditorRole, Arrays.asList(
+                        100L, 104L, 1042L, 105L, 1052L
+                ));
+            }
         }
 
         // 3. 初始化默认账号

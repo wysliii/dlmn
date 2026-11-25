@@ -1,0 +1,1018 @@
+<template>
+  <div class="map-manage-page">
+    <el-card class="box-card" shadow="never">
+      <div class="page-header">
+        <div>
+          <h3 class="page-title">
+            <el-icon color="#409EFF" style="margin-right: 6px; vertical-align: -2px"><MapLocation /></el-icon>
+            地图管理（高德地图配置）
+          </h3>
+          <p class="page-subtitle">
+            统一配置系统高德地图 Web 端 JS API Key 与安全密钥；未配置或停用时，业务页面将自动隐藏高德地图模块。
+          </p>
+        </div>
+        <el-tag :type="statusTagType" size="large" effect="light">
+          {{ statusTagLabel }}
+        </el-tag>
+      </div>
+    </el-card>
+
+    <el-row :gutter="16">
+      <!-- 左侧：高德地图 Key 配置表单 -->
+      <el-col :xs="24" :lg="12">
+        <el-card v-loading="loading" class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>高德地图密钥配置</span>
+              <el-tag size="small" type="info" effect="plain">AMap JS API 2.0</el-tag>
+            </div>
+          </template>
+
+          <el-alert
+            v-if="!canEdit"
+            title="当前账号仅具备查看权限 (ops:map:view)，如需修改或清空配置请联系管理员授予 ops:map:edit 权限。"
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 16px"
+          />
+
+          <el-form :model="form" label-width="148px" :disabled="!canEdit">
+            <el-form-item label="启用高德地图">
+              <el-switch
+                v-model="form.enabled"
+                active-text="启用"
+                inactive-text="停用"
+              />
+              <div class="form-help">
+                停用或未填写 Key 时，业务页面仅保留免 Key 离线中国经纬交互图，不显示高德地图入口。
+              </div>
+            </el-form-item>
+
+            <el-form-item label="高德 Web JS API Key">
+              <el-input
+                v-model="form.amapKey"
+                type="password"
+                show-password
+                clearable
+                maxlength="128"
+                autocomplete="off"
+                placeholder="请输入高德开放平台 Web 端 (JS API) Key，留空则不显示"
+              />
+              <div class="form-help">
+                仅支持填写高德开放平台「Web 端 (JS API)」类型的 Key；留空保存后将关闭前端高德地图展示。
+              </div>
+            </el-form-item>
+
+            <el-form-item label="安全密钥 (securityJsCode)">
+              <el-input
+                v-model="form.amapSecurityCode"
+                type="password"
+                show-password
+                clearable
+                maxlength="128"
+                autocomplete="off"
+                placeholder="高德 JS API 2.0 配套安全密钥（地点搜索必填）"
+              />
+              <div class="form-help">
+                高德 Web JS API 2.0 必须同时配置配套安全密钥（securityJsCode），否则地图地点搜索、输入联想等服务会鉴权失败。
+              </div>
+            </el-form-item>
+
+            <el-form-item label="备注说明">
+              <el-input
+                v-model="form.remark"
+                type="textarea"
+                :rows="2"
+                maxlength="500"
+                show-word-limit
+                placeholder="例如：生产环境高德应用 Key / 绑定域名白名单说明"
+              />
+            </el-form-item>
+          </el-form>
+
+          <div v-if="serverConfig.hasKey || serverConfig.updateBy" class="meta-summary">
+            <div class="meta-item">
+              <span class="meta-label">当前 Key 摘要：</span>
+              <span>{{ serverConfig.amapKeyMasked || '未配置' }}</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">最近更新人：</span>
+              <span>{{ serverConfig.updateBy || '-' }}</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">最近更新时间：</span>
+              <span>{{ serverConfig.updateTime || '-' }}</span>
+            </div>
+          </div>
+
+          <div v-if="canEdit" class="form-actions">
+            <el-button type="primary" :loading="saving" @click="handleSave">
+              保存配置
+            </el-button>
+            <el-button :disabled="saving || clearing" @click="resetFormToServer">
+              重置
+            </el-button>
+            <el-button
+              type="danger"
+              plain
+              :loading="clearing"
+              :disabled="!serverConfig.hasKey || saving"
+              @click="handleClear"
+            >
+              清空配置
+            </el-button>
+          </div>
+        </el-card>
+      </el-col>
+
+      <!-- 右侧：生效状态与在线地图预览 -->
+      <el-col :xs="24" :lg="12">
+        <el-card class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>生效状态与在线地图预览</span>
+              <el-button
+                v-if="serverConfig.configured"
+                size="small"
+                type="primary"
+                plain
+                :loading="previewLoading"
+                @click="loadPreviewMap"
+              >
+                {{ previewReady ? '刷新预览' : '加载高德地图预览' }}
+              </el-button>
+            </div>
+          </template>
+
+          <div v-if="!serverConfig.configured" class="unconfigured-panel">
+            <el-empty
+              description="当前未配置或已停用高德地图，前端页面不显示高德地图"
+              :image-size="88"
+            />
+            <div class="guide-box">
+              <div class="guide-title">高德 Web JS API Key 获取指引</div>
+              <ol class="guide-list">
+                <li>登录高德开放平台控制台（<code>lbs.amap.com</code>），进入「应用管理 → 我的应用」。</li>
+                <li>创建应用并添加 Key，服务平台选择「Web 端 (JS API)」，按需设置域名白名单。</li>
+                <li>复制生成的 <strong>Key</strong> 与配套 <strong>安全密钥 (securityJsCode)</strong> 填入左侧并保存。</li>
+              </ol>
+            </div>
+          </div>
+
+          <div v-else class="configured-panel">
+            <el-descriptions :column="1" border size="small" style="margin-bottom: 14px">
+              <el-descriptions-item label="生效页面">
+                光伏测算中心 → 光伏发电量测算（交互式选点地图）
+              </el-descriptions-item>
+              <el-descriptions-item label="Key 摘要">
+                {{ serverConfig.amapKeyMasked }}
+              </el-descriptions-item>
+              <el-descriptions-item label="安全密钥状态">
+                <el-tag size="small" :type="serverConfig.hasSecurityCode ? 'success' : 'warning'">
+                  {{ serverConfig.hasSecurityCode ? '已配置 securityJsCode' : '未配置（地点搜索不可用，请补充）' }}
+                </el-tag>
+              </el-descriptions-item>
+            </el-descriptions>
+
+            <div class="preview-wrap">
+              <!-- 左上角悬浮搜索胶囊 -->
+              <div v-if="previewReady" class="preview-floating-search">
+                <div class="preview-search-row">
+                  <el-input
+                    v-model="previewSearchKeyword"
+                    size="small"
+                    clearable
+                    placeholder="测试高德地点搜索（如：乌拉特后旗、北京市政府）"
+                    @focus="handlePreviewSearchFocus"
+                    @keyup.enter="runPreviewSearch()"
+                    @clear="clearPreviewSearch"
+                  >
+                    <template #prefix>
+                      <el-icon><Search /></el-icon>
+                    </template>
+                  </el-input>
+                  <el-button size="small" type="primary" :loading="previewSearching" @click="runPreviewSearch()">
+                    搜索
+                  </el-button>
+                </div>
+
+                <div
+                  v-if="previewDropdownVisible && (previewSearchResults.length > 0 || previewSearchCities.length > 0 || previewSearchError)"
+                  class="preview-dropdown-body"
+                >
+                  <div class="preview-dropdown-header">
+                    <span v-if="previewSearchError">搜索提示</span>
+                    <span v-else-if="previewSearchCities.length > 0">多个城市匹配，点击筛选</span>
+                    <span v-else>匹配地点（{{ previewSearchResults.length }}）</span>
+                    <el-button link size="small" @click="previewDropdownVisible = false">收起</el-button>
+                  </div>
+                  <div v-if="previewSearchError" class="preview-search-msg">{{ previewSearchError }}</div>
+                  <ul v-else-if="previewSearchCities.length > 0" class="preview-result-list">
+                    <li
+                      v-for="city in previewSearchCities"
+                      :key="city.id"
+                      class="preview-result-item"
+                      @click="runPreviewSearch(city.adcode || city.name, city.name)"
+                    >
+                      <span class="poi-name">{{ city.name }}</span>
+                      <span class="poi-action">{{ city.count > 0 ? `${city.count} 条` : '筛选' }}</span>
+                    </li>
+                  </ul>
+                  <ul v-else class="preview-result-list">
+                    <li
+                      v-for="item in previewSearchResults"
+                      :key="item.id"
+                      class="preview-result-item"
+                      @click="focusPreviewPoi(item)"
+                    >
+                      <div class="poi-main">
+                        <div class="poi-name">{{ item.name }}</div>
+                        <div v-if="item.fullAddress" class="poi-addr">{{ item.fullAddress }}</div>
+                      </div>
+                      <span class="poi-action">定位</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- 右上角悬浮 标准 / 卫星 分段开关 -->
+              <div v-if="previewReady" class="preview-layer-switch" role="group" aria-label="地图图层切换">
+                <button
+                  type="button"
+                  :class="['layer-btn', { active: previewLayerType === 'standard' }]"
+                  @click="setPreviewLayer('standard')"
+                >
+                  标准
+                </button>
+                <button
+                  type="button"
+                  :class="['layer-btn', { active: previewLayerType === 'satellite' }]"
+                  @click="setPreviewLayer('satellite')"
+                >
+                  卫星
+                </button>
+              </div>
+
+              <div v-if="!previewReady" class="preview-placeholder">
+                <p style="margin: 0 0 8px 0; font-weight: 600; color: #303133">
+                  高德地图已启用，可按需测试连通性
+                </p>
+                <p style="margin: 0 0 12px 0; font-size: 12px; color: #606266">
+                  {{ previewError || '点击右上角或下方按钮加载高德在线地图，验证当前 Key 与安全密钥是否可用。' }}
+                </p>
+                <el-button type="primary" size="small" :loading="previewLoading" @click="loadPreviewMap">
+                  加载高德地图预览
+                </el-button>
+              </div>
+              <div v-show="previewReady" ref="previewContainerRef" class="preview-canvas"></div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+  </div>
+</template>
+
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { mapConfigApi } from '@/api/loadsim'
+import { useAuthStore } from '@/store/authStore'
+import { useMapConfigStore } from '@/store/mapConfigStore'
+import { DEFAULT_AMAP_PLUGINS, ensureAmapPlugins, loadAmapSdk } from '@/utils/amapLoader'
+import { formatAmapSearchError, normalizeAmapCityList, normalizeAmapPoiList } from '@/utils/amapSearchUtils'
+
+const authStore = useAuthStore()
+const mapConfigStore = useMapConfigStore()
+
+const canEdit = computed(() => authStore.hasPermi('ops:map:edit'))
+
+const loading = ref(false)
+const saving = ref(false)
+const clearing = ref(false)
+
+const serverConfig = reactive({
+  provider: 'AMAP',
+  configured: false,
+  enabled: false,
+  hasKey: false,
+  amapKey: '',
+  amapKeyMasked: '',
+  amapSecurityCode: '',
+  hasSecurityCode: false,
+  remark: '',
+  updateBy: '',
+  updateTime: null
+})
+
+const form = reactive({
+  enabled: true,
+  amapKey: '',
+  amapSecurityCode: '',
+  remark: ''
+})
+
+const previewContainerRef = ref(null)
+const previewLoading = ref(false)
+const previewReady = ref(false)
+const previewError = ref('')
+const previewLayerType = ref('standard')
+const previewSearchKeyword = ref('')
+const previewSearching = ref(false)
+const previewSearchResults = ref([])
+const previewSearchCities = ref([])
+const previewSearchError = ref('')
+const previewDropdownVisible = ref(false)
+let previewMapInstance = null
+let previewMarkerInstance = null
+let previewDefaultLayer = null
+let previewSatelliteLayer = null
+let previewRoadNetLayer = null
+let previewPlaceSearch = null
+let previewGeocoder = null
+let previewSearchTimeoutTimer = null
+let previewSearchSeq = 0
+
+const statusTagType = computed(() => {
+  if (serverConfig.configured) return 'success'
+  if (serverConfig.hasKey && !serverConfig.enabled) return 'warning'
+  return 'info'
+})
+
+const statusTagLabel = computed(() => {
+  if (serverConfig.configured) return '已启用 · 前端显示高德地图'
+  if (serverConfig.hasKey && !serverConfig.enabled) return '已停用 · 前端不显示高德地图'
+  return '未配置 · 前端不显示高德地图'
+})
+
+function clearPreviewSearchTimeout() {
+  if (previewSearchTimeoutTimer) {
+    clearTimeout(previewSearchTimeoutTimer)
+    previewSearchTimeoutTimer = null
+  }
+}
+
+function clearPreviewSearch() {
+  clearPreviewSearchTimeout()
+  previewSearchSeq++
+  previewSearching.value = false
+  previewSearchResults.value = []
+  previewSearchCities.value = []
+  previewSearchError.value = ''
+  previewDropdownVisible.value = false
+}
+
+function destroyPreviewMap() {
+  clearPreviewSearch()
+  if (previewMapInstance) {
+    previewMapInstance.destroy()
+    previewMapInstance = null
+  }
+  previewMarkerInstance = null
+  previewDefaultLayer = null
+  previewSatelliteLayer = null
+  previewRoadNetLayer = null
+  previewPlaceSearch = null
+  previewGeocoder = null
+  previewLayerType.value = 'standard'
+  previewReady.value = false
+  previewError.value = ''
+}
+
+function applyServerData(data) {
+  const prevKey = serverConfig.amapKey
+  const prevSec = serverConfig.amapSecurityCode
+  const prevConfigured = serverConfig.configured
+
+  serverConfig.provider = data?.provider || 'AMAP'
+  serverConfig.configured = Boolean(data?.configured)
+  serverConfig.enabled = Boolean(data?.enabled)
+  serverConfig.hasKey = Boolean(data?.hasKey)
+  serverConfig.amapKey = data?.amapKey || ''
+  serverConfig.amapKeyMasked = data?.amapKeyMasked || ''
+  serverConfig.amapSecurityCode = data?.amapSecurityCode || ''
+  serverConfig.hasSecurityCode = Boolean(data?.hasSecurityCode)
+  serverConfig.remark = data?.remark || ''
+  serverConfig.updateBy = data?.updateBy || ''
+  serverConfig.updateTime = data?.updateTime || null
+
+  resetFormToServer()
+  mapConfigStore.applyRuntimeConfig(
+    serverConfig.configured
+      ? {
+          provider: 'AMAP',
+          configured: true,
+          enabled: true,
+          amapKey: serverConfig.amapKey,
+          amapSecurityCode: serverConfig.amapSecurityCode
+        }
+      : {
+          provider: 'AMAP',
+          configured: false,
+          enabled: false,
+          amapKey: '',
+          amapSecurityCode: ''
+        }
+  )
+
+  if (
+    !serverConfig.configured ||
+    prevConfigured !== serverConfig.configured ||
+    prevKey !== serverConfig.amapKey ||
+    prevSec !== serverConfig.amapSecurityCode
+  ) {
+    destroyPreviewMap()
+  }
+}
+
+function resetFormToServer() {
+  form.enabled = serverConfig.hasKey ? serverConfig.enabled : true
+  form.amapKey = serverConfig.amapKey
+  form.amapSecurityCode = serverConfig.amapSecurityCode
+  form.remark = serverConfig.remark
+}
+
+async function fetchConfig() {
+  loading.value = true
+  try {
+    const res = await mapConfigApi.getAdminConfig()
+    applyServerData(res?.data || {})
+  } finally {
+    loading.value = false
+  }
+}
+
+async function handleSave() {
+  const key = (form.amapKey || '').trim()
+  const sec = (form.amapSecurityCode || '').trim()
+  if (/\s/.test(key)) {
+    ElMessage.warning('高德地图 Key 不能包含空白字符')
+    return
+  }
+  if (/\s/.test(sec)) {
+    ElMessage.warning('高德地图安全密钥不能包含空白字符')
+    return
+  }
+
+  saving.value = true
+  try {
+    const res = await mapConfigApi.saveConfig({
+      enabled: key ? form.enabled : false,
+      amapKey: key,
+      amapSecurityCode: sec,
+      remark: (form.remark || '').trim()
+    })
+    applyServerData(res?.data || {})
+    ElMessage.success(res?.msg || '地图配置保存成功')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleClear() {
+  try {
+    await ElMessageBox.confirm(
+      '清空后将移除当前高德地图 Key 与安全密钥，前端业务页面将不再显示高德地图。确认继续吗？',
+      '清空确认',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+
+  clearing.value = true
+  try {
+    const res = await mapConfigApi.clearConfig()
+    applyServerData(res?.data || {})
+    ElMessage.success(res?.msg || '已清空高德地图配置')
+  } finally {
+    clearing.value = false
+  }
+}
+
+async function loadPreviewMap() {
+  if (!serverConfig.configured || !serverConfig.amapKey) {
+    return
+  }
+  previewLoading.value = true
+  previewError.value = ''
+  try {
+    const AMap = await loadAmapSdk(serverConfig.amapKey, serverConfig.amapSecurityCode)
+    await ensureAmapPlugins(AMap, DEFAULT_AMAP_PLUGINS)
+    previewReady.value = true
+    await nextTick()
+    destroyPreviewMapKeepReady()
+
+    previewDefaultLayer =
+      typeof AMap.createDefaultLayer === 'function'
+        ? AMap.createDefaultLayer()
+        : new AMap.TileLayer()
+    previewSatelliteLayer = AMap.TileLayer?.Satellite
+      ? new AMap.TileLayer.Satellite({ visible: false })
+      : null
+    previewRoadNetLayer = AMap.TileLayer?.RoadNet
+      ? new AMap.TileLayer.RoadNet({ visible: false })
+      : null
+
+    const initLayers = [previewDefaultLayer, previewSatelliteLayer, previewRoadNetLayer].filter(Boolean)
+    previewMapInstance = new AMap.Map(previewContainerRef.value, {
+      zoom: 11,
+      center: [116.397428, 39.90923],
+      layers: initLayers
+    })
+    previewLayerType.value = 'standard'
+
+    try {
+      if (AMap.ToolBar) {
+        previewMapInstance.addControl(new AMap.ToolBar({ position: { right: '12px', bottom: '36px' } }))
+      }
+      if (AMap.Scale) {
+        previewMapInstance.addControl(new AMap.Scale({ position: { left: '12px', bottom: '12px' } }))
+      }
+    } catch {
+      // 忽略控件加载异常
+    }
+    if (AMap.PlaceSearch) {
+      previewPlaceSearch = new AMap.PlaceSearch({ pageSize: 8, pageIndex: 1, city: '全国', extensions: 'base' })
+    }
+    if (AMap.Geocoder) {
+      previewGeocoder = new AMap.Geocoder({ city: '全国' })
+    }
+    previewMarkerInstance = new AMap.Marker({ position: [116.397428, 39.90923] })
+    previewMapInstance.add(previewMarkerInstance)
+    previewMapInstance.on('click', () => {
+      previewDropdownVisible.value = false
+    })
+  } catch (err) {
+    destroyPreviewMap()
+    previewError.value = err?.message || '高德地图预览加载失败'
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+function setPreviewLayer(type) {
+  if (!previewMapInstance) return
+  if (type === 'satellite') {
+    if (!previewSatelliteLayer) return
+    previewDefaultLayer?.hide?.()
+    previewSatelliteLayer.show?.()
+    previewRoadNetLayer?.show?.()
+    previewLayerType.value = 'satellite'
+    return
+  }
+  previewSatelliteLayer?.hide?.()
+  previewRoadNetLayer?.hide?.()
+  previewDefaultLayer?.show?.()
+  previewLayerType.value = 'standard'
+}
+
+function handlePreviewSearchFocus() {
+  if (
+    previewSearchResults.value.length > 0 ||
+    previewSearchCities.value.length > 0 ||
+    previewSearchError.value
+  ) {
+    previewDropdownVisible.value = true
+  }
+}
+
+function formatPreviewDiagnostic(status, result) {
+  const baseMsg = formatAmapSearchError(status, result)
+  if (!serverConfig.hasSecurityCode && (status === 'error' || status === 'timeout') && !baseMsg.includes('securityJsCode')) {
+    return `${baseMsg}（检测到当前未填写安全密钥 securityJsCode，请在左侧补充安全密钥并保存后刷新预览）`
+  }
+  return baseMsg
+}
+
+async function runPreviewSearch(cityAdcode = '', cityLabel = '') {
+  const kw = previewSearchKeyword.value.trim()
+  const adcode = typeof cityAdcode === 'string' ? cityAdcode.trim() : ''
+  const filterCityName = typeof cityLabel === 'string' ? cityLabel.trim() : ''
+  if (!kw) {
+    clearPreviewSearch()
+    return
+  }
+  if (!previewReady.value) return
+
+  if ((!previewPlaceSearch || !previewGeocoder) && window.AMap) {
+    await ensureAmapPlugins(window.AMap, DEFAULT_AMAP_PLUGINS)
+    if (!previewPlaceSearch && window.AMap.PlaceSearch) {
+      previewPlaceSearch = new window.AMap.PlaceSearch({ pageSize: 8, pageIndex: 1, city: '全国', extensions: 'base' })
+    }
+    if (!previewGeocoder && window.AMap.Geocoder) {
+      previewGeocoder = new window.AMap.Geocoder({ city: '全国' })
+    }
+  }
+  if (!previewPlaceSearch && !previewGeocoder) {
+    previewSearchError.value = '高德搜索插件未就绪，请点击「刷新预览」后重试'
+    previewDropdownVisible.value = true
+    return
+  }
+
+  clearPreviewSearchTimeout()
+  const seq = ++previewSearchSeq
+  previewSearching.value = true
+  previewSearchError.value = ''
+  previewSearchCities.value = []
+  previewDropdownVisible.value = true
+
+  previewSearchTimeoutTimer = setTimeout(() => {
+    if (seq !== previewSearchSeq) return
+    previewSearching.value = false
+    previewSearchResults.value = []
+    previewSearchCities.value = []
+    previewSearchError.value = formatPreviewDiagnostic('timeout', null)
+    previewDropdownVisible.value = true
+  }, 6000)
+
+  const handleEmpty = () => {
+    clearPreviewSearchTimeout()
+    previewSearching.value = false
+    previewSearchResults.value = []
+    previewSearchCities.value = []
+    previewSearchError.value = formatAmapSearchError('no_data', null)
+    previewDropdownVisible.value = true
+  }
+
+  const runGeoFallback = (queryText) => {
+    if (!previewGeocoder) {
+      handleEmpty()
+      return
+    }
+    previewGeocoder.getLocation(queryText, (gStatus, gResult) => {
+      if (seq !== previewSearchSeq) return
+      clearPreviewSearchTimeout()
+      previewSearching.value = false
+      if (gStatus === 'complete' && Array.isArray(gResult?.geocodes) && gResult.geocodes.length > 0) {
+        const mapped = gResult.geocodes.map((g, idx) => ({
+          id: `geo_${idx}`,
+          name: g.formattedAddress || kw,
+          district: g.district || g.city || g.province || '',
+          address: '',
+          location: g.location
+        }))
+        const items = normalizeAmapPoiList(mapped).filter((item) => item.hasLocation)
+        if (items.length > 0) {
+          previewSearchCities.value = []
+          previewSearchResults.value = items
+          previewSearchError.value = ''
+          previewDropdownVisible.value = true
+          focusPreviewPoi(items[0], false)
+          return
+        }
+      }
+      if (gStatus === 'error') {
+        console.warn('[AMap Preview Search]', gStatus, gResult)
+        previewSearchCities.value = []
+        previewSearchResults.value = []
+        previewSearchError.value = formatPreviewDiagnostic(gStatus, gResult)
+        previewDropdownVisible.value = true
+        return
+      }
+      handleEmpty()
+    })
+  }
+
+  if (previewPlaceSearch) {
+    if (typeof previewPlaceSearch.setCity === 'function') {
+      previewPlaceSearch.setCity(adcode || '全国')
+    }
+    if (typeof previewPlaceSearch.setCityLimit === 'function') {
+      previewPlaceSearch.setCityLimit(Boolean(adcode))
+    }
+    previewPlaceSearch.search(kw, (status, result) => {
+      if (seq !== previewSearchSeq) return
+      if (status === 'complete' && result?.poiList?.pois?.length > 0) {
+        const items = normalizeAmapPoiList(result.poiList.pois).filter((item) => item.hasLocation)
+        if (items.length > 0) {
+          clearPreviewSearchTimeout()
+          previewSearching.value = false
+          previewSearchCities.value = []
+          previewSearchResults.value = items
+          previewSearchError.value = ''
+          previewDropdownVisible.value = true
+          focusPreviewPoi(items[0], false)
+          return
+        }
+      }
+      if (status === 'complete' && result?.cityList?.length > 0 && !adcode) {
+        const cities = normalizeAmapCityList(result.cityList)
+        if (cities.length > 0) {
+          clearPreviewSearchTimeout()
+          previewSearching.value = false
+          previewSearchResults.value = []
+          previewSearchCities.value = cities
+          previewSearchError.value = ''
+          previewDropdownVisible.value = true
+          return
+        }
+      }
+      if (status === 'error') {
+        console.warn('[AMap Preview Search]', status, result)
+        clearPreviewSearchTimeout()
+        previewSearching.value = false
+        previewSearchResults.value = []
+        previewSearchCities.value = []
+        previewSearchError.value = formatPreviewDiagnostic(status, result)
+        previewDropdownVisible.value = true
+        return
+      }
+      runGeoFallback(filterCityName ? `${filterCityName} ${kw}` : kw)
+    })
+  } else {
+    runGeoFallback(filterCityName ? `${filterCityName} ${kw}` : kw)
+  }
+}
+
+function focusPreviewPoi(item, closeDropdown = true) {
+  if (!item || !item.hasLocation || !previewMapInstance) return
+  previewMapInstance.setZoomAndCenter(15, [item.lng, item.lat])
+  if (previewMarkerInstance) {
+    previewMarkerInstance.setPosition([item.lng, item.lat])
+  }
+  if (closeDropdown) {
+    previewSearchKeyword.value = item.name
+    previewDropdownVisible.value = false
+  }
+}
+
+function destroyPreviewMapKeepReady() {
+  if (previewMapInstance) {
+    previewMapInstance.destroy()
+    previewMapInstance = null
+  }
+  previewMarkerInstance = null
+  previewDefaultLayer = null
+  previewSatelliteLayer = null
+  previewRoadNetLayer = null
+  previewPlaceSearch = null
+  previewGeocoder = null
+}
+
+onMounted(() => {
+  fetchConfig()
+})
+
+onBeforeUnmount(() => {
+  destroyPreviewMap()
+})
+</script>
+
+<style scoped>
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.page-title {
+  margin: 0 0 6px 0;
+  font-size: 16px;
+  color: #303133;
+}
+
+.page-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: #606266;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.form-help {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #909399;
+}
+
+.meta-summary {
+  margin: 12px 0 18px 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f5f7fa;
+  border: 1px solid #ebeef5;
+  font-size: 12px;
+  color: #606266;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.meta-label {
+  font-weight: 600;
+  color: #303133;
+}
+
+.form-actions {
+  display: flex;
+  gap: 10px;
+  padding-left: 148px;
+}
+
+.unconfigured-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guide-box {
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid #e4e7ed;
+}
+
+.guide-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: #303133;
+  margin-bottom: 6px;
+}
+
+.guide-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #606266;
+}
+
+.preview-wrap {
+  position: relative;
+  width: 100%;
+  height: 400px;
+  border-radius: 6px;
+  border: 1px solid #e4e7ed;
+  overflow: hidden;
+  background: #fafafa;
+}
+
+.preview-floating-search {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 500;
+  width: min(330px, calc(100% - 136px));
+  background: #ffffff;
+  border-radius: 6px;
+  border: 1px solid #e4e7ed;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+
+.preview-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.preview-search-row :deep(.el-input) {
+  flex: 1;
+}
+
+.preview-dropdown-body {
+  border-top: 1px solid #ebeef5;
+  max-height: 240px;
+  display: flex;
+  flex-direction: column;
+}
+
+.preview-dropdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #606266;
+  background: #f5f7fa;
+  border-bottom: 1px solid #ebeef5;
+  flex-shrink: 0;
+}
+
+.preview-search-msg {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #e6a23c;
+  line-height: 1.5;
+}
+
+.preview-result-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+
+.preview-result-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+  border-bottom: 1px solid #f2f4f7;
+}
+
+.preview-result-item:last-child {
+  border-bottom: none;
+}
+
+.preview-result-item:hover {
+  background: #ecf5ff;
+}
+
+.poi-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.poi-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #303133;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poi-addr {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #909399;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poi-action {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #409eff;
+  font-weight: 500;
+}
+
+.preview-layer-switch {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 2px;
+  border: 1px solid #e4e7ed;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+}
+
+.layer-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #606266;
+  cursor: pointer;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+.layer-btn:hover {
+  color: #409eff;
+}
+
+.layer-btn.active {
+  background: #409eff;
+  color: #ffffff;
+}
+
+.preview-placeholder {
+  height: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+}
+
+.preview-canvas {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 400px;
+}
+</style>

@@ -60,7 +60,7 @@ CREATE TABLE `load_import_batch` (
 
 -- ----------------------------
 -- 2. 原始24小时电力负荷采样明细表 (load_raw_data)
--- 对应表头: 数据日期,采样方式,时间,总有功功率(W),总无功功率(W)
+-- 对应表头: 数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)
 -- ----------------------------
 DROP TABLE IF EXISTS `load_raw_data`;
 CREATE TABLE `load_raw_data` (
@@ -73,8 +73,8 @@ CREATE TABLE `load_raw_data` (
   `sample_mode` VARCHAR(64) NOT NULL DEFAULT '表计采样' COMMENT '采样方式',
   `time_point` CHAR(5) NOT NULL COMMENT '时间点 (00:00 ~ 23:00)',
   `hour_index` TINYINT NOT NULL COMMENT '小时序号 (0 ~ 23)',
-  `active_power` DECIMAL(16, 6) NOT NULL COMMENT '总有功功率(W)',
-  `reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '总无功功率(W)',
+  `active_power` DECIMAL(16, 6) NOT NULL COMMENT '总有功功率(kW)',
+  `reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '总无功功率(kW)',
   `sample_count` INT NOT NULL DEFAULT 1 COMMENT '该小时内归并的原始采样点数',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
@@ -94,8 +94,8 @@ CREATE TABLE `load_aggregated_data` (
   `sample_mode` VARCHAR(64) NOT NULL DEFAULT '表计采样' COMMENT '采样方式',
   `time_point` CHAR(5) NOT NULL COMMENT '时间点 (00:00 ~ 23:00)',
   `hour_index` TINYINT NOT NULL COMMENT '小时序号 (0 ~ 23)',
-  `total_active_power` DECIMAL(16, 6) NOT NULL COMMENT '同一时刻累加总有功功率(W)',
-  `total_reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '同一时刻累加总无功功率(W)',
+  `total_active_power` DECIMAL(16, 6) NOT NULL COMMENT '同一时刻累加总有功功率(kW)',
+  `total_reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '同一时刻累加总无功功率(kW)',
   `source_table_count` INT NOT NULL DEFAULT 1 COMMENT '参与相加的表/批次数量',
   `is_complete_day` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '当日是否包含完整24小时(1是 0否)',
   `quality_status` VARCHAR(32) NOT NULL DEFAULT 'NORMAL' COMMENT '数据质量状态: NORMAL-正常, SUSPECT-待核查, ABNORMAL_EXCLUDED-异常剔除, FIXED-已修复',
@@ -123,8 +123,8 @@ CREATE TABLE `load_sim_task` (
   `known_days_count` INT NOT NULL DEFAULT 0 COMMENT '实测已有负荷天数',
   `simulated_days_count` INT NOT NULL DEFAULT 0 COMMENT '模拟填充天数',
   `total_hours` INT NOT NULL DEFAULT 8760 COMMENT '生成总小时数(8760)',
-  `total_active_energy` DECIMAL(20, 6) DEFAULT 0 COMMENT '全年累计总有功电量(Wh)',
-  `peak_active_power` DECIMAL(16, 6) DEFAULT 0 COMMENT '全年最高有功负荷(W)',
+  `total_active_energy` DECIMAL(20, 6) DEFAULT 0 COMMENT '全年累计总有功电量(kWh)',
+  `peak_active_power` DECIMAL(16, 6) DEFAULT 0 COMMENT '全年最高有功负荷(kW)',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '生成时间',
   `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   PRIMARY KEY (`task_id`),
@@ -147,8 +147,8 @@ CREATE TABLE `load_simulated_8760` (
   `sample_mode` VARCHAR(64) NOT NULL COMMENT '采样方式 (表计采样)',
   `time_point` CHAR(5) NOT NULL COMMENT '时间点 (00:00 ~ 23:00)',
   `hour_index` TINYINT NOT NULL COMMENT '小时序号 (0 ~ 23)',
-  `active_power` DECIMAL(16, 6) NOT NULL COMMENT '总有功功率(W)',
-  `reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '总无功功率(W)',
+  `active_power` DECIMAL(16, 6) NOT NULL COMMENT '总有功功率(kW)',
+  `reactive_power` DECIMAL(16, 6) NOT NULL COMMENT '总无功功率(kW)',
   `data_source_type` VARCHAR(32) NOT NULL COMMENT '来源分类: ORIGINAL / SAME_MONTH_SIM / ADJACENT_MONTH_FALLBACK',
   `ref_dates` VARCHAR(500) DEFAULT NULL COMMENT '参考相近有负荷日期及权重明细',
   `algorithm_used` VARCHAR(64) DEFAULT NULL COMMENT '使用的具体填充算法标识',
@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS `sys_menu` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='若依菜单权限表';
 
 INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`, `component`, `menu_type`, `visible`, `status`, `perms`, `icon`, `remark`) VALUES
-(100, '系统管理', 0, 2, '/system', NULL, 'M', '0', '0', '', 'Setting', '系统用户、角色与菜单权限管理'),
+(100, '系统管理', 0, 7, '/system', NULL, 'M', '0', '0', '', 'Setting', '系统用户、角色与菜单权限管理'),
 (101, '用户管理', 100, 1, '/system/user', 'system/UserManageView', 'C', '0', '0', 'system:user:list', 'User', '用户账号与角色分配'),
 (102, '角色管理', 100, 2, '/system/role', 'system/RoleManageView', 'C', '0', '0', 'system:role:list', 'UserFilled', '角色创建与菜单权限树分配'),
 (103, '菜单管理', 100, 3, '/system/menu', 'system/MenuManageView', 'C', '0', '0', 'system:menu:list', 'Menu', '系统菜单与按钮权限标识配置'),
@@ -246,7 +246,10 @@ INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`
 (20072, '导出光储8760报表', 2007, 2, '', '', 'F', '0', '0', 'loadsim:pvstorage:export', '#', ''),
 (3000, '组态画布中心', 0, 3, '/scada-canvas', 'loadsim/ScadaCanvasView', 'C', '0', '0', 'loadsim:scada:view', 'Cpu', '源网荷储与热泵组态画布编辑、运行展示及SVG导出'),
 (3001, '组态画布编辑', 3000, 1, '', '', 'F', '0', '0', 'loadsim:scada:edit', '#', ''),
-(3002, '组态画布删除', 3000, 2, '', '', 'F', '0', '0', 'loadsim:scada:remove', '#', '');
+(3002, '组态画布删除', 3000, 2, '', '', 'F', '0', '0', 'loadsim:scada:remove', '#', ''),
+(6000, '运维管理', 0, 6, '/ops', NULL, 'M', '0', '0', '', 'Tools', '运维配置与基础能力管理'),
+(6001, '地图管理', 6000, 1, '/ops/map-manage', 'ops/MapManageView', 'C', '0', '0', 'ops:map:view', 'MapLocation', '高德地图 Key 与安全密钥配置化管理'),
+(60011, '地图配置修改', 6001, 1, '', '', 'F', '0', '0', 'ops:map:edit', '#', '保存、启用/停用或清空高德地图配置');
 
 -- ----------------------------
 -- 7.1 数据质量异常问题表 (load_quality_issue)
@@ -260,9 +263,9 @@ CREATE TABLE `load_quality_issue` (
   `severity` VARCHAR(16) NOT NULL DEFAULT 'MEDIUM' COMMENT '严重程度: HIGH / MEDIUM / INFO',
   `status` VARCHAR(32) NOT NULL DEFAULT 'PENDING' COMMENT '处置状态: PENDING / AUTO_EXCLUDED / KEPT / EXCLUDED / FIXED',
   `summary` VARCHAR(1000) NOT NULL COMMENT '异常说明',
-  `day_avg_power` DECIMAL(16, 6) DEFAULT NULL COMMENT '白天(08:00-17:00)平均有功功率(W)',
-  `night_avg_power` DECIMAL(16, 6) DEFAULT NULL COMMENT '夜间(00:00-05:00)平均有功功率(W)',
-  `daily_energy` DECIMAL(20, 6) DEFAULT NULL COMMENT '当日总电量(Wh)',
+  `day_avg_power` DECIMAL(16, 6) DEFAULT NULL COMMENT '白天(08:00-17:00)平均有功功率(kW)',
+  `night_avg_power` DECIMAL(16, 6) DEFAULT NULL COMMENT '夜间(00:00-05:00)平均有功功率(kW)',
+  `daily_energy` DECIMAL(20, 6) DEFAULT NULL COMMENT '当日总电量(kWh)',
   `handle_action` VARCHAR(32) DEFAULT NULL COMMENT '处置动作: KEEP / EXCLUDE / FIX_BY_TYPICAL / MARK_VACATION',
   `handle_by` VARCHAR(64) DEFAULT NULL COMMENT '处置人',
   `handle_time` DATETIME DEFAULT NULL COMMENT '处置时间',
@@ -283,6 +286,8 @@ CREATE TABLE `sys_user` (
   `nick_name` VARCHAR(64) NOT NULL COMMENT '用户昵称',
   `password` VARCHAR(200) NOT NULL COMMENT 'BCrypt加密密码',
   `status` CHAR(1) NOT NULL DEFAULT '0' COMMENT '账号状态 (0正常 1停用)',
+  `data_scope` CHAR(1) NOT NULL DEFAULT '0' COMMENT '项目数据权限范围(0继承角色 1全部 2指定项目/子项目 3仅本人创建)',
+  `pwd_ver` BIGINT NOT NULL DEFAULT 0 COMMENT '密码安全版本号(修改或重置密码后自增，使旧Token立即失效)',
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
@@ -298,6 +303,7 @@ CREATE TABLE `sys_role` (
   `role_name` VARCHAR(64) NOT NULL COMMENT '角色名称',
   `permissions` VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '权限标识缓存',
   `status` CHAR(1) NOT NULL DEFAULT '0' COMMENT '状态 (0正常 1停用)',
+  `data_scope` CHAR(1) NOT NULL DEFAULT '1' COMMENT '项目数据权限范围(1全部 2指定项目/子项目 3仅本人创建)',
   `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
   `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
@@ -318,6 +324,20 @@ CREATE TABLE `sys_role_menu` (
   `menu_id` BIGINT NOT NULL COMMENT '菜单ID',
   PRIMARY KEY (`role_id`, `menu_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色与菜单权限关联表';
+
+DROP TABLE IF EXISTS `sys_role_project`;
+CREATE TABLE `sys_role_project` (
+  `role_id` BIGINT NOT NULL COMMENT '角色ID',
+  `project_id` BIGINT NOT NULL COMMENT '授权项目或分组ID',
+  PRIMARY KEY (`role_id`, `project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色与项目数据权限关联表';
+
+DROP TABLE IF EXISTS `sys_user_project`;
+CREATE TABLE `sys_user_project` (
+  `user_id` BIGINT NOT NULL COMMENT '用户ID',
+  `project_id` BIGINT NOT NULL COMMENT '授权项目或分组ID',
+  PRIMARY KEY (`user_id`, `project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户与单个子项目数据权限关联表';
 
 -- ----------------------------
 -- 8. 手动录入单日24点负荷数据表 (manual_day_data)
@@ -347,6 +367,8 @@ CREATE TABLE `load_project_module_config` (
   `module_key` VARCHAR(64) NOT NULL COMMENT '模块标识 (ROOFTOP_PV / PV_STORAGE 等)',
   `config_json` LONGTEXT NOT NULL COMMENT '模块配置参数 JSON',
   `result_json` LONGTEXT DEFAULT NULL COMMENT '最近一次测算结果 JSON',
+  `stale_flag` INT NOT NULL DEFAULT 0 COMMENT '过期失效标志(0最新有效 1上游变更待重算)',
+  `stale_reason` VARCHAR(255) DEFAULT NULL COMMENT '过期失效原因说明',
   `update_by` VARCHAR(64) DEFAULT 'admin' COMMENT '更新人',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
@@ -395,6 +417,7 @@ CREATE TABLE `sys_oper_log` (
   `oper_nick_name` VARCHAR(64) DEFAULT '' COMMENT '操作人员昵称',
   `role_key` VARCHAR(64) DEFAULT '' COMMENT '角色标识',
   `project_id` BIGINT DEFAULT NULL COMMENT '关联项目ID',
+  `project_name` VARCHAR(128) DEFAULT NULL COMMENT '关联项目名称快照',
   `oper_url` VARCHAR(255) DEFAULT '' COMMENT '请求URL',
   `oper_ip` VARCHAR(128) DEFAULT '' COMMENT '主机地址',
   `oper_location` VARCHAR(255) DEFAULT '' COMMENT '操作地点',
@@ -406,6 +429,7 @@ CREATE TABLE `sys_oper_log` (
   `error_msg` VARCHAR(2000) DEFAULT '' COMMENT '错误消息',
   `oper_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '操作时间',
   `cost_time` BIGINT NOT NULL DEFAULT 0 COMMENT '消耗时间(毫秒)',
+  `record_hash` VARCHAR(64) DEFAULT NULL COMMENT 'SHA-256防篡改完整性摘要',
   `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
   PRIMARY KEY (`oper_id`),
   KEY `idx_oper_name_time` (`oper_name`, `oper_time`),
@@ -442,5 +466,24 @@ CREATE TABLE `weather_grid_index` (
   CONSTRAINT `chk_weather_lon` CHECK (`lon` BETWEEN -180.000000 AND 180.000000),
   CONSTRAINT `chk_weather_source` CHECK (`data_source` IN ('NSRDB', 'PVGIS'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='中国区本地典型气象年(TMY)网格索引表';
+
+-- ----------------------------
+-- 13. 系统地图配置表 (sys_map_config)
+-- ----------------------------
+DROP TABLE IF EXISTS `sys_map_config`;
+CREATE TABLE `sys_map_config` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `provider` VARCHAR(32) NOT NULL DEFAULT 'AMAP' COMMENT '地图服务商标识(AMAP=高德地图)',
+  `enabled` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否启用(1启用 0停用)',
+  `amap_key` VARCHAR(256) NOT NULL DEFAULT '' COMMENT '高德地图 Web 端 JS API Key',
+  `amap_security_code` VARCHAR(256) NOT NULL DEFAULT '' COMMENT '高德地图安全密钥(securityJsCode)',
+  `remark` VARCHAR(500) DEFAULT '' COMMENT '备注说明',
+  `update_by` VARCHAR(64) DEFAULT '' COMMENT '最后更新人',
+  `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后更新时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌(0=有效, >0=已删除主键ID)',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_map_provider` (`provider`, `del_token`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运维管理-地图配置表';
 
 SET FOREIGN_KEY_CHECKS = 1;

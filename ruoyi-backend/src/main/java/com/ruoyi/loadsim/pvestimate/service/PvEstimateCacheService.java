@@ -81,14 +81,50 @@ public class PvEstimateCacheService {
             Double acLossesPct,
             int irradianceTimeOffsetMinutes,
             WeatherGridIndex grid) {
+        return buildCacheKey(
+                lat,
+                lon,
+                altitude,
+                capacityKw,
+                tilt,
+                azimuthNorm,
+                lossesPct,
+                dcAcRatio,
+                mountingType,
+                dcLossesPct,
+                acLossesPct,
+                irradianceTimeOffsetMinutes,
+                null,
+                null,
+                grid);
+    }
+
+    public String buildCacheKey(
+            double lat,
+            double lon,
+            double altitude,
+            double capacityKw,
+            double tilt,
+            double azimuthNorm,
+            double lossesPct,
+            double dcAcRatio,
+            String mountingType,
+            Double dcLossesPct,
+            Double acLossesPct,
+            int irradianceTimeOffsetMinutes,
+            Double gammaPdc,
+            Double inverterStartupPct,
+            WeatherGridIndex grid) {
         String mounting = (mountingType != null && !mountingType.trim().isEmpty())
                 ? mountingType.trim()
                 : "open_rack_glass_polymer";
         String dcLossStr = dcLossesPct != null ? String.format(Locale.ROOT, "%.2f", dcLossesPct) : "auto";
         String acLossStr = acLossesPct != null ? String.format(Locale.ROOT, "%.2f", acLossesPct) : "auto";
+        String gammaStr = gammaPdc != null ? String.format(Locale.ROOT, "%.5f", gammaPdc) : "default";
+        String startupStr = inverterStartupPct != null ? String.format(Locale.ROOT, "%.2f", inverterStartupPct) : "default";
         String raw = String.format(
                 Locale.ROOT,
-                "p0v2|lat=%.6f|lon=%.6f|alt=%.2f|cap=%.4f|tilt=%.2f|az=%.2f|loss=%.2f|ratio=%.3f|mnt=%s|dcl=%s|acl=%s|off=%d|reg=%s|file=%s|sha=%s",
+                "p0v4|lat=%.6f|lon=%.6f|alt=%.2f|cap=%.4f|tilt=%.2f|az=%.2f|loss=%.2f|ratio=%.3f|mnt=%s|dcl=%s|acl=%s|off=%d|gamma=%s|st=%s|reg=%s|file=%s|sha=%s",
                 lat,
                 lon,
                 altitude,
@@ -101,6 +137,8 @@ public class PvEstimateCacheService {
                 dcLossStr,
                 acLossStr,
                 irradianceTimeOffsetMinutes,
+                gammaStr,
+                startupStr,
                 grid.getRegionCode() != null ? grid.getRegionCode() : "",
                 grid.getFilePath() != null ? grid.getFilePath() : "",
                 grid.getChecksumSha256() != null ? grid.getChecksumSha256() : "");

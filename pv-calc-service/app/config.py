@@ -15,6 +15,7 @@ class ServiceSettings:
     weather_cache_max_entries: int = 64
     default_gamma_pdc: float = -0.0035
     default_eta_inv_nom: float = 0.96
+    default_inverter_startup_pct: float = 1.0
     log_level: str = "INFO"
 
 
@@ -52,11 +53,18 @@ def load_settings_from_env() -> ServiceSettings:
     if not (0.5 <= eta_inv_nom <= 1.0):
         raise ValueError(f"PV_DEFAULT_ETA_INV_NOM 应在 [0.5, 1.0] 范围内，实际: {eta_inv_nom}")
 
+    inverter_startup_pct = _parse_float_env("PV_DEFAULT_INVERTER_STARTUP_PCT", 1.0)
+    if not (0.0 <= inverter_startup_pct <= 5.0):
+        raise ValueError(
+            f"PV_DEFAULT_INVERTER_STARTUP_PCT 应在 [0.0, 5.0] 范围内，实际: {inverter_startup_pct}"
+        )
+
     log_level = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
     return ServiceSettings(
         weather_base_dir=weather_base_dir,
         weather_cache_max_entries=cache_max,
         default_gamma_pdc=gamma_pdc,
         default_eta_inv_nom=eta_inv_nom,
+        default_inverter_startup_pct=inverter_startup_pct,
         log_level=log_level,
     )

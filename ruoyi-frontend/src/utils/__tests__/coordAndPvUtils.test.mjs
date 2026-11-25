@@ -18,7 +18,10 @@ import {
   recommendedTiltByLat,
   buildHourly8760Csv,
   MOUNTING_TYPE_OPTIONS,
+  GAMMA_PDC_PRESETS,
   getMountingTypeMeta,
+  computeInverterAcKw,
+  computeDcAcRatioFromInverter,
   splitLossesConserving,
   combineDcAcLossesPct,
   buildPvEstimatePayload
@@ -112,19 +115,32 @@ test('8760 小时切片、闰日钳位、极值日识别与导出 CSV', () => {
   assert.ok(lines[8760].includes('2026-12-31T23:00:00+08:00'))
 })
 
-test('P0 安装方式选项与未知枚举安全回退', () => {
+test('P0 安装方式选项（含半集成架空屋顶）与未知枚举安全回退', () => {
   assert.deepEqual(
     MOUNTING_TYPE_OPTIONS.map((item) => item.value),
     [
       'open_rack_glass_polymer',
       'open_rack_glass_glass',
+      'semi_integrated_rooftop',
       'close_mount_glass_glass',
       'insulated_back_glass_polymer'
     ]
   )
+  assert.equal(getMountingTypeMeta('semi_integrated_rooftop').shortLabel, '工商业架空屋顶')
+  assert.equal(getMountingTypeMeta('close_mount_glass_glass').shortLabel, '屋面贴近安装')
   assert.equal(getMountingTypeMeta('insulated_back_glass_polymer').shortLabel, '彩钢瓦贴面/BIPV')
   assert.equal(getMountingTypeMeta('unknown_type').value, 'open_rack_glass_polymer')
   assert.equal(getMountingTypeMeta(null).value, 'open_rack_glass_polymer')
+  assert.ok(GAMMA_PDC_PRESETS.some((p) => p.valuePct === -0.3))
+})
+
+test('容配比与逆变器额定交流功率双向换算与越界钳位', () => {
+  assert.equal(computeInverterAcKw(304, 1.283), 236.94)
+  assert.equal(computeInverterAcKw(100, 1.15), 86.96)
+  assert.equal(computeDcAcRatioFromInverter(304, 237), 1.283)
+  assert.equal(computeDcAcRatioFromInverter(100, 10), 3.0)
+  assert.equal(computeDcAcRatioFromInverter(100, 500), 0.5)
+  assert.equal(computeDcAcRatioFromInverter(100, 0), 1.15)
 })
 
 test('P0 直流前损与交流后损守恒拆分及可编辑边界钳位', () => {
@@ -162,19 +178,31 @@ test('P0 测算请求体组装：默认模式省略细分损耗，专业模式�
   assert.equal(defaultPayload.lossesPct, 14)
   assert.equal('dcLossesPct' in defaultPayload, false)
   assert.equal('acLossesPct' in defaultPayload, false)
+  assert.equal('gammaPdc' in defaultPayload, false)
+  assert.equal('inverterStartupPct' in defaultPayload, false)
   assert.equal('altitude' in defaultPayload, false)
 
   const splitPayload = buildPvEstimatePayload({
     lat: 31.2304,
     lon: 121.4737,
-    form: { ...baseForm, dcLossesPct: 12, acLossesPct: 3.5, altitude: 15 },
+    form: {
+      ...baseForm,
+      mountingType: 'semi_integrated_rooftop',
+      dcLossesPct: 12,
+      acLossesPct: 3.5,
+      gammaPdcPct: -0.3,
+      inverterStartupPct: 1.0,
+      altitude: 15
+    },
     useSplitLosses: true,
     bypassCache: true
   })
-  assert.equal(splitPayload.mountingType, 'insulated_back_glass_polymer')
+  assert.equal(splitPayload.mountingType, 'semi_integrated_rooftop')
   assert.equal(splitPayload.dcLossesPct, 12)
   assert.equal(splitPayload.acLossesPct, 3.5)
   assert.equal(splitPayload.lossesPct, 15.08)
+  assert.equal(splitPayload.gammaPdc, -0.003)
+  assert.equal(splitPayload.inverterStartupPct, 1.0)
   assert.equal(splitPayload.altitude, 15)
   assert.equal(splitPayload.bypassCache, true)
 })

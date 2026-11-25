@@ -9,6 +9,7 @@ import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalResponse;
 import com.ruoyi.loadsim.rooftoppv.service.LoadConsumptionCalculator;
 import com.ruoyi.loadsim.rooftoppv.service.RooftopPvCapacityEvaluatorService;
 import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
+import com.ruoyi.security.ProjectAccessService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -30,14 +31,17 @@ public class RooftopPvEvaluationController {
     private final RooftopPvCapacityEvaluatorService evaluatorService;
     private final LoadConsumptionCalculator loadConsumptionCalculator;
     private final LoadProjectModuleConfigService moduleConfigService;
+    private final ProjectAccessService projectAccessService;
 
     public RooftopPvEvaluationController(
             RooftopPvCapacityEvaluatorService evaluatorService,
             LoadConsumptionCalculator loadConsumptionCalculator,
-            LoadProjectModuleConfigService moduleConfigService) {
+            LoadProjectModuleConfigService moduleConfigService,
+            ProjectAccessService projectAccessService) {
         this.evaluatorService = evaluatorService;
         this.loadConsumptionCalculator = loadConsumptionCalculator;
         this.moduleConfigService = moduleConfigService;
+        this.projectAccessService = projectAccessService;
     }
 
     /**
@@ -47,6 +51,9 @@ public class RooftopPvEvaluationController {
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view') or @ss.hasPermi('loadsim:rooftop:view')")
     @Log(title = "屋面光伏评估", businessType = BusinessType.EXECUTE)
     public AjaxResult evaluate(@Valid @RequestBody(required = false) RooftopPvEvalRequest request) {
+        if (request != null && request.getProjectId() != null) {
+            projectAccessService.checkLeafProjectExecutable(request.getProjectId());
+        }
         RooftopPvEvalResponse response = evaluatorService.evaluate(request);
         return AjaxResult.success("屋面光伏容量评估完成", response);
     }
@@ -71,7 +78,7 @@ public class RooftopPvEvaluationController {
     @GetMapping("/load-preview")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view') or @ss.hasPermi('loadsim:rooftop:view')")
     public AjaxResult loadPreview(
-            @RequestParam(value = "projectId", defaultValue = "1") Long projectId,
+            @RequestParam(value = "projectId", required = false) Long projectId,
             @RequestParam(value = "simYear", defaultValue = "2026") Integer simYear,
             @RequestParam(value = "simTaskId", required = false) Long simTaskId,
             @RequestParam(value = "hourlySeriesSource", defaultValue = "EXISTING_SERVICE") String hourlySeriesSource,
@@ -81,9 +88,12 @@ public class RooftopPvEvaluationController {
             @RequestParam(value = "windowStartHour", defaultValue = "9") Integer windowStartHour,
             @RequestParam(value = "windowEndHour", defaultValue = "15") Integer windowEndHour) {
 
-        RooftopPvEvalRequest govReq = buildPreviewReq(projectId, simYear, simTaskId, hourlySeriesSource, loadScaleFactor,
+        Long targetPid = projectAccessService.resolveTargetLeafProjectId(projectId);
+        projectAccessService.checkProjectReadable(targetPid);
+
+        RooftopPvEvalRequest govReq = buildPreviewReq(targetPid, simYear, simTaskId, hourlySeriesSource, loadScaleFactor,
                 includeHeatPumpLoad, includeOtherLoad, windowStartHour, windowEndHour, BuildingConsumptionType.GOV_HOSPITAL);
-        RooftopPvEvalRequest schoolReq = buildPreviewReq(projectId, simYear, simTaskId, hourlySeriesSource, loadScaleFactor,
+        RooftopPvEvalRequest schoolReq = buildPreviewReq(targetPid, simYear, simTaskId, hourlySeriesSource, loadScaleFactor,
                 includeHeatPumpLoad, includeOtherLoad, windowStartHour, windowEndHour, BuildingConsumptionType.SCHOOL_WITH_VACATION);
 
         Map<String, Object> data = new LinkedHashMap<>();
@@ -97,8 +107,10 @@ public class RooftopPvEvaluationController {
      */
     @GetMapping("/saved")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view') or @ss.hasPermi('loadsim:rooftop:view')")
-    public AjaxResult getSaved(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
-        return AjaxResult.success(moduleConfigService.getSavedPayload(projectId, MODULE_KEY));
+    public AjaxResult getSaved(@RequestParam(value = "projectId", required = false) Long projectId) {
+        Long targetPid = projectAccessService.resolveTargetLeafProjectId(projectId);
+        projectAccessService.checkProjectReadable(targetPid);
+        return AjaxResult.success(moduleConfigService.getSavedPayload(targetPid, MODULE_KEY));
     }
 
     /**
@@ -108,14 +120,20 @@ public class RooftopPvEvaluationController {
     @PreAuthorize("@ss.hasPermi('loadsim:rooftop:edit') or @ss.hasPermi('loadsim:pvstorage:exec')")
     @Log(title = "屋面光伏评估", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
-        Long projectId = body != null && body.get("projectId") != null
+        Long rawPid = body != null && body.get("projectId") != null
                 ? Long.valueOf(String.valueOf(body.get("projectId")))
-                : 1L;
+                : null;
+        Long projectId = projectAccessService.resolveTargetLeafProjectId(rawPid);
+        projectAccessService.checkLeafProjectExecutable(projectId);
         Object config = body != null ? body.get("config") : null;
         Object result = body != null ? body.get("result") : null;
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = auth != null ? auth.getName() : "admin";
         moduleConfigService.savePayload(projectId, MODULE_KEY, config, result, username);
+        moduleConfigService.markModulesStale(
+                projectId,
+                java.util.Collections.singletonList("PV_STORAGE"),
+                "混凝土屋面光伏评估容量已更新，建议重新校核光储方案");
         return AjaxResult.success("混凝土屋面光伏评估方案已保存");
     }
 

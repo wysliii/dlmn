@@ -14,8 +14,11 @@ import com.ruoyi.loadsim.service.CategorizedDatasetService;
 import com.ruoyi.loadsim.service.LoadAggregationService;
 import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
 import com.ruoyi.loadsim.service.LoadRawImportService;
+import com.ruoyi.security.PermissionService;
+import com.ruoyi.security.ProjectAccessService;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -43,6 +46,8 @@ public class CategorizedDatasetController {
     private final LoadProjectModuleConfigService moduleConfigService;
     private final CalendarService calendarService;
     private final ObjectMapper objectMapper;
+    private final ProjectAccessService projectAccessService;
+    private final PermissionService permissionService;
 
     public CategorizedDatasetController(
             CategorizedDatasetService datasetService,
@@ -51,7 +56,9 @@ public class CategorizedDatasetController {
             LoadAggregationService aggregationService,
             LoadProjectModuleConfigService moduleConfigService,
             CalendarService calendarService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            ProjectAccessService projectAccessService,
+            PermissionService permissionService) {
         this.datasetService = datasetService;
         this.pvEssEngineService = pvEssEngineService;
         this.rawImportService = rawImportService;
@@ -59,6 +66,8 @@ public class CategorizedDatasetController {
         this.moduleConfigService = moduleConfigService;
         this.calendarService = calendarService;
         this.objectMapper = objectMapper;
+        this.projectAccessService = projectAccessService;
+        this.permissionService = permissionService;
     }
 
     /**
@@ -67,10 +76,12 @@ public class CategorizedDatasetController {
     @GetMapping("/list")
     @PreAuthorize("@ss.hasPermi('loadsim:raw:list') or @ss.hasPermi('loadsim:pvstorage:view') or @ss.hasPermi('loadsim:heatpump:view') or @ss.hasPermi('loadsim:pvdata:view')")
     public AjaxResult list(
-            @RequestParam(value = "projectId", defaultValue = "1") Long projectId,
+            @RequestParam(value = "projectId", required = false) Long projectId,
             @RequestParam(value = "category", required = false) String category,
             @RequestParam(value = "includeSeries", defaultValue = "false") Boolean includeSeries) {
-        List<LoadCategorizedDataset> list = datasetService.listDatasets(projectId, category, Boolean.TRUE.equals(includeSeries));
+        Long pid = resolveReadableProjectId(projectId);
+        checkCategoryPermission(category, "VIEW");
+        List<LoadCategorizedDataset> list = datasetService.listDatasets(pid, category, Boolean.TRUE.equals(includeSeries));
         return AjaxResult.success(list);
     }
 
@@ -84,6 +95,8 @@ public class CategorizedDatasetController {
         if (ds == null) {
             return AjaxResult.error(404, "未找到指定的数据集");
         }
+        projectAccessService.checkProjectReadable(ds.getProjectId());
+        checkCategoryPermission(ds.getCategory(), "VIEW");
         return AjaxResult.success(ds);
     }
 
@@ -93,9 +106,11 @@ public class CategorizedDatasetController {
     @GetMapping("/active")
     @PreAuthorize("@ss.hasPermi('loadsim:raw:list') or @ss.hasPermi('loadsim:pvstorage:view') or @ss.hasPermi('loadsim:heatpump:view') or @ss.hasPermi('loadsim:pvdata:view')")
     public AjaxResult getActive(
-            @RequestParam(value = "projectId", defaultValue = "1") Long projectId,
+            @RequestParam(value = "projectId", required = false) Long projectId,
             @RequestParam("category") String category) {
-        LoadCategorizedDataset ds = datasetService.getActiveDataset(projectId, category);
+        Long pid = resolveReadableProjectId(projectId);
+        checkCategoryPermission(category, "VIEW");
+        LoadCategorizedDataset ds = datasetService.getActiveDataset(pid, category);
         return AjaxResult.success(ds);
     }
 
@@ -108,7 +123,7 @@ public class CategorizedDatasetController {
     @SuppressWarnings("unchecked")
     public AjaxResult upload(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "projectId", defaultValue = "1") Long projectId,
+            @RequestParam(value = "projectId", required = false) Long projectId,
             @RequestParam("category") String category,
             @RequestParam(value = "datasetName", required = false) String datasetName,
             @RequestParam(value = "unit", defaultValue = "kW") String unit,
@@ -117,6 +132,11 @@ public class CategorizedDatasetController {
             @RequestParam(value = "remark", required = false) String remark,
             @RequestParam(value = "setAsDefault", defaultValue = "true") Boolean setAsDefault,
             @RequestParam(value = "syncToRawBatch", defaultValue = "false") Boolean syncToRawBatch) throws Exception {
+        Long pid = resolveExecutableLeafProjectId(projectId);
+        checkCategoryPermission(category, "EDIT");
+        if (Boolean.TRUE.equals(syncToRawBatch) && !permissionService.hasPermi("loadsim:raw:import")) {
+            throw new AccessDeniedException("同步写入表计原始负荷批次需要 loadsim:raw:import 权限！");
+        }
 
         Map<String, Object> parsed = pvEssEngineService.parseImportedSeries(file, null);
         List<Double> series = (List<Double>) parsed.getOrDefault("series", Collections.emptyList());
@@ -124,7 +144,7 @@ public class CategorizedDatasetController {
         String origName = file != null && file.getOriginalFilename() != null ? file.getOriginalFilename() : "uploaded_series.csv";
 
         LoadCategorizedDataset saved = datasetService.saveDataset(
-                projectId, category, datasetName, origName, unit, scaleFactor,
+                pid, category, datasetName, origName, unit, scaleFactor,
                 referenceCapKw, remark, setAsDefault, series, timestamps);
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -151,20 +171,25 @@ public class CategorizedDatasetController {
     @Log(title = "分类时序文本导入", businessType = BusinessType.IMPORT)
     @SuppressWarnings("unchecked")
     public AjaxResult saveText(@RequestBody Map<String, Object> body) throws Exception {
-        Long projectId = body.get("projectId") != null ? Long.valueOf(String.valueOf(body.get("projectId"))) : 1L;
-        String category = body.get("category") != null ? String.valueOf(body.get("category")) : "ELECTRIC_BASE";
-        String datasetName = body.get("datasetName") != null ? String.valueOf(body.get("datasetName")) : null;
-        String fileName = body.get("fileName") != null ? String.valueOf(body.get("fileName")) : "文本粘贴导入.csv";
-        String unit = body.get("unit") != null ? String.valueOf(body.get("unit")) : "kW";
-        Double scaleFactor = body.get("scaleFactor") != null ? Double.valueOf(String.valueOf(body.get("scaleFactor"))) : 1.0;
-        Double referenceCapKw = body.get("referenceCapKw") != null ? Double.valueOf(String.valueOf(body.get("referenceCapKw"))) : null;
-        String remark = body.get("remark") != null ? String.valueOf(body.get("remark")) : null;
-        Boolean setAsDefault = body.get("setAsDefault") == null || Boolean.parseBoolean(String.valueOf(body.get("setAsDefault")));
-        Boolean syncToRawBatch = Boolean.parseBoolean(String.valueOf(body.getOrDefault("syncToRawBatch", "false")));
+        Long requestedPid = body != null && body.get("projectId") != null ? Long.valueOf(String.valueOf(body.get("projectId"))) : null;
+        Long projectId = resolveExecutableLeafProjectId(requestedPid);
+        String category = body != null && body.get("category") != null ? String.valueOf(body.get("category")) : "ELECTRIC_BASE";
+        checkCategoryPermission(category, "EDIT");
+        Boolean syncToRawBatch = body != null && Boolean.parseBoolean(String.valueOf(body.getOrDefault("syncToRawBatch", "false")));
+        if (Boolean.TRUE.equals(syncToRawBatch) && !permissionService.hasPermi("loadsim:raw:import")) {
+            throw new AccessDeniedException("同步写入表计原始负荷批次需要 loadsim:raw:import 权限！");
+        }
+        String datasetName = body != null && body.get("datasetName") != null ? String.valueOf(body.get("datasetName")) : null;
+        String fileName = body != null && body.get("fileName") != null ? String.valueOf(body.get("fileName")) : "文本粘贴导入.csv";
+        String unit = body != null && body.get("unit") != null ? String.valueOf(body.get("unit")) : "kW";
+        Double scaleFactor = body != null && body.get("scaleFactor") != null ? Double.valueOf(String.valueOf(body.get("scaleFactor"))) : 1.0;
+        Double referenceCapKw = body != null && body.get("referenceCapKw") != null ? Double.valueOf(String.valueOf(body.get("referenceCapKw"))) : null;
+        String remark = body != null && body.get("remark") != null ? String.valueOf(body.get("remark")) : null;
+        Boolean setAsDefault = body == null || body.get("setAsDefault") == null || Boolean.parseBoolean(String.valueOf(body.get("setAsDefault")));
 
         List<Double> series = null;
         List<String> timestamps = null;
-        if (body.get("series") instanceof List) {
+        if (body != null && body.get("series") instanceof List) {
             List<?> rawList = (List<?>) body.get("series");
             series = new ArrayList<>(rawList.size());
             for (Object item : rawList) {
@@ -173,7 +198,7 @@ public class CategorizedDatasetController {
                 }
             }
         }
-        if (body.get("timestamps") instanceof List) {
+        if (body != null && body.get("timestamps") instanceof List) {
             List<?> tsList = (List<?>) body.get("timestamps");
             timestamps = new ArrayList<>(tsList.size());
             for (Object t : tsList) {
@@ -183,7 +208,7 @@ public class CategorizedDatasetController {
             }
         }
         if (series == null || series.isEmpty()) {
-            String textContent = body.get("textContent") != null ? String.valueOf(body.get("textContent")) : "";
+            String textContent = body != null && body.get("textContent") != null ? String.valueOf(body.get("textContent")) : "";
             Map<String, Object> parsed = pvEssEngineService.parseImportedSeries(null, textContent);
             series = (List<Double>) parsed.getOrDefault("series", Collections.emptyList());
             timestamps = (List<String>) parsed.getOrDefault("timestamps", Collections.emptyList());
@@ -218,7 +243,16 @@ public class CategorizedDatasetController {
     public AjaxResult setDefault(
             @PathVariable("datasetId") Long datasetId,
             @RequestParam(value = "projectId", required = false) Long projectId) {
-        LoadCategorizedDataset updated = datasetService.setDefaultDataset(projectId, datasetId);
+        LoadCategorizedDataset target = datasetService.getDatasetDetail(datasetId);
+        if (target == null) {
+            return AjaxResult.error(404, "未找到指定的数据集");
+        }
+        if (projectId != null && projectId > 0 && !Objects.equals(projectId, target.getProjectId())) {
+            throw new IllegalArgumentException("数据集不属于指定的项目！");
+        }
+        projectAccessService.checkLeafProjectExecutable(target.getProjectId());
+        checkCategoryPermission(target.getCategory(), "EDIT");
+        LoadCategorizedDataset updated = datasetService.setDefaultDataset(target.getProjectId(), datasetId);
         return AjaxResult.success("已切换为当前项目默认数据集：" + updated.getDatasetName(), updated);
     }
 
@@ -226,7 +260,7 @@ public class CategorizedDatasetController {
      * 将电力分类数据集一键同步转换为【原始电力负荷表计批次】(load_import_batch + load_raw_data) 并触发同刻累加
      */
     @PostMapping("/sync-to-raw-batch/{datasetId}")
-    @PreAuthorize("@ss.hasPermi('loadsim:raw:import') or @ss.hasPermi('loadsim:pvstorage:exec')")
+    @PreAuthorize("@ss.hasPermi('loadsim:raw:import')")
     @Log(title = "电力数据集同步至表计批次", businessType = BusinessType.IMPORT)
     public AjaxResult syncToRawBatch(
             @PathVariable("datasetId") Long datasetId,
@@ -235,6 +269,7 @@ public class CategorizedDatasetController {
         if (ds == null) {
             return AjaxResult.error(404, "未找到指定的数据集");
         }
+        projectAccessService.checkLeafProjectExecutable(ds.getProjectId());
         Map<String, Object> syncRes = syncDatasetToRawMeterBatchInternal(ds, targetDate);
         return AjaxResult.success("已同步生成电力负荷表计采样批次并完成同一时刻累加！", syncRes);
     }
@@ -246,6 +281,12 @@ public class CategorizedDatasetController {
     @PreAuthorize("@ss.hasPermi('loadsim:raw:remove') or @ss.hasPermi('loadsim:heatpump:remove') or @ss.hasPermi('loadsim:pvdata:remove')")
     @Log(title = "删除分类时序数据集", businessType = BusinessType.DELETE)
     public AjaxResult delete(@PathVariable("datasetId") Long datasetId) {
+        LoadCategorizedDataset ds = datasetService.getDatasetDetail(datasetId);
+        if (ds == null) {
+            return AjaxResult.error(404, "未找到指定的数据集");
+        }
+        projectAccessService.checkLeafProjectExecutable(ds.getProjectId());
+        checkCategoryPermission(ds.getCategory(), "REMOVE");
         datasetService.deleteDataset(datasetId);
         return AjaxResult.success("已删除该分类数据集");
     }
@@ -254,13 +295,14 @@ public class CategorizedDatasetController {
 
     @GetMapping("/heatpump-strategy/saved")
     @PreAuthorize("@ss.hasPermi('loadsim:heatpump:view') or @ss.hasPermi('loadsim:pvstorage:view')")
-    public AjaxResult getSavedHeatPumpStrategy(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
-        Map<String, Object> hpSaved = moduleConfigService.getSavedPayload(projectId, MODULE_KEY_HEATPUMP);
+    public AjaxResult getSavedHeatPumpStrategy(@RequestParam(value = "projectId", required = false) Long projectId) {
+        Long pid = resolveReadableProjectId(projectId);
+        Map<String, Object> hpSaved = moduleConfigService.getSavedPayload(pid, MODULE_KEY_HEATPUMP);
         if (Boolean.TRUE.equals(hpSaved.get("exists"))) {
             return AjaxResult.success(hpSaved);
         }
         // 若尚未单独保存，自动回退读取光储测算模块已保存的 hpConfig 与 tariffConfig
-        Map<String, Object> pvSaved = moduleConfigService.getSavedPayload(projectId, "PV_STORAGE");
+        Map<String, Object> pvSaved = moduleConfigService.getSavedPayload(pid, "PV_STORAGE");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("exists", false);
         out.put("defaultHeatPumpConfig", HeatPumpStrategyConfig.createDefault());
@@ -280,8 +322,9 @@ public class CategorizedDatasetController {
     @PreAuthorize("@ss.hasPermi('loadsim:heatpump:view') or @ss.hasPermi('loadsim:pvstorage:view')")
     @Log(title = "热泵策略与电费测算", businessType = BusinessType.EXECUTE)
     public AjaxResult calculateHeatPump365(@RequestBody(required = false) Map<String, Object> body) {
-        Long projectId = body != null && body.get("projectId") != null
-                ? Long.valueOf(String.valueOf(body.get("projectId"))) : 1L;
+        Long rawPid = body != null && body.get("projectId") != null
+                ? Long.valueOf(String.valueOf(body.get("projectId"))) : null;
+        Long projectId = resolveReadableProjectId(rawPid);
         int simYear = body != null && body.get("simYear") != null
                 ? Integer.parseInt(String.valueOf(body.get("simYear"))) : 2026;
 
@@ -305,8 +348,9 @@ public class CategorizedDatasetController {
     @Log(title = "保存热泵策略方案", businessType = BusinessType.UPDATE)
     @SuppressWarnings("unchecked")
     public AjaxResult saveHeatPumpStrategy(@RequestBody Map<String, Object> body) {
-        Long projectId = body != null && body.get("projectId") != null
-                ? Long.valueOf(String.valueOf(body.get("projectId"))) : 1L;
+        Long rawPid = body != null && body.get("projectId") != null
+                ? Long.valueOf(String.valueOf(body.get("projectId"))) : null;
+        Long projectId = resolveExecutableLeafProjectId(rawPid);
         Object config = body != null ? body.get("config") : null;
         Object result = body != null ? body.get("result") : null;
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -314,7 +358,7 @@ public class CategorizedDatasetController {
 
         moduleConfigService.savePayload(projectId, MODULE_KEY_HEATPUMP, config, result, username);
 
-        // 同步更新该项目 PV_STORAGE 配置中的 hpConfig，实现双向同步
+        // 同步更新该项目 PV_STORAGE 配置中的 hpConfig，并置空旧测算结果 + 标记待重算，避免保留过期结果
         if (config instanceof Map) {
             Map<String, Object> cfgMap = (Map<String, Object>) config;
             Object hpCfgObj = cfgMap.get("hpConfig");
@@ -323,11 +367,89 @@ public class CategorizedDatasetController {
                 if (Boolean.TRUE.equals(pvSaved.get("exists")) && pvSaved.get("config") instanceof Map) {
                     Map<String, Object> pvCfg = new LinkedHashMap<>((Map<String, Object>) pvSaved.get("config"));
                     pvCfg.put("hpConfig", hpCfgObj);
-                    moduleConfigService.savePayload(projectId, "PV_STORAGE", pvCfg, pvSaved.get("result"), username);
+                    moduleConfigService.savePayload(projectId, "PV_STORAGE", pvCfg, null, username);
                 }
             }
         }
+        moduleConfigService.markModulesStale(
+                projectId,
+                Collections.singletonList("PV_STORAGE"),
+                "热泵 12 时段策略配置已变更，建议重新执行光储仿真测算");
         return AjaxResult.success("热泵 12 时段策略与电费测算方案已保存");
+    }
+
+    private Long resolveReadableProjectId(Long projectId) {
+        if (projectId == null || projectId <= 0L) {
+            return projectAccessService.resolveTargetLeafProjectId(null);
+        }
+        projectAccessService.checkProjectReadable(projectId);
+        return projectId;
+    }
+
+    private Long resolveExecutableLeafProjectId(Long projectId) {
+        Long pid = projectAccessService.resolveTargetLeafProjectId(projectId);
+        projectAccessService.checkLeafProjectExecutable(pid);
+        return pid;
+    }
+
+    private void checkCategoryPermission(String rawCategory, String op) {
+        if (rawCategory == null || rawCategory.trim().isEmpty()) {
+            if (!permissionService.hasPermi("loadsim:raw:list") && !permissionService.hasPermi("loadsim:pvstorage:view")) {
+                throw new AccessDeniedException("当前账号缺少查看全部分类数据集的权限！");
+            }
+            return;
+        }
+        String cat = rawCategory.trim().toUpperCase(Locale.ROOT);
+        if ("ELECTRIC_ALL".equals(cat)) {
+            if (!permissionService.hasPermi("loadsim:raw:list") && !permissionService.hasPermi("loadsim:pvstorage:view")) {
+                throw new AccessDeniedException("缺少电力负荷数据集查看权限！");
+            }
+            return;
+        }
+        String norm = datasetService.normalizeCategory(cat);
+        if (LoadCategorizedDataset.CAT_HEAT_PUMP.equals(norm)) {
+            if ("REMOVE".equals(op)) {
+                if (!permissionService.hasPermi("loadsim:heatpump:remove")) {
+                    throw new AccessDeniedException("缺少热泵数据集删除权限 (loadsim:heatpump:remove)！");
+                }
+            } else if ("EDIT".equals(op)) {
+                if (!permissionService.hasPermi("loadsim:heatpump:edit") && !permissionService.hasPermi("loadsim:pvstorage:exec")) {
+                    throw new AccessDeniedException("缺少热泵数据集编辑权限！");
+                }
+            } else {
+                if (!permissionService.hasPermi("loadsim:heatpump:view") && !permissionService.hasPermi("loadsim:pvstorage:view")) {
+                    throw new AccessDeniedException("缺少热泵数据集查看权限！");
+                }
+            }
+        } else if (LoadCategorizedDataset.CAT_PV_BASELINE.equals(norm)) {
+            if ("REMOVE".equals(op)) {
+                if (!permissionService.hasPermi("loadsim:pvdata:remove")) {
+                    throw new AccessDeniedException("缺少光伏出力数据集删除权限 (loadsim:pvdata:remove)！");
+                }
+            } else if ("EDIT".equals(op)) {
+                if (!permissionService.hasPermi("loadsim:pvdata:edit") && !permissionService.hasPermi("loadsim:pvstorage:exec")) {
+                    throw new AccessDeniedException("缺少光伏出力数据集编辑权限！");
+                }
+            } else {
+                if (!permissionService.hasPermi("loadsim:pvdata:view") && !permissionService.hasPermi("loadsim:pvstorage:view")) {
+                    throw new AccessDeniedException("缺少光伏出力数据集查看权限！");
+                }
+            }
+        } else {
+            if ("REMOVE".equals(op)) {
+                if (!permissionService.hasPermi("loadsim:raw:remove")) {
+                    throw new AccessDeniedException("缺少电力负荷数据集删除权限 (loadsim:raw:remove)！");
+                }
+            } else if ("EDIT".equals(op)) {
+                if (!permissionService.hasPermi("loadsim:raw:import") && !permissionService.hasPermi("loadsim:pvstorage:exec")) {
+                    throw new AccessDeniedException("缺少电力负荷数据集编辑权限！");
+                }
+            } else {
+                if (!permissionService.hasPermi("loadsim:raw:list") && !permissionService.hasPermi("loadsim:pvstorage:view")) {
+                    throw new AccessDeniedException("缺少电力负荷数据集查看权限！");
+                }
+            }
+        }
     }
 
     private Map<String, Object> syncDatasetToRawMeterBatchInternal(LoadCategorizedDataset ds, String targetDateStr) {

@@ -100,6 +100,12 @@ public class LoadProject implements Serializable {
     @TableField(exist = false)
     private Integer rollupRooftopPvCount;
     @TableField(exist = false)
+    private Boolean readOnlyNavGroup;
+    @TableField(exist = false)
+    private Boolean hasStaleModules;
+    @TableField(exist = false)
+    private Integer staleModuleCount;
+    @TableField(exist = false)
     private List<LoadProject> children = new ArrayList<>();
 
     public Long getProjectId() { return projectId; }
@@ -164,6 +170,12 @@ public class LoadProject implements Serializable {
     public void setRollupPvStorageCount(Integer rollupPvStorageCount) { this.rollupPvStorageCount = rollupPvStorageCount; }
     public Integer getRollupRooftopPvCount() { return rollupRooftopPvCount; }
     public void setRollupRooftopPvCount(Integer rollupRooftopPvCount) { this.rollupRooftopPvCount = rollupRooftopPvCount; }
+    public Boolean getReadOnlyNavGroup() { return readOnlyNavGroup; }
+    public void setReadOnlyNavGroup(Boolean readOnlyNavGroup) { this.readOnlyNavGroup = readOnlyNavGroup; }
+    public Boolean getHasStaleModules() { return hasStaleModules; }
+    public void setHasStaleModules(Boolean hasStaleModules) { this.hasStaleModules = hasStaleModules; }
+    public Integer getStaleModuleCount() { return staleModuleCount; }
+    public void setStaleModuleCount(Integer staleModuleCount) { this.staleModuleCount = staleModuleCount; }
     public List<LoadProject> getChildren() { return children; }
     public void setChildren(List<LoadProject> children) { this.children = children; }
 

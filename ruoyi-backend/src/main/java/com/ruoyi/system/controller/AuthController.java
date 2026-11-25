@@ -3,6 +3,8 @@ package com.ruoyi.system.controller;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
+import com.ruoyi.common.utils.ClientInfoUtils;
+import com.ruoyi.security.AuthSessionManager;
 import com.ruoyi.security.JwtTokenService;
 import com.ruoyi.security.LoginUser;
 import com.ruoyi.system.domain.SysRole;
@@ -30,24 +32,28 @@ public class AuthController {
     private final SysMenuService menuService;
     private final JwtTokenService tokenService;
     private final SysAuditLogService auditLogService;
+    private final AuthSessionManager sessionManager;
 
     public AuthController(
             SysUserService userService,
             SysMenuService menuService,
             JwtTokenService tokenService,
-            SysAuditLogService auditLogService) {
+            SysAuditLogService auditLogService,
+            AuthSessionManager sessionManager) {
         this.userService = userService;
         this.menuService = menuService;
         this.tokenService = tokenService;
         this.auditLogService = auditLogService;
+        this.sessionManager = sessionManager;
     }
 
     @PostMapping("/login")
     public AjaxResult login(@RequestBody Map<String, String> body, HttpServletRequest request) {
         String username = body != null ? body.get("username") : null;
         String password = body != null ? body.get("password") : null;
+        String clientIp = ClientInfoUtils.getClientIp(request);
         try {
-            LoginUser loginUser = userService.authenticate(username, password);
+            LoginUser loginUser = userService.authenticate(username, password, clientIp);
             String token = tokenService.createToken(loginUser);
             SysRole role = userService.getRoleByUserId(loginUser.getUserId());
 
@@ -96,18 +102,23 @@ public class AuthController {
 
     @PutMapping("/updatePwd")
     @Log(title = "个人中心", businessType = BusinessType.UPDATE)
-    public AjaxResult updatePwd(@RequestBody Map<String, String> body) {
+    public AjaxResult updatePwd(@RequestBody Map<String, String> body, HttpServletRequest request) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         LoginUser loginUser = (LoginUser) auth.getPrincipal();
         userService.updateOwnPassword(loginUser.getUserId(), body.get("oldPassword"), body.get("newPassword"));
+        revokeRequestTokenIfPresent(request);
         return AjaxResult.success("密码修改成功，请妥善保管新密码！");
     }
 
     @PostMapping("/logout")
     public AjaxResult logout(HttpServletRequest request) {
-        String userName = "";
+        String userName = null;
         String nickName = "";
         String roleKey = "";
+        String jti = null;
+        long expMs = System.currentTimeMillis() + 8 * 3600_000L;
+        String rawToken = tokenService.extractToken(request);
+        boolean alreadyRevoked = false;
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof LoginUser) {
@@ -115,29 +126,55 @@ public class AuthController {
             userName = lu.getUsername();
             nickName = lu.getUser() != null ? lu.getUser().getNickName() : "";
             roleKey = lu.getRoleKey();
-        } else {
-            String token = tokenService.extractToken(request);
-            if (token != null && !token.isEmpty()) {
-                try {
-                    Claims claims = tokenService.parseToken(token);
+        }
+        if (rawToken != null && !rawToken.isEmpty()) {
+            try {
+                Claims claims = tokenService.parseToken(rawToken);
+                jti = claims.getId();
+                if (claims.getExpiration() != null) {
+                    expMs = claims.getExpiration().getTime();
+                }
+                alreadyRevoked = sessionManager.isRevoked(jti, rawToken);
+                if (userName == null) {
                     userName = claims.getSubject();
                     Object rk = claims.get("roleKey");
                     roleKey = rk != null ? String.valueOf(rk) : "";
-                } catch (ExpiredJwtException ex) {
-                    Claims claims = ex.getClaims();
-                    if (claims != null) {
+                }
+            } catch (ExpiredJwtException ex) {
+                Claims claims = ex.getClaims();
+                if (claims != null) {
+                    jti = claims.getId();
+                    alreadyRevoked = sessionManager.isRevoked(jti, rawToken);
+                    if (userName == null) {
                         userName = claims.getSubject();
                         Object rk = claims.get("roleKey");
                         roleKey = rk != null ? String.valueOf(rk) : "";
                     }
-                } catch (Exception ignored) {
                 }
+            } catch (Exception ignored) {
+                // 非法或伪造的 Token 不予记录垃圾日志
             }
         }
-        if (userName == null || userName.trim().isEmpty()) {
-            userName = "anonymous";
+
+        if (userName != null && !userName.trim().isEmpty() && !alreadyRevoked) {
+            if (rawToken != null && !rawToken.isEmpty()) {
+                sessionManager.revokeToken(jti, rawToken, expMs);
+            }
+            sessionManager.evictUser(userName);
+            auditLogService.recordLoginEvent(userName, nickName, roleKey, "LOGOUT", "0", "安全退出登录", request);
         }
-        auditLogService.recordLoginEvent(userName, nickName, roleKey, "LOGOUT", "0", "安全退出登录", request);
         return AjaxResult.success("已安全退出登录");
+    }
+
+    private void revokeRequestTokenIfPresent(HttpServletRequest request) {
+        String rawToken = tokenService.extractToken(request);
+        if (rawToken != null && !rawToken.isEmpty()) {
+            try {
+                Claims claims = tokenService.parseToken(rawToken);
+                long expMs = claims.getExpiration() != null ? claims.getExpiration().getTime() : System.currentTimeMillis() + 3600_000L;
+                sessionManager.revokeToken(claims.getId(), rawToken, expMs);
+            } catch (Exception ignored) {
+            }
+        }
     }
 }

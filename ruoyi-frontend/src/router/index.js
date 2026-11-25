@@ -108,6 +108,12 @@ const routes = [
     meta: { title: '组态画布编辑与展示', icon: 'Cpu', perm: 'loadsim:scada:view' }
   },
   {
+    path: '/ops/map-manage',
+    name: 'MapManage',
+    component: () => import('@/views/ops/MapManageView.vue'),
+    meta: { title: '地图管理', icon: 'MapLocation', perm: 'ops:map:view' }
+  },
+  {
     path: '/system/user',
     name: 'UserManage',
     component: () => import('@/views/system/UserManageView.vue'),

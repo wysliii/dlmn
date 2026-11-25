@@ -12,9 +12,12 @@ import com.ruoyi.loadsim.pvstorage.service.engine.PvEss8760EngineService;
 import com.ruoyi.loadsim.pvstorage.service.provider.HourlySeriesProviderRegistry;
 import com.ruoyi.loadsim.service.CategorizedDatasetService;
 import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
+import com.ruoyi.security.PermissionService;
+import com.ruoyi.security.ProjectAccessService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -25,6 +28,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -41,25 +45,35 @@ public class PvStorageSimulationController {
     private final HourlySeriesProviderRegistry providerRegistry;
     private final LoadProjectModuleConfigService moduleConfigService;
     private final CategorizedDatasetService datasetService;
+    private final ProjectAccessService projectAccessService;
+    private final PermissionService permissionService;
 
     public PvStorageSimulationController(
             PvEss8760EngineService engineService,
             HourlySeriesProviderRegistry providerRegistry,
             LoadProjectModuleConfigService moduleConfigService,
-            CategorizedDatasetService datasetService) {
+            CategorizedDatasetService datasetService,
+            ProjectAccessService projectAccessService,
+            PermissionService permissionService) {
         this.engineService = engineService;
         this.providerRegistry = providerRegistry;
         this.moduleConfigService = moduleConfigService;
         this.datasetService = datasetService;
+        this.projectAccessService = projectAccessService;
+        this.permissionService = permissionService;
     }
 
     /**
      * 执行 8760 全年（或样本日）逐时仿真
      */
     @PostMapping("/simulate-8760")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view') or @ss.hasPermi('loadsim:pvstorage:exec') or @ss.hasPermi('loadsim:project:summary')")
     @Log(title = "光储荷测算", businessType = BusinessType.EXECUTE)
     public AjaxResult simulate8760(@RequestBody(required = false) PvStorageSimulationRequest request) {
+        Long pid = resolveExecutableLeafProjectId(request != null ? request.getProjectId() : null);
+        if (request != null && request.getProjectId() == null) {
+            request.setProjectId(pid);
+        }
         PvStorageSimulationResult result = engineService.simulate(request);
         return AjaxResult.success("8760 光储荷仿真计算完成", result);
     }
@@ -71,6 +85,10 @@ public class PvStorageSimulationController {
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
     @Log(title = "光储荷测算", businessType = BusinessType.EXECUTE)
     public AjaxResult extrapolate365(@RequestBody(required = false) PvStorageSimulationRequest request) {
+        Long pid = resolveExecutableLeafProjectId(request != null ? request.getProjectId() : null);
+        if (request != null && request.getProjectId() == null) {
+            request.setProjectId(pid);
+        }
         PvStorageSimulationResult result = engineService.simulate(request);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("extrapolation365", result.getExtrapolation365());
@@ -97,6 +115,12 @@ public class PvStorageSimulationController {
             @RequestParam(value = "referenceCapKw", required = false) Double referenceCapKw,
             @RequestParam(value = "remark", required = false) String remark,
             @RequestParam(value = "autoSave", defaultValue = "true") Boolean autoSave) throws Exception {
+        Long targetPid = (Boolean.TRUE.equals(autoSave) || projectId != null)
+                ? resolveExecutableLeafProjectId(projectId)
+                : null;
+        if (Boolean.TRUE.equals(autoSave) && category != null && !category.trim().isEmpty()) {
+            checkImportCategoryEditPerm(category);
+        }
         Map<String, Object> parsed = new LinkedHashMap<>(engineService.parseImportedSeries(file, textContent));
         List<Double> series = (List<Double>) parsed.get("series");
         List<String> timestamps = (List<String>) parsed.get("timestamps");
@@ -104,7 +128,7 @@ public class PvStorageSimulationController {
                 && series != null && !series.isEmpty()) {
             String origName = file != null && file.getOriginalFilename() != null ? file.getOriginalFilename() : "光储中心上传序列.csv";
             LoadCategorizedDataset saved = datasetService.saveDataset(
-                    projectId != null ? projectId : 1L,
+                    targetPid,
                     category,
                     datasetName,
                     origName,
@@ -132,20 +156,24 @@ public class PvStorageSimulationController {
     @SuppressWarnings("unchecked")
     public AjaxResult importSeriesText(@RequestBody Map<String, Object> body) throws Exception {
         String textContent = body != null && body.get("textContent") != null ? body.get("textContent").toString() : "";
+        String category = body != null && body.get("category") != null ? body.get("category").toString() : null;
+        boolean autoSave = body == null || body.get("autoSave") == null || Boolean.parseBoolean(String.valueOf(body.get("autoSave")));
+        Long rawPid = body != null && body.get("projectId") != null ? Long.valueOf(String.valueOf(body.get("projectId"))) : null;
+        Long targetPid = (autoSave || rawPid != null) ? resolveExecutableLeafProjectId(rawPid) : null;
+        if (autoSave && category != null && !category.trim().isEmpty()) {
+            checkImportCategoryEditPerm(category);
+        }
         Map<String, Object> parsed = new LinkedHashMap<>(engineService.parseImportedSeries(null, textContent));
         List<Double> series = (List<Double>) parsed.get("series");
         List<String> timestamps = (List<String>) parsed.get("timestamps");
-        String category = body != null && body.get("category") != null ? body.get("category").toString() : null;
-        boolean autoSave = body == null || body.get("autoSave") == null || Boolean.parseBoolean(String.valueOf(body.get("autoSave")));
         if (autoSave && category != null && !category.trim().isEmpty() && series != null && !series.isEmpty()) {
-            Long projectId = body.get("projectId") != null ? Long.valueOf(String.valueOf(body.get("projectId"))) : 1L;
             String datasetName = body.get("datasetName") != null ? String.valueOf(body.get("datasetName")) : null;
             String unit = body.get("unit") != null ? String.valueOf(body.get("unit")) : "kW";
             Double scaleFactor = body.get("scaleFactor") != null ? Double.valueOf(String.valueOf(body.get("scaleFactor"))) : 1.0;
             Double referenceCapKw = body.get("referenceCapKw") != null ? Double.valueOf(String.valueOf(body.get("referenceCapKw"))) : null;
             String remark = body.get("remark") != null ? String.valueOf(body.get("remark")) : "在光储测算中心手动粘贴自动分类归档";
             LoadCategorizedDataset saved = datasetService.saveDataset(
-                    projectId,
+                    targetPid,
                     category,
                     datasetName,
                     "光储中心文本粘贴.csv",
@@ -171,7 +199,7 @@ public class PvStorageSimulationController {
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:export')")
     @Log(title = "光储荷测算", businessType = BusinessType.EXPORT, isSaveResponseData = false)
     public ResponseEntity<byte[]> exportExcelGet(
-            @RequestParam(value = "projectId", defaultValue = "1") Long projectId,
+            @RequestParam(value = "projectId", required = false) Long projectId,
             @RequestParam(value = "simYear", defaultValue = "2026") Integer simYear,
             @RequestParam(value = "pvInstalledCap", defaultValue = "187.0") Double pvInstalledCap,
             @RequestParam(value = "transformerPower", defaultValue = "1152.0") Double transformerPower,
@@ -182,8 +210,9 @@ public class PvStorageSimulationController {
             @RequestParam(value = "baseLoadMode", defaultValue = "EXISTING_SERVICE") String baseLoadMode,
             @RequestParam(value = "heatPumpMode", defaultValue = "BUILTIN_STRATEGY") String heatPumpMode) throws Exception {
 
+        Long pid = resolveExecutableLeafProjectId(projectId);
         PvStorageSimulationRequest req = new PvStorageSimulationRequest();
-        req.setProjectId(projectId);
+        req.setProjectId(pid);
         req.setSimYear(simYear);
         req.setPvInstalledCap(pvInstalledCap);
         req.setTransformerPower(transformerPower);
@@ -204,6 +233,10 @@ public class PvStorageSimulationController {
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:export')")
     @Log(title = "光储荷测算", businessType = BusinessType.EXPORT, isSaveResponseData = false)
     public ResponseEntity<byte[]> exportExcelPost(@RequestBody(required = false) PvStorageSimulationRequest request) throws Exception {
+        Long pid = resolveExecutableLeafProjectId(request != null ? request.getProjectId() : null);
+        if (request != null && request.getProjectId() == null) {
+            request.setProjectId(pid);
+        }
         int year = (request != null && request.getSimYear() != null) ? request.getSimYear() : 2026;
         return buildExcelResponse(engineService.exportExcel(request), year);
     }
@@ -213,8 +246,9 @@ public class PvStorageSimulationController {
      */
     @GetMapping("/data-sources")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
-    public AjaxResult getDataSources(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
-        return AjaxResult.success(providerRegistry.describeAvailableDataSources(projectId));
+    public AjaxResult getDataSources(@RequestParam(value = "projectId", required = false) Long projectId) {
+        Long pid = resolveReadableProjectId(projectId);
+        return AjaxResult.success(providerRegistry.describeAvailableDataSources(pid));
     }
 
     /**
@@ -240,8 +274,9 @@ public class PvStorageSimulationController {
      */
     @GetMapping("/saved")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
-    public AjaxResult getSaved(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
-        return AjaxResult.success(moduleConfigService.getSavedPayload(projectId, MODULE_KEY));
+    public AjaxResult getSaved(@RequestParam(value = "projectId", required = false) Long projectId) {
+        Long pid = resolveReadableProjectId(projectId);
+        return AjaxResult.success(moduleConfigService.getSavedPayload(pid, MODULE_KEY));
     }
 
     /**
@@ -251,9 +286,10 @@ public class PvStorageSimulationController {
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
     @Log(title = "光储荷测算", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
-        Long projectId = body != null && body.get("projectId") != null
+        Long rawPid = body != null && body.get("projectId") != null
                 ? Long.valueOf(String.valueOf(body.get("projectId")))
-                : 1L;
+                : null;
+        Long projectId = resolveExecutableLeafProjectId(rawPid);
         Object config = body != null ? body.get("config") : null;
         Object result = body != null ? body.get("result") : null;
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -267,8 +303,9 @@ public class PvStorageSimulationController {
      */
     @GetMapping("/builtin-curves")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
-    public AjaxResult getBuiltinCurves(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
-        return AjaxResult.success(moduleConfigService.getSavedPayload(projectId, MODULE_KEY_BUILTIN));
+    public AjaxResult getBuiltinCurves(@RequestParam(value = "projectId", required = false) Long projectId) {
+        Long pid = resolveReadableProjectId(projectId);
+        return AjaxResult.success(moduleConfigService.getSavedPayload(pid, MODULE_KEY_BUILTIN));
     }
 
     /**
@@ -278,9 +315,10 @@ public class PvStorageSimulationController {
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
     @Log(title = "内置曲线参数管理", businessType = BusinessType.UPDATE)
     public AjaxResult saveBuiltinCurves(@RequestBody Map<String, Object> body) {
-        Long projectId = body != null && body.get("projectId") != null
+        Long rawPid = body != null && body.get("projectId") != null
                 ? Long.valueOf(String.valueOf(body.get("projectId")))
-                : 1L;
+                : null;
+        Long projectId = resolveExecutableLeafProjectId(rawPid);
         Object config = body != null ? body.get("config") : null;
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = auth != null ? auth.getName() : "admin";
@@ -297,7 +335,41 @@ public class PvStorageSimulationController {
             @RequestParam(value = "category", defaultValue = "BASE_LOAD") String category,
             @RequestParam(value = "targetAnnualEnergyKwh", required = false) Double targetAnnualEnergyKwh,
             @RequestBody(required = false) PvStorageSimulationRequest request) {
+        if (request != null && request.getProjectId() != null) {
+            projectAccessService.checkProjectReadable(request.getProjectId());
+        }
         return AjaxResult.success(engineService.previewBuiltinSeries(request, category, targetAnnualEnergyKwh));
+    }
+
+    private Long resolveReadableProjectId(Long projectId) {
+        if (projectId == null || projectId <= 0L) {
+            return projectAccessService.resolveTargetLeafProjectId(null);
+        }
+        projectAccessService.checkProjectReadable(projectId);
+        return projectId;
+    }
+
+    private Long resolveExecutableLeafProjectId(Long projectId) {
+        Long pid = projectAccessService.resolveTargetLeafProjectId(projectId);
+        projectAccessService.checkLeafProjectExecutable(pid);
+        return pid;
+    }
+
+    private void checkImportCategoryEditPerm(String rawCategory) {
+        String norm = datasetService.normalizeCategory(rawCategory.trim().toUpperCase(Locale.ROOT));
+        if (LoadCategorizedDataset.CAT_HEAT_PUMP.equals(norm)) {
+            if (!permissionService.hasPermi("loadsim:heatpump:edit") && !permissionService.hasPermi("loadsim:pvstorage:exec")) {
+                throw new AccessDeniedException("缺少热泵数据集导入权限！");
+            }
+        } else if (LoadCategorizedDataset.CAT_PV_BASELINE.equals(norm)) {
+            if (!permissionService.hasPermi("loadsim:pvdata:edit") && !permissionService.hasPermi("loadsim:pvstorage:exec")) {
+                throw new AccessDeniedException("缺少光伏出力数据集导入权限！");
+            }
+        } else {
+            if (!permissionService.hasPermi("loadsim:raw:import") && !permissionService.hasPermi("loadsim:pvstorage:exec")) {
+                throw new AccessDeniedException("缺少电力负荷数据集导入权限！");
+            }
+        }
     }
 
     private ResponseEntity<byte[]> buildExcelResponse(byte[] bytes, int year) throws Exception {

@@ -180,6 +180,7 @@
                 :precision="2"
                 :step="10"
                 style="width: 100%"
+                @change="handleCapacityChange"
               />
             </el-form-item>
 
@@ -232,6 +233,29 @@
                 />
               </el-select>
               <div class="form-tip">{{ currentMountingMeta.hint }}</div>
+            </el-form-item>
+
+            <el-form-item label="温度系数 (%/°C)">
+              <el-input-number
+                v-model="form.gammaPdcPct"
+                :min="-1.0"
+                :max="-0.05"
+                :precision="2"
+                :step="0.01"
+                style="width: 100%"
+              />
+              <div class="quick-pills">
+                <el-button
+                  v-for="item in GAMMA_PDC_PRESETS"
+                  :key="item.valuePct"
+                  size="small"
+                  :type="Math.abs(form.gammaPdcPct - item.valuePct) < 0.005 ? 'primary' : ''"
+                  plain
+                  @click="form.gammaPdcPct = item.valuePct"
+                >
+                  {{ item.label }}
+                </el-button>
+              </div>
             </el-form-item>
 
             <el-form-item label="系统综合损耗 (%)">
@@ -302,14 +326,46 @@
                     v-model="form.dcAcRatio"
                     :min="0.5"
                     :max="3.0"
-                    :precision="2"
+                    :precision="3"
                     :step="0.05"
+                    style="width: 100%"
+                    @change="handleDcAcRatioChange"
+                  />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="逆变器交流 (kW)" label-width="116px">
+                  <el-input-number
+                    v-model="form.inverterAcKw"
+                    :min="0.05"
+                    :max="20000000"
+                    :precision="2"
+                    :step="10"
+                    style="width: 100%"
+                    @change="handleInverterAcKwChange"
+                  />
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <div class="form-tip" style="margin: -10px 0 12px 116px">
+              容配比与逆变器额定交流功率双向联动，按装机容量自动换算（可直填项目逆变器总容量，如 304 kWp 配 237 kW）
+            </div>
+
+            <el-row :gutter="10">
+              <el-col :span="12">
+                <el-form-item label="启动阈值 (%)" label-width="116px">
+                  <el-input-number
+                    v-model="form.inverterStartupPct"
+                    :min="0"
+                    :max="5"
+                    :precision="1"
+                    :step="0.1"
                     style="width: 100%"
                   />
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="海拔 (m, 可选)" label-width="104px">
+                <el-form-item label="海拔 (m, 可选)" label-width="116px">
                   <el-input-number
                     v-model="form.altitude"
                     :min="-500"
@@ -321,6 +377,9 @@
                 </el-form-item>
               </el-col>
             </el-row>
+            <div class="form-tip" style="margin: -10px 0 0 116px">
+              低功率启动截止阈值（占逆变器额定直流输入比例，默认 1.0% 消除 &lt;1 kW 虚假微光出力，设 0 关闭）
+            </div>
           </el-form>
         </el-card>
       </el-col>
@@ -393,6 +452,8 @@
                       ? `直流 ${Number(lastAppliedMeta.dcLossesPct).toFixed(2)}% + 交流 ${Number(lastAppliedMeta.acLossesPct).toFixed(2)}%`
                       : `综合损耗 ${Number(lastAppliedMeta.lossesPct).toFixed(1)}% 自动拆分`
                   }}
+                  · γ={{ Number(lastAppliedMeta.gammaPdcPct).toFixed(2) }}%/°C
+                  · 逆变 {{ Number(lastAppliedMeta.inverterAcKw).toFixed(1) }}kW / 启动 {{ Number(lastAppliedMeta.inverterStartupPct).toFixed(1) }}%
                 </span>
                 <el-tag size="small" :type="result.cacheHit ? 'success' : 'info'">
                   {{ result.cacheHit ? 'Redis 24h 缓存命中' : 'pvlib 实时物理仿真' }}
@@ -482,11 +543,16 @@ import { pvEstimateApi } from '@/api/loadsim'
 import ChinaMapPicker from '@/views/loadsim/components/ChinaMapPicker.vue'
 import { parseCoordPairText, toWgs84 } from '@/utils/coordTransform'
 import {
+  DEFAULT_GAMMA_PDC_PCT,
+  DEFAULT_INVERTER_STARTUP_PCT,
+  GAMMA_PDC_PRESETS,
   MOUNTING_TYPE_OPTIONS,
   TYPICAL_DAY_PRESETS,
   buildHourly8760Csv,
   buildPvEstimatePayload,
   combineDcAcLossesPct,
+  computeDcAcRatioFromInverter,
+  computeInverterAcKw,
   computeMonthlyAvgDay24Hours,
   findExtremeDays,
   formatAzimuthLabel,
@@ -508,6 +574,11 @@ const CITY_PRESETS = [
   { key: '610100', province: '陕西省', city: '西安市', lon: 108.9398, lat: 34.3416 },
   { key: '420100', province: '湖北省', city: '武汉市', lon: 114.3055, lat: 30.5928 },
   { key: '230100', province: '黑龙江省', city: '哈尔滨市', lon: 126.535, lat: 45.8038 },
+  { key: '150100', province: '内蒙古自治区', city: '呼和浩特市', lon: 111.7492, lat: 40.8426 },
+  { key: '150200', province: '内蒙古自治区', city: '包头市', lon: 109.8404, lat: 40.6574 },
+  { key: '150300', province: '内蒙古自治区', city: '乌海市', lon: 106.7942, lat: 39.655 },
+  { key: '150600', province: '内蒙古自治区', city: '鄂尔多斯市', lon: 109.7813, lat: 39.6083 },
+  { key: '640100', province: '宁夏回族自治区', city: '银川市', lon: 106.2309, lat: 38.4872 },
   { key: '540100', province: '西藏自治区', city: '拉萨市', lon: 91.1, lat: 29.65 },
   { key: '650100', province: '新疆维吾尔自治区', city: '乌鲁木齐市', lon: 87.6168, lat: 43.8256 },
   { key: '653101', province: '新疆维吾尔自治区', city: '喀什市', lon: 75.9897, lat: 39.4677 },
@@ -537,7 +608,10 @@ const form = reactive({
   dcLossesPct: 10.0,
   acLossesPct: 4.45,
   dcAcRatio: 1.15,
+  inverterAcKw: computeInverterAcKw(100.0, 1.15),
   mountingType: 'open_rack_glass_polymer',
+  gammaPdcPct: DEFAULT_GAMMA_PDC_PCT,
+  inverterStartupPct: DEFAULT_INVERTER_STARTUP_PCT,
   altitude: undefined
 })
 
@@ -617,6 +691,26 @@ function resetSplitLossesFromTotal() {
   form.acLossesPct = split.acLossesPct
 }
 
+function handleCapacityChange() {
+  form.inverterAcKw = computeInverterAcKw(form.capacityKw, form.dcAcRatio)
+}
+
+function handleDcAcRatioChange() {
+  form.inverterAcKw = computeInverterAcKw(form.capacityKw, form.dcAcRatio)
+}
+
+function handleInverterAcKwChange() {
+  const rawRatio =
+    Number(form.capacityKw) > 0 && Number(form.inverterAcKw) > 0
+      ? Number(form.capacityKw) / Number(form.inverterAcKw)
+      : 1.15
+  const nextRatio = computeDcAcRatioFromInverter(form.capacityKw, form.inverterAcKw)
+  form.dcAcRatio = nextRatio
+  if (rawRatio < 0.5 || rawRatio > 3.0) {
+    form.inverterAcKw = computeInverterAcKw(form.capacityKw, nextRatio)
+  }
+}
+
 function formatNumber(val, digits = 2) {
   const num = Number(val)
   if (!Number.isFinite(num)) return '-'
@@ -667,7 +761,11 @@ function handleMapPick(payload) {
     sourceCrs.value = 'GCJ-02'
     inputLon.value = payload.rawGcjLon
     inputLat.value = payload.rawGcjLat
-    ElMessage.success(`高德拾取 GCJ-02 坐标已自动转换为 WGS-84 (${payload.lon}, ${payload.lat})`)
+    if (payload.cityLabel && payload.cityLabel !== '高德地图选点' && payload.cityLabel !== '高德拖拽选点') {
+      ElMessage.success(`已定位「${payload.cityLabel}」并转换为 WGS-84 (${payload.lon}, ${payload.lat})`)
+    } else {
+      ElMessage.success(`高德拾取 GCJ-02 坐标已自动转换为 WGS-84 (${payload.lon}, ${payload.lat})`)
+    }
   } else {
     sourceCrs.value = 'WGS-84'
     inputLon.value = payload.lon
@@ -732,6 +830,14 @@ async function runEstimate(bypassCache = false) {
     ElMessage.warning('系统综合损耗必须在 0% ~ 99.9% 之间')
     return
   }
+  if (!Number.isFinite(form.gammaPdcPct) || form.gammaPdcPct < -1.0 || form.gammaPdcPct > -0.05) {
+    ElMessage.warning('组件功率温度系数必须在 -1.00% ~ -0.05%/°C 之间')
+    return
+  }
+  if (!Number.isFinite(form.inverterStartupPct) || form.inverterStartupPct < 0 || form.inverterStartupPct > 5) {
+    ElMessage.warning('逆变器启动阈值必须在 0% ~ 5% 之间')
+    return
+  }
 
   estimating.value = true
   try {
@@ -750,7 +856,10 @@ async function runEstimate(bypassCache = false) {
       useSplitLosses: useSplitLosses.value,
       lossesPct: payload.lossesPct,
       dcLossesPct: payload.dcLossesPct,
-      acLossesPct: payload.acLossesPct
+      acLossesPct: payload.acLossesPct,
+      gammaPdcPct: form.gammaPdcPct,
+      inverterAcKw: form.inverterAcKw,
+      inverterStartupPct: form.inverterStartupPct
     }
     if (res.data?.matchedGrid) {
       previewGrid.value = res.data.matchedGrid

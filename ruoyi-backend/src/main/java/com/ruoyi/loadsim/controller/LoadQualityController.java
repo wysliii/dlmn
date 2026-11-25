@@ -4,6 +4,7 @@ import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.service.DataQualityService;
+import com.ruoyi.security.ProjectAccessService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,31 +22,41 @@ import java.util.Map;
 public class LoadQualityController {
 
     private final DataQualityService dataQualityService;
+    private final ProjectAccessService projectAccessService;
 
-    public LoadQualityController(DataQualityService dataQualityService) {
+    public LoadQualityController(
+            DataQualityService dataQualityService,
+            ProjectAccessService projectAccessService) {
         this.dataQualityService = dataQualityService;
+        this.projectAccessService = projectAccessService;
     }
 
     @GetMapping("/overview")
     @PreAuthorize("@ss.hasPermi('loadsim:quality:list')")
-    public AjaxResult getOverview(@RequestParam(defaultValue = "1") Long projectId) {
-        return AjaxResult.success(dataQualityService.getProjectQualityOverview(projectId));
+    public AjaxResult getOverview(@RequestParam(required = false) Long projectId) {
+        Long pid = projectAccessService.resolveTargetLeafProjectId(projectId);
+        projectAccessService.checkProjectReadable(pid);
+        return AjaxResult.success(dataQualityService.getProjectQualityOverview(pid));
     }
 
     @PostMapping("/scan")
     @PreAuthorize("@ss.hasPermi('loadsim:quality:handle')")
     @Log(title = "数据质量检查", businessType = BusinessType.EXECUTE)
     public AjaxResult scanProject(
-            @RequestParam(defaultValue = "1") Long projectId,
+            @RequestParam(required = false) Long projectId,
             @RequestParam(defaultValue = "true") boolean autoExcludeHighSeverity) {
-        return AjaxResult.success("数据质量扫描完成！", dataQualityService.scanProjectQuality(projectId, autoExcludeHighSeverity));
+        Long pid = projectAccessService.resolveTargetLeafProjectId(projectId);
+        projectAccessService.checkLeafProjectExecutable(pid);
+        return AjaxResult.success("数据质量扫描完成！", dataQualityService.scanProjectQuality(pid, autoExcludeHighSeverity));
     }
 
     @PostMapping("/handle")
     @PreAuthorize("@ss.hasPermi('loadsim:quality:handle')")
     @Log(title = "数据质量检查", businessType = BusinessType.UPDATE)
     public AjaxResult handleIssues(@RequestBody Map<String, Object> body) {
-        Long projectId = body.get("projectId") != null ? Long.valueOf(body.get("projectId").toString()) : 1L;
+        Long rawPid = body != null && body.get("projectId") != null ? Long.valueOf(body.get("projectId").toString()) : null;
+        Long projectId = projectAccessService.resolveTargetLeafProjectId(rawPid);
+        projectAccessService.checkLeafProjectExecutable(projectId);
         @SuppressWarnings("unchecked")
         List<Number> rawIds = (List<Number>) body.get("issueIds");
         List<Long> issueIds = new java.util.ArrayList<>();
@@ -63,7 +74,9 @@ public class LoadQualityController {
     @PreAuthorize("@ss.hasPermi('loadsim:quality:handle')")
     @Log(title = "数据质量检查", businessType = BusinessType.UPDATE)
     public AjaxResult handleDate(@RequestBody Map<String, Object> body) {
-        Long projectId = body.get("projectId") != null ? Long.valueOf(body.get("projectId").toString()) : 1L;
+        Long rawPid = body != null && body.get("projectId") != null ? Long.valueOf(body.get("projectId").toString()) : null;
+        Long projectId = projectAccessService.resolveTargetLeafProjectId(rawPid);
+        projectAccessService.checkLeafProjectExecutable(projectId);
         LocalDate date = LocalDate.parse(body.get("dataDate").toString());
         String action = body.get("action") != null ? body.get("action").toString() : "EXCLUDE";
         String operator = currentUsername();
@@ -73,9 +86,11 @@ public class LoadQualityController {
     @GetMapping("/day-curve")
     @PreAuthorize("@ss.hasPermi('loadsim:quality:list')")
     public AjaxResult getDayCurve(
-            @RequestParam(defaultValue = "1") Long projectId,
+            @RequestParam(required = false) Long projectId,
             @RequestParam String dataDate) {
-        return AjaxResult.success(dataQualityService.getDayComparisonCurve(projectId, LocalDate.parse(dataDate)));
+        Long pid = projectAccessService.resolveTargetLeafProjectId(projectId);
+        projectAccessService.checkProjectReadable(pid);
+        return AjaxResult.success(dataQualityService.getDayComparisonCurve(pid, LocalDate.parse(dataDate)));
     }
 
     private String currentUsername() {

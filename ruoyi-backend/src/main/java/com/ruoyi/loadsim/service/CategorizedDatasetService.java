@@ -5,7 +5,10 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.loadsim.domain.LoadCategorizedDataset;
+import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.mapper.LoadCategorizedDatasetMapper;
+import com.ruoyi.loadsim.mapper.LoadProjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -27,6 +30,12 @@ public class CategorizedDatasetService {
 
     private final LoadCategorizedDatasetMapper datasetMapper;
     private final ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private LoadProjectMapper projectMapper;
+
+    @Autowired(required = false)
+    private LoadProjectModuleConfigService moduleConfigService;
 
     public CategorizedDatasetService(
             LoadCategorizedDatasetMapper datasetMapper,
@@ -117,7 +126,7 @@ public class CategorizedDatasetService {
     }
 
     /**
-     * 获取指定项目在某分类下的默认激活数据集（若无 is_default=1 则取最新一条）
+     * 获取指定项目在某分类下的默认激活数据集（若无 is_default=1 则取最新一条；PV_BASELINE 支持沿祖级分组继承共享）
      */
     public LoadCategorizedDataset getActiveDataset(Long projectId, String category) {
         Long pid = (projectId != null && projectId > 0) ? projectId : 1L;
@@ -130,8 +139,42 @@ public class CategorizedDatasetService {
                         .last("LIMIT 1"));
         if (entity != null) {
             hydratePreviewAndOptionalSeries(entity, true);
+            return entity;
         }
-        return entity;
+        if (LoadCategorizedDataset.CAT_PV_BASELINE.equals(normCat) && projectMapper != null) {
+            for (Long ancId : resolveAncestorIdsNearestFirst(pid)) {
+                Map<String, Object> groupCfg = moduleConfigService != null
+                        ? moduleConfigService.getSavedConfigMap(ancId, "GROUP_SHARED_CONFIG")
+                        : Collections.emptyMap();
+                boolean shareEnabled = groupCfg == null || groupCfg.isEmpty()
+                        || !Boolean.FALSE.equals(groupCfg.get("sharePvBaseline"));
+                if (!shareEnabled) {
+                    continue;
+                }
+                LoadCategorizedDataset inherited = null;
+                Object explicitDsId = groupCfg != null ? groupCfg.get("sharedPvBaselineDatasetId") : null;
+                if (explicitDsId != null) {
+                    try {
+                        long dsId = Long.parseLong(String.valueOf(explicitDsId).trim());
+                        inherited = datasetMapper.selectById(dsId);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                if (inherited == null) {
+                    inherited = datasetMapper.selectOne(
+                            new LambdaQueryWrapper<LoadCategorizedDataset>()
+                                    .eq(LoadCategorizedDataset::getProjectId, ancId)
+                                    .eq(LoadCategorizedDataset::getCategory, normCat)
+                                    .orderByDesc(LoadCategorizedDataset::getIsDefault, LoadCategorizedDataset::getDatasetId)
+                                    .last("LIMIT 1"));
+                }
+                if (inherited != null) {
+                    hydratePreviewAndOptionalSeries(inherited, true);
+                    return inherited;
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -229,6 +272,7 @@ public class CategorizedDatasetService {
 
         datasetMapper.insert(entity);
         hydratePreviewAndOptionalSeries(entity, true);
+        notifyDatasetStale(pid, "分类时序数据集 [" + finalName + "] 已上传更新，建议重新计算光储评估");
         return entity;
     }
 
@@ -238,7 +282,10 @@ public class CategorizedDatasetService {
         if (target == null) {
             throw new IllegalArgumentException("未找到指定的数据集: " + datasetId);
         }
-        Long pid = (projectId != null && projectId > 0) ? projectId : target.getProjectId();
+        if (projectId != null && projectId > 0 && !Objects.equals(projectId, target.getProjectId())) {
+            throw new IllegalArgumentException("数据集不属于指定的项目！");
+        }
+        Long pid = target.getProjectId();
         datasetMapper.update(null,
                 new LambdaUpdateWrapper<LoadCategorizedDataset>()
                         .eq(LoadCategorizedDataset::getProjectId, pid)
@@ -247,6 +294,7 @@ public class CategorizedDatasetService {
         target.setIsDefault(1);
         datasetMapper.updateById(target);
         hydratePreviewAndOptionalSeries(target, true);
+        notifyDatasetStale(pid, "默认分类数据集已切换为 [" + target.getDatasetName() + "]，建议重新计算光储评估");
         return target;
     }
 
@@ -272,6 +320,40 @@ public class CategorizedDatasetService {
                 datasetMapper.updateById(latest);
             }
         }
+        notifyDatasetStale(existing.getProjectId(), "分类数据集 [" + existing.getDatasetName() + "] 已删除，建议重新计算光储评估");
+    }
+
+    private void notifyDatasetStale(Long projectId, String reason) {
+        if (moduleConfigService == null || projectId == null || projectId <= 0L) {
+            return;
+        }
+        moduleConfigService.markModulesStale(
+                projectId, Arrays.asList("PV_STORAGE", "ROOFTOP_PV"), reason);
+    }
+
+    private List<Long> resolveAncestorIdsNearestFirst(Long projectId) {
+        if (projectMapper == null || projectId == null || projectId <= 0L) {
+            return Collections.emptyList();
+        }
+        LoadProject proj = projectMapper.selectById(projectId);
+        if (proj == null || proj.getAncestors() == null || proj.getAncestors().trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> topDown = new ArrayList<>();
+        for (String part : proj.getAncestors().split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                try {
+                    long id = Long.parseLong(trimmed);
+                    if (id > 0L && id != projectId && !topDown.contains(id)) {
+                        topDown.add(id);
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        Collections.reverse(topDown);
+        return topDown;
     }
 
     @Transactional(rollbackFor = Exception.class)

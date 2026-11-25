@@ -5,6 +5,9 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.domain.SysLoadCalendar;
 import com.ruoyi.loadsim.service.CalendarService;
+import com.ruoyi.security.PermissionService;
+import com.ruoyi.security.ProjectAccessService;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,9 +22,16 @@ import java.util.Map;
 public class LoadCalendarController {
 
     private final CalendarService calendarService;
+    private final ProjectAccessService projectAccessService;
+    private final PermissionService permissionService;
 
-    public LoadCalendarController(CalendarService calendarService) {
+    public LoadCalendarController(
+            CalendarService calendarService,
+            ProjectAccessService projectAccessService,
+            PermissionService permissionService) {
         this.calendarService = calendarService;
+        this.projectAccessService = projectAccessService;
+        this.permissionService = permissionService;
     }
 
     @GetMapping("/list")
@@ -30,6 +40,9 @@ public class LoadCalendarController {
             @RequestParam(defaultValue = "2026") int year,
             @RequestParam(required = false) Integer month,
             @RequestParam(required = false) Long projectId) {
+        if (projectId != null && projectId > 0L) {
+            projectAccessService.checkProjectReadable(projectId);
+        }
         return AjaxResult.success(calendarService.listByYearAndMonth(projectId, year, month));
     }
 
@@ -38,6 +51,7 @@ public class LoadCalendarController {
     @Log(title = "工作日历配置", businessType = BusinessType.UPDATE)
     public AjaxResult updateDayType(@RequestBody Map<String, Object> body) {
         Long projectId = parseLongObj(body.get("projectId"));
+        checkCalendarWriteAccess(projectId);
         LocalDate date = LocalDate.parse(String.valueOf(body.get("calDate")));
         String dayType = String.valueOf(body.get("dayType"));
         Object hn = body.get("holidayName");
@@ -52,6 +66,7 @@ public class LoadCalendarController {
     @Log(title = "工作日历配置", businessType = BusinessType.UPDATE)
     public AjaxResult markVacationRange(@RequestBody Map<String, Object> body) {
         Long projectId = parseLongObj(body.get("projectId"));
+        checkCalendarWriteAccess(projectId);
         LocalDate startDate = LocalDate.parse(String.valueOf(body.get("startDate")));
         LocalDate endDate = LocalDate.parse(String.valueOf(body.get("endDate")));
         String dayType = body.get("dayType") != null ? String.valueOf(body.get("dayType")) : "VACATION";
@@ -66,11 +81,22 @@ public class LoadCalendarController {
     public AjaxResult resetYearCalendar(
             @RequestParam(defaultValue = "2026") int year,
             @RequestParam(required = false) Long projectId) {
+        checkCalendarWriteAccess(projectId);
         calendarService.initYearCalendar(projectId, year);
         String msg = (projectId != null && projectId > 0L)
                 ? "已清除该项目在 " + year + " 年的自定义覆盖，恢复全局法定节假日基准！"
                 : "已重置 " + year + " 年全局法定节假日与工作日历！";
         return AjaxResult.success(msg);
+    }
+
+    private void checkCalendarWriteAccess(Long projectId) {
+        if (projectId == null || projectId <= 0L) {
+            if (!permissionService.hasRole("admin") && !projectAccessService.isCurrentOperatorSuperAdmin()) {
+                throw new AccessDeniedException("全局国家法定节假日基准仅限超级管理员修改，请先选择具体项目或分组目录！");
+            }
+            return;
+        }
+        projectAccessService.checkProjectReadable(projectId);
     }
 
     private Long parseLongObj(Object val) {

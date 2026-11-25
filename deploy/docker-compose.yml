@@ -19,11 +19,39 @@ services:
     volumes:
       - ./mysql_data:/var/lib/mysql
       - ../sql/ry_loadsim_schema.sql:/docker-entrypoint-initdb.d/01_ry_loadsim_schema.sql:ro
+      - ../sql/seed_weather_grid_index.sql:/docker-entrypoint-initdb.d/02_seed_weather_grid_index.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 10s
       timeout: 5s
       retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: ry-loadsim-redis
+    restart: always
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - ./redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pv-calc-service:
+    build:
+      context: ../pv-calc-service
+      dockerfile: Dockerfile
+    container_name: ry-loadsim-pvcalc
+    restart: always
+    environment:
+      TZ: Asia/Shanghai
+      WEATHER_DATA_DIR: /data/weather
+    volumes:
+      - ../pv-calc-service/data:/data/weather:ro
+    ports:
+      - "8091:8091"
 
   backend:
     build:
@@ -34,6 +62,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       TZ: Asia/Shanghai
       SPRING_PROFILES_ACTIVE: mysql
@@ -42,6 +72,9 @@ services:
       MYSQL_DB: ry_loadsim
       MYSQL_USER: root
       MYSQL_PASS: ${MYSQL_ROOT_PASSWORD:-Ruoyi@LoadSim2026}
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
+      PV_ESTIMATE_CALC_SERVICE_BASE_URL: http://pv-calc-service:8091
       JAVA_OPTS: "-Xms512m -Xmx1024m"
     ports:
       - "8080:8080"

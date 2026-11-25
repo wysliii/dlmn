@@ -63,11 +63,27 @@ public class PvEstimateRequest implements Serializable {
      * 组件安装方式（热力学模型参数映射）
      */
     @Pattern(
-            regexp = "^(open_rack_glass_polymer|open_rack_glass_glass|close_mount_glass_glass|insulated_back_glass_polymer)$",
-            message = "安装方式 mountingType 必须为 open_rack_glass_polymer、open_rack_glass_glass、close_mount_glass_glass 或 insulated_back_glass_polymer"
+            regexp = "^(open_rack_glass_polymer|open_rack_glass_glass|semi_integrated_rooftop|close_mount_glass_glass|insulated_back_glass_polymer)$",
+            message = "安装方式 mountingType 必须为 open_rack_glass_polymer、open_rack_glass_glass、semi_integrated_rooftop、close_mount_glass_glass 或 insulated_back_glass_polymer"
     )
     @JsonAlias("mounting_type")
     private String mountingType = "open_rack_glass_polymer";
+
+    /**
+     * 组件功率温度系数 (/°C，如 N型 TOPCon -0.0030、单晶 PERC -0.0035)
+     */
+    @DecimalMin(value = "-0.01", message = "温度系数 gammaPdc 不能小于 -0.01")
+    @DecimalMax(value = "-0.0005", message = "温度系数 gammaPdc 不能大于 -0.0005")
+    @JsonAlias("gamma_pdc")
+    private Double gammaPdc;
+
+    /**
+     * 逆变器低功率启动截止阈值 (% 逆变器额定直流输入功率，默认 1.0%，设 0 关闭)
+     */
+    @DecimalMin(value = "0.0", message = "逆变器启动阈值 inverterStartupPct 不能小于 0%")
+    @DecimalMax(value = "5.0", message = "逆变器启动阈值 inverterStartupPct 不能大于 5%")
+    @JsonAlias("inverter_startup_pct")
+    private Double inverterStartupPct;
 
     /**
      * 直流侧损耗比例（%，如灰尘/失配/组串线损，为空时按综合损耗自动拆分或兼容旧逻辑）

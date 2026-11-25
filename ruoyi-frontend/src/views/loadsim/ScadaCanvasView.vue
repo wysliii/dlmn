@@ -132,13 +132,10 @@
           <div class="font-popover-panel">
             <div class="font-popover-header">
               <span>全局字号设置（2D / 3D 分开）</span>
-              <span class="font-dim-summary">
-                2D {{ canvasConfig.nameFontSize }}/{{ canvasConfig.valueFontSize }} · 3D {{ canvasConfig.nameFontSize3d }}/{{ canvasConfig.valueFontSize3d }}
-              </span>
             </div>
             <el-radio-group v-model="fontEditDimension" size="small" style="width: 100%; margin-bottom: 10px">
-              <el-radio-button value="2d">2D 字号 (默认16)</el-radio-button>
-              <el-radio-button value="3d">3D 字号 (默认13)</el-radio-button>
+              <el-radio-button value="2d">2D 字号</el-radio-button>
+              <el-radio-button value="3d">3D 字号</el-radio-button>
             </el-radio-group>
             <el-form label-width="68px" size="small">
               <el-form-item label="全局字号">
@@ -210,7 +207,7 @@
             </el-form>
             <div class="font-global-actions">
               <el-button size="small" plain @click="resetActiveGlobalFontToDefault">
-                恢复{{ fontEditDimension === '3d' ? '3D默认(13)' : '2D默认(16)' }}
+                恢复默认
               </el-button>
               <el-button size="small" type="primary" plain @click="applyGlobalFontToAllDiagrams">
                 应用到全部组态图
@@ -1108,15 +1105,10 @@
                 <el-input v-model="selectedNode.name" @change="recordHistory" />
               </el-form-item>
               <el-form-item v-if="selectedNode.type !== 'text_label'" label="字号维度">
-                <div class="font-dim-control">
-                  <el-radio-group v-model="fontEditDimension" size="small">
-                    <el-radio-button value="2d">2D 字号</el-radio-button>
-                    <el-radio-button value="3d">3D 字号</el-radio-button>
-                  </el-radio-group>
-                  <span class="font-dim-summary">
-                    2D {{ selectedNodeFonts2d.nameSize }}/{{ selectedNodeFonts2d.valueSize }} · 3D {{ selectedNodeFonts3d.nameSize }}/{{ selectedNodeFonts3d.valueSize }}
-                  </span>
-                </div>
+                <el-radio-group v-model="fontEditDimension" size="small">
+                  <el-radio-button value="2d">2D 字号</el-radio-button>
+                  <el-radio-button value="3d">3D 字号</el-radio-button>
+                </el-radio-group>
               </el-form-item>
               <el-form-item
                 v-if="selectedNode.type !== 'text_label'"
@@ -1995,10 +1987,6 @@
               </el-form-item>
 
               <div class="section-title">全局字号配置（2D / 3D 分开编辑）</div>
-              <div class="font-dim-summary-bar">
-                <span>2D: {{ canvasConfig.nameFontSize }} / {{ canvasConfig.valueFontSize }}</span>
-                <span>3D: {{ canvasConfig.nameFontSize3d }} / {{ canvasConfig.valueFontSize3d }}</span>
-              </div>
               <el-form-item label="编辑维度">
                 <el-radio-group v-model="fontEditDimension" size="small">
                   <el-radio-button value="2d">2D 画布字号</el-radio-button>
@@ -2073,7 +2061,7 @@
               </el-form-item>
               <div class="font-global-actions">
                 <el-button size="small" plain @click="resetActiveGlobalFontToDefault">
-                  恢复{{ fontEditDimension === '3d' ? '3D默认(13)' : '2D默认(16)' }}
+                  恢复默认
                 </el-button>
                 <el-button size="small" type="primary" plain @click="applyGlobalFontToAllDiagrams">
                   应用到全部组态图
@@ -2082,20 +2070,6 @@
               <div v-if="anyNodeHasCustomFontSize" class="font-size-actions" style="margin: 4px 0 10px">
                 <el-button link type="primary" size="small" @click="resetAllNodesCustomFontSize">
                   重置单图元{{ fontEditDimension === '3d' ? '3D' : '2D' }}字号，统一跟随全局设置
-                </el-button>
-              </div>
-
-              <div class="section-title">快速添加核心组态设备</div>
-              <div class="quick-add-tags">
-                <el-button
-                  v-for="item in SYMBOL_CATEGORIES[0].items"
-                  :key="item.type"
-                  size="small"
-                  plain
-                  type="primary"
-                  @click="addNodeToCenter(item)"
-                >
-                  + {{ item.name }}
                 </el-button>
               </div>
 
@@ -6651,30 +6625,6 @@ onBeforeUnmount(() => {
   gap: 10px;
   margin: -6px 0 8px;
 }
-.font-dim-control {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-}
-.font-dim-summary {
-  font-size: 11px;
-  color: #64748b;
-  line-height: 1.3;
-}
-.font-dim-summary-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 5px 8px;
-  margin-bottom: 8px;
-  border-radius: 6px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #334155;
-}
 .font-split-note {
   margin-top: 3px;
   font-size: 11px;
@@ -6723,12 +6673,6 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 6px;
   margin-top: 6px;
-}
-.quick-add-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 12px;
 }
 .help-tips {
   margin: 0;

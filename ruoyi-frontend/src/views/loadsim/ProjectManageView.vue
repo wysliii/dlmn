@@ -85,7 +85,7 @@
         size="default"
         @selection-change="handleSelectionChange"
       >
-        <el-table-column type="selection" width="46" align="center" />
+        <el-table-column type="selection" width="46" align="center" :selectable="(row) => !row.readOnlyNavGroup" />
         <el-table-column prop="projectName" label="项目 / 分组层级名称" min-width="260">
           <template #default="{ row }">
             <span class="node-name-cell">
@@ -102,6 +102,24 @@
                 style="margin-left: 8px"
               >
                 分组 · {{ row.descendantProjectCount || 0 }} 项
+              </el-tag>
+              <el-tag
+                v-if="row.readOnlyNavGroup"
+                size="small"
+                type="info"
+                effect="plain"
+                style="margin-left: 6px"
+              >
+                导航目录(只读)
+              </el-tag>
+              <el-tag
+                v-if="row.hasStaleModules"
+                size="small"
+                type="danger"
+                effect="plain"
+                style="margin-left: 6px"
+              >
+                待重算({{ row.staleModuleCount || 1 }})
               </el-tag>
             </span>
           </template>
@@ -171,7 +189,7 @@
           </template>
         </el-table-column>
         <el-table-column prop="orderNum" label="排序" width="65" align="center" />
-        <el-table-column label="操作" width="310" align="center" fixed="right">
+        <el-table-column label="操作" width="350" align="center" fixed="right">
           <template #default="{ row }">
             <el-button
               v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:raw:list')"
@@ -210,7 +228,7 @@
               统计
             </el-button>
             <el-button
-              v-if="authStore.hasPermi('loadsim:project:add')"
+              v-if="row.nodeType === 'GROUP' && !row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:add')"
               type="primary"
               link
               size="small"
@@ -219,7 +237,16 @@
               加子项
             </el-button>
             <el-button
-              v-if="authStore.hasPermi('loadsim:project:edit')"
+              v-if="row.nodeType === 'GROUP' && !row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit')"
+              type="warning"
+              link
+              size="small"
+              @click="openGroupConfigDialog(row)"
+            >
+              共享配置
+            </el-button>
+            <el-button
+              v-if="!row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit')"
               type="info"
               link
               size="small"
@@ -228,7 +255,7 @@
               编辑
             </el-button>
             <el-button
-              v-if="authStore.hasPermi('loadsim:project:remove')"
+              v-if="!row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:remove')"
               type="danger"
               link
               size="small"
@@ -334,6 +361,66 @@
         <el-button type="primary" :loading="batchMoving" @click="submitBatchMove">确认移动</el-button>
       </template>
     </el-dialog>
+
+    <!-- 分组共享参数配置弹窗 -->
+    <el-dialog v-model="groupConfigVisible" :title="`分组共享参数配置 - ${groupConfigForm.groupName}`" width="580px">
+      <div v-loading="groupConfigLoading">
+        <el-alert
+          title="分组共享配置可向下继承到未单独覆写的子项目（如默认区域/电压/电价规则/基准光伏参考），保存后会标记下级测算为待重算。"
+          type="info"
+          :closable="false"
+          style="margin-bottom: 14px"
+        />
+        <el-form :model="groupConfigForm" label-width="135px">
+          <el-form-item label="分组区域/园区名称">
+            <el-input v-model="groupConfigForm.regionName" placeholder="如：乌拉特后旗" />
+          </el-form-item>
+          <el-form-item label="默认电压等级">
+            <el-select v-model="groupConfigForm.voltageLevel" style="width: 100%">
+              <el-option label="0.4kV 低压台区" value="0.4kV" />
+              <el-option label="10kV 配电线路/专变" value="10kV" />
+              <el-option label="35kV 变电站" value="35kV" />
+              <el-option label="110kV 变电站" value="110kV" />
+              <el-option label="220kV 区域电网" value="220kV" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="默认负荷场景画像">
+            <el-select v-model="groupConfigForm.sceneType" style="width: 100%">
+              <el-option label="通用综合负荷 (GENERAL)" value="GENERAL" />
+              <el-option label="办公楼/政务建筑 (OFFICE)" value="OFFICE" />
+              <el-option label="学校/高校园区 (SCHOOL)" value="SCHOOL" />
+              <el-option label="医院/24小时连续 (HOSPITAL_24H)" value="HOSPITAL_24H" />
+              <el-option label="北方电采暖建筑 (NORTH_HEATING)" value="NORTH_HEATING" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="默认模拟年份">
+            <el-input-number v-model="groupConfigForm.defaultYear" :min="2020" :max="2035" />
+          </el-form-item>
+          <el-form-item label="分组电价计费模式">
+            <el-radio-group v-model="groupConfigForm.pricingMode">
+              <el-radio-button label="TOU">分时电价 (TOU)</el-radio-button>
+              <el-radio-button label="FIXED">固定电价 (FIXED)</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item v-if="groupConfigForm.pricingMode === 'FIXED'" label="统一固定电价(元)">
+            <el-input-number v-model="groupConfigForm.fixedPrice" :min="0.01" :max="5" :step="0.01" :precision="4" />
+          </el-form-item>
+          <el-form-item label="共享光伏基准曲线">
+            <el-switch v-model="groupConfigForm.sharePvBaseline" active-text="向下级提供基准参考" />
+          </el-form-item>
+          <el-form-item label="级联下发基础属性">
+            <el-switch v-model="groupConfigForm.cascadeBasicAttrsToChildren" active-text="同步覆盖现有子项目基础属性" />
+          </el-form-item>
+          <el-form-item label="级联下发电价配置">
+            <el-switch v-model="groupConfigForm.cascadeTariffToChildren" active-text="同步覆盖已配置子项目电价" />
+          </el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <el-button @click="groupConfigVisible = false">取消</el-button>
+        <el-button type="primary" :loading="groupConfigSaving" @click="submitGroupConfig">保存并下发</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -359,6 +446,22 @@ const saving = ref(false)
 const batchMoveVisible = ref(false)
 const batchMoving = ref(false)
 const batchTargetParentId = ref(0)
+const groupConfigVisible = ref(false)
+const groupConfigLoading = ref(false)
+const groupConfigSaving = ref(false)
+const groupConfigForm = ref({
+  groupId: null,
+  groupName: '',
+  regionName: '',
+  voltageLevel: '10kV',
+  sceneType: 'GENERAL',
+  defaultYear: 2026,
+  pricingMode: 'TOU',
+  fixedPrice: 0.55,
+  sharePvBaseline: true,
+  cascadeBasicAttrsToChildren: false,
+  cascadeTariffToChildren: false
+})
 
 const form = ref({
   projectId: null,
@@ -385,7 +488,10 @@ const sceneLabel = (code) => (sceneMeta[code] || sceneMeta.GENERAL).label
 const sceneTagType = (code) => (sceneMeta[code] || sceneMeta.GENERAL).type
 
 const totalNodeCount = computed(() => projectStore.projects.length)
-const defaultParentId = computed(() => projectStore.rootGroupNode?.projectId || 0)
+const defaultParentId = computed(() => {
+  const writableGroup = projectStore.projects.find((p) => p.nodeType === 'GROUP' && !p.readOnlyNavGroup)
+  return writableGroup?.projectId || 0
+})
 
 const filterTreeNodes = (nodes, kw) => {
   if (!kw) return nodes || []
@@ -457,14 +563,18 @@ const parentTreeProps = {
   label: 'projectName',
   children: 'children',
   value: 'projectId',
-  disabled: (data) => data.projectId !== 0 && excludedParentIdsForEdit.value.has(data.projectId)
+  disabled: (data) =>
+    data.projectId !== 0 &&
+    (data.nodeType !== 'GROUP' || Boolean(data.readOnlyNavGroup) || excludedParentIdsForEdit.value.has(data.projectId))
 }
 
 const batchParentProps = {
   label: 'projectName',
   children: 'children',
   value: 'projectId',
-  disabled: (data) => data.projectId !== 0 && excludedParentIdsForBatch.value.has(data.projectId)
+  disabled: (data) =>
+    data.projectId !== 0 &&
+    (data.nodeType !== 'GROUP' || Boolean(data.readOnlyNavGroup) || excludedParentIdsForBatch.value.has(data.projectId))
 }
 
 const tableRowClassName = ({ row }) => (row.nodeType === 'GROUP' ? 'group-tree-row' : '')
@@ -583,6 +693,70 @@ const submitBatchMove = async () => {
     await projectStore.fetchProjects()
   } finally {
     batchMoving.value = false
+  }
+}
+
+const openGroupConfigDialog = async (row) => {
+  groupConfigForm.value = {
+    groupId: row.projectId,
+    groupName: row.projectName,
+    regionName: row.regionName || '',
+    voltageLevel: row.voltageLevel && row.voltageLevel !== '汇总目录' ? row.voltageLevel : '10kV',
+    sceneType: row.sceneType || 'GENERAL',
+    defaultYear: row.defaultYear || 2026,
+    pricingMode: 'TOU',
+    fixedPrice: 0.55,
+    sharePvBaseline: true,
+    cascadeBasicAttrsToChildren: false,
+    cascadeTariffToChildren: false
+  }
+  groupConfigVisible.value = true
+  groupConfigLoading.value = true
+  try {
+    const res = await projectApi.getGroupConfig(row.projectId)
+    const cfg = res.data?.config || {}
+    groupConfigForm.value.regionName = cfg.regionName || groupConfigForm.value.regionName
+    groupConfigForm.value.voltageLevel = cfg.voltageLevel || groupConfigForm.value.voltageLevel
+    groupConfigForm.value.sceneType = cfg.sceneType || groupConfigForm.value.sceneType
+    groupConfigForm.value.defaultYear = cfg.defaultYear || groupConfigForm.value.defaultYear
+    groupConfigForm.value.pricingMode = cfg.tariffConfig?.pricingMode || 'TOU'
+    groupConfigForm.value.fixedPrice = cfg.tariffConfig?.fixedPrice ?? 0.55
+    groupConfigForm.value.sharePvBaseline = cfg.sharePvBaseline !== false
+    groupConfigForm.value.cascadeBasicAttrsToChildren = Boolean(cfg.cascadeBasicAttrsToChildren)
+    groupConfigForm.value.cascadeTariffToChildren = Boolean(cfg.cascadeTariffToChildren)
+  } finally {
+    groupConfigLoading.value = false
+  }
+}
+
+const submitGroupConfig = async () => {
+  groupConfigSaving.value = true
+  try {
+    const f = groupConfigForm.value
+    const payload = {
+      config: {
+        regionName: f.regionName,
+        voltageLevel: f.voltageLevel,
+        sceneType: f.sceneType,
+        defaultYear: f.defaultYear,
+        sharePvBaseline: f.sharePvBaseline,
+        tariffConfig: {
+          pricingMode: f.pricingMode,
+          fixedPrice: f.fixedPrice
+        },
+        cascadeBasicAttrsToChildren: f.cascadeBasicAttrsToChildren,
+        cascadeTariffToChildren: f.cascadeTariffToChildren
+      }
+    }
+    const res = await projectApi.saveGroupConfig(f.groupId, payload)
+    const d = res.data || {}
+    ElMessage.success(
+      `已保存分组共享配置（影响子项目 ${d.affectedChildCount || 0} 个，基础属性级联 ${d.cascadedBasicCount || 0} 个，电价级联 ${d.cascadedTariffCount || 0} 个）`
+    )
+    groupConfigVisible.value = false
+    await projectStore.fetchProjects()
+  } finally {
+    groupConfigSaving.value = false
   }
 }
 

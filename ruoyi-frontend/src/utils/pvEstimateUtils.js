@@ -220,10 +220,16 @@ export const MOUNTING_TYPE_OPTIONS = [
     hint: '双面玻璃组件地面开架安装，热容略高于单玻组件'
   },
   {
-    value: 'close_mount_glass_glass',
-    label: '工商业架空屋顶（间隙 ≥10 cm）',
+    value: 'semi_integrated_rooftop',
+    label: '工商业架空屋顶（间隙 ≥10 cm · PVsyst 半集成）',
     shortLabel: '工商业架空屋顶',
-    hint: '屋面倾角或平铺支架留有 ≥10 cm 通风间隙，散热弱于地面开架'
+    hint: '屋面架空留有 ≥10 cm 通风间隙，采用 PVsyst 半集成热力学模型 (Uc=20)'
+  },
+  {
+    value: 'close_mount_glass_glass',
+    label: '屋面贴近安装（间隙 <5 cm · 紧贴支架）',
+    shortLabel: '屋面贴近安装',
+    hint: '紧贴屋面安装（空气对流较弱，夏季背板温升偏高）'
   },
   {
     value: 'insulated_back_glass_polymer',
@@ -232,6 +238,41 @@ export const MOUNTING_TYPE_OPTIONS = [
     hint: '组件紧贴彩钢瓦屋面或建筑一体化安装，背部无对流散热、高温降额明显'
   }
 ]
+
+export const DEFAULT_GAMMA_PDC_PCT = -0.35
+export const DEFAULT_INVERTER_STARTUP_PCT = 1.0
+
+export const GAMMA_PDC_PRESETS = [
+  { valuePct: -0.26, label: 'HJT -0.26%' },
+  { valuePct: -0.30, label: 'N型 TOPCon -0.30%' },
+  { valuePct: -0.35, label: '单晶 PERC -0.35%' },
+  { valuePct: -0.40, label: '常规多晶 -0.40%' }
+]
+
+/**
+ * 由直流装机容量 (kWp) 与容配比 (DC/AC) 计算逆变器额定交流功率 (kW)
+ */
+export function computeInverterAcKw(capacityKw, dcAcRatio) {
+  const cap = Number(capacityKw)
+  const ratio = Number(dcAcRatio)
+  if (!Number.isFinite(cap) || cap <= 0 || !Number.isFinite(ratio) || ratio <= 0) {
+    return 0
+  }
+  return Number((cap / ratio).toFixed(2))
+}
+
+/**
+ * 由直流装机容量 (kWp) 与逆变器额定交流功率 (kW) 反算容配比并钳位至 [0.5, 3.0]
+ */
+export function computeDcAcRatioFromInverter(capacityKw, inverterAcKw) {
+  const cap = Number(capacityKw)
+  const invAc = Number(inverterAcKw)
+  if (!Number.isFinite(cap) || cap <= 0 || !Number.isFinite(invAc) || invAc <= 0) {
+    return 1.15
+  }
+  const clamped = Math.max(0.5, Math.min(3.0, cap / invAc))
+  return Number(clamped.toFixed(3))
+}
 
 /**
  * 获取安装方式元信息（非法/缺省值统一回退至 open_rack_glass_polymer）
@@ -290,6 +331,18 @@ export function buildPvEstimatePayload({ lat, lon, form, useSplitLosses = false,
     payload.lossesPct = combineDcAcLossesPct(dcLossesPct, acLossesPct)
   } else {
     payload.lossesPct = Number(form.lossesPct)
+  }
+
+  if (form.gammaPdcPct !== null && form.gammaPdcPct !== undefined && form.gammaPdcPct !== '') {
+    payload.gammaPdc = Number((Number(form.gammaPdcPct) / 100).toFixed(6))
+  }
+
+  if (
+    form.inverterStartupPct !== null &&
+    form.inverterStartupPct !== undefined &&
+    form.inverterStartupPct !== ''
+  ) {
+    payload.inverterStartupPct = Number(Number(form.inverterStartupPct).toFixed(2))
   }
 
   if (form.altitude !== null && form.altitude !== undefined && form.altitude !== '') {

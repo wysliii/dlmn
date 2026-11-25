@@ -87,6 +87,9 @@
             style="width: 240px"
           />
         </el-form-item>
+        <el-form-item v-if="canViewArchived">
+          <el-switch v-model="queryForm.includeArchived" active-text="含已归档" @change="handleSearch" />
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleSearch">
             <el-icon><Search /></el-icon> 查询
@@ -257,6 +260,9 @@ import { auditLogApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
 
 const authStore = useAuthStore()
+const canViewArchived = computed(() =>
+  authStore.hasPermi('system:loginlog:remove') || authStore.hasRole(['admin', 'auditor'])
+)
 
 const loading = ref(false)
 const exporting = ref(false)
@@ -273,6 +279,7 @@ const queryForm = ref({
   ipaddr: '',
   loginType: '',
   status: '',
+  includeArchived: false,
   pageNum: 1,
   pageSize: 20
 })
@@ -291,6 +298,7 @@ const buildQueryParams = () => {
   if (queryForm.value.ipaddr?.trim()) params.ipaddr = queryForm.value.ipaddr.trim()
   if (queryForm.value.loginType) params.loginType = queryForm.value.loginType
   if (queryForm.value.status !== '' && queryForm.value.status !== null) params.status = queryForm.value.status
+  if (queryForm.value.includeArchived) params.includeArchived = true
   if (Array.isArray(dateRange.value) && dateRange.value.length === 2) {
     params.beginTime = dateRange.value[0]
     params.endTime = dateRange.value[1]
@@ -322,6 +330,7 @@ const handleReset = () => {
     ipaddr: '',
     loginType: '',
     status: '',
+    includeArchived: false,
     pageNum: 1,
     pageSize: 20
   }

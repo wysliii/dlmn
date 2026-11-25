@@ -24,6 +24,9 @@ public class LoadProjectModuleConfig {
     private String moduleKey;
     private String configJson;
     private String resultJson;
+    /** 过期失效标志 (0=最新有效, 1=上游数据变更待重算) */
+    private Integer staleFlag = 0;
+    private String staleReason;
     private String updateBy;
     private Date updateTime;
 
@@ -76,6 +79,22 @@ public class LoadProjectModuleConfig {
 
     public void setResultJson(String resultJson) {
         this.resultJson = resultJson;
+    }
+
+    public Integer getStaleFlag() {
+        return staleFlag;
+    }
+
+    public void setStaleFlag(Integer staleFlag) {
+        this.staleFlag = staleFlag;
+    }
+
+    public String getStaleReason() {
+        return staleReason;
+    }
+
+    public void setStaleReason(String staleReason) {
+        this.staleReason = staleReason;
     }
 
     public String getUpdateBy() {

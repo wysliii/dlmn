@@ -5,6 +5,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
 import com.ruoyi.security.PermissionService;
+import com.ruoyi.security.ProjectAccessService;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -24,27 +25,34 @@ public class ScadaCanvasController {
 
     private final LoadProjectModuleConfigService moduleConfigService;
     private final PermissionService permissionService;
+    private final ProjectAccessService projectAccessService;
 
     public ScadaCanvasController(
             LoadProjectModuleConfigService moduleConfigService,
-            PermissionService permissionService) {
+            PermissionService permissionService,
+            ProjectAccessService projectAccessService) {
         this.moduleConfigService = moduleConfigService;
         this.permissionService = permissionService;
+        this.projectAccessService = projectAccessService;
     }
 
     @GetMapping("/saved")
     @PreAuthorize("@ss.hasPermi('loadsim:scada:view')")
-    public AjaxResult getSaved(@RequestParam(value = "projectId", defaultValue = "1") Long projectId) {
-        return AjaxResult.success(moduleConfigService.getSavedPayload(projectId, MODULE_KEY));
+    public AjaxResult getSaved(@RequestParam(value = "projectId", required = false) Long projectId) {
+        Long pid = projectAccessService.resolveTargetLeafProjectId(projectId);
+        projectAccessService.checkProjectReadable(pid);
+        return AjaxResult.success(moduleConfigService.getSavedPayload(pid, MODULE_KEY));
     }
 
     @PostMapping("/save")
     @PreAuthorize("@ss.hasPermi('loadsim:scada:edit')")
     @Log(title = "组态画布中心", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
-        Long projectId = body != null && body.get("projectId") != null
+        Long rawPid = body != null && body.get("projectId") != null
                 ? Long.valueOf(String.valueOf(body.get("projectId")))
-                : 1L;
+                : null;
+        Long projectId = projectAccessService.resolveTargetLeafProjectId(rawPid);
+        projectAccessService.checkLeafProjectExecutable(projectId);
         Object config = body != null ? body.get("config") : null;
         Object result = body != null ? body.get("result") : null;
 

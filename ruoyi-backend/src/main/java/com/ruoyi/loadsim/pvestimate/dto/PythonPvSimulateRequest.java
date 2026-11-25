@@ -55,4 +55,10 @@ public class PythonPvSimulateRequest implements Serializable {
 
     @JsonProperty("data_source")
     private String dataSource;
+
+    @JsonProperty("gamma_pdc")
+    private Double gammaPdc;
+
+    @JsonProperty("inverter_startup_pct")
+    private Double inverterStartupPct;
 }

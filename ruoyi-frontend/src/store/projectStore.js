@@ -16,6 +16,7 @@ export const useProjectStore = defineStore('project', () => {
 
   const rootGroupNode = computed(() => {
     return (
+      projects.value.find((p) => p.nodeType === 'GROUP' && !p.readOnlyNavGroup) ||
       projectTree.value.find((n) => n.nodeType === 'GROUP') ||
       projects.value.find((p) => p.nodeType === 'GROUP') ||
       projectTree.value[0] ||

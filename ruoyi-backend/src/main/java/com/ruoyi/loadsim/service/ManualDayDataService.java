@@ -91,6 +91,14 @@ public class ManualDayDataService {
                         .orderByAsc(ManualDayData::getDataDate));
     }
 
+    public Long getManualDayProjectId(Long id) {
+        if (id == null) {
+            return null;
+        }
+        ManualDayData existing = manualDayDataMapper.selectById(id);
+        return existing != null ? existing.getProjectId() : null;
+    }
+
     /**
      * 按 ID 删除单条手动录入日数据并重新汇聚
      */

@@ -1,17 +1,18 @@
 package com.ruoyi.loadsim.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.domain.LoadProjectModuleConfig;
+import com.ruoyi.loadsim.mapper.LoadProjectMapper;
 import com.ruoyi.loadsim.mapper.LoadProjectModuleConfigMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Collections;
-import java.util.Date;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.*;
 
 /**
  * 项目级模块配置与测算结果持久化服务
@@ -21,6 +22,9 @@ public class LoadProjectModuleConfigService {
 
     private final LoadProjectModuleConfigMapper mapper;
     private final ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private LoadProjectMapper projectMapper;
 
     public LoadProjectModuleConfigService(LoadProjectModuleConfigMapper mapper, ObjectMapper objectMapper) {
         this.mapper = mapper;
@@ -47,6 +51,8 @@ public class LoadProjectModuleConfigService {
         out.put("moduleKey", entity.getModuleKey());
         out.put("updateBy", entity.getUpdateBy());
         out.put("updateTime", entity.getUpdateTime());
+        out.put("stale", Integer.valueOf(1).equals(entity.getStaleFlag()));
+        out.put("staleReason", entity.getStaleReason() != null ? entity.getStaleReason() : "");
         try {
             if (entity.getConfigJson() != null && !entity.getConfigJson().trim().isEmpty()) {
                 out.put("config", objectMapper.readValue(entity.getConfigJson(), Object.class));
@@ -86,12 +92,21 @@ public class LoadProjectModuleConfigService {
             throw new IllegalArgumentException("序列化保存参数失败: " + e.getMessage(), e);
         }
 
+        boolean configOnly = "PV_BUILTIN_CURVES".equals(cleanKey)
+                || "SCADA_CANVAS".equals(cleanKey)
+                || "GROUP_SHARED_CONFIG".equals(cleanKey);
+        boolean hasResult = (resStr != null && !resStr.trim().isEmpty());
+        int nextStaleFlag = (hasResult || configOnly) ? 0 : 1;
+        String nextStaleReason = (nextStaleFlag == 0) ? "" : "参数配置已变更，待重新执行测算";
+
         String operator = (username != null && !username.trim().isEmpty()) ? username.trim() : "admin";
         Date now = new Date();
         LoadProjectModuleConfig existing = getEntity(pid, cleanKey);
         if (existing != null) {
             existing.setConfigJson(cfgStr);
             existing.setResultJson(resStr != null ? resStr : "");
+            existing.setStaleFlag(nextStaleFlag);
+            existing.setStaleReason(nextStaleReason);
             existing.setUpdateBy(operator);
             existing.setUpdateTime(now);
             mapper.updateById(existing);
@@ -103,6 +118,8 @@ public class LoadProjectModuleConfigService {
         entity.setModuleKey(cleanKey);
         entity.setConfigJson(cfgStr);
         entity.setResultJson(resStr != null ? resStr : "");
+        entity.setStaleFlag(nextStaleFlag);
+        entity.setStaleReason(nextStaleReason);
         entity.setUpdateBy(operator);
         entity.setUpdateTime(now);
         entity.setDelFlag("0");
@@ -117,11 +134,92 @@ public class LoadProjectModuleConfigService {
             }
             retry.setConfigJson(cfgStr);
             retry.setResultJson(resStr != null ? resStr : "");
+            retry.setStaleFlag(nextStaleFlag);
+            retry.setStaleReason(nextStaleReason);
             retry.setUpdateBy(operator);
             retry.setUpdateTime(now);
             mapper.updateById(retry);
             return retry;
         }
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void markModulesStale(Long projectId, Collection<String> moduleKeys, String reason) {
+        if (projectId == null || projectId <= 0L || moduleKeys == null || moduleKeys.isEmpty()) {
+            return;
+        }
+        List<String> keys = normalizeKeys(moduleKeys);
+        if (keys.isEmpty()) {
+            return;
+        }
+        String cleanReason = truncateReason(reason);
+        mapper.update(null,
+                new LambdaUpdateWrapper<LoadProjectModuleConfig>()
+                        .eq(LoadProjectModuleConfig::getProjectId, projectId)
+                        .in(LoadProjectModuleConfig::getModuleKey, keys)
+                        .set(LoadProjectModuleConfig::getStaleFlag, 1)
+                        .set(LoadProjectModuleConfig::getStaleReason, cleanReason));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void markSubtreeModulesStale(Long rootProjectId, Collection<String> moduleKeys, String reason) {
+        if (moduleKeys == null || moduleKeys.isEmpty()) {
+            return;
+        }
+        List<String> keys = normalizeKeys(moduleKeys);
+        if (keys.isEmpty()) {
+            return;
+        }
+        String cleanReason = truncateReason(reason);
+        if (rootProjectId == null || rootProjectId <= 0L) {
+            mapper.update(null,
+                    new LambdaUpdateWrapper<LoadProjectModuleConfig>()
+                            .in(LoadProjectModuleConfig::getModuleKey, keys)
+                            .set(LoadProjectModuleConfig::getStaleFlag, 1)
+                            .set(LoadProjectModuleConfig::getStaleReason, cleanReason));
+            return;
+        }
+        Set<Long> targetIds = new LinkedHashSet<>();
+        targetIds.add(rootProjectId);
+        if (projectMapper != null) {
+            List<LoadProject> all = projectMapper.selectList(new LambdaQueryWrapper<>());
+            String needle = "," + rootProjectId + ",";
+            String suffix = "," + rootProjectId;
+            for (LoadProject p : all) {
+                if (Objects.equals(p.getParentId(), rootProjectId)) {
+                    targetIds.add(p.getProjectId());
+                    continue;
+                }
+                String anc = p.getAncestors();
+                if (anc != null && (anc.contains(needle) || anc.endsWith(suffix) || anc.equals(String.valueOf(rootProjectId)))) {
+                    targetIds.add(p.getProjectId());
+                }
+            }
+        }
+        mapper.update(null,
+                new LambdaUpdateWrapper<LoadProjectModuleConfig>()
+                        .in(LoadProjectModuleConfig::getProjectId, targetIds)
+                        .in(LoadProjectModuleConfig::getModuleKey, keys)
+                        .set(LoadProjectModuleConfig::getStaleFlag, 1)
+                        .set(LoadProjectModuleConfig::getStaleReason, cleanReason));
+    }
+
+    private List<String> normalizeKeys(Collection<String> moduleKeys) {
+        List<String> out = new ArrayList<>();
+        for (String k : moduleKeys) {
+            if (k != null && !k.trim().isEmpty()) {
+                out.add(k.trim().toUpperCase(Locale.ROOT));
+            }
+        }
+        return out;
+    }
+
+    private String truncateReason(String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            return "上游依赖数据或配置已变更，建议重新测算";
+        }
+        String s = reason.trim();
+        return s.length() > 240 ? s.substring(0, 240) : s;
     }
 
     @Transactional(rollbackFor = Exception.class)

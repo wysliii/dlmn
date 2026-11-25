@@ -1,56 +1,178 @@
 <template>
-  <div class="china-map-picker">
-    <div class="picker-header">
-      <div class="mode-switch">
-        <el-radio-group v-model="mapMode" size="small" @change="handleModeChange">
-          <el-radio-button label="builtin">离线中国经纬交互图（免 Key）</el-radio-button>
-          <el-radio-button label="amap">高德在线地图选点（GCJ-02）</el-radio-button>
-        </el-radio-group>
-        <el-tag v-if="mapMode === 'builtin'" size="small" type="success" effect="plain">
-          点击画布任意位置拾取 WGS-84 坐标
-        </el-tag>
-        <el-tag v-else size="small" type="warning" effect="plain">
-          高德拾取 GCJ-02 后自动转为 WGS-84
-        </el-tag>
+  <div class="china-map-picker-root">
+    <div v-if="isExpanded" class="map-expand-backdrop" @click="setExpanded(false)"></div>
+
+    <div :class="['china-map-picker', { 'is-expanded': isExpanded }]">
+      <!-- 单行紧凑顶栏 -->
+      <div class="picker-header">
+        <div class="header-left">
+          <el-radio-group v-if="amapConfigured" v-model="mapMode" size="small" @change="handleModeChange">
+            <el-radio-button label="builtin">离线经纬图</el-radio-button>
+            <el-radio-button label="amap">高德地图</el-radio-button>
+          </el-radio-group>
+          <span v-else class="header-title">离线经纬选点图（免 Key）</span>
+        </div>
+
+        <div class="header-right">
+          <el-button
+            v-if="!isExpanded"
+            size="small"
+            type="primary"
+            plain
+            @click="toggleExpand"
+          >
+            <el-icon style="margin-right: 4px"><FullScreen /></el-icon>
+            放大选点
+          </el-button>
+          <el-button
+            v-else
+            size="small"
+            @click="setExpanded(false)"
+          >
+            <el-icon style="margin-right: 4px"><Close /></el-icon>
+            退出放大
+          </el-button>
+        </div>
       </div>
 
-      <div v-if="mapMode === 'amap'" class="amap-key-bar">
-        <el-input
-          v-model="amapKey"
-          size="small"
-          clearable
-          placeholder="输入高德 Web JS API Key（或配置 VITE_AMAP_KEY）"
-          style="width: 240px"
-        />
-        <el-input
-          v-model="amapSecurityCode"
-          size="small"
-          clearable
-          placeholder="安全密钥（可选）"
-          style="width: 140px"
-        />
-        <el-button size="small" type="primary" plain :loading="amapLoading" @click="initAmapInstance">
-          加载地图
+      <!-- 模式 1：内置 ECharts 中国经纬度网格交互选点画布 -->
+      <div
+        v-show="!amapConfigured || mapMode === 'builtin'"
+        :class="['map-canvas-wrap', 'is-builtin', { 'is-expanded-canvas': isExpanded }]"
+      >
+        <div ref="echartsMapRef" class="map-canvas"></div>
+      </div>
+
+      <!-- 模式 2：高德在线地图选点（仅在运维管理 -> 地图管理中配置并启用后显示） -->
+      <div
+        v-if="amapConfigured"
+        v-show="mapMode === 'amap'"
+        :class="['map-canvas-wrap', 'is-amap', { 'is-expanded-canvas': isExpanded }]"
+      >
+        <!-- 左上角悬浮搜索胶囊 + 贴合式下拉面板 -->
+        <div
+          v-if="amapReady"
+          :class="['amap-floating-search', { 'is-expanded-search': isExpanded }]"
+        >
+          <div class="search-input-row">
+            <el-input
+              v-model="searchKeyword"
+              size="small"
+              clearable
+              placeholder="搜索地名、园区、学校或地址"
+              @focus="handleSearchFocus"
+              @input="handleSearchInput"
+              @keyup.enter="handleSearchSubmit()"
+              @clear="clearSearchResults"
+            >
+              <template #prefix>
+                <el-icon><Search /></el-icon>
+              </template>
+            </el-input>
+            <el-button
+              size="small"
+              type="primary"
+              :loading="searching"
+              @click="handleSearchSubmit()"
+            >
+              搜索
+            </el-button>
+          </div>
+
+          <div
+            v-if="searchDropdownVisible && (searchResults.length > 0 || searchCities.length > 0 || searchError)"
+            :class="['search-dropdown-body', { 'is-expanded-dropdown': isExpanded }]"
+          >
+            <div class="search-dropdown-header">
+              <span v-if="searchError">搜索提示</span>
+              <span v-else-if="searchCities.length > 0">多个城市包含匹配结果，点击城市进一步筛选</span>
+              <span v-else>匹配地点（{{ searchResults.length }}）</span>
+              <el-button link size="small" @click="searchDropdownVisible = false">收起</el-button>
+            </div>
+
+            <div v-if="searchError" class="search-error-tip">
+              {{ searchError }}
+            </div>
+
+            <ul v-else-if="searchCities.length > 0" class="search-result-list">
+              <li
+                v-for="city in searchCities"
+                :key="city.id"
+                class="search-result-item"
+                @click="handleSearchSubmit(city.adcode || city.name, city.name)"
+              >
+                <div class="poi-main">
+                  <div class="poi-name">{{ city.name }}</div>
+                  <div class="poi-addr">
+                    {{ city.count > 0 ? `约 ${city.count} 个匹配地点` : '点击限定该城市搜索' }}
+                  </div>
+                </div>
+                <span class="poi-action">筛选</span>
+              </li>
+            </ul>
+
+            <ul v-else class="search-result-list">
+              <li
+                v-for="item in searchResults"
+                :key="item.id"
+                class="search-result-item"
+                @click="handleSelectSearchResult(item)"
+              >
+                <div class="poi-main">
+                  <div class="poi-name">{{ item.name }}</div>
+                  <div v-if="item.fullAddress" class="poi-addr">{{ item.fullAddress }}</div>
+                </div>
+                <span class="poi-action">{{ item.hasLocation ? '定位' : '解析定位' }}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 右上角悬浮 标准 / 卫星 分段切换 -->
+        <div v-if="amapReady" class="amap-layer-switch" role="group" aria-label="地图图层切换">
+          <button
+            type="button"
+            :class="['layer-btn', { active: mapLayerType === 'standard' }]"
+            @click="setMapLayer('standard')"
+          >
+            标准
+          </button>
+          <button
+            type="button"
+            :class="['layer-btn', { active: mapLayerType === 'satellite' }]"
+            @click="setMapLayer('satellite')"
+          >
+            卫星
+          </button>
+        </div>
+
+        <div v-if="!amapReady" class="amap-placeholder">
+          <p style="margin: 0 0 8px 0; font-weight: 600; color: #303133">
+            {{ amapLoading ? '正在加载高德在线地图...' : '高德地图交互选点模式' }}
+          </p>
+          <p style="margin: 0 0 10px 0; font-size: 12px; color: #606266">
+            {{ amapError || '正在使用「运维管理 → 地图管理」中配置的高德 Key 初始化地图。' }}
+          </p>
+          <el-button size="small" type="primary" plain :loading="amapLoading" @click="initAmapInstance">
+            重新加载
+          </el-button>
+        </div>
+        <div v-show="amapReady" ref="amapContainerRef" class="map-canvas"></div>
+      </div>
+
+      <!-- 放大选点底部坐标确认栏 -->
+      <div v-if="isExpanded" class="expanded-footer">
+        <div class="expanded-coords">
+          <span><strong>WGS-84：</strong>{{ Number(wgsLon).toFixed(6) }}°E, {{ Number(wgsLat).toFixed(6) }}°N</span>
+          <span><strong>GCJ-02：</strong>{{ currentGcjPair[0].toFixed(6) }}°E, {{ currentGcjPair[1].toFixed(6) }}°N</span>
+          <span v-if="matchedGrid">
+            <strong>最近网格：</strong>{{ matchedGrid.province }} {{ matchedGrid.city }} ({{ matchedGrid.distanceKm }} km)
+          </span>
+        </div>
+        <el-button size="small" type="primary" @click="setExpanded(false)">
+          确认选点并收起
         </el-button>
       </div>
-    </div>
-
-    <!-- 模式 1：内置 ECharts 中国经纬度网格交互选点画布 -->
-    <div v-show="mapMode === 'builtin'" class="map-canvas-wrap">
-      <div ref="echartsMapRef" class="map-canvas"></div>
-    </div>
-
-    <!-- 模式 2：高德在线地图选点 -->
-    <div v-show="mapMode === 'amap'" class="map-canvas-wrap">
-      <div v-if="!amapReady" class="amap-placeholder">
-        <p style="margin: 0 0 8px 0; font-weight: 600; color: #303133">
-          高德地图交互选点模式（可选）
-        </p>
-        <p style="margin: 0 0 10px 0; font-size: 12px; color: #606266">
-          {{ amapError || '请在上方填入高德 Web 端 JS API Key 后点击「加载地图」，或直接切回免 Key 交互图选点。' }}
-        </p>
-      </div>
-      <div v-show="amapReady" ref="amapContainerRef" class="map-canvas"></div>
     </div>
   </div>
 </template>
@@ -58,7 +180,16 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
-import { gcj02ToWgs84Exact, wgs84ToGcj02 } from '@/utils/coordTransform'
+import { gcj02ToWgs84Exact, parseCoordPairText, wgs84ToGcj02 } from '@/utils/coordTransform'
+import { useMapConfigStore } from '@/store/mapConfigStore'
+import { DEFAULT_AMAP_PLUGINS, ensureAmapPlugins, loadAmapSdk } from '@/utils/amapLoader'
+import { resolveEffectiveMapMode } from '@/utils/mapConfigUtils'
+import {
+  formatAmapSearchError,
+  normalizeAmapCityList,
+  normalizeAmapPoiList,
+  parseAmapLocation
+} from '@/utils/amapSearchUtils'
 
 const props = defineProps({
   wgsLat: { type: Number, required: true },
@@ -69,20 +200,41 @@ const props = defineProps({
 
 const emit = defineEmits(['pick'])
 
+const mapConfigStore = useMapConfigStore()
+const amapConfigured = computed(() => mapConfigStore.configured)
+
 const mapMode = ref('builtin')
+const isExpanded = ref(false)
+const mapLayerType = ref('standard')
 const echartsMapRef = ref(null)
 const amapContainerRef = ref(null)
 
-const amapKey = ref(import.meta.env?.VITE_AMAP_KEY || '')
-const amapSecurityCode = ref(import.meta.env?.VITE_AMAP_SECURITY_CODE || '')
 const amapLoading = ref(false)
 const amapReady = ref(false)
 const amapError = ref('')
 
+const searchKeyword = ref('')
+const searching = ref(false)
+const searchResults = ref([])
+const searchCities = ref([])
+const searchError = ref('')
+const searchDropdownVisible = ref(false)
+
 let echartsInstance = null
 let resizeObserver = null
+let amapResizeObserver = null
 let amapMap = null
 let amapMarker = null
+let defaultLayer = null
+let satelliteLayer = null
+let roadNetLayer = null
+let amapAutoComplete = null
+let amapPlaceSearch = null
+let amapGeocoder = null
+let searchDebounceTimer = null
+let searchTimeoutTimer = null
+let searchSeq = 0
+let prevBodyOverflow = null
 
 // 中国大陆简化参考轮廓（WGS-84，仅用于视觉地理参考与免 Key 选点背景）
 const CHINA_OUTLINE_COORDS = [
@@ -116,6 +268,463 @@ const displayGridPoints = computed(() => {
   }
   return FALLBACK_REF_CITIES
 })
+
+const currentGcjPair = computed(() => wgs84ToGcj02(props.wgsLon, props.wgsLat))
+
+function clearSearchTimeout() {
+  if (searchTimeoutTimer) {
+    clearTimeout(searchTimeoutTimer)
+    searchTimeoutTimer = null
+  }
+}
+
+function clearSearchResults() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+  clearSearchTimeout()
+  searchSeq++
+  searching.value = false
+  searchResults.value = []
+  searchCities.value = []
+  searchError.value = ''
+  searchDropdownVisible.value = false
+}
+
+function destroyAmapInstance() {
+  clearSearchResults()
+  if (amapResizeObserver) {
+    amapResizeObserver.disconnect()
+    amapResizeObserver = null
+  }
+  if (amapMap) {
+    amapMap.destroy()
+    amapMap = null
+  }
+  amapMarker = null
+  defaultLayer = null
+  satelliteLayer = null
+  roadNetLayer = null
+  amapAutoComplete = null
+  amapPlaceSearch = null
+  amapGeocoder = null
+  mapLayerType.value = 'standard'
+  amapReady.value = false
+  amapError.value = ''
+}
+
+function setExpanded(nextExpanded) {
+  const target = Boolean(nextExpanded)
+  if (isExpanded.value === target) return
+  isExpanded.value = target
+
+  if (target) {
+    prevBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  } else if (prevBodyOverflow !== null) {
+    document.body.style.overflow = prevBodyOverflow
+    prevBodyOverflow = null
+  }
+
+  nextTick(() => {
+    echartsInstance?.resize()
+    amapMap?.resize()
+    setTimeout(() => {
+      echartsInstance?.resize()
+      amapMap?.resize()
+    }, 80)
+  })
+}
+
+function toggleExpand() {
+  setExpanded(!isExpanded.value)
+}
+
+function handleEscKeydown(e) {
+  if (e.key !== 'Escape') return
+  if (searchDropdownVisible.value) {
+    searchDropdownVisible.value = false
+    return
+  }
+  if (isExpanded.value) {
+    setExpanded(false)
+  }
+}
+
+function applyPickedAmapPoint(gcjLon, gcjLat, label = '高德地图选点', targetZoom = null) {
+  const [wgsLon, wgsLat] = gcj02ToWgs84Exact(gcjLon, gcjLat)
+  if (amapMarker) {
+    amapMarker.setPosition([gcjLon, gcjLat])
+  }
+  if (amapMap && targetZoom != null) {
+    amapMap.setZoomAndCenter(targetZoom, [gcjLon, gcjLat])
+  }
+  emit('pick', {
+    lon: Number(wgsLon.toFixed(6)),
+    lat: Number(wgsLat.toFixed(6)),
+    sourceCrs: 'GCJ-02',
+    rawGcjLon: Number(gcjLon.toFixed(6)),
+    rawGcjLat: Number(gcjLat.toFixed(6)),
+    cityLabel: label
+  })
+}
+
+function setMapLayer(type) {
+  if (!amapMap) return
+  if (type === 'satellite') {
+    if (!satelliteLayer) return
+    defaultLayer?.hide?.()
+    satelliteLayer.show?.()
+    roadNetLayer?.show?.()
+    mapLayerType.value = 'satellite'
+    return
+  }
+  satelliteLayer?.hide?.()
+  roadNetLayer?.hide?.()
+  defaultLayer?.show?.()
+  mapLayerType.value = 'standard'
+}
+
+async function ensureSearchPlugins() {
+  const AMap = window.AMap
+  if (!AMap) return false
+  if (!amapPlaceSearch || !amapAutoComplete || !amapGeocoder) {
+    await ensureAmapPlugins(AMap, DEFAULT_AMAP_PLUGINS)
+    if (!amapAutoComplete && AMap.AutoComplete) {
+      amapAutoComplete = new AMap.AutoComplete({ city: '全国' })
+    }
+    if (!amapPlaceSearch && AMap.PlaceSearch) {
+      amapPlaceSearch = new AMap.PlaceSearch({
+        pageSize: 10,
+        pageIndex: 1,
+        city: '全国',
+        extensions: 'base'
+      })
+    }
+    if (!amapGeocoder && AMap.Geocoder) {
+      amapGeocoder = new AMap.Geocoder({ city: '全国' })
+    }
+  }
+  return Boolean(amapPlaceSearch || amapGeocoder || amapAutoComplete)
+}
+
+function handleSearchFocus() {
+  if (
+    searchResults.value.length > 0 ||
+    searchCities.value.length > 0 ||
+    searchError.value
+  ) {
+    searchDropdownVisible.value = true
+  }
+}
+
+function handleSearchInput(val) {
+  const kw = String(val || '').trim()
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+  searchError.value = ''
+  searchCities.value = []
+  if (kw.length < 2 || parseCoordPairText(kw)) {
+    searchResults.value = []
+    searchDropdownVisible.value = false
+    return
+  }
+  searchDebounceTimer = setTimeout(() => {
+    runAutoCompleteSearch(kw)
+  }, 300)
+}
+
+function formatSearchDiagnostic(status, result) {
+  const baseMsg = formatAmapSearchError(status, result)
+  const hasSec = Boolean(mapConfigStore.amapSecurityCode && mapConfigStore.amapSecurityCode.trim())
+  if (!hasSec && (status === 'error' || status === 'timeout') && !baseMsg.includes('securityJsCode')) {
+    return `${baseMsg}（检测到当前未填写安全密钥 securityJsCode，请前往「运维管理 → 地图管理」补充后保存）`
+  }
+  return baseMsg
+}
+
+async function runAutoCompleteSearch(kw) {
+  if (!amapReady.value) return
+  await ensureSearchPlugins()
+  if (!amapAutoComplete) return
+  const seq = ++searchSeq
+  amapAutoComplete.search(kw, (status, result) => {
+    if (seq !== searchSeq) return
+    if (status === 'complete' && result?.tips) {
+      const items = normalizeAmapPoiList(result.tips)
+      searchCities.value = []
+      searchResults.value = items
+      searchError.value = ''
+      searchDropdownVisible.value = items.length > 0
+    } else if (status === 'error') {
+      console.warn('[AMap Search]', status, result)
+      searchResults.value = []
+      searchCities.value = []
+      searchError.value = formatSearchDiagnostic(status, result)
+      searchDropdownVisible.value = true
+    } else {
+      searchResults.value = []
+      searchCities.value = []
+      searchDropdownVisible.value = false
+    }
+  })
+}
+
+function runGeocoderFallback(kw, seq, onNoResult) {
+  if (!amapGeocoder) {
+    onNoResult()
+    return
+  }
+  amapGeocoder.getLocation(kw, (gStatus, gResult) => {
+    if (seq !== searchSeq) return
+    clearSearchTimeout()
+    searching.value = false
+    if (gStatus === 'complete' && Array.isArray(gResult?.geocodes) && gResult.geocodes.length > 0) {
+      const mapped = gResult.geocodes.map((g, idx) => ({
+        id: `geo_${idx}`,
+        name: g.formattedAddress || kw,
+        district: g.district || g.city || g.province || '',
+        address: '',
+        location: g.location
+      }))
+      const items = normalizeAmapPoiList(mapped)
+      if (items.length > 0) {
+        searchCities.value = []
+        searchResults.value = items
+        searchError.value = ''
+        searchDropdownVisible.value = true
+        return
+      }
+    }
+    if (gStatus === 'error') {
+      console.warn('[AMap Search]', gStatus, gResult)
+      searchCities.value = []
+      searchResults.value = []
+      searchError.value = formatSearchDiagnostic(gStatus, gResult)
+      searchDropdownVisible.value = true
+      return
+    }
+    onNoResult()
+  })
+}
+
+async function handleSearchSubmit(cityAdcode = '', cityLabel = '') {
+  const kw = searchKeyword.value.trim()
+  const adcode = typeof cityAdcode === 'string' ? cityAdcode.trim() : ''
+  const filterCityName = typeof cityLabel === 'string' ? cityLabel.trim() : ''
+
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+  if (!kw) {
+    clearSearchResults()
+    return
+  }
+
+  // 支持直接在搜索框输入经纬度坐标快速定位
+  const directCoord = parseCoordPairText(kw)
+  if (directCoord) {
+    searchDropdownVisible.value = false
+    searchError.value = ''
+    applyPickedAmapPoint(
+      directCoord.lon,
+      directCoord.lat,
+      `坐标定位 (${directCoord.lon.toFixed(4)}, ${directCoord.lat.toFixed(4)})`,
+      16
+    )
+    return
+  }
+
+  if (!amapReady.value) return
+
+  const ready = await ensureSearchPlugins()
+  if (!ready) {
+    searchResults.value = []
+    searchCities.value = []
+    searchError.value = '高德搜索插件未就绪，请点击「重新加载」后重试'
+    searchDropdownVisible.value = true
+    return
+  }
+
+  clearSearchTimeout()
+  const seq = ++searchSeq
+  searching.value = true
+  searchError.value = ''
+  searchCities.value = []
+  searchDropdownVisible.value = true
+
+  searchTimeoutTimer = setTimeout(() => {
+    if (seq !== searchSeq) return
+    searching.value = false
+    searchResults.value = []
+    searchCities.value = []
+    searchError.value = formatSearchDiagnostic('timeout', null)
+    searchDropdownVisible.value = true
+  }, 6000)
+
+  const handleEmpty = () => {
+    clearSearchTimeout()
+    searching.value = false
+    searchResults.value = []
+    searchCities.value = []
+    searchError.value = formatAmapSearchError('no_data', null)
+    searchDropdownVisible.value = true
+  }
+
+  if (amapPlaceSearch) {
+    const scopeCity = adcode || '全国'
+    if (typeof amapPlaceSearch.setCity === 'function') {
+      amapPlaceSearch.setCity(scopeCity)
+    }
+    if (typeof amapPlaceSearch.setCityLimit === 'function') {
+      amapPlaceSearch.setCityLimit(Boolean(adcode))
+    }
+
+    amapPlaceSearch.search(kw, (status, result) => {
+      if (seq !== searchSeq) return
+
+      if (status === 'complete' && result?.poiList?.pois?.length > 0) {
+        const items = normalizeAmapPoiList(result.poiList.pois)
+        if (items.length > 0) {
+          clearSearchTimeout()
+          searching.value = false
+          searchCities.value = []
+          searchResults.value = items
+          searchError.value = ''
+          searchDropdownVisible.value = true
+          return
+        }
+      }
+
+      if (status === 'complete' && result?.cityList?.length > 0 && !adcode) {
+        const cities = normalizeAmapCityList(result.cityList)
+        if (cities.length > 0) {
+          clearSearchTimeout()
+          searching.value = false
+          searchResults.value = []
+          searchCities.value = cities
+          searchError.value = ''
+          searchDropdownVisible.value = true
+          return
+        }
+      }
+
+      if (status === 'error') {
+        console.warn('[AMap Search]', status, result)
+        clearSearchTimeout()
+        searching.value = false
+        searchResults.value = []
+        searchCities.value = []
+        searchError.value = formatSearchDiagnostic(status, result)
+        searchDropdownVisible.value = true
+        return
+      }
+
+      const geoQuery = filterCityName ? `${filterCityName} ${kw}` : kw
+      runGeocoderFallback(geoQuery, seq, handleEmpty)
+    })
+  } else {
+    const geoQuery = filterCityName ? `${filterCityName} ${kw}` : kw
+    runGeocoderFallback(geoQuery, seq, handleEmpty)
+  }
+}
+
+async function handleSelectSearchResult(item) {
+  if (!item) return
+  if (item.hasLocation && item.lng != null && item.lat != null) {
+    searchKeyword.value = item.name
+    searchDropdownVisible.value = false
+    applyPickedAmapPoint(item.lng, item.lat, item.name, 16)
+    return
+  }
+
+  await ensureSearchPlugins()
+  const queryText = [item.district, item.name].filter(Boolean).join(' ') || item.name
+  clearSearchTimeout()
+  const seq = ++searchSeq
+  searching.value = true
+
+  searchTimeoutTimer = setTimeout(() => {
+    if (seq !== searchSeq) return
+    searching.value = false
+    searchError.value = formatSearchDiagnostic('timeout', null)
+    searchDropdownVisible.value = true
+  }, 6000)
+
+  const finishLocate = (loc, errMsg = '') => {
+    clearSearchTimeout()
+    searching.value = false
+    if (!loc) {
+      searchError.value = errMsg || '未能解析该地点的精确坐标，请换一个关键词或直接在地图上点击'
+      searchDropdownVisible.value = true
+      return
+    }
+    searchKeyword.value = item.name
+    searchDropdownVisible.value = false
+    applyPickedAmapPoint(loc.lng, loc.lat, item.name, 16)
+  }
+
+  if (amapPlaceSearch) {
+    if (typeof amapPlaceSearch.setCity === 'function') {
+      amapPlaceSearch.setCity('全国')
+    }
+    if (typeof amapPlaceSearch.setCityLimit === 'function') {
+      amapPlaceSearch.setCityLimit(false)
+    }
+    amapPlaceSearch.search(queryText, (status, result) => {
+      if (seq !== searchSeq) return
+      if (status === 'complete' && result?.poiList?.pois?.length > 0) {
+        const items = normalizeAmapPoiList(result.poiList.pois)
+        const withCoord = items.find((p) => p.hasLocation)
+        if (withCoord) {
+          finishLocate({ lng: withCoord.lng, lat: withCoord.lat })
+          return
+        }
+      }
+      if (status === 'error') {
+        console.warn('[AMap Search]', status, result)
+        finishLocate(null, formatSearchDiagnostic(status, result))
+        return
+      }
+      if (amapGeocoder) {
+        amapGeocoder.getLocation(queryText, (gStatus, gResult) => {
+          if (seq !== searchSeq) return
+          const loc =
+            gStatus === 'complete' && gResult?.geocodes?.length > 0
+              ? parseAmapLocation(gResult.geocodes[0].location)
+              : null
+          if (gStatus === 'error') {
+            console.warn('[AMap Search]', gStatus, gResult)
+          }
+          const err = gStatus === 'error' ? formatSearchDiagnostic(gStatus, gResult) : ''
+          finishLocate(loc, err)
+        })
+      } else {
+        finishLocate(null)
+      }
+    })
+  } else if (amapGeocoder) {
+    amapGeocoder.getLocation(queryText, (gStatus, gResult) => {
+      if (seq !== searchSeq) return
+      const loc =
+        gStatus === 'complete' && gResult?.geocodes?.length > 0
+          ? parseAmapLocation(gResult.geocodes[0].location)
+          : null
+      if (gStatus === 'error') {
+        console.warn('[AMap Search]', gStatus, gResult)
+      }
+      const err = gStatus === 'error' ? formatSearchDiagnostic(gStatus, gResult) : ''
+      finishLocate(loc, err)
+    })
+  } else {
+    clearSearchTimeout()
+    searching.value = false
+  }
+}
 
 function renderBuiltinMap() {
   if (!echartsInstance) return
@@ -289,89 +898,152 @@ function setupBuiltinChart() {
   renderBuiltinMap()
 }
 
-function loadScriptOnce(src) {
-  return new Promise((resolve, reject) => {
-    if (window.AMap) {
-      resolve(window.AMap)
-      return
-    }
-    const existing = document.querySelector(`script[data-amap-sdk="true"]`)
-    if (existing) {
-      existing.addEventListener('load', () => resolve(window.AMap))
-      existing.addEventListener('error', reject)
-      return
-    }
-    const script = document.createElement('script')
-    script.src = src
-    script.async = true
-    script.setAttribute('data-amap-sdk', 'true')
-    script.onload = () => resolve(window.AMap)
-    script.onerror = () => reject(new Error('高德地图 JS SDK 加载失败，请检查网络或 Key'))
-    document.head.appendChild(script)
-  })
-}
-
 async function initAmapInstance() {
-  const key = amapKey.value.trim()
-  if (!key) {
-    amapError.value = '请先输入有效的高德 Web 端 JS API Key'
+  if (!amapConfigured.value || !mapConfigStore.amapKey) {
+    destroyAmapInstance()
+    mapMode.value = 'builtin'
     return
   }
+
   amapLoading.value = true
   amapError.value = ''
   try {
-    if (amapSecurityCode.value.trim()) {
-      window._AMapSecurityConfig = { securityJsCode: amapSecurityCode.value.trim() }
+    const AMap = await loadAmapSdk(mapConfigStore.amapKey, mapConfigStore.amapSecurityCode)
+    await ensureAmapPlugins(AMap, DEFAULT_AMAP_PLUGINS)
+    if (!amapConfigured.value) {
+      destroyAmapInstance()
+      return
     }
-    const AMap = await loadScriptOnce(`https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}`)
     amapReady.value = true
     await nextTick()
     const [gcjLon, gcjLat] = wgs84ToGcj02(props.wgsLon, props.wgsLat)
     if (!amapMap) {
+      defaultLayer =
+        typeof AMap.createDefaultLayer === 'function'
+          ? AMap.createDefaultLayer()
+          : new AMap.TileLayer()
+      satelliteLayer = AMap.TileLayer?.Satellite
+        ? new AMap.TileLayer.Satellite({ visible: false })
+        : null
+      roadNetLayer = AMap.TileLayer?.RoadNet
+        ? new AMap.TileLayer.RoadNet({ visible: false })
+        : null
+
+      const initLayers = [defaultLayer, satelliteLayer, roadNetLayer].filter(Boolean)
       amapMap = new AMap.Map(amapContainerRef.value, {
-        zoom: 10,
-        center: [gcjLon, gcjLat]
+        zoom: 12,
+        center: [gcjLon, gcjLat],
+        layers: initLayers
       })
-      amapMarker = new AMap.Marker({ position: [gcjLon, gcjLat] })
-      amapMap.add(amapMarker)
-      amapMap.on('click', (e) => {
-        const pickedGcjLon = e.lnglat.getLng()
-        const pickedGcjLat = e.lnglat.getLat()
-        const [wgsLon, wgsLat] = gcj02ToWgs84Exact(pickedGcjLon, pickedGcjLat)
-        if (amapMarker) {
-          amapMarker.setPosition([pickedGcjLon, pickedGcjLat])
+      mapLayerType.value = 'standard'
+
+      try {
+        if (AMap.ToolBar) {
+          amapMap.addControl(new AMap.ToolBar({ position: { right: '12px', bottom: '36px' } }))
         }
-        emit('pick', {
-          lon: Number(wgsLon.toFixed(6)),
-          lat: Number(wgsLat.toFixed(6)),
-          sourceCrs: 'GCJ-02',
-          rawGcjLon: Number(pickedGcjLon.toFixed(6)),
-          rawGcjLat: Number(pickedGcjLat.toFixed(6)),
-          cityLabel: '高德地图选点'
-        })
+        if (AMap.Scale) {
+          amapMap.addControl(new AMap.Scale({ position: { left: '12px', bottom: '12px' } }))
+        }
+      } catch {
+        // 插件未就绪时不影响地图核心拾取
+      }
+
+      if (AMap.AutoComplete) {
+        amapAutoComplete = new AMap.AutoComplete({ city: '全国' })
+      }
+      if (AMap.PlaceSearch) {
+        amapPlaceSearch = new AMap.PlaceSearch({ pageSize: 10, pageIndex: 1, city: '全国', extensions: 'base' })
+      }
+      if (AMap.Geocoder) {
+        amapGeocoder = new AMap.Geocoder({ city: '全国' })
+      }
+
+      amapMarker = new AMap.Marker({
+        position: [gcjLon, gcjLat],
+        draggable: true,
+        cursor: 'move'
       })
+      amapMap.add(amapMarker)
+
+      amapMarker.on('dragend', () => {
+        const pos = amapMarker?.getPosition?.()
+        const parsed = parseAmapLocation(pos)
+        if (parsed) {
+          applyPickedAmapPoint(parsed.lng, parsed.lat, '高德拖拽选点', null)
+        }
+      })
+
+      amapMap.on('click', (e) => {
+        searchDropdownVisible.value = false
+        const parsed = parseAmapLocation(e?.lnglat)
+        if (parsed) {
+          applyPickedAmapPoint(parsed.lng, parsed.lat, '高德地图选点', null)
+        }
+      })
+
+      if (typeof ResizeObserver !== 'undefined' && amapContainerRef.value && !amapResizeObserver) {
+        amapResizeObserver = new ResizeObserver(() => {
+          amapMap?.resize()
+        })
+        amapResizeObserver.observe(amapContainerRef.value)
+      }
     } else {
       amapMap.setCenter([gcjLon, gcjLat])
       if (amapMarker) amapMarker.setPosition([gcjLon, gcjLat])
     }
+    nextTick(() => {
+      amapMap?.resize()
+    })
   } catch (err) {
     amapReady.value = false
-    amapError.value = err?.message || '高德地图初始化失败'
+    amapError.value = err?.message || '高德地图初始化失败，请检查「运维管理 → 地图管理」中的 Key 配置'
   } finally {
     amapLoading.value = false
   }
 }
 
 function handleModeChange(val) {
-  if (val === 'builtin') {
+  const effective = resolveEffectiveMapMode(val, amapConfigured.value)
+  mapMode.value = effective
+  if (effective === 'builtin') {
+    searchDropdownVisible.value = false
     nextTick(() => {
       setupBuiltinChart()
       echartsInstance?.resize()
     })
-  } else if (val === 'amap' && amapKey.value.trim() && !amapReady.value) {
-    initAmapInstance()
+  } else if (effective === 'amap') {
+    if (!amapReady.value) {
+      initAmapInstance()
+    } else {
+      nextTick(() => {
+        amapMap?.resize()
+      })
+    }
   }
 }
+
+watch(amapConfigured, (configured) => {
+  if (!configured) {
+    mapMode.value = 'builtin'
+    destroyAmapInstance()
+    nextTick(() => {
+      setupBuiltinChart()
+      echartsInstance?.resize()
+    })
+  }
+})
+
+watch(
+  () => [mapConfigStore.amapKey, mapConfigStore.amapSecurityCode],
+  () => {
+    if (amapMap || amapReady.value) {
+      destroyAmapInstance()
+      if (amapConfigured.value && mapMode.value === 'amap') {
+        initAmapInstance()
+      }
+    }
+  }
+)
 
 watch(
   () => [props.wgsLat, props.wgsLon, props.weatherGrids, props.matchedGrid],
@@ -379,14 +1051,23 @@ watch(
     renderBuiltinMap()
     if (amapMap && amapMarker) {
       const [gcjLon, gcjLat] = wgs84ToGcj02(props.wgsLon, props.wgsLat)
-      amapMarker.setPosition([gcjLon, gcjLat])
-      amapMap.setCenter([gcjLon, gcjLat])
+      const currentPos = parseAmapLocation(amapMarker.getPosition?.())
+      const changed =
+        !currentPos ||
+        Math.abs(currentPos.lng - gcjLon) > 1e-5 ||
+        Math.abs(currentPos.lat - gcjLat) > 1e-5
+      if (changed) {
+        amapMarker.setPosition([gcjLon, gcjLat])
+        amapMap.setCenter([gcjLon, gcjLat])
+      }
     }
   },
   { deep: true }
 )
 
 onMounted(() => {
+  window.addEventListener('keydown', handleEscKeydown)
+  mapConfigStore.fetchRuntimeConfig(true)
   setupBuiltinChart()
   if (typeof ResizeObserver !== 'undefined' && echartsMapRef.value) {
     resizeObserver = new ResizeObserver(() => {
@@ -397,6 +1078,11 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleEscKeydown)
+  if (prevBodyOverflow !== null) {
+    document.body.style.overflow = prevBodyOverflow
+    prevBodyOverflow = null
+  }
   if (resizeObserver) {
     resizeObserver.disconnect()
     resizeObserver = null
@@ -405,14 +1091,18 @@ onBeforeUnmount(() => {
     echartsInstance.dispose()
     echartsInstance = null
   }
-  if (amapMap) {
-    amapMap.destroy()
-    amapMap = null
-  }
+  destroyAmapInstance()
 })
 </script>
 
 <style scoped>
+.map-expand-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2090;
+  background: rgba(15, 23, 42, 0.58);
+}
+
 .china-map-picker {
   border: 1px solid #e4e7ed;
   border-radius: 6px;
@@ -420,43 +1110,69 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-.picker-header {
+.china-map-picker.is-expanded {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2100;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px;
-  background: #f5f7fa;
-  border-bottom: 1px solid #ebeef5;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
 }
 
-.mode-switch {
+.picker-header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 6px 10px;
+  background: #f5f7fa;
+  border-bottom: 1px solid #ebeef5;
+  flex-shrink: 0;
 }
 
-.amap-key-bar {
+.header-left,
+.header-right {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.header-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #606266;
 }
 
 .map-canvas-wrap {
   position: relative;
   width: 100%;
-  height: 270px;
+  height: 300px;
+}
+
+.map-canvas-wrap.is-amap {
+  height: 380px;
+}
+
+.map-canvas-wrap.is-expanded-canvas {
+  flex: 1;
+  height: auto;
+  min-height: 0;
 }
 
 .map-canvas {
+  position: relative;
+  z-index: 1;
   width: 100%;
-  height: 270px;
+  height: 100%;
 }
 
 .amap-placeholder {
-  height: 270px;
+  height: 100%;
+  min-height: 300px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -464,5 +1180,179 @@ onBeforeUnmount(() => {
   padding: 16px;
   text-align: center;
   background: #fafafa;
+}
+
+/* 地图画布内左上角悬浮搜索胶囊 */
+.amap-floating-search {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 500;
+  width: min(320px, calc(100% - 136px));
+  background: #ffffff;
+  border-radius: 6px;
+  border: 1px solid #e4e7ed;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+
+.amap-floating-search.is-expanded-search {
+  width: 380px;
+}
+
+.search-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.search-input-row :deep(.el-input) {
+  flex: 1;
+}
+
+.search-dropdown-body {
+  border-top: 1px solid #ebeef5;
+  max-height: 240px;
+  display: flex;
+  flex-direction: column;
+}
+
+.search-dropdown-body.is-expanded-dropdown {
+  max-height: 340px;
+}
+
+.search-dropdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #606266;
+  background: #f5f7fa;
+  border-bottom: 1px solid #ebeef5;
+  flex-shrink: 0;
+}
+
+.search-error-tip {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #e6a23c;
+  line-height: 1.5;
+}
+
+.search-result-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+
+.search-result-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+  border-bottom: 1px solid #f2f4f7;
+  transition: background-color 0.15s;
+}
+
+.search-result-item:last-child {
+  border-bottom: none;
+}
+
+.search-result-item:hover {
+  background: #ecf5ff;
+}
+
+.poi-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.poi-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #303133;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poi-addr {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #909399;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poi-action {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #409eff;
+  font-weight: 500;
+}
+
+/* 地图画布内右上角悬浮 标准 / 卫星 分段开关 */
+.amap-layer-switch {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 2px;
+  border: 1px solid #e4e7ed;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+}
+
+.layer-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #606266;
+  cursor: pointer;
+  border-radius: 4px;
+  line-height: 1.2;
+  transition: all 0.15s;
+}
+
+.layer-btn:hover {
+  color: #409eff;
+}
+
+.layer-btn.active {
+  background: #409eff;
+  color: #ffffff;
+}
+
+.expanded-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #f5f7fa;
+  border-top: 1px solid #ebeef5;
+  flex-shrink: 0;
+}
+
+.expanded-coords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  font-size: 12px;
+  color: #606266;
 }
 </style>

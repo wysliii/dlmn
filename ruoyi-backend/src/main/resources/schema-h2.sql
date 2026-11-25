@@ -135,6 +135,8 @@ CREATE TABLE IF NOT EXISTS sys_user (
   nick_name VARCHAR(64) NOT NULL,
   password VARCHAR(200) NOT NULL,
   status CHAR(1) NOT NULL DEFAULT '0',
+  data_scope CHAR(1) NOT NULL DEFAULT '0',
+  pwd_ver BIGINT NOT NULL DEFAULT 0,
   remark VARCHAR(500) DEFAULT NULL,
   create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   del_flag CHAR(1) NOT NULL DEFAULT '0',
@@ -148,6 +150,7 @@ CREATE TABLE IF NOT EXISTS sys_role (
   role_name VARCHAR(64) NOT NULL,
   permissions VARCHAR(1000) NOT NULL,
   status CHAR(1) NOT NULL DEFAULT '0',
+  data_scope CHAR(1) NOT NULL DEFAULT '1',
   remark VARCHAR(500) DEFAULT NULL,
   del_flag CHAR(1) NOT NULL DEFAULT '0',
   del_token BIGINT NOT NULL DEFAULT 0
@@ -158,6 +161,18 @@ CREATE TABLE IF NOT EXISTS sys_user_role (
   user_id BIGINT NOT NULL,
   role_id BIGINT NOT NULL,
   PRIMARY KEY (user_id, role_id)
+);
+
+CREATE TABLE IF NOT EXISTS sys_role_project (
+  role_id BIGINT NOT NULL,
+  project_id BIGINT NOT NULL,
+  PRIMARY KEY (role_id, project_id)
+);
+
+CREATE TABLE IF NOT EXISTS sys_user_project (
+  user_id BIGINT NOT NULL,
+  project_id BIGINT NOT NULL,
+  PRIMARY KEY (user_id, project_id)
 );
 
 CREATE TABLE IF NOT EXISTS sys_menu (
@@ -220,6 +235,8 @@ CREATE TABLE IF NOT EXISTS load_project_module_config (
   module_key VARCHAR(64) NOT NULL,
   config_json LONGTEXT NOT NULL,
   result_json LONGTEXT DEFAULT NULL,
+  stale_flag INT NOT NULL DEFAULT 0,
+  stale_reason VARCHAR(255) DEFAULT NULL,
   update_by VARCHAR(64) DEFAULT 'admin',
   update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   del_flag CHAR(1) NOT NULL DEFAULT '0',
@@ -281,6 +298,7 @@ CREATE TABLE IF NOT EXISTS sys_oper_log (
   oper_nick_name VARCHAR(64) DEFAULT '',
   role_key VARCHAR(64) DEFAULT '',
   project_id BIGINT DEFAULT NULL,
+  project_name VARCHAR(128) DEFAULT NULL,
   oper_url VARCHAR(255) DEFAULT '',
   oper_ip VARCHAR(128) DEFAULT '',
   oper_location VARCHAR(255) DEFAULT '',
@@ -292,6 +310,7 @@ CREATE TABLE IF NOT EXISTS sys_oper_log (
   error_msg VARCHAR(2000) DEFAULT '',
   oper_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   cost_time BIGINT NOT NULL DEFAULT 0,
+  record_hash VARCHAR(64) DEFAULT NULL,
   del_flag CHAR(1) NOT NULL DEFAULT '0'
 );
 CREATE INDEX IF NOT EXISTS idx_oper_name_time ON sys_oper_log (oper_name, oper_time);
@@ -322,4 +341,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_weather_region_code ON weather_grid_index (
 CREATE INDEX IF NOT EXISTS idx_weather_lat_lon ON weather_grid_index (lat, lon);
 CREATE INDEX IF NOT EXISTS idx_weather_province_city ON weather_grid_index (province, city);
 CREATE INDEX IF NOT EXISTS idx_weather_source_status ON weather_grid_index (data_source, status);
+
+CREATE TABLE IF NOT EXISTS sys_map_config (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  provider VARCHAR(32) NOT NULL DEFAULT 'AMAP',
+  enabled INT NOT NULL DEFAULT 1,
+  amap_key VARCHAR(256) NOT NULL DEFAULT '',
+  amap_security_code VARCHAR(256) NOT NULL DEFAULT '',
+  remark VARCHAR(500) DEFAULT '',
+  update_by VARCHAR(64) DEFAULT '',
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_map_provider ON sys_map_config (provider, del_token);
+
 

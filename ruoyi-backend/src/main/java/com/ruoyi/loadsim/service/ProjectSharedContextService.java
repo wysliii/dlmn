@@ -3,6 +3,7 @@ package com.ruoyi.loadsim.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ruoyi.loadsim.domain.*;
 import com.ruoyi.loadsim.mapper.*;
+import com.ruoyi.security.ProjectAccessService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -30,6 +31,9 @@ public class ProjectSharedContextService {
     @Autowired(required = false)
     private CategorizedDatasetService categorizedDatasetService;
 
+    @Autowired(required = false)
+    private ProjectAccessService projectAccessService;
+
     public ProjectSharedContextService(
             LoadProjectService projectService,
             LoadImportBatchMapper batchMapper,
@@ -50,11 +54,45 @@ public class ProjectSharedContextService {
     }
 
     public Map<String, Object> getSharedContext(Long projectId) {
-        LoadProject project = projectService.getProject(projectId);
+        Long targetPid = (projectId == null && projectAccessService != null)
+                ? projectAccessService.resolveTargetLeafProjectId(null)
+                : projectId;
+        if (projectAccessService != null && targetPid != null && targetPid > 0L) {
+            projectAccessService.checkCanViewTreeOrSummaryNode(targetPid);
+        }
+        LoadProject project = projectService.getProject(targetPid);
         if (project == null) {
-            throw new IllegalArgumentException("未找到指定项目: " + projectId);
+            throw new IllegalArgumentException("未找到指定项目: " + targetPid);
         }
         Long pid = project.getProjectId();
+        if (projectAccessService != null && !projectAccessService.canAccessProject(pid)) {
+            project.setReadOnlyNavGroup(true);
+            Map<String, Object> emptyStats = new LinkedHashMap<>();
+            emptyStats.put("batchCount", 0L);
+            emptyStats.put("aggregatedDayCount", 0);
+            emptyStats.put("manualDayCount", 0L);
+            emptyStats.put("pendingQualityIssues", 0L);
+            emptyStats.put("excludedDays", 0);
+            emptyStats.put("latestAggDate", null);
+
+            Map<String, Object> navCtx = new LinkedHashMap<>();
+            navCtx.put("projectId", pid);
+            navCtx.put("project", project);
+            navCtx.put("readOnlyNavGroup", true);
+            navCtx.put("rawStats", emptyStats);
+            navCtx.put("latestSimTask", null);
+            navCtx.put("simTasks", Collections.emptyList());
+            navCtx.put("latestAggDate", null);
+            navCtx.put("latestAggCurve", Collections.emptyList());
+            navCtx.put("latestSimDayDate", null);
+            navCtx.put("latestSimDayCurve", Collections.emptyList());
+            navCtx.put("rooftopPv", Collections.singletonMap("exists", false));
+            navCtx.put("pvStorage", Collections.singletonMap("exists", false));
+            navCtx.put("builtinCurves", Collections.singletonMap("exists", false));
+            navCtx.put("scadaCanvas", Collections.singletonMap("exists", false));
+            navCtx.put("categorizedDatasets", Collections.emptyMap());
+            return navCtx;
+        }
 
         long batchCount = batchMapper.selectCount(
                 new LambdaQueryWrapper<LoadImportBatch>().eq(LoadImportBatch::getProjectId, pid));
@@ -207,6 +245,8 @@ public class ProjectSharedContextService {
             return out;
         }
         out.put("updateTime", saved.get("updateTime"));
+        out.put("stale", Boolean.TRUE.equals(saved.get("stale")));
+        out.put("staleReason", saved.get("staleReason"));
         Map<String, Object> cfg = asMap(saved.get("config"));
         Map<String, Object> form = cfg.get("form") instanceof Map ? asMap(cfg.get("form")) : cfg;
         Map<String, Object> res = asMap(saved.get("result"));
@@ -244,6 +284,8 @@ public class ProjectSharedContextService {
             return out;
         }
         out.put("updateTime", saved.get("updateTime"));
+        out.put("stale", Boolean.TRUE.equals(saved.get("stale")));
+        out.put("staleReason", saved.get("staleReason"));
         Map<String, Object> cfg = asMap(saved.get("config"));
         Map<String, Object> form = cfg.get("form") instanceof Map ? asMap(cfg.get("form")) : cfg;
         Map<String, Object> res = asMap(saved.get("result"));
@@ -281,6 +323,8 @@ public class ProjectSharedContextService {
             return out;
         }
         out.put("updateTime", saved.get("updateTime"));
+        out.put("stale", Boolean.TRUE.equals(saved.get("stale")));
+        out.put("staleReason", saved.get("staleReason"));
         Map<String, Object> cfg = asMap(saved.get("config"));
         out.put("savedAt", cfg.get("savedAt"));
         out.put("pvBaseCapRef", cfg.get("pvBaseCapRef"));
@@ -297,6 +341,8 @@ public class ProjectSharedContextService {
             return out;
         }
         out.put("updateTime", saved.get("updateTime"));
+        out.put("stale", Boolean.TRUE.equals(saved.get("stale")));
+        out.put("staleReason", saved.get("staleReason"));
         Map<String, Object> cfg = asMap(saved.get("config"));
         out.put("templateId", cfg.get("templateId"));
         out.put("canvasMode", cfg.get("canvasMode"));

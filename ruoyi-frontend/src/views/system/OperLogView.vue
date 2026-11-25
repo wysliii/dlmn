@@ -53,15 +53,18 @@
             <el-option v-for="bt in businessTypes" :key="bt.value" :label="bt.label" :value="bt.value" />
           </el-select>
         </el-form-item>
-        <el-form-item label="关联项目">
-          <el-select v-model="queryForm.projectId" placeholder="全部项目" clearable filterable style="width: 210px">
-            <el-option
-              v-for="p in projectStore.projects"
-              :key="p.projectId"
-              :label="`${p.nodeType === 'GROUP' ? '[目录] ' : ''}${p.projectName} (#${p.projectId})`"
-              :value="p.projectId"
-            />
-          </el-select>
+        <el-form-item label="关联项目/分组">
+          <el-tree-select
+            v-model="queryForm.projectId"
+            :data="projectStore.projectTree"
+            :props="{ label: 'projectName', value: 'projectId', children: 'children' }"
+            check-strictly
+            filterable
+            clearable
+            default-expand-all
+            placeholder="全部项目 (支持选目录含子树)"
+            style="width: 225px"
+          />
         </el-form-item>
         <el-form-item label="操作状态">
           <el-select v-model="queryForm.status" placeholder="全部" clearable style="width: 110px">
@@ -88,6 +91,9 @@
             end-placeholder="结束日期"
             style="width: 240px"
           />
+        </el-form-item>
+        <el-form-item v-if="canViewArchived">
+          <el-switch v-model="queryForm.includeArchived" active-text="含已归档" @change="handleSearch" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleSearch">
@@ -185,6 +191,13 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="完整性校验" width="115" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.hashVerified === true" type="success" size="small" effect="plain">校验通过</el-tag>
+            <el-tag v-else-if="row.hashVerified === false" type="danger" size="small">篡改告警</el-tag>
+            <el-tag v-else type="info" size="small" effect="plain">历史归档</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="耗时" width="95" align="center">
           <template #default="{ row }">
             <span>{{ row.costTime ?? 0 }} ms</span>
@@ -253,6 +266,14 @@
             {{ currentDetail.status === 0 ? '正常' : '异常' }}
           </el-tag>
         </el-descriptions-item>
+        <el-descriptions-item label="防篡改校验">
+          <el-tag
+            :type="currentDetail.hashVerified === false ? 'danger' : (currentDetail.recordHash ? 'success' : 'info')"
+            size="small"
+          >
+            {{ currentDetail.hashVerified === false ? '疑似篡改' : (currentDetail.recordHash ? '校验通过' : '历史无摘要') }}
+          </el-tag>
+        </el-descriptions-item>
         <el-descriptions-item label="主机 IP">{{ currentDetail.operIp }} ({{ currentDetail.operLocation }})</el-descriptions-item>
         <el-descriptions-item label="终端环境">{{ currentDetail.browser }} / {{ currentDetail.os }}</el-descriptions-item>
         <el-descriptions-item label="后端方法" :span="2">
@@ -276,7 +297,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { auditLogApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
@@ -284,6 +305,9 @@ import { useProjectStore } from '@/store/projectStore'
 
 const authStore = useAuthStore()
 const projectStore = useProjectStore()
+const canViewArchived = computed(() =>
+  authStore.hasPermi('system:operlog:remove') || authStore.hasRole(['admin', 'auditor'])
+)
 
 const loading = ref(false)
 const exporting = ref(false)
@@ -314,6 +338,7 @@ const queryForm = ref({
   projectId: null,
   status: null,
   keyword: '',
+  includeArchived: false,
   pageNum: 1,
   pageSize: 20
 })
@@ -359,6 +384,7 @@ const buildQueryParams = () => {
     params.status = queryForm.value.status
   }
   if (queryForm.value.keyword?.trim()) params.keyword = queryForm.value.keyword.trim()
+  if (queryForm.value.includeArchived) params.includeArchived = true
   if (Array.isArray(dateRange.value) && dateRange.value.length === 2) {
     params.beginTime = dateRange.value[0]
     params.endTime = dateRange.value[1]
@@ -392,6 +418,7 @@ const handleReset = () => {
     projectId: null,
     status: null,
     keyword: '',
+    includeArchived: false,
     pageNum: 1,
     pageSize: 20
   }
@@ -447,7 +474,10 @@ const handleExport = async () => {
 
 const openDetail = async (row) => {
   try {
-    const res = await auditLogApi.getOperLogDetail(row.operId)
+    const res = await auditLogApi.getOperLogDetail(
+      row.operId,
+      queryForm.value.includeArchived ? { includeArchived: true } : {}
+    )
     currentDetail.value = res.data || row
   } catch (e) {
     currentDetail.value = row
@@ -456,6 +486,9 @@ const openDetail = async (row) => {
 }
 
 onMounted(() => {
+  if (!projectStore.projectTree.length) {
+    projectStore.fetchProjects().catch(() => [])
+  }
   fetchList()
 })
 </script>

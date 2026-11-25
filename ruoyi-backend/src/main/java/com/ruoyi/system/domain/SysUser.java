@@ -29,6 +29,12 @@ public class SysUser implements Serializable {
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
     private String status;
+    /** 项目数据权限范围: 0=继承角色, 1=全部, 2=用户级指定项目/子项目, 3=仅本人创建 */
+    private String dataScope = "0";
+
+    @JsonIgnore
+    private Long pwdVer = 0L;
+
     private String remark;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
@@ -51,6 +57,8 @@ public class SysUser implements Serializable {
     private String roleName;
     @TableField(exist = false)
     private List<String> permissions;
+    @TableField(exist = false)
+    private List<Long> projectIds;
 
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }
@@ -62,6 +70,10 @@ public class SysUser implements Serializable {
     public void setPassword(String password) { this.password = password; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getDataScope() { return dataScope; }
+    public void setDataScope(String dataScope) { this.dataScope = dataScope; }
+    public Long getPwdVer() { return pwdVer; }
+    public void setPwdVer(Long pwdVer) { this.pwdVer = pwdVer; }
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
     public Date getCreateTime() { return createTime; }
@@ -76,4 +88,6 @@ public class SysUser implements Serializable {
     public void setRoleName(String roleName) { this.roleName = roleName; }
     public List<String> getPermissions() { return permissions; }
     public void setPermissions(List<String> permissions) { this.permissions = permissions; }
+    public List<Long> getProjectIds() { return projectIds; }
+    public void setProjectIds(List<Long> projectIds) { this.projectIds = projectIds; }
 }

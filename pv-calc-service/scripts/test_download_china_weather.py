@@ -30,6 +30,7 @@ from download_china_weather import (  # noqa: E402
     load_region_seeds,
     run_batch_download,
     select_source_chain,
+    write_manifest,
 )
 from weather_standardizer import (  # noqa: E402
     HOURS_PER_NON_LEAP_YEAR,
@@ -188,7 +189,7 @@ class FakeHttpFetcher:
             lon = float(params["lon"])
             return HttpResponse(200, json.dumps(build_mock_pvgis_json(lat=lat, lon=lon)), {})
 
-        if "developer.nrel.gov" in url:
+        if "developer.nlr.gov" in url:
             if self._nsrdb_queue:
                 return self._nsrdb_queue.pop(0)
             if self.default_nsrdb_handler is not None:
@@ -349,7 +350,7 @@ class DownloaderWorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ks_rec.data_source, "PVGIS")
             self.assertFalse(ks_rec.fallback_used)
 
-            nsrdb_calls = [c for c in fetcher.calls if "developer.nrel.gov" in c[0]]
+            nsrdb_calls = [c for c in fetcher.calls if "developer.nlr.gov" in c[0]]
             pvgis_calls = [c for c in fetcher.calls if "re.jrc.ec.europa.eu" in c[0]]
             self.assertEqual(len(nsrdb_calls), 1)
             self.assertEqual(len(pvgis_calls), 2)
@@ -419,6 +420,105 @@ class DownloaderWorkflowTests(unittest.IsolatedAsyncioTestCase):
             await limiter.acquire()
         elapsed = time.monotonic() - t0
         self.assertGreaterEqual(elapsed, 0.25)
+
+    async def test_upgrade_to_nsrdb_skips_west_and_already_nsrdb_preserves_altitude(self) -> None:
+        shanghai = RegionSeed("310100", "上海市", "上海市", 31.2304, 121.4737)
+        beijing = RegionSeed("110100", "北京市", "北京市", 39.9042, 116.4074)
+        kashi = RegionSeed("653101", "新疆维吾尔自治区", "喀什市", 39.4677, 75.9897)
+
+        fetcher_init = FakeHttpFetcher()
+        fetcher_init.push_nsrdb_responses(HttpResponse(200, build_mock_nsrdb_csv(lat=beijing.lat, lon=beijing.lon, elevation=53.0), {}))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = Path(tmpdir) / "weather"
+            # 1. 先准备初始文件：北京为 NSRDB(alt=53.0)，上海/喀什为 PVGIS
+            init_cfg_bj = DownloaderConfig(
+                regions_csv=SCRIPT_DIR / "data" / "china_regions_sample.csv",
+                output_dir=out_dir,
+                nrel_api_key="test-key",
+                force_source="nsrdb",
+            )
+            rec_bj = (await run_batch_download([beijing], init_cfg_bj, fetcher=fetcher_init))[0]
+            self.assertEqual(rec_bj.data_source, "NSRDB")
+            self.assertEqual(rec_bj.altitude, 53.0)
+
+            init_cfg_pv = DownloaderConfig(
+                regions_csv=SCRIPT_DIR / "data" / "china_regions_sample.csv",
+                output_dir=out_dir,
+                force_source="pvgis",
+            )
+            fetcher_pv = FakeHttpFetcher()
+            rec_sh, rec_ks = await run_batch_download([shanghai, kashi], init_cfg_pv, fetcher=fetcher_pv)
+            write_manifest([rec_sh, rec_bj, rec_ks], out_dir)
+
+            # 2. 执行增量升级：仅上海 (>=80°E 且原为 PVGIS) 发起 1 次 developer.nlr.gov 请求；北京/喀什均 0 请求且保留海拔与数据源
+            fetcher_up = FakeHttpFetcher()
+            fetcher_up.push_nsrdb_responses(
+                HttpResponse(200, build_mock_nsrdb_csv(lat=shanghai.lat, lon=shanghai.lon, elevation=13.0), {})
+            )
+            up_cfg = DownloaderConfig(
+                regions_csv=SCRIPT_DIR / "data" / "china_regions_sample.csv",
+                output_dir=out_dir,
+                nrel_api_key="test-key",
+                nrel_email="real-user@company.org",
+                upgrade_to_nsrdb=True,
+                base_backoff_sec=0.01,
+                max_backoff_sec=0.02,
+            )
+            upgraded = await run_batch_download([shanghai, beijing, kashi], up_cfg, fetcher=fetcher_up)
+            up_sh, up_bj, up_ks = upgraded
+
+            self.assertEqual(len(fetcher_up.calls), 1)
+            self.assertIn("developer.nlr.gov", fetcher_up.calls[0][0])
+            self.assertEqual(up_sh.data_source, "NSRDB")
+            self.assertEqual(up_sh.irradiance_time_offset_minutes, 0)
+            self.assertEqual(up_sh.altitude, 13.0)
+
+            self.assertEqual(up_bj.attempts, 0)
+            self.assertEqual(up_bj.data_source, "NSRDB")
+            self.assertEqual(up_bj.altitude, 53.0)
+            self.assertEqual(up_bj.irradiance_time_offset_minutes, 0)
+
+            self.assertEqual(up_ks.attempts, 0)
+            self.assertEqual(up_ks.data_source, "PVGIS")
+            self.assertEqual(up_ks.altitude, rec_ks.altitude)
+            self.assertEqual(up_ks.irradiance_time_offset_minutes, 30)
+
+    async def test_upgrade_to_nsrdb_failure_preserves_existing_pvgis(self) -> None:
+        shanghai = RegionSeed("310100", "上海市", "上海市", 31.2304, 121.4737)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = Path(tmpdir) / "weather"
+            fetcher_pv = FakeHttpFetcher()
+            init_cfg = DownloaderConfig(
+                regions_csv=SCRIPT_DIR / "data" / "china_regions_sample.csv",
+                output_dir=out_dir,
+                force_source="pvgis",
+            )
+            rec_sh = (await run_batch_download([shanghai], init_cfg, fetcher=fetcher_pv))[0]
+            write_manifest([rec_sh], out_dir)
+            orig_sha = rec_sh.checksum_sha256
+
+            fetcher_fail = FakeHttpFetcher()
+            fetcher_fail.push_nsrdb_responses(HttpResponse(400, "outside coverage", {}))
+            up_cfg = DownloaderConfig(
+                regions_csv=SCRIPT_DIR / "data" / "china_regions_sample.csv",
+                output_dir=out_dir,
+                nrel_api_key="test-key",
+                nrel_email="real-user@company.org",
+                upgrade_to_nsrdb=True,
+                base_backoff_sec=0.01,
+                max_backoff_sec=0.02,
+            )
+            res = (await run_batch_download([shanghai], up_cfg, fetcher=fetcher_fail))[0]
+
+            nsrdb_calls = [c for c in fetcher_fail.calls if "developer.nlr.gov" in c[0]]
+            pvgis_calls = [c for c in fetcher_fail.calls if "re.jrc.ec.europa.eu" in c[0]]
+            self.assertEqual(len(nsrdb_calls), 1)
+            self.assertEqual(len(pvgis_calls), 0)
+            self.assertEqual(res.status, "READY")
+            self.assertEqual(res.data_source, "PVGIS")
+            self.assertEqual(res.altitude, rec_sh.altitude)
+            self.assertTrue(res.fallback_used)
+            self.assertEqual(res.checksum_sha256, orig_sha)
 
 
 if __name__ == "__main__":

@@ -95,7 +95,7 @@ flowchart LR
 | [pvEstimateUtils.js](file:///d:/zdmk/dlmn/ruoyi-frontend/src/utils/pvEstimateUtils.js) | 8760 小时任意日切片、月平均日曲线、峰/谷日扫描、CSV 生成 |
 | [coordAndPvUtils.test.mjs](file:///d:/zdmk/dlmn/ruoyi-frontend/src/utils/__tests__/coordAndPvUtils.test.mjs) | Node 内置测试运行器单元测试（4 项通过） |
 | [loadsim.js](file:///d:/zdmk/dlmn/ruoyi-frontend/src/api/loadsim.js#L315-L320) | 导出 `pvEstimateApi` |
-| [ChinaMapPicker.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/components/ChinaMapPicker.vue) | 双模式选点组件（内置免 Key 中国交互图 + 可选高德在线地图） |
+| [ChinaMapPicker.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/components/ChinaMapPicker.vue) | 选点组件（内置免 Key 中国交互图 + 随「运维管理 → 地图管理」配置显隐的高德在线地图） |
 | [PvGenerationEstimateView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/PvGenerationEstimateView.vue) | 测算主界面（坐标纠偏、物理参数、4 大 KPI 卡片、月度柱状图联动、典型日 24h 曲线与 CSV 导出） |
 | [router/index.js](file:///d:/zdmk/dlmn/ruoyi-frontend/src/router/index.js#L82-L91) | 注册路由 `/pv/generation-estimate` |
 
@@ -119,17 +119,20 @@ flowchart LR
 
 ### 4.2 Python 光伏计算微服务（`pvlib-python`）
 1. **模型链与物性参数**（`pv_engine.py`）：
-   - `Location(latitude=req.lat, longitude=req.lon, tz="Asia/Shanghai", altitude=req.altitude)`
+   - `Location(latitude=req.lat, longitude=req.lon, tz="Asia/Shanghai", altitude=req.altitude)`（计算阶段统一在 `UTC` 索引执行，最终按 `Asia/Shanghai` 排序输出）
    - `PVSystem`：`surface_tilt=req.tilt`，`surface_azimuth=req.azimuth % 360.0`
-   - `ModelChain`：`dc_model="pvwatts"`、`ac_model="pvwatts"`、`aoi_model="physical"`、`spectral_model="no_loss"`、`losses_model="no_loss"`
-   - 温度模型：`TEMPERATURE_MODEL_PARAMETERS["sapm"]["open_rack_glass_polymer"]`
-   - 默认器件系数：`gamma_pdc = -0.0035`（`-0.35%/°C`）、`eta_inv_nom = 0.96`
-2. **容配比限发与单次扣损公式**：
+   - **PVGIS 上游相位自适应修复**（`_repair_pvgis_hourly_start_phase`）：当检测到 PVGIS 5.3 TMY 上游在整点 `HH:00` 截断日出且以整点太阳高度角反算 `DNI` 时，先对日出过渡小时用 5 点积分晴空 × 次小时 `kt` 恢复真实 `GHI`；正常白天严格保留 ERA5 物理原始 `DHI` 并按区间中点 `HH:30` 重算闭合 `DNI`，仅在日出恢复、极低仰角（`zen > 85°`）或原 `DHI` 缺失小时回退 Erbs 分解，消除极早晚背面散射翘尾与早晚两肩偏低问题。
+   - **斜面转置与全分量 IAM**：`perez_driesse` 连续斜面转置模型 + AR 减反膜玻璃（`n=1.3`）全分量光学修正（直射/环日使用 `physical`，天空散射/地面反射使用 `marion_diffuse`），`spectral_model="no_loss"`、`losses_model="no_loss"`。
+   - **5 档安装方式热力学模型**：
+     - `open_rack_glass_polymer`、`open_rack_glass_glass`、`close_mount_glass_glass`（间隙 `<5 cm` 贴近安装）、`insulated_back_glass_polymer` 采用 SAPM 参数；
+     - `semi_integrated_rooftop`（工商业架空屋顶，间隙 `≥10 cm`）采用 PVsyst 半集成模型（`u_c=20, u_v=0, module_efficiency=0.20, alpha_absorption=0.9`）。
+   - **器件与启动阈值参数**：功率温度系数 `gamma_pdc` 默认 `-0.0035/°C`（前端支持 HJT `-0.26%`、N 型 TOPCon `-0.30%`、单晶 PERC `-0.35%`、常规多晶 `-0.40%` 预设或自定义）、逆变器标称效率 `eta_inv_nom = 0.96`、低功率启动截止阈值 `inverter_startup_pct` 默认 `1.0%`（占逆变器额定直流输入功率 `inverter_pdc0_w`，低于阈值时交流出力置 `0`，消除 `<1 kW` 虚假微光并网小时；传 `0` 可关闭）。
+2. **容配比限发与交直流瀑布流扣损**：
    - 逆变器交流上限与直流输入上限换算：
      `pac0_w = (capacity_kw * 1000) / dc_ac_ratio`
      `inverter_pdc0_w = pac0_w / eta_inv_nom`
-   - 统一交流侧单次扣损（禁用 `pvlib` 默认 14% 直流损耗避免重复扣除）：
-     `net_ac_kw = (clip_non_neg(mc.results.ac) / 1000.0) * (1.0 - losses_pct / 100.0)`
+   - 先扣逆变器前直流损耗（`dc_losses_pct`，默认按总损耗守恒拆分约 `71.4%`），再经 PVWatts 逆变器限发与低功率启动截止判定，最后扣逆变器后交流损耗（`ac_losses_pct`）：
+     `net_ac_kw = (p_ac_raw_w / 1000.0) * (1.0 - ac_losses_pct / 100.0)`
 3. **IEC 61724 出力指标**：
    - `annual_ac_kwh`：8760 小时净交流出力之和（kWh）
    - `specific_yield_kwh_per_kwp`：`annual_ac_kwh / capacity_kw`（等效满发小时数）
@@ -148,15 +151,16 @@ flowchart LR
    - 第一阶段以目标点为中心取 `±2.0°` 纬度、按 `1 / max(0.2, |cos(lat)|)` 缩放经度范围，走 `idx_weather_lat_lon` 索引检索；若命中为空，第二阶段回退全表 `READY` 网格。
    - 遍历候选点计算 Haversine 球面距离，若最近距离超过 `max-match-distance-km`（默认 `1000.0 km`）抛出 `404` 提示坐标可能不在中国区或非 WGS-84。
 3. **Redis 24 小时缓存与 WebClient 容错**：
-   - 缓存键：`pv:estimate:v1:` + SHA-256（涵盖经纬度、海拔、容量、倾角、归一化方位角、损耗、容配比、区划码、气象文件路径及文件 SHA-256），写入 TTL 为 **`24` 小时**。支持 `bypassCache: true` 强制重算。
+   - 缓存键：`pv:estimate:v1:` + SHA-256（签名版本 `p0v4`，涵盖经纬度、海拔、容量、倾角、归一化方位角、综合与交直流细分损耗、容配比、安装方式、时间偏移、`gammaPdc`、`inverterStartupPct`、区划码、气象文件路径及文件 SHA-256），写入 TTL 为 **`24` 小时**。支持 `bypassCache: true` 强制重算。
    - `WebClient` 配置 `maxInMemorySize = 4MB`（防止 8760 JSON 响应超出 Reactor Netty 默认 256KB 上限）；遇到瞬时 `5xx` 或网络抖动自动退避重试（默认 `max-retries: 1`），不可恢复错误分类映射为 `400`/`404`/`502`/`503`/`504`。
 
 ### 4.4 Vue 3 + ECharts 前端页面
 1. **坐标系转换**：`coordTransform.js` 采用标准火星/百度加密逆变换，其中 `GCJ-02 → WGS-84` 使用 6 步不动点迭代反解（`gcj02ToWgs84Exact`），往返误差 `< 1e-6°`，并在 UI 中实时展示换算后的 `WGS-84` 坐标与位移米数。
 2. **双模式选点地图**：
    - 默认开启**免 Key 离线中国经纬度画布**（基于 ECharts，叠加中国参考轮廓与东经 `80°E` 数据源分界线，点击画布任意位置或气象网格点即可拾取）。
-   - 支持切换**高德在线地图**（需填高德 Web JS API Key 或配置 `VITE_AMAP_KEY`），点击拾取 `GCJ-02` 后自动反解回传 `WGS-84`。
-3. **双图表联动与导出**：
+   - 仅当管理员在「运维管理 → 地图管理」配置并启用高德 Web JS API Key 后显示**高德在线地图**切换入口，点击拾取 `GCJ-02` 后自动反解回传 `WGS-84`；未配置或停用时不显示高德地图。
+3. **工程参数与双图表联动导出**：
+   - 支持**容配比 (`dcAcRatio`) 与逆变器额定交流功率 (`inverterAcKw`) 双向联动**输入、5 档安装方式、功率温度系数快捷档位及逆变器启动阈值配置。
    - 月度发电量柱状图：支持点击任意月份柱子，联动下方 24 小时图跳转至该月 15 日。
    - 24 小时曲线图：支持任意月日选择、二分二至快捷切换、自动识别全年峰值日/谷值日、叠加当月平均日曲线对比，以及一键导出 UTF-8（带 BOM）8760 小时逐时交流出力 CSV。
 
@@ -176,10 +180,13 @@ flowchart LR
   "azimuth": 180.0,
   "lossesPct": 14.0,
   "dcAcRatio": 1.15,
+  "mountingType": "semi_integrated_rooftop",
+  "gammaPdc": -0.003,
+  "inverterStartupPct": 1.0,
   "bypassCache": false
 }
 ```
-> 注：字段同时兼容 snake_case（如 `capacity_kw`、`losses_pct`、`dc_ac_ratio`、`bypass_cache`）；`altitude` 可省略，默认自动采用匹配气象站的海拔高度。
+> 注：字段同时兼容 snake_case（如 `capacity_kw`、`losses_pct`、`dc_ac_ratio`、`mounting_type`、`dc_losses_pct`、`ac_losses_pct`、`gamma_pdc`、`inverter_startup_pct`、`bypass_cache`）；`altitude`、`gammaPdc`、`inverterStartupPct` 均可省略。
 
 **响应示例（`AjaxResult`）**：
 ```json
@@ -213,7 +220,7 @@ flowchart LR
 
 ### 5.2 Python 微服务接口 `POST /api/v1/pv/simulate`
 - 健康检查：`GET /health`、`GET /api/v1/pv/health`
-- 请求字段：`lat`, `lon`, `altitude`, `capacity_kw`, `tilt`, `azimuth`, `losses_pct`, `dc_ac_ratio`, `weather_file_path`
+- 请求字段：`lat`, `lon`, `altitude`, `capacity_kw`, `tilt`, `azimuth`, `losses_pct`, `dc_losses_pct`, `ac_losses_pct`, `dc_ac_ratio`, `mounting_type`, `gamma_pdc`, `inverter_startup_pct`, `irradiance_time_offset_minutes`, `data_source`, `weather_file_path`
 - 响应字段：`annual_ac_kwh`, `specific_yield_kwh_per_kwp`, `performance_ratio`, `capacity_factor`, `monthly_ac_kwh`（12 项）, `hourly_ac_kw`（8760 项）
 
 ---
@@ -238,6 +245,7 @@ flowchart LR
 | `PV_WEATHER_CACHE_SIZE` | `64` | LRU 缓存最大气象文件数量 |
 | `PV_DEFAULT_GAMMA_PDC` | `-0.0035` | 组件功率温度系数（`/°C`） |
 | `PV_DEFAULT_ETA_INV_NOM` | `0.96` | 逆变器标称效率 |
+| `PV_DEFAULT_INVERTER_STARTUP_PCT` | `1.0` | 逆变器低功率启动截止阈值（`%` 逆变器额定直流输入功率，`0.0~5.0`） |
 | `UVICORN_WORKERS` | `2`（Dockerfile） | Uvicorn 工作进程数 |
 
 ---
@@ -251,6 +259,16 @@ mysql -u root -p ry_loadsim < sql/migrate_202611_weather_grid_index.sql
 
 # 2. 下载或补充气象数据（可传入全量地级市/区县 CSV，如 --regions-csv all_cities.csv）
 pv-calc-service\.venv\Scripts\python pv-calc-service\scripts\download_china_weather.py `
+  --output-dir pv-calc-service\data\weather `
+  --db-path-prefix "D:/zdmk/dlmn/pv-calc-service/data/weather" `
+  --output-sql pv-calc-service\data\weather\seed_weather_grid_index.sql
+
+# 2b. 增量升级：申请免费 NLR API Key (https://developer.nlr.gov/signup/) 后，
+# 将中东部 (>=80°E) 既有 PVGIS 网格升级为 NSRDB Himawari 4km 卫星数据源（西部 <80°E 自动保留 PVGIS）
+$env:NREL_API_KEY="你的_NLR_API_KEY"
+$env:NREL_EMAIL="你的真实邮箱@example.org"
+pv-calc-service\.venv\Scripts\python pv-calc-service\scripts\download_china_weather.py `
+  --upgrade-to-nsrdb `
   --output-dir pv-calc-service\data\weather `
   --db-path-prefix "D:/zdmk/dlmn/pv-calc-service/data/weather" `
   --output-sql pv-calc-service\data\weather\seed_weather_grid_index.sql
@@ -279,16 +297,16 @@ docker run -d --name pv-calc-service -p 8000:8000 \
 
 ### 7.3 自动化测试命令清单
 ```powershell
-# 1. 气象下载与 UTC+8 标准化脚本测试（8 项）
+# 1. 气象下载与 UTC+8 标准化脚本测试（11 项）
 python -m unittest discover -s pv-calc-service\scripts -p "test_*.py" -v
 
-# 2. FastAPI + pvlib 计算微服务测试（7 项）
+# 2. FastAPI + pvlib 计算微服务测试（14 项）
 pv-calc-service\.venv\Scripts\pytest -o cache_dir=pv-calc-service\.pytest_cache pv-calc-service\tests -v
 
 # 3. Spring Boot 集成测试与 RBAC 回归测试（9 项）
 mvn -f ruoyi-backend\pom.xml test "-Dtest=PvEstimateIntegrationTest,AuditLogIntegrationTest,RbacPermissionIntegrationTest"
 
-# 4. 前端工具函数单元测试（4 项）与 Vite 打包验证
+# 4. 前端工具函数单元测试（8 项）与 Vite 打包验证
 node --test ruoyi-frontend\src\utils\__tests__\coordAndPvUtils.test.mjs
 npm --prefix ruoyi-frontend run build
 ```

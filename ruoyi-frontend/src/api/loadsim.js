@@ -100,7 +100,7 @@ export const auditLogApi = {
   unlockUser: (userName) => http.post('/system/loginlog/unlock', { userName }),
 
   listOperLogs: (params) => http.get('/system/operlog/list', { params }),
-  getOperLogDetail: (operId) => http.get(`/system/operlog/${operId}`),
+  getOperLogDetail: (operId, params = {}) => http.get(`/system/operlog/${operId}`, { params }),
   exportOperLogs: async (params) => {
     const res = await http.get('/system/operlog/export', {
       params,
@@ -123,6 +123,8 @@ export const projectApi = {
   move: (data) => http.put('/loadsim/project/move', data),
   batchMove: (data) => http.put('/loadsim/project/batch-move', data),
   delete: (projectId) => http.delete(`/loadsim/project/${projectId}`),
+  getGroupConfig: (groupId) => http.get(`/loadsim/project/${groupId}/group-config`),
+  saveGroupConfig: (groupId, data) => http.post(`/loadsim/project/${groupId}/group-config`, data),
   treeSummary: (params) => http.get('/loadsim/project/tree-summary', { params }),
   executeTreeSummary: (data) => http.post('/loadsim/project/tree-summary/execute', data),
   exportTreeSummary: async (data = {}, fallbackName = '项目树级汇总总表.xlsx') => {
@@ -317,4 +319,11 @@ export const pvEstimateApi = {
   nearestWeatherGrid: (lat, lon, config = {}) =>
     http.get('/pv/weather-grids/nearest', { params: { lat, lon }, ...config }),
   listWeatherGrids: (config = {}) => http.get('/pv/weather-grids', config)
+}
+
+export const mapConfigApi = {
+  getRuntimeConfig: (config = {}) => http.get('/ops/map/runtime-config', config),
+  getAdminConfig: (config = {}) => http.get('/ops/map/config', config),
+  saveConfig: (data, config = {}) => http.put('/ops/map/config', data, config),
+  clearConfig: (config = {}) => http.delete('/ops/map/config', config)
 }

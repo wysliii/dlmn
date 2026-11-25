@@ -1249,14 +1249,64 @@ public class PvEss8760EngineService {
     }
 
     private TouTariffConfig buildProjectDefaultTariff(Long projectId) {
+        if (projectMapper != null && projectId != null && moduleConfigService != null) {
+            for (Long ancId : resolveAncestorIdsNearestFirst(projectId)) {
+                Map<String, Object> groupCfg = moduleConfigService.getSavedConfigMap(ancId, "GROUP_SHARED_CONFIG");
+                if (groupCfg != null && groupCfg.get("tariffConfig") instanceof Map) {
+                    try {
+                        TouTariffConfig inherited = LENIENT_MAPPER.convertValue(
+                                groupCfg.get("tariffConfig"), TouTariffConfig.class);
+                        if (inherited != null) {
+                            return inherited;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
         TouTariffConfig cfg = TouTariffConfig.createDefault();
         if (projectMapper != null && projectId != null) {
             LoadProject proj = projectMapper.selectById(projectId);
-            if (proj != null && "SCHOOL".equalsIgnoreCase(proj.getSceneType())) {
+            String scene = proj != null ? proj.getSceneType() : null;
+            if ((scene == null || "GENERAL".equalsIgnoreCase(scene)) && !resolveAncestorIdsNearestFirst(projectId).isEmpty()) {
+                for (Long ancId : resolveAncestorIdsNearestFirst(projectId)) {
+                    LoadProject anc = projectMapper.selectById(ancId);
+                    if (anc != null && "SCHOOL".equalsIgnoreCase(anc.getSceneType())) {
+                        scene = "SCHOOL";
+                        break;
+                    }
+                }
+            }
+            if ("SCHOOL".equalsIgnoreCase(scene)) {
                 cfg.setPricingMode("FIXED");
             }
         }
         return cfg;
+    }
+
+    private List<Long> resolveAncestorIdsNearestFirst(Long projectId) {
+        if (projectId == null || projectId <= 0L || projectMapper == null) {
+            return Collections.emptyList();
+        }
+        LoadProject proj = projectMapper.selectById(projectId);
+        if (proj == null || proj.getAncestors() == null || proj.getAncestors().trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> topDown = new ArrayList<>();
+        for (String part : proj.getAncestors().split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                try {
+                    long id = Long.parseLong(trimmed);
+                    if (id > 0L && id != projectId && !topDown.contains(id)) {
+                        topDown.add(id);
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        Collections.reverse(topDown);
+        return topDown;
     }
 
     private Map<LocalDate, String> loadCalendarMap(Long projectId, int year, Map<String, String> overrides) {
@@ -1694,11 +1744,28 @@ public class PvEss8760EngineService {
         return m;
     }
 
+    @SuppressWarnings("unchecked")
     private void applySavedBuiltinDefaultsIfAbsent(PvStorageSimulationRequest req, Long projectId) {
         if (moduleConfigService == null || projectId == null) {
             return;
         }
         Map<String, Object> saved = moduleConfigService.getSavedConfigMap(projectId, MODULE_KEY_BUILTIN);
+        if (saved == null || saved.isEmpty()) {
+            for (Long ancId : resolveAncestorIdsNearestFirst(projectId)) {
+                Map<String, Object> ancBuiltin = moduleConfigService.getSavedConfigMap(ancId, MODULE_KEY_BUILTIN);
+                if (ancBuiltin != null && !ancBuiltin.isEmpty()) {
+                    saved = ancBuiltin;
+                    break;
+                }
+                Map<String, Object> groupCfg = moduleConfigService.getSavedConfigMap(ancId, "GROUP_SHARED_CONFIG");
+                if (groupCfg != null && groupCfg.get("builtinCurves") instanceof Map) {
+                    saved = (Map<String, Object>) groupCfg.get("builtinCurves");
+                    if (saved != null && !saved.isEmpty()) {
+                        break;
+                    }
+                }
+            }
+        }
         if (saved == null || saved.isEmpty()) {
             return;
         }

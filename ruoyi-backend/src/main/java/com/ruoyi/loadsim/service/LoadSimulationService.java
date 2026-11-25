@@ -42,6 +42,9 @@ public class LoadSimulationService {
     private final ManualDayDataService manualDayDataService;
     private final JdbcTemplate jdbcTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LoadProjectModuleConfigService moduleConfigService;
+
     public LoadSimulationService(
             TimeSeriesSimulationEngine simulationEngine,
             LoadAggregationService aggregationService,
@@ -243,6 +246,12 @@ public class LoadSimulationService {
         task.setPeakActivePower(peakPower.setScale(4, RoundingMode.HALF_UP));
         simTaskMapper.updateById(task);
 
+        if (moduleConfigService != null) {
+            moduleConfigService.markModulesStale(
+                    projectId,
+                    Arrays.asList("PV_STORAGE", "ROOFTOP_PV"),
+                    "8760 全年负荷模拟任务(#" + task.getTaskId() + ")已重新生成，建议重算光储与屋面方案");
+        }
         return task;
     }
 
@@ -425,6 +434,14 @@ public class LoadSimulationService {
         });
     }
 
+    public Long getTaskProjectId(Long taskId) {
+        if (taskId == null) {
+            return null;
+        }
+        LoadSimTask task = simTaskMapper.selectById(taskId);
+        return task != null ? task.getProjectId() : null;
+    }
+
     public List<LoadSimTask> listTasks(Long projectId) {
         LambdaQueryWrapper<LoadSimTask> wrapper = new LambdaQueryWrapper<>();
         if (projectId != null) {
@@ -437,9 +454,13 @@ public class LoadSimulationService {
     public Long resolveTaskId(Long projectId, Long taskId) {
         if (taskId != null) {
             LoadSimTask t = simTaskMapper.selectById(taskId);
-            if (t != null && (projectId == null || projectId.equals(t.getProjectId()))) {
-                return taskId;
+            if (t == null) {
+                return null;
             }
+            if (projectId != null && !projectId.equals(t.getProjectId())) {
+                throw new IllegalArgumentException("模拟任务不属于指定的项目！");
+            }
+            return taskId;
         }
         List<LoadSimTask> tasks = listTasks(projectId);
         return tasks.isEmpty() ? null : tasks.get(0).getTaskId();
@@ -466,23 +487,28 @@ public class LoadSimulationService {
             return empty;
         }
 
-        LambdaQueryWrapper<LoadSimulated8760> wrapper = buildFilterWrapper(
-                resolvedId, monthNum, dataDate, dayType, dataSourceType);
+        int safePage = Math.max(1, pageNum);
+        int safeSize = Math.min(500, Math.max(1, pageSize));
+        int offset = (safePage - 1) * safeSize;
 
-        List<LoadSimulated8760> allMatched = simulated8760Mapper.selectList(wrapper);
-        int total = allMatched.size();
-        int fromIndex = Math.max(0, (pageNum - 1) * pageSize);
-        int toIndex = Math.min(total, fromIndex + pageSize);
-        List<LoadSimulated8760> pageRows = fromIndex < total
-                ? allMatched.subList(fromIndex, toIndex)
+        LambdaQueryWrapper<LoadSimulated8760> countWrapper = buildFilterWrapper(
+                resolvedId, monthNum, dataDate, dayType, dataSourceType, false);
+        Long totalObj = simulated8760Mapper.selectCount(countWrapper);
+        long total = totalObj != null ? totalObj : 0L;
+
+        LambdaQueryWrapper<LoadSimulated8760> pageWrapper = buildFilterWrapper(
+                resolvedId, monthNum, dataDate, dayType, dataSourceType, true);
+        pageWrapper.last("LIMIT " + safeSize + " OFFSET " + offset);
+        List<LoadSimulated8760> pageRows = total > 0
+                ? simulated8760Mapper.selectList(pageWrapper)
                 : Collections.emptyList();
 
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("projectId", projectId);
         res.put("taskId", resolvedId);
         res.put("total", total);
-        res.put("pageNum", pageNum);
-        res.put("pageSize", pageSize);
+        res.put("pageNum", safePage);
+        res.put("pageSize", safeSize);
         res.put("rows", pageRows);
         return res;
     }
@@ -699,6 +725,11 @@ public class LoadSimulationService {
 
     private LambdaQueryWrapper<LoadSimulated8760> buildFilterWrapper(
             Long taskId, Integer monthNum, String dataDate, String dayType, String dataSourceType) {
+        return buildFilterWrapper(taskId, monthNum, dataDate, dayType, dataSourceType, true);
+    }
+
+    private LambdaQueryWrapper<LoadSimulated8760> buildFilterWrapper(
+            Long taskId, Integer monthNum, String dataDate, String dayType, String dataSourceType, boolean ordered) {
         LambdaQueryWrapper<LoadSimulated8760> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(LoadSimulated8760::getSimTaskId, taskId);
         if (monthNum != null && monthNum >= 1 && monthNum <= 12) {
@@ -713,7 +744,9 @@ public class LoadSimulationService {
         if (dataSourceType != null && !dataSourceType.trim().isEmpty()) {
             wrapper.eq(LoadSimulated8760::getDataSourceType, dataSourceType.trim());
         }
-        wrapper.orderByAsc(LoadSimulated8760::getHourOfYear);
+        if (ordered) {
+            wrapper.orderByAsc(LoadSimulated8760::getHourOfYear);
+        }
         return wrapper;
     }
 

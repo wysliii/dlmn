@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.utils.ClientInfoUtils;
+import com.ruoyi.loadsim.pvestimate.dto.PvEstimateResponse;
+import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationResult;
 import com.ruoyi.security.LoginUser;
 import com.ruoyi.system.domain.SysOperLog;
 import com.ruoyi.system.service.SysAuditLogService;
@@ -13,7 +15,10 @@ import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -25,21 +30,27 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import java.beans.BeanInfo;
+import java.beans.Introspector;
+import java.beans.PropertyDescriptor;
 import java.lang.reflect.Method;
 import java.util.*;
 
 /**
  * 操作审计日志 AOP 切面：自动拦截 @Log 标注的控制器方法并写入 sys_oper_log
+ * 优先级高于 MethodSecurityInterceptor，以便在 403 发生时也提前捕获安全的请求摘要供统一拦截处理器记录。
  */
 @Aspect
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class SysOperLogAspect {
 
     private static final Logger log = LoggerFactory.getLogger(SysOperLogAspect.class);
 
     private static final Set<String> SENSITIVE_KEYS = new HashSet<>(Arrays.asList(
             "password", "oldpassword", "newpassword", "confirmpassword",
-            "pwd", "secret", "token", "authorization"
+            "pwd", "secret", "token", "authorization",
+            "amapkey", "amapsecuritycode", "securityjscode"
     ));
     private static final int MAX_JSON_LEN = 6000;
 
@@ -54,7 +65,7 @@ public class SysOperLogAspect {
     @Around("@annotation(controllerLog)")
     public Object around(ProceedingJoinPoint joinPoint, Log controllerLog) throws Throwable {
         long startTime = System.currentTimeMillis();
-        SysOperLog operLog = buildInitialLog(joinPoint, controllerLog);
+        SysOperLog operLog = buildInitialLog(joinPoint, controllerLog, startTime);
 
         try {
             Object result = joinPoint.proceed();
@@ -64,6 +75,10 @@ public class SysOperLogAspect {
             auditLogService.recordOperLog(operLog);
             return result;
         } catch (Throwable ex) {
+            // 若在 HTTP 请求上下文中被权限拦截，统一交由全局 AccessDeniedException 处理器单条入库，避免重复两条日志
+            if (isAccessDeniedException(ex) && currentRequest() != null) {
+                throw ex;
+            }
             long costTime = System.currentTimeMillis() - startTime;
             operLog.setCostTime(costTime);
             operLog.setStatus(1);
@@ -77,7 +92,7 @@ public class SysOperLogAspect {
         }
     }
 
-    private SysOperLog buildInitialLog(ProceedingJoinPoint joinPoint, Log controllerLog) {
+    private SysOperLog buildInitialLog(ProceedingJoinPoint joinPoint, Log controllerLog, long startTime) {
         SysOperLog operLog = new SysOperLog();
         try {
             operLog.setTitle(controllerLog.title());
@@ -112,6 +127,8 @@ public class SysOperLogAspect {
                 operLog.setOperLocation(ClientInfoUtils.resolveLocation(ip));
                 operLog.setBrowser(ClientInfoUtils.parseBrowser(ua));
                 operLog.setOs(ClientInfoUtils.parseOs(ua));
+                request.setAttribute("audit.method", operLog.getMethod());
+                request.setAttribute("audit.costStartTime", startTime);
             } else {
                 operLog.setRequestMethod("JAVA");
                 operLog.setOperUrl("");
@@ -140,7 +157,11 @@ public class SysOperLogAspect {
             }
 
             if (controllerLog.isSaveRequestData()) {
-                operLog.setOperParam(serializeRequestParams(args, paramNames, request, excludedKeys));
+                String paramJson = serializeRequestParams(args, paramNames, request, excludedKeys);
+                operLog.setOperParam(paramJson);
+                if (request != null && paramJson != null && !paramJson.isEmpty()) {
+                    request.setAttribute("audit.operParam", paramJson);
+                }
             }
         } catch (Exception e) {
             log.warn("构建操作审计日志基础信息异常: {}", e.getMessage());
@@ -180,14 +201,13 @@ public class SysOperLogAspect {
                 } else if (controllerLog.isSaveResponseData()) {
                     summary.put("body", sanitizeValue(body, SENSITIVE_KEYS, 0));
                 }
-                operLog.setJsonResult(ClientInfoUtils.truncate(objectMapper.writeValueAsString(summary), MAX_JSON_LEN));
+                operLog.setJsonResult(safeSerializeJson(summary, MAX_JSON_LEN));
                 return;
             }
 
             if (controllerLog.isSaveResponseData()) {
                 Object sanitized = sanitizeValue(result, SENSITIVE_KEYS, 0);
-                String json = objectMapper.writeValueAsString(sanitized);
-                operLog.setJsonResult(ClientInfoUtils.truncate(json, MAX_JSON_LEN));
+                operLog.setJsonResult(safeSerializeJson(sanitized, MAX_JSON_LEN));
             }
         } catch (Exception e) {
             log.warn("序列化操作审计日志返回值异常: {}", e.getMessage());
@@ -243,7 +263,7 @@ public class SysOperLogAspect {
             if (root.isEmpty()) {
                 return "";
             }
-            return ClientInfoUtils.truncate(objectMapper.writeValueAsString(root), MAX_JSON_LEN);
+            return safeSerializeJson(root, MAX_JSON_LEN);
         } catch (Exception e) {
             return "{\"serializeError\":\"" + ClientInfoUtils.truncate(String.valueOf(e.getMessage()), 200) + "\"}";
         }
@@ -333,13 +353,112 @@ public class SysOperLogAspect {
             }
             return val.getClass().getSimpleName();
         }
-        // POJO / DTO: 先转为 Map 再递归脱敏与截断
-        try {
-            Map<String, Object> map = objectMapper.convertValue(val, LinkedHashMap.class);
-            return sanitizeValue(map, excludedKeys, depth + 1);
-        } catch (Exception e) {
+        if (val instanceof PvStorageSimulationResult) {
+            PvStorageSimulationResult sim = (PvStorageSimulationResult) val;
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("totalHours", sim.getTotalHours());
+            summary.put("totalHourlyCount", sim.getTotalHourlyCount());
+            summary.put("kpi", sanitizeValue(sim.getKpi(), excludedKeys, depth + 1));
+            summary.put("hourlyRowsSampled", sim.getHourlyRows() != null ? sim.getHourlyRows().size() : 0);
+            summary.put("monthlyStatsCount", sim.getMonthlyStats() != null ? sim.getMonthlyStats().size() : 0);
+            return summary;
+        }
+        if (val instanceof PvEstimateResponse) {
+            PvEstimateResponse pv = (PvEstimateResponse) val;
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("annualAcKwh", pv.getAnnualAcKwh());
+            summary.put("specificYieldKwhPerKwp", pv.getSpecificYieldKwhPerKwp());
+            summary.put("performanceRatio", pv.getPerformanceRatio());
+            summary.put("cacheHit", pv.isCacheHit());
+            summary.put("elapsedMs", pv.getElapsedMs());
+            summary.put("hourlyCount", pv.getHourlyAcKw() != null ? pv.getHourlyAcKw().size() : 0);
+            return summary;
+        }
+        // POJO / DTO: 使用 JavaBean Getter 浅层提取并脱敏，避免 8760 大数组被全量 convertValue 展开
+        return summarizeBeanProperties(val, excludedKeys, depth);
+    }
+
+    private Object summarizeBeanProperties(Object val, Set<String> excludedKeys, int depth) {
+        if (depth >= 4) {
             return summarizeString(String.valueOf(val));
         }
+        try {
+            BeanInfo info = Introspector.getBeanInfo(val.getClass(), Object.class);
+            Map<String, Object> out = new LinkedHashMap<>();
+            int count = 0;
+            for (PropertyDescriptor pd : info.getPropertyDescriptors()) {
+                Method getter = pd.getReadMethod();
+                if (getter == null) {
+                    continue;
+                }
+                String propName = pd.getName();
+                if (isSensitiveKey(propName, excludedKeys)) {
+                    out.put(propName, "******");
+                    continue;
+                }
+                try {
+                    Object propVal = getter.invoke(val);
+                    if (propVal == null) {
+                        continue;
+                    }
+                    if (propVal instanceof Collection<?>) {
+                        Collection<?> c = (Collection<?>) propVal;
+                        if (c.size() > 64) {
+                            out.put(propName, "<Collection size=" + c.size() + ">");
+                        } else {
+                            out.put(propName, sanitizeValue(c, excludedKeys, depth + 1));
+                        }
+                    } else if (propVal.getClass().isArray() && java.lang.reflect.Array.getLength(propVal) > 64) {
+                        out.put(propName, "<Array length=" + java.lang.reflect.Array.getLength(propVal) + ">");
+                    } else {
+                        out.put(propName, sanitizeValue(propVal, excludedKeys, depth + 1));
+                    }
+                } catch (Exception ignored) {
+                }
+                if (++count >= 60) {
+                    out.put("...", "属性过多已摘要");
+                    break;
+                }
+            }
+            if (!out.isEmpty()) {
+                return out;
+            }
+        } catch (Exception ignored) {
+        }
+        return summarizeString(String.valueOf(val));
+    }
+
+    private String safeSerializeJson(Object obj, int maxLen) throws Exception {
+        String json = objectMapper.writeValueAsString(obj);
+        if (json == null) {
+            return "";
+        }
+        if (json.length() <= maxLen) {
+            return json;
+        }
+        int previewLen = Math.min(Math.max(200, maxLen - 120), json.length());
+        Map<String, Object> wrapper = new LinkedHashMap<>();
+        wrapper.put("_truncated", true);
+        wrapper.put("originalLength", json.length());
+        wrapper.put("preview", json.substring(0, previewLen));
+        String wrapped = objectMapper.writeValueAsString(wrapper);
+        if (wrapped.length() <= maxLen) {
+            return wrapped;
+        }
+        wrapper.put("preview", json.substring(0, Math.min(previewLen, maxLen / 2)));
+        return objectMapper.writeValueAsString(wrapper);
+    }
+
+    private boolean isAccessDeniedException(Throwable ex) {
+        Throwable cur = ex;
+        int guard = 0;
+        while (cur != null && guard++ < 8) {
+            if (cur instanceof AccessDeniedException) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     private Long extractProjectIdFromArgs(Object[] args, String[] paramNames, HttpServletRequest request) {

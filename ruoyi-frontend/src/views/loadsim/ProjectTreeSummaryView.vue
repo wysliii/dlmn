@@ -22,7 +22,7 @@
               :loading="executing"
               @click="handleExecuteSummary(true)"
             >
-              <el-icon><RefreshRight /></el-icon> 补算缺失光储并统计
+              <el-icon><RefreshRight /></el-icon> 补算缺失/过期光储并统计
             </el-button>
             <el-button
               v-if="authStore.hasPermi('loadsim:project:export')"
@@ -75,6 +75,14 @@
         </div>
 
         <div class="filter-item">
+          <span class="filter-label">计费聚合口径：</span>
+          <el-radio-group v-model="query.aggregationMode" size="small" @change="fetchSummary">
+            <el-radio-button label="INDEPENDENT_SUM">分户独立累加</el-radio-button>
+            <el-radio-button label="UNIFIED_PARK_BUS">园区共母线互济</el-radio-button>
+          </el-radio-group>
+        </div>
+
+        <div class="filter-item">
           <el-checkbox v-model="query.onlyCalculated" @change="fetchSummary">
             仅统计已测算项目
           </el-checkbox>
@@ -92,6 +100,60 @@
           </el-tag>
           <el-button size="small" type="primary" link @click="fetchSummary">按勾选重算</el-button>
         </div>
+      </div>
+    </el-card>
+
+    <!-- 上游配置变更待重算警告横幅 -->
+    <el-alert
+      v-if="Number(summaryData.staleNodeCount || 0) > 0"
+      type="warning"
+      show-icon
+      :closable="false"
+      style="margin-bottom: 12px"
+    >
+      <template #title>
+        <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; flex-wrap: wrap">
+          <span>
+            检测到 <strong>{{ summaryData.staleNodeCount }}</strong> 个子项目因日历、负荷基线或分组共享配置变更而处于“待重算”状态，当前统计可能使用旧版测算结果。
+          </span>
+          <el-button
+            v-if="authStore.hasPermi('loadsim:pvstorage:exec')"
+            type="warning"
+            size="small"
+            :loading="executing"
+            @click="handleExecuteSummary(true)"
+          >
+            立即补算并刷新
+          </el-button>
+        </div>
+      </template>
+    </el-alert>
+
+    <!-- 园区共母线协同互济指标卡片 -->
+    <el-card
+      v-if="query.aggregationMode === 'UNIFIED_PARK_BUS' && summaryData.parkBusMetrics"
+      class="box-card summary-strip-card"
+      shadow="never"
+      style="margin-bottom: 12px; border-color: #93c5fd; background: #eff6ff"
+    >
+      <div class="summary-strip" style="align-items: center">
+        <el-tag type="primary" effect="dark" size="small">园区共母线协同互济指标</el-tag>
+        <span>
+          <strong>园区同时峰值负荷：</strong>{{ fmtNum(summaryData.parkBusMetrics.coincidentPeakLoadKw) }} kW
+          （分户峰值累加 {{ fmtNum(summaryData.parkBusMetrics.sumIndividualPeakLoadKw) }} kW · 同时率
+          <b>{{ (Number(summaryData.parkBusMetrics.coincidenceFactor || 0) * 100).toFixed(2) }}%</b>）
+        </span>
+        <span class="sep">|</span>
+        <span><strong>跨项目光伏互济电量：</strong>{{ fmtKwh(summaryData.parkBusMetrics.interProjectMutualPvKwh) }}</span>
+        <span class="sep">|</span>
+        <span>
+          <strong>共母线自用率：</strong><b>{{ fmtPct(summaryData.parkBusMetrics.unifiedBusSelfUseRate) }}</b>
+          （分户独立 {{ fmtPct(summaryData.parkBusMetrics.independentPvSelfUseRate) }}） · 共母线弃光 {{ fmtKwh(summaryData.parkBusMetrics.unifiedBusCurtailmentKwh) }}
+        </span>
+        <span class="sep">|</span>
+        <span>
+          <strong>共母线网供电量：</strong>{{ fmtKwh(summaryData.parkBusMetrics.unifiedBusGridBuyKwh) }} · 同时过载 {{ summaryData.parkBusMetrics.coincidentOverloadHours || 0 }} h
+        </span>
       </div>
     </el-card>
 
@@ -241,7 +303,7 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column prop="pvStatusLabel" label="测算状态" width="130" align="center">
+            <el-table-column prop="pvStatusLabel" label="测算状态" width="175" align="center">
               <template #default="{ row }">
                 <el-tag
                   size="small"
@@ -249,6 +311,13 @@
                 >
                   {{ row.pvStatusLabel }}
                 </el-tag>
+                <el-tooltip
+                  v-if="row.pvStale || row.rooftopStale || (row.nodeType === 'GROUP' && row.hasStaleModules)"
+                  :content="row.pvStaleReason || row.rooftopStaleReason || `含 ${row.staleNodeCount || 1} 个待重算子项`"
+                  placement="top"
+                >
+                  <el-tag type="danger" size="small" effect="plain" style="margin-left: 4px">待重算</el-tag>
+                </el-tooltip>
               </template>
             </el-table-column>
             <el-table-column label="光伏装机(kWp)" width="115" align="right">
@@ -344,7 +413,18 @@
             <el-table-column type="index" label="#" width="50" align="center" />
             <el-table-column prop="treePath" label="层级路径" min-width="200" show-overflow-tooltip />
             <el-table-column prop="projectName" label="项目名称" min-width="170" />
-            <el-table-column prop="pvStatusLabel" label="测算状态" width="105" align="center" />
+            <el-table-column prop="pvStatusLabel" label="测算状态" width="145" align="center">
+              <template #default="{ row }">
+                <span>{{ row.pvStatusLabel }}</span>
+                <el-tooltip
+                  v-if="row.pvStale || row.rooftopStale"
+                  :content="row.pvStaleReason || row.rooftopStaleReason || '上游参数已更新'"
+                  placement="top"
+                >
+                  <el-tag type="danger" size="small" effect="plain" style="margin-left: 4px">待重算</el-tag>
+                </el-tooltip>
+              </template>
+            </el-table-column>
             <el-table-column prop="metrics.pvInstalledCapKw" label="光伏装机(kWp)" width="115" align="right">
               <template #default="{ row }">{{ fmtNum(row.metrics?.pvInstalledCapKw) }}</template>
             </el-table-column>
@@ -501,6 +581,9 @@ const checkedLeafIds = ref([])
 const summaryData = ref({
   rootProjectId: null,
   rootProjectName: '',
+  aggregationMode: 'INDEPENDENT_SUM',
+  staleNodeCount: 0,
+  parkBusMetrics: null,
   rootSummary: {},
   treeNodes: [],
   leafProjects: [],
@@ -513,7 +596,8 @@ const yearOptions = [2024, 2025, 2026, 2027, 2028]
 const query = reactive({
   projectId: null,
   simYear: null,
-  onlyCalculated: false
+  onlyCalculated: false,
+  aggregationMode: 'INDEPENDENT_SUM'
 })
 
 const treeSelectData = computed(() => {
@@ -618,6 +702,7 @@ const fetchSummary = async () => {
       ...(query.projectId ? { projectId: query.projectId } : {}),
       ...(query.simYear ? { simYear: query.simYear } : {}),
       onlyCalculated: query.onlyCalculated,
+      aggregationMode: query.aggregationMode,
       ...(checkedLeafIds.value.length > 0 ? { selectedProjectIds: checkedLeafIds.value.join(',') } : {})
     }
     const res = await projectApi.treeSummary(params)
@@ -640,10 +725,11 @@ const handleExecuteSummary = async (recalcMissing = false) => {
       simYear: query.simYear,
       onlyCalculated: query.onlyCalculated,
       recalcMissing,
+      aggregationMode: query.aggregationMode,
       selectedProjectIds: checkedLeafIds.value
     })
     summaryData.value = res.data || {}
-    ElMessage.success(recalcMissing ? '已完成缺失项目补算与树级合并统计！' : '树级合并统计执行完成！')
+    ElMessage.success(recalcMissing ? '已完成缺失/过期项目补算与树级合并统计！' : '树级合并统计执行完成！')
     await nextTick()
     renderCharts()
   } finally {
@@ -662,6 +748,7 @@ const handleExportMaster = async () => {
         simYear: query.simYear,
         onlyCalculated: query.onlyCalculated,
         includeHourly8760: includeHourly8760.value,
+        aggregationMode: query.aggregationMode,
         selectedProjectIds: checkedLeafIds.value
       },
       `${rootName}_光伏与负荷树级汇总总表${yearTag}.xlsx`

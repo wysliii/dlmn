@@ -34,6 +34,12 @@ public class LoadAggregationService {
     private final CalendarService calendarService;
     private final LoadQualityIssueMapper qualityIssueMapper;
 
+    @Autowired(required = false)
+    private LoadProjectModuleConfigService moduleConfigService;
+
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     @Autowired
     public LoadAggregationService(
             LoadRawDataMapper rawDataMapper,
@@ -146,6 +152,7 @@ public class LoadAggregationService {
 
         int totalHours = 0;
         BigDecimal totalActiveEnergy = BigDecimal.ZERO;
+        List<LoadAggregatedData> toInsert = new ArrayList<>();
 
         for (Map.Entry<LocalDate, Map<Integer, List<LoadRawData>>> dayEntry : grouped.entrySet()) {
             LocalDate date = dayEntry.getKey();
@@ -176,7 +183,7 @@ public class LoadAggregationService {
                         copy.setUpdateTime(fixedTime != null ? fixedTime : now);
                         copy.setDelFlag("0");
                         copy.setDelToken(0L);
-                        aggregatedDataMapper.insert(copy);
+                        toInsert.add(copy);
                         totalHours++;
                         if (copy.getTotalActivePower() != null) {
                             totalActiveEnergy = totalActiveEnergy.add(copy.getTotalActivePower());
@@ -228,14 +235,23 @@ public class LoadAggregationService {
                 agg.setDelFlag("0");
                 agg.setDelToken(0L);
 
-                aggregatedDataMapper.insert(agg);
+                toInsert.add(agg);
                 totalHours++;
                 totalActiveEnergy = totalActiveEnergy.add(sumActive);
             }
         }
 
+        batchInsertAggregatedRows(toInsert);
+
         // 清理已不存在日期（如批次/手动日被删除）或已被手动数据覆盖的遗留质量告警记录
         cleanupObsoleteQualityIssues(pid, grouped.keySet(), manualDateSet);
+
+        if (moduleConfigService != null) {
+            moduleConfigService.markModulesStale(
+                    pid,
+                    Arrays.asList("PV_STORAGE", "ROOFTOP_PV"),
+                    "原始电力负荷或手工单日负荷已重新汇聚，建议重算光储与屋面方案");
+        }
 
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("projectId", pid);
@@ -244,6 +260,47 @@ public class LoadAggregationService {
         summary.put("totalActiveEnergyWh", totalActiveEnergy.setScale(4, RoundingMode.HALF_UP));
         summary.put("dates", grouped.keySet());
         return summary;
+    }
+
+    private void batchInsertAggregatedRows(final List<LoadAggregatedData> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        if (jdbcTemplate == null) {
+            for (LoadAggregatedData row : rows) {
+                aggregatedDataMapper.insert(row);
+            }
+            return;
+        }
+        String sql = "INSERT INTO load_aggregated_data (" +
+                "project_id, data_date, sample_mode, time_point, hour_index, " +
+                "total_active_power, total_reactive_power, source_table_count, is_complete_day, " +
+                "quality_status, update_time, del_flag, del_token" +
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        jdbcTemplate.batchUpdate(sql, new org.springframework.jdbc.core.BatchPreparedStatementSetter() {
+            @Override
+            public void setValues(java.sql.PreparedStatement ps, int i) throws java.sql.SQLException {
+                LoadAggregatedData r = rows.get(i);
+                ps.setLong(1, r.getProjectId());
+                ps.setDate(2, java.sql.Date.valueOf(r.getDataDate()));
+                ps.setString(3, r.getSampleMode());
+                ps.setString(4, r.getTimePoint());
+                ps.setInt(5, r.getHourIndex());
+                ps.setBigDecimal(6, r.getTotalActivePower());
+                ps.setBigDecimal(7, r.getTotalReactivePower());
+                ps.setInt(8, r.getSourceTableCount() != null ? r.getSourceTableCount() : 1);
+                ps.setInt(9, r.getIsCompleteDay() != null ? r.getIsCompleteDay() : 1);
+                ps.setString(10, r.getQualityStatus());
+                ps.setTimestamp(11, r.getUpdateTime() != null ? new java.sql.Timestamp(r.getUpdateTime().getTime()) : new java.sql.Timestamp(System.currentTimeMillis()));
+                ps.setString(12, "0");
+                ps.setLong(13, 0L);
+            }
+
+            @Override
+            public int getBatchSize() {
+                return rows.size();
+            }
+        });
     }
 
     private void cleanupObsoleteQualityIssues(Long pid, Set<LocalDate> activeDates, Set<LocalDate> manualDates) {

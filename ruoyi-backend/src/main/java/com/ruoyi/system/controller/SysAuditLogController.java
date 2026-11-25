@@ -42,10 +42,11 @@ public class SysAuditLogController {
             @RequestParam(required = false) String loginType,
             @RequestParam(required = false) String beginTime,
             @RequestParam(required = false) String endTime,
+            @RequestParam(defaultValue = "false") Boolean includeArchived,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize) {
         Map<String, Object> data = auditLogService.queryLoginLogs(
-                userName, ipaddr, status, loginType, beginTime, endTime, pageNum, pageSize);
+                userName, ipaddr, status, loginType, beginTime, endTime, includeArchived, pageNum, pageSize);
         @SuppressWarnings("unchecked")
         Map<String, Object> stats = (Map<String, Object>) data.get("stats");
         if (stats != null) {
@@ -110,16 +111,19 @@ public class SysAuditLogController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String beginTime,
             @RequestParam(required = false) String endTime,
+            @RequestParam(defaultValue = "false") Boolean includeArchived,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize) {
         return AjaxResult.success(auditLogService.queryOperLogs(
-                title, operName, businessType, status, projectId, keyword, beginTime, endTime, pageNum, pageSize));
+                title, operName, businessType, status, projectId, keyword, beginTime, endTime, includeArchived, pageNum, pageSize));
     }
 
     @GetMapping("/operlog/{operId:\\d+}")
     @PreAuthorize("@ss.hasPermi('system:operlog:list')")
-    public AjaxResult getOperLogDetail(@PathVariable Long operId) {
-        SysOperLog detail = auditLogService.getOperLogById(operId);
+    public AjaxResult getOperLogDetail(
+            @PathVariable Long operId,
+            @RequestParam(defaultValue = "false") Boolean includeArchived) {
+        SysOperLog detail = auditLogService.getOperLogById(operId, includeArchived);
         return detail != null ? AjaxResult.success(detail) : AjaxResult.error("未找到对应的操作日志记录！");
     }
 

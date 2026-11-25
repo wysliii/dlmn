@@ -3823,7 +3823,7 @@
         <text
           v-if="!isStencilNode && symShowLabel"
           x="68"
-          y="79"
+          :y="stackedY(75, 1)"
           text-anchor="middle"
           :fill="textColor"
           :font-size="nameFs"
@@ -3834,7 +3834,7 @@
         <text
           v-if="!isStencilNode && symShowLabel && node.props?.activePower !== undefined"
           x="68"
-          y="96"
+          :y="stackedY(75, 2)"
           text-anchor="middle"
           :fill="symInkColor"
           :font-size="valFs"
@@ -3878,7 +3878,7 @@
         <text
           v-if="!isStencilNode && symShowLabel"
           x="68"
-          y="75"
+          :y="stackedY(72, 1)"
           text-anchor="middle"
           :fill="textColor"
           :font-size="nameFs"
@@ -3889,7 +3889,7 @@
         <text
           v-if="!isStencilNode && symShowLabel && node.props?.activePower !== undefined"
           x="68"
-          y="94"
+          :y="stackedY(72, 2)"
           text-anchor="middle"
           :fill="symInkColor"
           :font-size="valFs"
@@ -4197,6 +4197,7 @@
 import { computed } from 'vue'
 import {
   DEFAULT_NODE_FONT_CONFIG,
+  getSymbolSvgScale,
   hasCabinetDoor,
   isPrimary2DSymbol,
   isPrimary2DSwitch,
@@ -4305,29 +4306,37 @@ const nodeFonts = computed(() =>
     '2d'
   )
 )
-const nameFs = computed(() => nodeFonts.value.nameSize)
-const valFs = computed(() => nodeFonts.value.valueSize)
-const dotFs = computed(() => Number(Math.max(6.5, nameFs.value * 0.76).toFixed(1)))
-const subFs = computed(() => Number(Math.max(7.2, valFs.value * 0.76).toFixed(1)))
+const isStencilNode = computed(() => String(props.node.id || '').startsWith('stencil_'))
+const svgFontScale = computed(() =>
+  isStencilNode.value ? 1 : getSymbolSvgScale(props.node.type, w.value, h.value)
+)
+const compensateSvgFont = (px) => Number((px / svgFontScale.value).toFixed(2))
+
+const nameFs = computed(() => compensateSvgFont(nodeFonts.value.nameSize))
+const valFs = computed(() => compensateSvgFont(nodeFonts.value.valueSize))
+const dotFs = computed(() => compensateSvgFont(Math.max(6.5, nodeFonts.value.nameSize * 0.76)))
+const subFs = computed(() => compensateSvgFont(Math.max(7.2, nodeFonts.value.valueSize * 0.76)))
 
 const stackedY = (baseY1, line = 1) => {
+  const sc = svgFontScale.value
   const n = nameFs.value
   const v = valFs.value
   const s = subFs.value
   const y1 = baseY1 + Math.max(0, (n - 11) * 0.72)
   if (line === 1) return Number(y1.toFixed(1))
-  const y2 = y1 + Math.max(11, n * 0.25 + v * 0.96)
+  const y2 = y1 + Math.max(11 / sc, n * 0.25 + v * 0.96)
   if (line === 2) return Number(y2.toFixed(1))
-  const y3 = y2 + Math.max(10, v * 0.22 + s * 1.1)
+  const y3 = y2 + Math.max(10 / sc, v * 0.22 + s * 1.1)
   return Number(y3.toFixed(1))
 }
 
 const stackedAboveY = (baseY2, line = 2) => {
+  const sc = svgFontScale.value
   const n = nameFs.value
   const v = valFs.value
   const y2 = baseY2 - Math.max(0, (v - 11) * 0.22)
   if (line === 2) return Number(y2.toFixed(1))
-  const y1 = y2 - Math.max(11, n * 0.25 + v * 0.96)
+  const y1 = y2 - Math.max(11 / sc, n * 0.25 + v * 0.96)
   return Number(y1.toFixed(1))
 }
 
@@ -4420,7 +4429,6 @@ const SYM_LINE_DASH_MAP = {
 
 const isPrimary2DSym = computed(() => isPrimary2DSymbol(props.node.type))
 const isPrimary2DSwitchNode = computed(() => isPrimary2DSwitch(props.node.type))
-const isStencilNode = computed(() => String(props.node.id || '').startsWith('stencil_'))
 const symIsHoriz = computed(() => props.node.props?.orientation === 'horizontal')
 const symShowLabel = computed(() => props.node.props?.showLabel !== false)
 const symLineDashArray = computed(() => SYM_LINE_DASH_MAP[props.node.props?.dashStyle || 'solid'])

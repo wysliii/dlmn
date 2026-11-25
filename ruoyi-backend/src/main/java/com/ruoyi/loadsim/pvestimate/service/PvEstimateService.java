@@ -48,6 +48,8 @@ public class PvEstimateService {
                 : "open_rack_glass_polymer";
         Double dcLossesPct = request.getDcLossesPct();
         Double acLossesPct = request.getAcLossesPct();
+        Double gammaPdc = request.getGammaPdc();
+        Double inverterStartupPct = request.getInverterStartupPct();
         boolean bypassCache = Boolean.TRUE.equals(request.getBypassCache());
 
         WeatherGridMatcherService.MatchedGridResult matched = gridMatcherService.matchNearest(lat, lon);
@@ -72,6 +74,8 @@ public class PvEstimateService {
                 dcLossesPct,
                 acLossesPct,
                 irradianceTimeOffsetMinutes,
+                gammaPdc,
+                inverterStartupPct,
                 grid);
 
         if (!bypassCache) {
@@ -101,6 +105,8 @@ public class PvEstimateService {
                 .acLossesPct(acLossesPct)
                 .irradianceTimeOffsetMinutes(irradianceTimeOffsetMinutes)
                 .dataSource(dataSource)
+                .gammaPdc(gammaPdc)
+                .inverterStartupPct(inverterStartupPct)
                 .build();
 
         PythonPvSimulateResponse simResp = pythonPvCalcClient.simulate(simReq);

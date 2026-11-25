@@ -47,6 +47,12 @@ public class SysLoadCalendar implements Serializable {
     @JsonIgnore
     private Long delToken = 0L;
 
+    /** 来源层级标识: GLOBAL / GROUP / SELF */
+    @TableField(exist = false)
+    private String sourceScope;
+    @TableField(exist = false)
+    private String sourceProjectName;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Long getProjectId() { return projectId; }
@@ -69,4 +75,8 @@ public class SysLoadCalendar implements Serializable {
     public void setDelFlag(String delFlag) { this.delFlag = delFlag; }
     public Long getDelToken() { return delToken; }
     public void setDelToken(Long delToken) { this.delToken = delToken; }
+    public String getSourceScope() { return sourceScope; }
+    public void setSourceScope(String sourceScope) { this.sourceScope = sourceScope; }
+    public String getSourceProjectName() { return sourceProjectName; }
+    public void setSourceProjectName(String sourceProjectName) { this.sourceProjectName = sourceProjectName; }
 }

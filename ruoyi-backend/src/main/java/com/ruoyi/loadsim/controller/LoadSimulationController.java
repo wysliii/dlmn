@@ -8,12 +8,14 @@ import com.ruoyi.loadsim.domain.LoadSimTask;
 import com.ruoyi.loadsim.domain.SimulationRequestDto;
 import com.ruoyi.loadsim.service.LoadProjectService;
 import com.ruoyi.loadsim.service.LoadSimulationService;
+import com.ruoyi.security.ProjectAccessService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import java.util.Objects;
 import com.ruoyi.loadsim.domain.LoadSimulated8760;
 
 import java.net.URLEncoder;
@@ -27,16 +29,27 @@ public class LoadSimulationController {
 
     private final LoadSimulationService simulationService;
     private final LoadProjectService projectService;
+    private final ProjectAccessService projectAccessService;
 
-    public LoadSimulationController(LoadSimulationService simulationService, LoadProjectService projectService) {
+    public LoadSimulationController(
+            LoadSimulationService simulationService,
+            LoadProjectService projectService,
+            ProjectAccessService projectAccessService) {
         this.simulationService = simulationService;
         this.projectService = projectService;
+        this.projectAccessService = projectAccessService;
     }
 
     @PostMapping("/generate8760")
     @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
     @Log(title = "8760时序模拟", businessType = BusinessType.EXECUTE)
-    public AjaxResult generate8760(@RequestBody SimulationRequestDto request) {
+    public AjaxResult generate8760(@RequestBody(required = false) SimulationRequestDto request) {
+        if (request == null) {
+            request = new SimulationRequestDto();
+        }
+        Long pid = projectAccessService.resolveTargetLeafProjectId(request.getProjectId());
+        projectAccessService.checkLeafProjectExecutable(pid);
+        request.setProjectId(pid);
         LoadSimTask task = simulationService.generate8760Simulation(request);
         return AjaxResult.success("已为当前项目成功生成 " + task.getSimYear() + " 年 " + task.getTotalHours() + " 小时负荷数据！", task);
     }
@@ -83,6 +96,8 @@ public class LoadSimulationController {
         } catch (java.time.format.DateTimeParseException e) {
             throw new IllegalArgumentException("非法的日期格式: [" + resolvedDate + "]，请使用 yyyy-MM-dd 标准格式（如 2026-07-21）！", e);
         }
+
+        projectAccessService.checkLeafProjectExecutable(resolvedProjectId);
 
         Double resolvedNoiseSigma = resolveDoubleParam(body, "noiseSigma");
         Boolean resolvedStrict8760 = resolveBooleanParam(body, "strict8760");
@@ -138,6 +153,8 @@ public class LoadSimulationController {
         } catch (java.time.format.DateTimeParseException e) {
             throw new IllegalArgumentException("非法的月份格式: [" + resolvedMonth + "]，请使用 yyyy-MM 标准格式（如 2026-07）！", e);
         }
+
+        projectAccessService.checkLeafProjectExecutable(resolvedProjectId);
 
         Double resolvedNoiseSigma = resolveDoubleParam(body, "noiseSigma");
         Boolean resolvedStrict8760 = resolveBooleanParam(body, "strict8760");
@@ -262,7 +279,8 @@ public class LoadSimulationController {
     @GetMapping("/tasks")
     @PreAuthorize("@ss.hasPermi('loadsim:sim:list')")
     public AjaxResult listTasks(@RequestParam(required = false) Long projectId) {
-        return AjaxResult.success(simulationService.listTasks(projectId));
+        Long pid = resolveSimulationReadProjectId(projectId, null);
+        return AjaxResult.success(simulationService.listTasks(pid));
     }
 
     @GetMapping("/page")
@@ -276,8 +294,9 @@ public class LoadSimulationController {
             @RequestParam(required = false) String dataSourceType,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "24") int pageSize) {
+        Long pid = resolveSimulationReadProjectId(projectId, taskId);
         return AjaxResult.success(simulationService.queryPage(
-                projectId, taskId, monthNum, dataDate, dayType, dataSourceType, pageNum, pageSize));
+                pid, taskId, monthNum, dataDate, dayType, dataSourceType, pageNum, pageSize));
     }
 
     @GetMapping("/analytics")
@@ -287,7 +306,8 @@ public class LoadSimulationController {
             @RequestParam(required = false) Long taskId,
             @RequestParam(required = false) Integer focusMonth,
             @RequestParam(required = false) String focusDate) {
-        return AjaxResult.success(simulationService.getChartAnalytics(projectId, taskId, focusMonth, focusDate));
+        Long pid = resolveSimulationReadProjectId(projectId, taskId);
+        return AjaxResult.success(simulationService.getChartAnalytics(pid, taskId, focusMonth, focusDate));
     }
 
     @GetMapping("/export/csv")
@@ -297,8 +317,9 @@ public class LoadSimulationController {
             @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) Long taskId,
             @RequestParam(defaultValue = "false") boolean includeMeta) throws Exception {
-        byte[] bytes = simulationService.exportCsvBytes(projectId, taskId, includeMeta);
-        LoadProject proj = projectService.getProject(projectId);
+        Long pid = resolveSimulationReadProjectId(projectId, taskId);
+        byte[] bytes = simulationService.exportCsvBytes(pid, taskId, includeMeta);
+        LoadProject proj = projectService.getProject(pid);
         String projName = proj != null ? proj.getProjectName() : "电力负荷项目";
         String filename = URLEncoder.encode(projName + "_8760小时负荷表.csv", "UTF-8");
         return ResponseEntity.ok()
@@ -314,13 +335,30 @@ public class LoadSimulationController {
             @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) Long taskId,
             @RequestParam(defaultValue = "false") boolean includeMeta) throws Exception {
-        byte[] bytes = simulationService.exportExcelBytes(projectId, taskId, includeMeta);
-        LoadProject proj = projectService.getProject(projectId);
+        Long pid = resolveSimulationReadProjectId(projectId, taskId);
+        byte[] bytes = simulationService.exportExcelBytes(pid, taskId, includeMeta);
+        LoadProject proj = projectService.getProject(pid);
         String projName = proj != null ? proj.getProjectName() : "电力负荷项目";
         String filename = URLEncoder.encode(projName + "_8760小时负荷表.xlsx", "UTF-8");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + filename)
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(bytes);
+    }
+
+    private Long resolveSimulationReadProjectId(Long projectId, Long taskId) {
+        if (taskId != null) {
+            Long taskPid = simulationService.getTaskProjectId(taskId);
+            if (taskPid != null) {
+                if (projectId != null && !Objects.equals(projectId, taskPid)) {
+                    throw new IllegalArgumentException("模拟任务不属于指定的项目！");
+                }
+                projectAccessService.checkProjectReadable(taskPid);
+                return taskPid;
+            }
+        }
+        Long pid = projectAccessService.resolveTargetLeafProjectId(projectId);
+        projectAccessService.checkProjectReadable(pid);
+        return pid;
     }
 }

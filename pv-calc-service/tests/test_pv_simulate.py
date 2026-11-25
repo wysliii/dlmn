@@ -202,9 +202,23 @@ def test_east_west_extreme_longitudes_and_cross_year_continuity(tmp_path: Path) 
         json=_base_payload(kashi_csv, lat=39.4677, lon=75.9897, altitude=1293.0, tilt=32.0),
     ).json()
     kashi_hourly = kashi_res["hourly_ac_kw"]
-    # 新疆喀什夏至 20:00 CST 与临近日落的 21:00 CST 均保留真实有效出力（无 20:00 截断）
+    # 新疆喀什夏至 20:00 CST 保留真实有效出力（无 20:00 截断）；21:00 CST 仅余 <1% 微光在默认 1% 启动阈值下截止为 0
     assert kashi_hourly[summer_solstice_day_idx * 24 + 20] > 5.0
-    assert kashi_hourly[summer_solstice_day_idx * 24 + 21] > 0.05
+    assert kashi_hourly[summer_solstice_day_idx * 24 + 21] == 0.0
+
+    # 关闭启动截止 (inverter_startup_pct=0.0) 后，21:00 CST 微弱临近日落出力仍完整保留（无时间戳截断）
+    kashi_no_cutoff = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(
+            kashi_csv,
+            lat=39.4677,
+            lon=75.9897,
+            altitude=1293.0,
+            tilt=32.0,
+            inverter_startup_pct=0.0,
+        ),
+    ).json()["hourly_ac_kw"]
+    assert kashi_no_cutoff[summer_solstice_day_idx * 24 + 21] > 0.05
     # 跨年 01-01 15:00 CST 与 12-31 15:00 CST（跨 UTC 日界线卷绕槽位）连续正常
     assert kashi_hourly[15] > 10.0
     assert kashi_hourly[364 * 24 + 15] > 10.0
@@ -274,13 +288,14 @@ def test_perez_driesse_and_ar_diffuse_iam(tmp_path: Path) -> None:
 
 
 def test_four_mounting_types_and_altitude_pressure_correction(shanghai_weather_csv: Path, tmp_path: Path) -> None:
-    """改造 3：验证 4 套 SAPM 安装方式热力学差异（贴面彩钢瓦温升显著高于地面开架）与高原气压订正。"""
+    """改造 3：验证 5 套热力学安装档位（含半集成架空屋顶 Uc=20）差异与高原气压订正。"""
     client = _build_client(weather_base_dir=tmp_path)
 
     results_by_mount: dict[str, dict] = {}
     for mount in (
         "open_rack_glass_polymer",
         "open_rack_glass_glass",
+        "semi_integrated_rooftop",
         "close_mount_glass_glass",
         "insulated_back_glass_polymer",
     ):
@@ -291,14 +306,18 @@ def test_four_mounting_types_and_altitude_pressure_correction(shanghai_weather_c
         assert r.status_code == 200
         results_by_mount[mount] = r.json()
 
-    # 贴面绝热彩钢瓦屋面温升最高，发电量必须显著低于地面开架与架空屋面
+    # 严格 5 档有序：地面开架单玻 > 地面开架双玻 > 工商业架空屋顶(Uc=20) > 屋面贴近(<5cm) > 贴面绝热彩钢瓦
     assert (
         results_by_mount["open_rack_glass_polymer"]["annual_ac_kwh"]
+        > results_by_mount["open_rack_glass_glass"]["annual_ac_kwh"]
+        > results_by_mount["semi_integrated_rooftop"]["annual_ac_kwh"]
         > results_by_mount["close_mount_glass_glass"]["annual_ac_kwh"]
+        > results_by_mount["insulated_back_glass_polymer"]["annual_ac_kwh"]
     )
     assert (
-        results_by_mount["close_mount_glass_glass"]["annual_ac_kwh"]
-        > results_by_mount["insulated_back_glass_polymer"]["annual_ac_kwh"]
+        results_by_mount["open_rack_glass_glass"]["performance_ratio"]
+        > results_by_mount["semi_integrated_rooftop"]["performance_ratio"]
+        > results_by_mount["close_mount_glass_glass"]["performance_ratio"]
     )
     assert (
         results_by_mount["open_rack_glass_polymer"]["performance_ratio"]
@@ -320,6 +339,55 @@ def test_four_mounting_types_and_altitude_pressure_correction(shanghai_weather_c
     )
     assert lhasa_res.status_code == 200
     assert lhasa_res.json()["annual_ac_kwh"] > 140_000.0
+
+
+def test_gamma_pdc_and_inverter_startup_cutoff(tmp_path: Path, shanghai_weather_csv: Path) -> None:
+    """验证自定义功率温度系数 gamma_pdc 与逆变器低功率启动截止阈值生效。"""
+    client = _build_client(weather_base_dir=tmp_path)
+
+    res_n = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(shanghai_weather_csv, mounting_type="semi_integrated_rooftop", gamma_pdc=-0.0030),
+    ).json()
+    res_perc = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(shanghai_weather_csv, mounting_type="semi_integrated_rooftop", gamma_pdc=-0.0035),
+    ).json()
+    res_poly = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(shanghai_weather_csv, mounting_type="semi_integrated_rooftop", gamma_pdc=-0.0040),
+    ).json()
+    assert res_n["annual_ac_kwh"] > res_perc["annual_ac_kwh"] > res_poly["annual_ac_kwh"]
+    # 7 月高温期差异更显著
+    assert res_n["monthly_ac_kwh"][6] > res_perc["monthly_ac_kwh"][6] > res_poly["monthly_ac_kwh"][6]
+
+    # 构造含微光过渡小时的气象文件（包含 0.7% 额定输入附近的弱光段），验证 1.0% 启动阈值消除虚假微弱出力
+    df_low = pd.read_csv(shanghai_weather_csv)
+    daylight = df_low["ghi"] > 0.0
+    times_cst = pd.to_datetime(df_low["timestamp"]).dt.tz_convert("Asia/Shanghai")
+    dawn_hours = daylight & (times_cst.dt.hour == 6) & (times_cst.dt.month.isin([4, 5, 6, 7, 8, 9]))
+    df_low.loc[dawn_hours, "ghi"] = 11.0
+    df_low.loc[dawn_hours, "dni"] = 0.0
+    df_low.loc[dawn_hours, "dhi"] = 11.0
+    low_csv = tmp_path / "shanghai_low_light.csv"
+    df_low.to_csv(low_csv, index=False, encoding="utf-8")
+
+    no_cutoff = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(low_csv, inverter_startup_pct=0.0),
+    ).json()
+    with_cutoff = client.post(
+        "/api/v1/pv/simulate",
+        json=_base_payload(low_csv, inverter_startup_pct=1.0),
+    ).json()
+
+    pac0_kw = 100.0 / 1.15
+    no_cutoff_pos = [v for v in no_cutoff["hourly_ac_kw"] if v > 0.0]
+    with_cutoff_pos = [v for v in with_cutoff["hourly_ac_kw"] if v > 0.0]
+    assert min(no_cutoff_pos) < pac0_kw * 0.0025
+    assert min(with_cutoff_pos) > pac0_kw * 0.0025
+    assert len(with_cutoff_pos) < len(no_cutoff_pos)
+    assert abs(with_cutoff["annual_ac_kwh"] - no_cutoff["annual_ac_kwh"]) / no_cutoff["annual_ac_kwh"] < 0.001
 
 
 def test_waterfall_dc_losses_clipping_ac_losses(shanghai_weather_csv: Path) -> None:
@@ -458,5 +526,249 @@ def test_security_path_traversal_and_error_codes(tmp_path: Path, shanghai_weathe
         {"mounting_type": "invalid_mount"},
         {"dc_losses_pct": 55.0},
         {"ac_losses_pct": 35.0},
+        {"gamma_pdc": 0.003},
+        {"gamma_pdc": -0.35},
+        {"inverter_startup_pct": -0.1},
+        {"inverter_startup_pct": 6.0},
     ):
         assert client.post("/api/v1/pv/simulate", json=_base_payload(inside_csv, **invalid_override)).status_code == 422
+
+
+def test_pvgis_hour_start_dni_corruption_and_sunrise_repair(tmp_path: Path) -> None:
+    """回归测试：构造复现 PVGIS 5.3 TMY 上游 HH:00 截断与反算 DNI 污染的数据，验证日出平滑与正午对称修复。"""
+    lat, lon, alt = 39.4985, 106.6423, 1213.0
+    times = pd.date_range(start="2026-01-01 00:00:00", periods=8760, freq="1h", tz="UTC")
+    loc = Location(latitude=lat, longitude=lon, tz="UTC", altitude=alt)
+    pres = float(pvlib.atmosphere.alt2pres(alt))
+
+    sol_start = loc.get_solarposition(times, pressure=pres)
+    elev_start = sol_start["apparent_elevation"].to_numpy()
+    cosz_start = np.cos(np.radians(sol_start["apparent_zenith"].to_numpy())).clip(min=0.01)
+
+    ghi_avg = np.zeros(8760, dtype=float)
+    dhi_avg = np.zeros(8760, dtype=float)
+    for mins in (6, 18, 30, 42, 54):
+        cs = loc.get_clearsky(times + pd.Timedelta(minutes=mins), model="ineichen")
+        ghi_avg += cs["ghi"].to_numpy(dtype=float) / 5.0
+        dhi_avg += cs["dhi"].to_numpy(dtype=float) / 5.0
+
+    # 以 11-20 08:00 CST (00:00 UTC) 作为直射截断边界（令 11-19 刚刚跨过阈值、11-20 恰好跌破阈值）
+    nov20_idx = times.get_loc(pd.Timestamp("2026-11-20 00:00:00+00:00"))
+    beam_cutoff_deg = float(elev_start[nov20_idx]) + 0.05
+
+    ghi_corr = ghi_avg.copy()
+    dhi_corr = dhi_avg.copy()
+    dni_corr = np.zeros(8760, dtype=float)
+
+    zero_mask = elev_start <= 0.5
+    clip_mask = (elev_start > 0.5) & (elev_start <= beam_cutoff_deg)
+    open_mask = elev_start > beam_cutoff_deg
+
+    ghi_corr[zero_mask] = 0.0
+    dhi_corr[zero_mask] = 0.0
+    dni_corr[clip_mask] = 0.0
+    ghi_corr[clip_mask] = dhi_corr[clip_mask]
+    dni_corr[open_mask] = np.clip((ghi_corr[open_mask] - dhi_corr[open_mask]) / cosz_start[open_mask], 0.0, 1400.0)
+
+    times_cst = times.tz_convert("Asia/Shanghai")
+    doy = times_cst.dayofyear.to_numpy(dtype=float)
+    temp_air = 10.0 + 14.0 * np.sin(2.0 * np.pi * (doy - 105.0) / 365.0)
+
+    csv_path = tmp_path / "wuhai_pvgis_corrupted.csv"
+    pd.DataFrame(
+        {
+            "timestamp": [ts.isoformat(timespec="seconds") for ts in times],
+            "ghi": np.round(ghi_corr, 3),
+            "dni": np.round(dni_corr, 3),
+            "dhi": np.round(dhi_corr, 3),
+            "temp_air": np.round(temp_air, 3),
+            "wind_speed": np.full(8760, 2.0),
+        }
+    ).to_csv(csv_path, index=False, encoding="utf-8")
+
+    client = _build_client(weather_base_dir=tmp_path)
+    resp = client.post(
+        "/api/v1/pv/simulate",
+        json={
+            "lat": lat,
+            "lon": lon,
+            "altitude": alt,
+            "capacity_kw": 187.0,
+            "tilt": 25.0,
+            "azimuth": 180.0,
+            "losses_pct": 14.0,
+            "dc_ac_ratio": 1.15,
+            "mounting_type": "close_mount_glass_glass",
+            "data_source": "PVGIS",
+            "irradiance_time_offset_minutes": 30,
+            "weather_file_path": str(csv_path),
+        },
+    )
+    assert resp.status_code == 200
+    hourly = np.array(resp.json()["hourly_ac_kw"], dtype=float)
+
+    prev = np.concatenate([[0.0], hourly[:-1]])
+    sunrise_vals = hourly[(prev == 0.0) & (hourly > 0.0)]
+    assert len(sunrise_vals) >= 360
+    # 默认 1% 启动阈值会截掉 11-03 07:00 CST (<1%) 的微弱首小时，使 08:00 CST (~40.3 kW) 成为首个非零小时；仍远低于 60-90 kW 断崖跳变
+    assert int((sunrise_vals > 45.0).sum()) == 0
+
+    # 关闭启动截止阈值后，验证微弱首小时保留且所有日出首小时 <= 40 kW（无断崖回归）
+    resp_no_cutoff = client.post(
+        "/api/v1/pv/simulate",
+        json={
+            "lat": lat,
+            "lon": lon,
+            "altitude": alt,
+            "capacity_kw": 187.0,
+            "tilt": 25.0,
+            "azimuth": 180.0,
+            "losses_pct": 14.0,
+            "dc_ac_ratio": 1.15,
+            "mounting_type": "close_mount_glass_glass",
+            "data_source": "PVGIS",
+            "irradiance_time_offset_minutes": 30,
+            "inverter_startup_pct": 0.0,
+            "weather_file_path": str(csv_path),
+        },
+    )
+    assert resp_no_cutoff.status_code == 200
+    hourly_nc = np.array(resp_no_cutoff.json()["hourly_ac_kw"], dtype=float)
+    prev_nc = np.concatenate([[0.0], hourly_nc[:-1]])
+    sunrise_nc = hourly_nc[(prev_nc == 0.0) & (hourly_nc > 0.0)]
+    assert int((sunrise_nc > 40.0).sum()) == 0
+
+    cst_index = pd.date_range("2026-01-01 00:00:00", periods=8760, freq="1h", tz="Asia/Shanghai")
+    s_cst = pd.Series(hourly, index=cst_index)
+    nov19_08 = float(s_cst.loc["2026-11-19 08:00:00+08:00"])
+    nov20_08 = float(s_cst.loc["2026-11-20 08:00:00+08:00"])
+    nov19_16 = float(s_cst.loc["2026-11-19 16:00:00+08:00"])
+    assert nov19_08 > 10.0 and nov20_08 > 10.0
+    assert abs(nov19_08 - nov20_08) < 5.0
+    assert nov19_16 > nov19_08
+
+    # 校验 12 个月 10-14 时抛物线拟合午间峰值与乌海真太阳正午的平均误差 <= 8 分钟
+    mid_doys = [15, 45, 74, 105, 135, 166, 196, 227, 258, 288, 319, 349]
+    peak_errs_min = []
+    for month_idx, d_num in enumerate(mid_doys, start=1):
+        b_eq = np.radians(360.0 * (d_num - 81.0) / 365.0)
+        eot = 9.87 * np.sin(2.0 * b_eq) - 7.53 * np.cos(b_eq) - 1.5 * np.sin(b_eq)
+        solar_noon_bjt = 12.0 + (120.0 - lon) * 4.0 / 60.0 - eot / 60.0
+        hrs = np.array([10, 11, 12, 13, 14], dtype=float)
+        m_df = s_cst[s_cst.index.month == month_idx]
+        p95_hrs = [float(m_df[m_df.index.hour == int(h)].quantile(0.95)) for h in hrs]
+        coef = np.polyfit(hrs, p95_hrs, 2)
+        pk_idx = -coef[1] / (2.0 * coef[0])
+        peak_errs_min.append((pk_idx + 0.5 - solar_noon_bjt) * 60.0)
+    assert abs(float(np.mean(peak_errs_min))) <= 8.0
+
+
+def test_pvgis_repair_preserves_daytime_dhi_without_erbs_distortion(tmp_path: Path) -> None:
+    """回归测试：干燥高原晴天 (低散射比 ~0.14) 下 PVGIS 相位修复必须保留正常白天原始 DHI，避免 Erbs 虚增极早晚散射与压低两肩直射。"""
+    lat, lon, alt = 40.7262, 111.7175, 1055.0
+    times = pd.date_range(start="2026-01-01 00:00:00", periods=8760, freq="1h", tz="UTC")
+    loc = Location(latitude=lat, longitude=lon, tz="UTC", altitude=alt)
+    pres = float(pvlib.atmosphere.alt2pres(alt))
+
+    sol_start = loc.get_solarposition(times, pressure=pres)
+    sol_mid = loc.get_solarposition(times + pd.Timedelta(minutes=30), pressure=pres)
+    elev_start = sol_start["apparent_elevation"].to_numpy()
+    cosz_start = np.cos(np.radians(sol_start["apparent_zenith"].to_numpy())).clip(min=0.01)
+
+    cs_mid = loc.get_clearsky(times + pd.Timedelta(minutes=30), model="ineichen")
+    ghi_true = cs_mid["ghi"].to_numpy(dtype=float)
+    dni_true = cs_mid["dni"].to_numpy(dtype=float)
+    dhi_true = cs_mid["dhi"].to_numpy(dtype=float)
+
+    times_cst = times.tz_convert("Asia/Shanghai")
+    doy = times_cst.dayofyear.to_numpy(dtype=float)
+    temp_air = 8.0 + 16.0 * np.sin(2.0 * np.pi * (doy - 105.0) / 365.0)
+
+    truth_csv = tmp_path / "hohhot_truth_mid.csv"
+    pd.DataFrame(
+        {
+            "timestamp": [ts.isoformat(timespec="seconds") for ts in times],
+            "ghi": np.round(ghi_true, 3),
+            "dni": np.round(dni_true, 3),
+            "dhi": np.round(dhi_true, 3),
+            "temp_air": np.round(temp_air, 3),
+            "wind_speed": np.full(8760, 2.5),
+        }
+    ).to_csv(truth_csv, index=False, encoding="utf-8")
+
+    # 构造带 PVGIS 上游 HH:00 截断与反算污染的同一晴空气象序列（保留物理真实 GHI 与 DHI）
+    ghi_corr = ghi_true.copy()
+    dhi_corr = dhi_true.copy()
+    dni_corr = np.zeros(8760, dtype=float)
+    zero_mask = elev_start <= 0.5
+    clip_mask = (elev_start > 0.5) & (elev_start <= 2.0)
+    open_mask = elev_start > 2.0
+    ghi_corr[zero_mask] = 0.0
+    dhi_corr[zero_mask] = 0.0
+    dni_corr[clip_mask] = 0.0
+    ghi_corr[clip_mask] = dhi_corr[clip_mask]
+    dni_corr[open_mask] = np.clip((ghi_corr[open_mask] - dhi_corr[open_mask]) / cosz_start[open_mask], 0.0, 1400.0)
+
+    corrupted_csv = tmp_path / "hohhot_pvgis_corrupted.csv"
+    pd.DataFrame(
+        {
+            "timestamp": [ts.isoformat(timespec="seconds") for ts in times],
+            "ghi": np.round(ghi_corr, 3),
+            "dni": np.round(dni_corr, 3),
+            "dhi": np.round(dhi_corr, 3),
+            "temp_air": np.round(temp_air, 3),
+            "wind_speed": np.full(8760, 2.5),
+        }
+    ).to_csv(corrupted_csv, index=False, encoding="utf-8")
+
+    client = _build_client(weather_base_dir=tmp_path)
+    common = {
+        "lat": lat,
+        "lon": lon,
+        "altitude": alt,
+        "capacity_kw": 304.0,
+        "tilt": 35.0,
+        "azimuth": 180.0,
+        "losses_pct": 14.0,
+        "dc_ac_ratio": 1.15,
+        "mounting_type": "semi_integrated_rooftop",
+        "data_source": "PVGIS",
+        "irradiance_time_offset_minutes": 30,
+    }
+    res_truth = client.post("/api/v1/pv/simulate", json={**common, "weather_file_path": str(truth_csv)}).json()
+    res_repaired = client.post("/api/v1/pv/simulate", json={**common, "weather_file_path": str(corrupted_csv)}).json()
+
+    cst_idx = pd.date_range("2026-01-01 00:00:00", periods=8760, freq="1h", tz="Asia/Shanghai")
+    s_truth = pd.Series(res_truth["hourly_ac_kw"], index=cst_idx)
+    s_rep = pd.Series(res_repaired["hourly_ac_kw"], index=cst_idx)
+
+    # 1. 默认 1% 启动阈值下校验：夏季极早晚 06:00（太阳在组件背面，仅吃散射）及两肩 08/09/16/17/18 时均与真值误差 < 3%
+    for ts_str in (
+        "2026-06-21 06:00:00+08:00",
+        "2026-07-15 06:00:00+08:00",
+        "2026-07-15 08:00:00+08:00",
+        "2026-07-15 09:00:00+08:00",
+        "2026-07-15 16:00:00+08:00",
+        "2026-07-15 17:00:00+08:00",
+        "2026-07-15 18:00:00+08:00",
+    ):
+        t_val = float(s_truth.loc[ts_str])
+        r_val = float(s_rep.loc[ts_str])
+        assert t_val > 1.0
+        assert abs(r_val - t_val) / t_val < 0.03
+
+    # 2. 关闭启动截止后额外校验夏至傍晚 19:00（太阳在组件背面，AOI > 90°）无 Erbs 虚增散射翘尾
+    res_truth_nc = client.post(
+        "/api/v1/pv/simulate",
+        json={**common, "inverter_startup_pct": 0.0, "weather_file_path": str(truth_csv)},
+    ).json()
+    res_rep_nc = client.post(
+        "/api/v1/pv/simulate",
+        json={**common, "inverter_startup_pct": 0.0, "weather_file_path": str(corrupted_csv)},
+    ).json()
+    s_truth_nc = pd.Series(res_truth_nc["hourly_ac_kw"], index=cst_idx)
+    s_rep_nc = pd.Series(res_rep_nc["hourly_ac_kw"], index=cst_idx)
+    t_19 = float(s_truth_nc.loc["2026-06-21 19:00:00+08:00"])
+    r_19 = float(s_rep_nc.loc["2026-06-21 19:00:00+08:00"])
+    assert t_19 > 0.5
+    assert abs(r_19 - t_19) / t_19 < 0.03

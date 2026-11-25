@@ -39,6 +39,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
+            AuditRequestCachingFilter auditRequestCachingFilter,
             JwtAuthenticationFilter jwtFilter,
             SysAuditLogService auditLogService) throws Exception {
         http
@@ -74,6 +75,7 @@ public class SecurityConfig {
                 .anyRequest().permitAll();
 
         http.addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+        http.addFilterBefore(auditRequestCachingFilter, JwtAuthenticationFilter.class);
         return http.build();
     }
 }
