@@ -7,9 +7,10 @@
     <div class="portal-scrim" aria-hidden="true"></div>
 
     <!-- 顶部极简眉栏 -->
-    <header class="portal-topbar">
+    <header v-if="SHOW_ENTERPRISE_BRAND" class="portal-topbar">
       <span class="topbar-en">INNER MONGOLIA MENGKE NEW ENERGY</span>
     </header>
+    <div v-else class="portal-topbar-spacer" aria-hidden="true"></div>
 
     <!-- 正中视觉焦点：高质感深蓝玻璃态登录窗口 -->
     <main class="portal-center">
@@ -27,10 +28,10 @@
 
           <!-- 左对齐企业头部 + 真实圆形 Logo -->
           <div class="card-header">
-            <EnergyLogo :size="48" glow />
+            <EnergyLogo v-if="SHOW_ENTERPRISE_BRAND" :size="48" glow />
             <div class="card-header-text">
               <div class="card-kicker">ACCOUNT SIGN IN</div>
-              <h1 class="card-title">蒙科能碳智慧管理平台</h1>
+              <h1 class="card-title">{{ SHOW_ENTERPRISE_BRAND ? '蒙科能碳智慧管理平台' : '能碳智慧管理平台' }}</h1>
               <p class="card-subtitle">请使用企业授权账号登录工作台</p>
             </div>
           </div>
@@ -107,9 +108,10 @@
     </main>
 
     <!-- 底部居中版权栏 -->
-    <footer class="portal-footer">
+    <footer v-if="SHOW_ENTERPRISE_BRAND" class="portal-footer">
       © 2026 内蒙古蒙科新能源 · 蒙科能碳数字化平台
     </footer>
+    <div v-else class="portal-footer-spacer" aria-hidden="true"></div>
   </div>
 </template>
 
@@ -121,6 +123,12 @@ import { authApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
 import { useProjectStore } from '@/store/projectStore'
 import { resolveFirstPermittedPath } from '@/router'
+import { SHOW_ENTERPRISE_BRAND } from '@/config/brand'
+import {
+  safeGetStorageItem,
+  safeRemoveStorageItem,
+  safeSetStorageItem
+} from '@/utils/storageUtils'
 import EnergyLogo from '@/components/EnergyLogo.vue'
 import loginHeroBg from '@/assets/login-hero-bg.png'
 
@@ -134,7 +142,7 @@ const cardRef = ref(null)
 const formRef = ref(null)
 const loading = ref(false)
 const loginErrorNotice = ref('')
-const savedUsername = localStorage.getItem(REMEMBER_USER_KEY) || ''
+const savedUsername = safeGetStorageItem(REMEMBER_USER_KEY, '') || ''
 const rememberUsername = ref(Boolean(savedUsername))
 
 const loginForm = ref({
@@ -176,9 +184,9 @@ const handleLogin = async () => {
     try {
       const res = await authApi.login(loginForm.value)
       if (rememberUsername.value) {
-        localStorage.setItem(REMEMBER_USER_KEY, loginForm.value.username.trim())
+        safeSetStorageItem(REMEMBER_USER_KEY, loginForm.value.username.trim(), { critical: true })
       } else {
-        localStorage.removeItem(REMEMBER_USER_KEY)
+        safeRemoveStorageItem(REMEMBER_USER_KEY)
       }
       authStore.setAuth(res.data)
       const targetPath = resolveFirstPermittedPath(authStore)
@@ -243,6 +251,10 @@ const handleLogin = async () => {
   font-weight: 500;
   letter-spacing: 2px;
   color: rgba(191, 219, 254, 0.74);
+}
+
+.portal-topbar-spacer {
+  height: 44px;
 }
 
 /* 居中悬浮玻璃态登录窗口 */
@@ -619,6 +631,10 @@ const handleLogin = async () => {
   font-size: 12px;
   color: rgba(191, 219, 254, 0.64);
   letter-spacing: 0.4px;
+}
+
+.portal-footer-spacer {
+  height: 44px;
 }
 
 @media (max-width: 640px) {

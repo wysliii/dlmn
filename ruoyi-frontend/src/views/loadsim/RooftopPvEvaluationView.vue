@@ -1131,6 +1131,7 @@ import { Grid, Cpu, Delete, Download, FolderChecked, ArrowRight } from '@element
 import { rooftopPvApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
+import { safeGetStorageItem, safeSetStorageItem } from '@/utils/storageUtils'
 
 const authStore = useAuthStore()
 const canEditRooftop = computed(() => authStore.hasPermi(['loadsim:rooftop:edit', 'loadsim:pvstorage:exec']))
@@ -1678,9 +1679,7 @@ const saveToProject = async (
   const pid = explicitPid || projectStore.currentProjectId || 1
   const snapshot = buildSaveSnapshot()
   const resultToSave = includeResult ? evalResult.value : null
-  try {
-    localStorage.setItem(getStorageKey(pid), JSON.stringify({ config: snapshot, result: resultToSave }))
-  } catch (_) {}
+  safeSetStorageItem(getStorageKey(pid), JSON.stringify({ config: snapshot, result: resultToSave }), { critical: false })
   const manageSaving = !silent && !saving.value
   if (manageSaving) saving.value = true
   try {
@@ -2108,7 +2107,7 @@ const loadSavedForProject = async (pid: number) => {
     } catch (_) {}
 
     if (!loaded) {
-      const raw = localStorage.getItem(getStorageKey(pid))
+      const raw = safeGetStorageItem(getStorageKey(pid), null)
       if (raw) {
         try {
           const parsed = JSON.parse(raw)

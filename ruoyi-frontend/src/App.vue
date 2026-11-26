@@ -7,11 +7,19 @@
     <!-- 桌面端：深空碳蓝左侧动态菜单栏（根据当前用户角色菜单权限动态渲染） -->
     <el-aside v-if="!isMobile" :width="isCollapse ? '68px' : '248px'" class="ruoyi-sidebar">
       <div class="sidebar-logo" :class="{ 'is-collapsed': isCollapse }">
-        <EnergyLogo :size="34" glow />
-        <div v-show="!isCollapse" class="logo-text-group">
-          <span class="logo-title">蒙科新能源</span>
-          <span class="logo-subtitle">MENGKE NEW ENERGY</span>
-        </div>
+        <template v-if="SHOW_ENTERPRISE_BRAND">
+          <EnergyLogo :size="34" glow />
+          <div v-show="!isCollapse" class="logo-text-group">
+            <span class="logo-title">蒙科新能源</span>
+            <span class="logo-subtitle">MENGKE NEW ENERGY</span>
+          </div>
+        </template>
+        <template v-else>
+          <el-icon :size="20" color="#60a5fa"><Monitor /></el-icon>
+          <div v-show="!isCollapse" class="logo-text-group">
+            <span class="logo-title">能碳管理平台</span>
+          </div>
+        </template>
       </div>
 
       <el-scrollbar class="sidebar-scroll">
@@ -67,11 +75,19 @@
     >
       <div class="mobile-drawer-shell">
         <div class="sidebar-logo">
-          <EnergyLogo :size="34" glow />
-          <div class="logo-text-group">
-            <span class="logo-title">蒙科新能源</span>
-            <span class="logo-subtitle">MENGKE NEW ENERGY</span>
-          </div>
+          <template v-if="SHOW_ENTERPRISE_BRAND">
+            <EnergyLogo :size="34" glow />
+            <div class="logo-text-group">
+              <span class="logo-title">蒙科新能源</span>
+              <span class="logo-subtitle">MENGKE NEW ENERGY</span>
+            </div>
+          </template>
+          <template v-else>
+            <el-icon :size="20" color="#60a5fa"><Monitor /></el-icon>
+            <div class="logo-text-group">
+              <span class="logo-title">能碳管理平台</span>
+            </div>
+          </template>
           <el-button class="mobile-drawer-close" text @click="mobileMenuVisible = false">
             <el-icon :size="18"><Close /></el-icon>
           </el-button>
@@ -137,7 +153,7 @@
           </el-button>
           <span v-if="isPhone" class="mobile-header-title">{{ currentTitle }}</span>
           <el-breadcrumb v-else separator="/">
-            <el-breadcrumb-item>蒙科新能源</el-breadcrumb-item>
+            <el-breadcrumb-item>{{ SHOW_ENTERPRISE_BRAND ? '蒙科新能源' : '能碳管理平台' }}</el-breadcrumb-item>
             <el-breadcrumb-item class="breadcrumb-current">{{ currentTitle }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>
@@ -442,6 +458,7 @@ import { useAuthStore } from '@/store/authStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
 import { projectApi, authApi } from '@/api/loadsim'
 import { resolveFirstPermittedPath } from '@/router'
+import { SHOW_ENTERPRISE_BRAND } from '@/config/brand'
 import EnergyLogo from '@/components/EnergyLogo.vue'
 import { useViewport } from '@/composables/useViewport'
 

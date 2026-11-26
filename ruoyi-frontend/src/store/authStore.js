@@ -1,16 +1,22 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import {
+  safeGetStorageItem,
+  safeReadJsonStorage,
+  safeRemoveStorageItem,
+  safeSetStorageItem
+} from '@/utils/storageUtils'
 
 const TOKEN_KEY = 'ry_loadsim_token'
 const USER_KEY = 'ry_loadsim_user'
 const MENUS_KEY = 'ry_loadsim_menus'
 
 export const useAuthStore = defineStore('auth', () => {
-  const token = ref(localStorage.getItem(TOKEN_KEY) || '')
-  const user = ref(JSON.parse(localStorage.getItem(USER_KEY) || 'null'))
+  const token = ref(safeGetStorageItem(TOKEN_KEY, '') || '')
+  const user = ref(safeReadJsonStorage(USER_KEY, null))
   const roleKey = ref(user.value?.roleKey || '')
   const permissions = ref(user.value?.permissions || [])
-  const menus = ref(JSON.parse(localStorage.getItem(MENUS_KEY) || '[]'))
+  const menus = ref(safeReadJsonStorage(MENUS_KEY, []))
   const passwordRuleHint = ref(user.value?.passwordRuleHint || '至少 6 位')
   const mustChangePwd = ref(Boolean(user.value?.mustChangePwd))
   const lastSyncedAt = ref(0)
@@ -20,7 +26,7 @@ export const useAuthStore = defineStore('auth', () => {
   const setAuth = (data) => {
     if (data.token) {
       token.value = data.token
-      localStorage.setItem(TOKEN_KEY, data.token)
+      safeSetStorageItem(TOKEN_KEY, data.token, { critical: true })
     }
     const mustFlag = typeof data.mustChangePwd === 'boolean'
       ? data.mustChangePwd
@@ -40,8 +46,8 @@ export const useAuthStore = defineStore('auth', () => {
     mustChangePwd.value = mustFlag
     passwordRuleHint.value = ruleHint
     lastSyncedAt.value = Date.now()
-    localStorage.setItem(USER_KEY, JSON.stringify(userObj))
-    localStorage.setItem(MENUS_KEY, JSON.stringify(menus.value))
+    safeSetStorageItem(USER_KEY, JSON.stringify(userObj), { critical: true })
+    safeSetStorageItem(MENUS_KEY, JSON.stringify(menus.value), { critical: true })
   }
 
   const updateUserProfileLocal = (updatedUser) => {
@@ -53,7 +59,7 @@ export const useAuthStore = defineStore('auth', () => {
       permissions: permissions.value
     }
     user.value = merged
-    localStorage.setItem(USER_KEY, JSON.stringify(merged))
+    safeSetStorageItem(USER_KEY, JSON.stringify(merged), { critical: true })
   }
 
   const clearAuth = () => {
@@ -65,9 +71,9 @@ export const useAuthStore = defineStore('auth', () => {
     mustChangePwd.value = false
     passwordRuleHint.value = '至少 6 位'
     lastSyncedAt.value = 0
-    localStorage.removeItem(TOKEN_KEY)
-    localStorage.removeItem(USER_KEY)
-    localStorage.removeItem(MENUS_KEY)
+    safeRemoveStorageItem(TOKEN_KEY)
+    safeRemoveStorageItem(USER_KEY)
+    safeRemoveStorageItem(MENUS_KEY)
   }
 
   const hasPermi = (perm) => {

@@ -1,11 +1,16 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { projectApi } from '@/api/loadsim'
+import {
+  safeGetStorageItem,
+  safeRemoveStorageItem,
+  safeSetStorageItem
+} from '@/utils/storageUtils'
 
 export const useProjectStore = defineStore('project', () => {
   const projects = ref([])
   const projectTree = ref([])
-  const currentProjectId = ref(Number(localStorage.getItem('ry_loadsim_project_id')) || null)
+  const currentProjectId = ref(Number(safeGetStorageItem('ry_loadsim_project_id', '')) || null)
   const initialized = ref(false)
   const sharedContext = ref(null)
   const loadingContext = ref(false)
@@ -65,10 +70,10 @@ export const useProjectStore = defineStore('project', () => {
     }
     currentProjectId.value = nextId
     if (nextId) {
-      localStorage.setItem('ry_loadsim_project_id', String(nextId))
+      safeSetStorageItem('ry_loadsim_project_id', String(nextId), { critical: true })
       fetchSharedContext(nextId)
     } else {
-      localStorage.removeItem('ry_loadsim_project_id')
+      safeRemoveStorageItem('ry_loadsim_project_id')
     }
   }
 
@@ -86,13 +91,13 @@ export const useProjectStore = defineStore('project', () => {
         if (!current || (current.nodeType === 'GROUP' && selectable.length > 0)) {
           const fallback = selectable[0] || projects.value[0]
           currentProjectId.value = fallback.projectId
-          localStorage.setItem('ry_loadsim_project_id', String(currentProjectId.value))
+          safeSetStorageItem('ry_loadsim_project_id', String(currentProjectId.value), { critical: true })
         }
         await fetchSharedContext(currentProjectId.value)
       } else {
         currentProjectId.value = null
         sharedContext.value = null
-        localStorage.removeItem('ry_loadsim_project_id')
+        safeRemoveStorageItem('ry_loadsim_project_id')
       }
       return projects.value
     } finally {
@@ -115,7 +120,7 @@ export const useProjectStore = defineStore('project', () => {
     sharedContext.value = null
     initialized.value = false
     loadingContext.value = false
-    localStorage.removeItem('ry_loadsim_project_id')
+    safeRemoveStorageItem('ry_loadsim_project_id')
   }
 
   return {

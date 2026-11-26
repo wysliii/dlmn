@@ -2685,6 +2685,7 @@ import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { aggApi, scadaApi } from '@/api/loadsim'
 import { useViewport } from '@/composables/useViewport'
+import { safeGetStorageItem, safeSetStorageItem } from '@/utils/storageUtils'
 import {
   SYMBOL_CATEGORIES,
   PRESET_TEMPLATES,
@@ -3411,23 +3412,11 @@ const getStorageKey = (pid) => {
 }
 
 const safeWriteStorage = (key, valueStr) => {
-  try {
-    localStorage.setItem(key, valueStr)
-    return true
-  } catch (err) {
-    try {
-      Object.keys(localStorage).forEach((k) => {
-        if (/^ry_loadsim_scada_diagram_v[1-4]_/.test(k)) {
-          localStorage.removeItem(k)
-        }
-      })
-      localStorage.setItem(key, valueStr)
-      return true
-    } catch (err2) {
-      console.error('SCADA 持久化保存失败:', err2)
-      return false
-    }
+  const ok = safeSetStorageItem(key, valueStr, { critical: false })
+  if (!ok) {
+    console.warn('SCADA 浏览器本地缓存超出配额，已跳过本地缓存（服务器数据库保存不受影响）')
   }
+  return ok
 }
 
 const migrateLegacyNodes = (list) =>
@@ -3796,7 +3785,7 @@ const loadProjectDiagramOrDefault = async () => {
     }
 
     const storageKey = getStorageKey(pid)
-    const localSaved = storageKey ? localStorage.getItem(storageKey) : null
+    const localSaved = storageKey ? safeGetStorageItem(storageKey, null) : null
     if (localSaved) {
       try {
         applySnapshot(localSaved, false)

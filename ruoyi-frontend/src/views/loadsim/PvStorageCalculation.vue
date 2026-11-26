@@ -1313,6 +1313,7 @@ import { pvStorageApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { useViewport } from '@/composables/useViewport'
+import { safeGetStorageItem, safeSetStorageItem } from '@/utils/storageUtils'
 
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
@@ -2447,9 +2448,7 @@ const saveToProject = async (silent = false, explicitPid = undefined, includeRes
     includeResult !== undefined ? includeResult : Boolean(simResult.value) && !isResultStale.value
   const snapshot = buildSaveSnapshot()
   const resultToSave = shouldIncludeResult ? simResult.value : null
-  try {
-    localStorage.setItem(getStorageKey(pid), JSON.stringify(snapshot))
-  } catch (_) {}
+  safeSetStorageItem(getStorageKey(pid), JSON.stringify(snapshot), { critical: false })
   if (!silent) saving.value = true
   try {
     await pvStorageApi.save(
@@ -2714,7 +2713,7 @@ const loadSavedForProject = async (pid) => {
     }
 
     if (!loaded) {
-      const raw = localStorage.getItem(getStorageKey(pid))
+      const raw = safeGetStorageItem(getStorageKey(pid), null)
       if (raw) {
         try {
           applyConfigSnapshot(JSON.parse(raw))
