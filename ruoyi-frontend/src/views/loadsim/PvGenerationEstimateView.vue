@@ -644,8 +644,11 @@ import { useAuthStore } from '@/store/authStore'
 import ChinaMapPicker from '@/views/loadsim/components/ChinaMapPicker.vue'
 import { parseCoordPairText, toWgs84 } from '@/utils/coordTransform'
 import {
+  DEFAULT_AC_LOSSES_PCT,
+  DEFAULT_DC_LOSSES_PCT,
   DEFAULT_GAMMA_PDC_PCT,
   DEFAULT_INVERTER_STARTUP_PCT,
+  DEFAULT_LOSSES_PCT,
   GAMMA_PDC_PRESETS,
   MOUNTING_TYPE_OPTIONS,
   TYPICAL_DAY_PRESETS,
@@ -707,22 +710,22 @@ const canSaveEstimate = computed(() =>
 const rooftopSummary = computed(() => projectStore.sharedContext?.rooftopPv || null)
 
 const sourceCrs = ref('WGS-84')
-const inputLon = ref(121.4737)
-const inputLat = ref(31.2304)
-const selectedCityKey = ref('310100')
+const inputLon = ref(111.7492)
+const inputLat = ref(40.8426)
+const selectedCityKey = ref('150100')
 const pasteCoordText = ref('')
 
 const form = reactive({
   capacityKw: 100.0,
-  tilt: 25.0,
+  tilt: 35.0,
   azimuth: 180.0,
-  lossesPct: 14.0,
-  dcLossesPct: 10.0,
-  acLossesPct: 4.45,
+  lossesPct: DEFAULT_LOSSES_PCT,
+  dcLossesPct: DEFAULT_DC_LOSSES_PCT,
+  acLossesPct: DEFAULT_AC_LOSSES_PCT,
   dcAcRatio: 1.15,
   inverterAcKw: computeInverterAcKw(100.0, 1.15),
-  mountingType: 'open_rack_glass_polymer',
-  gammaPdcPct: DEFAULT_GAMMA_PDC_PCT,
+  mountingType: 'semi_integrated_rooftop',
+  gammaPdcPct: -0.3,
   inverterStartupPct: DEFAULT_INVERTER_STARTUP_PCT,
   altitude: undefined
 })
@@ -771,7 +774,7 @@ const convertedWgs = computed(() => {
   const lon = Number(inputLon.value)
   const lat = Number(inputLat.value)
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-    return { lon: 121.4737, lat: 31.2304, sourceCrs: sourceCrs.value, offsetMeters: 0 }
+    return { lon: 111.7492, lat: 40.8426, sourceCrs: sourceCrs.value, offsetMeters: 0 }
   }
   return toWgs84(lon, lat, sourceCrs.value)
 })
@@ -1022,21 +1025,21 @@ function applySavedSnapshot(savedPayload) {
 
 function resetToDefaults() {
   sourceCrs.value = 'WGS-84'
-  inputLon.value = 121.4737
-  inputLat.value = 31.2304
-  selectedCityKey.value = '310100'
+  inputLon.value = 111.7492
+  inputLat.value = 40.8426
+  selectedCityKey.value = '150100'
   pasteCoordText.value = ''
   Object.assign(form, {
     capacityKw: 100.0,
-    tilt: 25.0,
+    tilt: 35.0,
     azimuth: 180.0,
-    lossesPct: 14.0,
-    dcLossesPct: 10.0,
-    acLossesPct: 4.45,
+    lossesPct: DEFAULT_LOSSES_PCT,
+    dcLossesPct: DEFAULT_DC_LOSSES_PCT,
+    acLossesPct: DEFAULT_AC_LOSSES_PCT,
     dcAcRatio: 1.15,
     inverterAcKw: computeInverterAcKw(100.0, 1.15),
-    mountingType: 'open_rack_glass_polymer',
-    gammaPdcPct: DEFAULT_GAMMA_PDC_PCT,
+    mountingType: 'semi_integrated_rooftop',
+    gammaPdcPct: -0.3,
     inverterStartupPct: DEFAULT_INVERTER_STARTUP_PCT,
     altitude: undefined
   })

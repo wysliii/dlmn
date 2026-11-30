@@ -241,6 +241,9 @@ export const MOUNTING_TYPE_OPTIONS = [
 
 export const DEFAULT_GAMMA_PDC_PCT = -0.35
 export const DEFAULT_INVERTER_STARTUP_PCT = 1.0
+export const DEFAULT_LOSSES_PCT = 18.0
+export const DEFAULT_DC_LOSSES_PCT = 12.85
+export const DEFAULT_AC_LOSSES_PCT = 5.91
 
 export const GAMMA_PDC_PRESETS = [
   { valuePct: -0.26, label: 'HJT -0.26%' },
@@ -378,9 +381,9 @@ export function buildPvEstimateSaveConfig({
       capacityKw: Number(form?.capacityKw ?? 100),
       tilt: Number(form?.tilt ?? 25),
       azimuth: Number(normalizeAzimuth(form?.azimuth ?? 180).toFixed(2)),
-      lossesPct: Number(form?.lossesPct ?? 14),
-      dcLossesPct: Number(form?.dcLossesPct ?? 10),
-      acLossesPct: Number(form?.acLossesPct ?? 4.45),
+      lossesPct: Number(form?.lossesPct ?? DEFAULT_LOSSES_PCT),
+      dcLossesPct: Number(form?.dcLossesPct ?? DEFAULT_DC_LOSSES_PCT),
+      acLossesPct: Number(form?.acLossesPct ?? DEFAULT_AC_LOSSES_PCT),
       dcAcRatio: Number(form?.dcAcRatio ?? 1.15),
       inverterAcKw: Number(form?.inverterAcKw ?? computeInverterAcKw(form?.capacityKw ?? 100, form?.dcAcRatio ?? 1.15)),
       mountingType: getMountingTypeMeta(form?.mountingType).value,

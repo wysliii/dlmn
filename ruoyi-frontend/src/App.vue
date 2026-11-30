@@ -300,6 +300,15 @@
         </el-button>
       </div>
 
+      <el-alert
+        v-if="licenseBanner"
+        :title="licenseBanner.title"
+        :type="licenseBanner.type"
+        show-icon
+        :closable="false"
+        style="border-radius: 0; flex-shrink: 0"
+      />
+
       <el-main class="ruoyi-main">
         <router-view v-if="projectStore.initialized" v-slot="{ Component }">
           <keep-alive :include="['ScadaCanvasView']">
@@ -456,7 +465,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
-import { projectApi, authApi } from '@/api/loadsim'
+import { projectApi, authApi, licenseApi } from '@/api/loadsim'
 import { resolveFirstPermittedPath } from '@/router'
 import { SHOW_ENTERPRISE_BRAND } from '@/config/brand'
 import EnergyLogo from '@/components/EnergyLogo.vue'
@@ -468,6 +477,38 @@ const projectStore = useProjectStore()
 const authStore = useAuthStore()
 const mapConfigStore = useMapConfigStore()
 const { isMobile, isPhone } = useViewport()
+
+const licenseStatus = ref(null)
+const licenseBanner = computed(() => {
+  const st = licenseStatus.value
+  if (!st || route.path === '/login' || !authStore.isLoggedIn) return null
+  if (st.inGrace) {
+    return {
+      type: 'error',
+      title: `当前授权（${st.customer || '企业客户'}）已于 ${st.expireAt} 到期，正处于最后 ${st.graceRemainingDays ?? 0} 天宽限期，过期后核心测算功能将停止服务，请尽快联系厂商续期！`
+    }
+  }
+  if (typeof st.remainingDays === 'number' && st.remainingDays <= 30) {
+    return {
+      type: 'warning',
+      title: `授权到期提醒：当前企业授权（${st.customer || '企业客户'}）将于 ${st.expireAt} 到期（剩余 ${Math.max(0, st.remainingDays)} 天），请及时联系厂商续期。`
+    }
+  }
+  return null
+})
+
+const fetchLicenseStatus = async () => {
+  if (!authStore.isLoggedIn || route.path === '/login') {
+    licenseStatus.value = null
+    return
+  }
+  try {
+    const res = await licenseApi.getStatus()
+    licenseStatus.value = res?.data || null
+  } catch (e) {
+    // 忽略状态拉取瞬时异常
+  }
+}
 
 const isCollapse = ref(false)
 const mobileMenuVisible = ref(false)
@@ -730,6 +771,9 @@ const ensureSessionAndProjects = async () => {
         projectStore.markInitializedWithoutProjects()
       }
     }
+    await fetchLicenseStatus()
+  } else {
+    licenseStatus.value = null
   }
 }
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import time
 
 import pvlib
@@ -11,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.config import ServiceSettings, load_settings_from_env
+from app.license_guard import LicenseGuard, LicenseGuardError
 from app.pv_engine import run_pv_simulation
 from app.schemas import ErrorResponse, HealthResponse, PVSimulateRequest, PVSimulateResponse
 from app.weather_loader import (
@@ -35,6 +37,20 @@ def create_app(settings: ServiceSettings | None = None) -> FastAPI:
         base_dir=active_settings.weather_base_dir,
         max_cache_entries=active_settings.weather_cache_max_entries,
     )
+    resolved_lic_path = (
+        active_settings.license_path
+        if active_settings.license_path is not None
+        else LicenseGuard.resolve_default_path()
+    )
+    license_guard = LicenseGuard(resolved_lic_path)
+    lic_info = license_guard.verify_startup()
+    LOGGER.info(
+        "pv-calc-service License 校验通过: customer=%s, licenseId=%s, expireAt=%s, features=%s",
+        lic_info.customer,
+        lic_info.license_id,
+        lic_info.expire_at.isoformat(),
+        sorted(lic_info.features),
+    )
 
     application = FastAPI(
         title="PV Generation Simulation Service",
@@ -43,6 +59,14 @@ def create_app(settings: ServiceSettings | None = None) -> FastAPI:
     )
     application.state.settings = active_settings
     application.state.weather_loader = loader
+    application.state.license_guard = license_guard
+
+    @application.exception_handler(LicenseGuardError)
+    async def handle_license_error(_request: Request, exc: LicenseGuardError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=ErrorResponse(code=f"LICENSE_{exc.code}", message=exc.message).model_dump(),
+        )
 
     @application.exception_handler(WeatherPathNotAllowedError)
     async def handle_path_not_allowed(_request: Request, exc: WeatherPathNotAllowedError) -> JSONResponse:
@@ -88,6 +112,7 @@ def create_app(settings: ServiceSettings | None = None) -> FastAPI:
 
     @application.post("/api/v1/pv/simulate", response_model=PVSimulateResponse, tags=["Simulation"])
     def simulate_pv(req: PVSimulateRequest) -> PVSimulateResponse:
+        license_guard.verify_request("pvestimate")
         t0 = time.perf_counter()
         weather_df = loader.load(req.weather_file_path)
         result = run_pv_simulation(req, weather_df, active_settings)
@@ -109,4 +134,14 @@ def create_app(settings: ServiceSettings | None = None) -> FastAPI:
     return application
 
 
-app = create_app()
+try:
+    app = create_app()
+except LicenseGuardError as exc:
+    if "pytest" in sys.modules:
+        app = None  # type: ignore[assignment]
+    else:
+        print(f"=========================================================================", file=sys.stderr)
+        print(f"  [pv-calc-service 授权启动拦截] 错误码: {exc.code}", file=sys.stderr)
+        print(f"  原因: {exc.message}", file=sys.stderr)
+        print(f"=========================================================================", file=sys.stderr)
+        sys.exit(78)

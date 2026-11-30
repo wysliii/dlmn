@@ -1,6 +1,7 @@
 package com.ruoyi.common.config;
 
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.core.api.LicenseException;
 import com.ruoyi.loadsim.pvestimate.exception.PvEstimateException;
 import com.ruoyi.system.service.SysAuditLogService;
 import org.slf4j.Logger;
@@ -79,6 +80,12 @@ public class CorsAndExceptionConfig {
             msg = "请求参数校验失败";
         }
         return AjaxResult.error(400, msg);
+    }
+
+    @ExceptionHandler(LicenseException.class)
+    public AjaxResult handleLicenseException(LicenseException e) {
+        String code = e.getCode() != null ? e.getCode() : "L000";
+        return AjaxResult.error(403, "[授权受限 " + code + "] " + e.getMessage());
     }
 
     @ExceptionHandler(PvEstimateException.class)

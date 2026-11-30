@@ -3,6 +3,8 @@ package com.ruoyi.loadsim.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruoyi.core.api.CoreRuntime;
+import com.ruoyi.license.ExcelWatermarkHelper;
 import com.ruoyi.loadsim.domain.LoadCategorizedDataset;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.domain.LoadProjectModuleConfig;
@@ -50,6 +52,9 @@ public class ProjectTreeSummaryService {
 
     @Autowired(required = false)
     private CategorizedDatasetService categorizedDatasetService;
+
+    @Autowired(required = false)
+    private CoreRuntime coreRuntime;
 
     public ProjectTreeSummaryService(
             LoadProjectService projectService,
@@ -192,6 +197,7 @@ public class ProjectTreeSummaryService {
                 writeMergedHourly8760Sheet(wb, styles, bundle, simYear);
             }
 
+            ExcelWatermarkHelper.apply(wb, coreRuntime);
             wb.write(bos);
             wb.dispose();
             return bos.toByteArray();

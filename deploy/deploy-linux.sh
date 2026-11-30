@@ -15,6 +15,10 @@ JAR_PATH="${BACKEND_DIR}/target/${APP_NAME}.jar"
 PID_FILE="/var/run/${APP_NAME}.pid"
 LOG_FILE="${PROJECT_ROOT}/deploy/backend.log"
 
+# 商业授权文件路径配置（默认只读证书 /etc/loadsim/license.lic，可写状态 /var/lib/loadsim/license.state）
+export LOADSIM_LICENSE_PATH="${LOADSIM_LICENSE_PATH:-/etc/loadsim/license.lic}"
+export LOADSIM_LICENSE_STATE_PATH="${LOADSIM_LICENSE_STATE_PATH:-/var/lib/loadsim/license.state}"
+
 # MySQL 环境变量配置 (可根据生产实际环境修改)
 export SPRING_PROFILES_ACTIVE="${SPRING_PROFILES_ACTIVE:-mysql}"
 export MYSQL_HOST="${MYSQL_HOST:-127.0.0.1}"
@@ -26,8 +30,15 @@ export JAVA_OPTS="-Xms512m -Xmx1024m -Dfile.encoding=UTF-8"
 
 build_all() {
     echo ">>> [1/2] 正在编译打包 Spring Boot 后端 (${BACKEND_DIR})..."
-    cd "${BACKEND_DIR}"
-    mvn clean package -DskipTests
+    if [ -f "${PROJECT_ROOT}/pom.xml" ] && [ -d "${PROJECT_ROOT}/loadsim-core" ]; then
+        echo ">>> 检测到形态 A（全源码聚合工程），从项目根目录执行聚合编译..."
+        cd "${PROJECT_ROOT}"
+        mvn clean package -DskipTests -pl ruoyi-backend -am
+    else
+        echo ">>> 检测到形态 B（离线 local-repo 模式），从 ruoyi-backend 目录执行离线编译..."
+        cd "${BACKEND_DIR}"
+        mvn clean package -DskipTests
+    fi
     echo ">>> 后端 Jar 包生成完毕: ${JAR_PATH}"
 
     echo ">>> [2/2] 正在编译打包 Vue3 前端 (${FRONTEND_DIR})..."
@@ -46,7 +57,8 @@ start_app() {
         echo ">>> 未找到 ${JAR_PATH}，先执行构建..."
         build_all
     fi
-    echo ">>> 正在启动 ${APP_NAME} (Profile=${SPRING_PROFILES_ACTIVE}, MySQL=${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DB})..."
+    mkdir -p "$(dirname "${LOADSIM_LICENSE_STATE_PATH}")"
+    echo ">>> 正在启动 ${APP_NAME} (Profile=${SPRING_PROFILES_ACTIVE}, License=${LOADSIM_LICENSE_PATH})..."
     nohup java ${JAVA_OPTS} -jar "${JAR_PATH}" > "${LOG_FILE}" 2>&1 &
     echo $! > "${PID_FILE}"
     sleep 2
@@ -78,6 +90,7 @@ status_app() {
 }
 
 install_systemd() {
+    mkdir -p /etc/loadsim /var/lib/loadsim
     cat >/etc/systemd/system/ruoyi-loadsim.service <<EOF
 [Unit]
 Description=RuoYi LoadSim 8760 Hour Power Load Simulation Service
@@ -92,16 +105,19 @@ Environment="MYSQL_PORT=${MYSQL_PORT}"
 Environment="MYSQL_DB=${MYSQL_DB}"
 Environment="MYSQL_USER=${MYSQL_USER}"
 Environment="MYSQL_PASS=${MYSQL_PASS}"
+Environment="LOADSIM_LICENSE_PATH=${LOADSIM_LICENSE_PATH}"
+Environment="LOADSIM_LICENSE_STATE_PATH=${LOADSIM_LICENSE_STATE_PATH}"
 ExecStart=/usr/bin/java ${JAVA_OPTS} -jar ${JAR_PATH}
 Restart=on-failure
 RestartSec=10
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=multi-user.target
 EOF
     systemctl daemon-reload
     systemctl enable ruoyi-loadsim.service
-    echo ">>> 已成功注册 systemd 服务: systemctl start ruoyi-loadsim"
+    echo ">>> 已成功注册 systemd 服务 (含退出码 78 防死循环保护): systemctl start ruoyi-loadsim"
 }
 
 case "${1:-}" in

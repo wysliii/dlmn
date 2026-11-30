@@ -1,0 +1,16 @@
+FROM maven:3.8.8-eclipse-temurin-8 AS builder
+WORKDIR /build
+COPY pom.xml .
+COPY loadsim-core ./loadsim-core
+COPY ruoyi-backend ./ruoyi-backend
+RUN mvn clean package -DskipTests -pl ruoyi-backend -am
+
+FROM eclipse-temurin:8-jre
+WORKDIR /app
+ENV TZ=Asia/Shanghai
+ENV JAVA_OPTS="-Xms512m -Xmx1024m -Dfile.encoding=UTF-8"
+ENV LOADSIM_LICENSE_PATH=/app/license/license.lic
+ENV LOADSIM_LICENSE_STATE_PATH=/app/license-state/license.state
+COPY --from=builder /build/ruoyi-backend/target/ruoyi-loadsim-backend.jar /app/ruoyi-loadsim-backend.jar
+EXPOSE 8080
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/ruoyi-loadsim-backend.jar"]

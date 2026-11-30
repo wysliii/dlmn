@@ -341,3 +341,7 @@ export const mapConfigApi = {
   saveConfig: (data, config = {}) => http.put('/ops/map/config', data, config),
   clearConfig: (config = {}) => http.delete('/ops/map/config', config)
 }
+
+export const licenseApi = {
+  getStatus: () => http.get('/license/status', { silentError: true })
+}

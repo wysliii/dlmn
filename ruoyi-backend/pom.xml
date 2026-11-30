@@ -26,7 +26,26 @@
         <poi.version>5.2.3</poi.version>
     </properties>
 
+    <repositories>
+        <repository>
+            <id>loadsim-local-repo</id>
+            <url>file://${project.basedir}/local-repo</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>true</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
+
     <dependencies>
+        <!-- 核心算法与 License 授权内核（形态 A 由源码模块解析，形态 B 从 local-repo 离线解析） -->
+        <dependency>
+            <groupId>com.ruoyi</groupId>
+            <artifactId>loadsim-core</artifactId>
+            <version>1.0.0</version>
+        </dependency>
         <!-- Spring Boot Web & WebFlux(WebClient) & Redis & Security & Validation & AOP -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

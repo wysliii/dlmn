@@ -1,10 +1,24 @@
 # Java / Maven
 target/
 *.jar
+!ruoyi-backend/local-repo/**/*.jar
 *.war
 *.ear
 *.class
 hs_err_pid*
+
+# License & Keys (Never commit keys, licenses or obfuscation mappings)
+*.lic
+*.pem
+*.key
+license.state
+license.state.tmp
+proguard-mapping*.txt
+proguard_map*.txt
+tools/license-tool/keys/
+tools/release-out/
+deploy/license/
+deploy/license-state/
 
 # Node / Frontend
 node_modules/

@@ -1,6 +1,8 @@
 package com.ruoyi.loadsim.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.ruoyi.core.api.CoreRuntime;
+import com.ruoyi.license.ExcelWatermarkHelper;
 import com.ruoyi.loadsim.algorithm.TimeSeriesSimulationEngine;
 import com.ruoyi.loadsim.domain.*;
 import com.ruoyi.loadsim.mapper.LoadProjectMapper;
@@ -44,6 +46,9 @@ public class LoadSimulationService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private LoadProjectModuleConfigService moduleConfigService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CoreRuntime coreRuntime;
 
     public LoadSimulationService(
             TimeSeriesSimulationEngine simulationEngine,
@@ -718,6 +723,7 @@ public class LoadSimulationService {
                     row.createCell(8).setCellValue(r.getRefDates() != null ? r.getRefDates() : "");
                 }
             }
+            ExcelWatermarkHelper.apply(workbook, coreRuntime);
             workbook.write(out);
             return out.toByteArray();
         }

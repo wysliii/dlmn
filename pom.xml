@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.ruoyi</groupId>
+    <artifactId>ruoyi-loadsim-aggregator</artifactId>
+    <version>3.8.8</version>
+    <packaging>pom</packaging>
+    <name>ruoyi-loadsim-aggregator</name>
+    <description>RuoYi-LoadSim 多模块聚合工程（全源码交付形态使用）</description>
+
+    <modules>
+        <module>loadsim-core</module>
+        <module>ruoyi-backend</module>
+    </modules>
+</project>

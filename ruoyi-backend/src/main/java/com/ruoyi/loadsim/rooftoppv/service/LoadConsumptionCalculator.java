@@ -2,6 +2,9 @@ package com.ruoyi.loadsim.rooftoppv.service;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruoyi.core.api.LoadSimCore;
+import com.ruoyi.core.api.dto.RooftopLoadOutcome;
+import com.ruoyi.core.api.kernel.RooftopKernel;
 import com.ruoyi.loadsim.domain.LoadSimTask;
 import com.ruoyi.loadsim.pvstorage.domain.HeatPumpStrategyConfig;
 import com.ruoyi.loadsim.pvstorage.domain.PvStorageSimulationRequest;
@@ -49,6 +52,9 @@ public class LoadConsumptionCalculator {
 
     @Autowired(required = false)
     private ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private RooftopKernel rooftopKernel;
 
     public LoadConsumptionCalculator() {
         this.providerRegistry = null;
@@ -359,124 +365,12 @@ public class LoadConsumptionCalculator {
             int startHour,
             int endHour,
             String dataSourceUsed) {
-
-        if (type == null || type == BuildingConsumptionType.NONE) {
-            return new LoadCalculationOutcome(null, null);
-        }
-        if (hourlyLoadKw == null || hourlyLoadKw.length == 0) {
-            throw new IllegalArgumentException("8760 负荷序列不能为空");
-        }
-        if (startHour < 0 || endHour > 23 || startHour > endHour) {
-            throw new IllegalArgumentException("消纳时间窗口非法: [" + startHour + ", " + endHour + "]");
-        }
-
-        List<LocalDateTime> effectiveSlots = (timeSlots != null && timeSlots.size() == hourlyLoadKw.length)
-                ? timeSlots
-                : buildTimeSlotsForSeries(2026, hourlyLoadKw.length, null);
-
-        BigDecimal targetSum = BigDecimal.ZERO;
-        int targetCount = 0;
-
-        BigDecimal workdaySum = BigDecimal.ZERO;
-        int workdayCount = 0;
-
-        BigDecimal allDaysSum = BigDecimal.ZERO;
-        int allDaysCount = 0;
-
-        Double minVal = null;
-        Double maxVal = null;
-
-        Set<LocalDate> matchedDays = new HashSet<>();
-        Map<LocalDate, String> seenDatesType = new LinkedHashMap<>();
-
-        for (int i = 0; i < hourlyLoadKw.length; i++) {
-            double val = hourlyLoadKw[i];
-            if (Double.isNaN(val) || Double.isInfinite(val)) {
-                continue;
-            }
-            LocalDateTime dt = effectiveSlots.get(i);
-            LocalDate date = dt.toLocalDate();
-            int hour = dt.getHour();
-
-            String dayType = resolveDayType(i, date, hourlyLoadKw.length, dayTypes, calendarMap);
-            seenDatesType.putIfAbsent(date, dayType);
-
-            if (hour < startHour || hour > endHour) {
-                continue;
-            }
-
-            BigDecimal bdVal = BigDecimal.valueOf(val);
-            allDaysSum = allDaysSum.add(bdVal);
-            allDaysCount++;
-
-            boolean isWorkday = "WORKDAY".equalsIgnoreCase(dayType);
-            if (isWorkday) {
-                workdaySum = workdaySum.add(bdVal);
-                workdayCount++;
-            }
-
-            boolean includeForTarget;
-            if (type == BuildingConsumptionType.GOV_HOSPITAL) {
-                includeForTarget = isWorkday;
-            } else {
-                // SCHOOL_WITH_VACATION: 含寒暑假与非工作日在内的全口径日期
-                includeForTarget = !"EXCLUDED".equalsIgnoreCase(dayType);
-            }
-
-            if (includeForTarget) {
-                targetSum = targetSum.add(bdVal);
-                targetCount++;
-                matchedDays.add(date);
-                minVal = (minVal == null) ? val : Math.min(minVal, val);
-                maxVal = (maxVal == null) ? val : Math.max(maxVal, val);
-            }
-        }
-
-        if (targetCount == 0) {
-            throw new IllegalArgumentException(
-                    "在消纳类型 [" + type.getDisplayName() + "] 与时间窗口 " + formatWindowLabel(startHour, endHour)
-                            + " 下未匹配到有效负荷小时数据，请检查日历类型或负荷序列！");
-        }
-
-        int workdayDays = 0;
-        int nonWorkdayDays = 0;
-        int vacationDays = 0;
-        for (String dt : seenDatesType.values()) {
-            if ("WORKDAY".equalsIgnoreCase(dt)) {
-                workdayDays++;
-            } else if ("VACATION".equalsIgnoreCase(dt)) {
-                vacationDays++;
-            } else {
-                nonWorkdayDays++;
-            }
-        }
-
-        BigDecimal computedAvg = targetSum.divide(BigDecimal.valueOf(targetCount), AVG_SCALE, RoundingMode.HALF_UP);
-        BigDecimal workdayAvg = workdayCount > 0
-                ? workdaySum.divide(BigDecimal.valueOf(workdayCount), AVG_SCALE, RoundingMode.HALF_UP)
-                : null;
-        BigDecimal allDaysAvg = allDaysCount > 0
-                ? allDaysSum.divide(BigDecimal.valueOf(allDaysCount), AVG_SCALE, RoundingMode.HALF_UP)
-                : null;
-
-        LoadConsumptionStats stats = new LoadConsumptionStats();
-        stats.setDataSourceUsed(dataSourceUsed);
-        stats.setTimeWindowLabel(formatWindowLabel(startHour, endHour));
-        stats.setStartHour(startHour);
-        stats.setEndHour(endHour);
-        stats.setTotalSeriesHours(hourlyLoadKw.length);
-        stats.setMatchedDayCount(matchedDays.size());
-        stats.setMatchedSampleHours(targetCount);
-        stats.setWorkdayDays(workdayDays);
-        stats.setNonWorkdayDays(nonWorkdayDays);
-        stats.setVacationDays(vacationDays);
-        stats.setComputedAvgLoadKw(computedAvg);
-        stats.setWorkdayWindowAvgLoadKw(workdayAvg);
-        stats.setAllDaysWindowAvgLoadKw(allDaysAvg);
-        stats.setMinWindowLoadKw(minVal != null ? BigDecimal.valueOf(minVal).setScale(AVG_SCALE, RoundingMode.HALF_UP) : null);
-        stats.setMaxWindowLoadKw(maxVal != null ? BigDecimal.valueOf(maxVal).setScale(AVG_SCALE, RoundingMode.HALF_UP) : null);
-
-        return new LoadCalculationOutcome(computedAvg, stats);
+        RooftopKernel kernel = rooftopKernel != null
+                ? rooftopKernel
+                : LoadSimCore.currentRuntime().rooftopKernel();
+        RooftopLoadOutcome out = kernel.calculateFromHourlySeries(
+                type, hourlyLoadKw, timeSlots, calendarMap, dayTypes, startHour, endHour, dataSourceUsed);
+        return new LoadCalculationOutcome(out.getLimitKw(), out.getStats());
     }
 
     private int resolveStartHour(RooftopPvEvalRequest req) {

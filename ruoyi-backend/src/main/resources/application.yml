@@ -36,6 +36,11 @@ pv:
     bounding-box-deg: 2.0
     max-match-distance-km: 1000.0
 
+loadsim:
+  license:
+    path: ${LOADSIM_LICENSE_PATH:/etc/loadsim/license.lic}
+    state-path: ${LOADSIM_LICENSE_STATE_PATH:/var/lib/loadsim/license.state}
+
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true

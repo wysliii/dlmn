@@ -17,6 +17,7 @@ class ServiceSettings:
     default_eta_inv_nom: float = 0.96
     default_inverter_startup_pct: float = 1.0
     log_level: str = "INFO"
+    license_path: Path | None = None
 
 
 def _parse_int_env(name: str, default: int, *, minimum: int = 0) -> int:
@@ -60,6 +61,8 @@ def load_settings_from_env() -> ServiceSettings:
         )
 
     log_level = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
+    lic_raw = os.getenv("LOADSIM_LICENSE_PATH", "").strip()
+    license_path = Path(lic_raw).resolve() if lic_raw else Path("/etc/loadsim/license.lic")
     return ServiceSettings(
         weather_base_dir=weather_base_dir,
         weather_cache_max_entries=cache_max,
@@ -67,4 +70,5 @@ def load_settings_from_env() -> ServiceSettings:
         default_eta_inv_nom=eta_inv_nom,
         default_inverter_startup_pct=inverter_startup_pct,
         log_level=log_level,
+        license_path=license_path,
     )
