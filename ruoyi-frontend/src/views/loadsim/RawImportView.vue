@@ -235,7 +235,7 @@
           </span>
           <div>
             <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
-              前往光储荷情况测算
+              前往源网荷储联合测算
             </el-button>
             <el-button size="small" @click="fetchElectricDatasets">刷新序列库</el-button>
           </div>

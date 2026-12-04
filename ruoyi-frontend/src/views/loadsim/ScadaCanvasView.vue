@@ -137,7 +137,7 @@
               <el-radio-button value="2d">2D 字号</el-radio-button>
               <el-radio-button value="3d">3D 字号</el-radio-button>
             </el-radio-group>
-            <el-form label-width="68px" size="small">
+            <el-form label-width="68px" size="small" class="keep-horizontal-form">
               <el-form-item label="全局字号">
                 <div class="font-slider-row">
                   <el-slider
@@ -1150,7 +1150,7 @@
           </div>
 
           <div class="inspector-content">
-            <el-form label-width="82px" size="small">
+            <el-form label-width="82px" size="small" class="keep-horizontal-form">
               <div class="section-title">基础标识与外观</div>
               <el-form-item label="设备名称">
                 <el-input v-model="selectedNode.name" @change="recordHistory" />
@@ -1815,7 +1815,7 @@
             </el-tag>
           </div>
           <div class="inspector-content">
-            <el-form label-width="82px" size="small">
+            <el-form label-width="82px" size="small" class="keep-horizontal-form">
               <el-form-item label="线路名称">
                 <el-input v-model="selectedEdge.label" placeholder="如：10kV进线 / 680V DC" @change="recordHistory" />
               </el-form-item>
@@ -1925,7 +1925,7 @@
             <el-tag size="small" type="info">{{ is3DScene ? '3D Twin' : 'SVG Canvas' }}</el-tag>
           </div>
           <div class="inspector-content">
-            <el-form label-width="82px" size="small">
+            <el-form label-width="82px" size="small" class="keep-horizontal-form">
               <div class="section-title">图纸基本信息</div>
               <el-form-item v-if="activeCustomDiagram" label="组态图名称">
                 <el-input
@@ -2569,7 +2569,7 @@
     <el-drawer
       v-model="packDrawerVisible"
       title="电池簇 · PACK 及单体电芯实时工况"
-      size="460px"
+      :size="isPhone ? '94vw' : '460px'"
       append-to-body
       @closed="selectedPackState = null"
     >
@@ -2715,7 +2715,7 @@ defineOptions({ name: 'ScadaCanvasView' })
 
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
-const { isMobile } = useViewport()
+const { isMobile, isPhone } = useViewport()
 const canScadaEdit = computed(() => authStore.hasPermi('loadsim:scada:edit'))
 const canScadaRemove = computed(() => authStore.hasPermi('loadsim:scada:remove'))
 

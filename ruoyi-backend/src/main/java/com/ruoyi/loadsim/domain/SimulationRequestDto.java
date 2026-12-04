@@ -1,6 +1,7 @@
 package com.ruoyi.loadsim.domain;
 
 import java.io.Serializable;
+import java.util.Map;
 
 /**
  * 8760小时负荷模拟请求参数 DTO (支持按项目维度 projectId 隔离)
@@ -33,6 +34,12 @@ public class SimulationRequestDto implements Serializable {
     private String multiMeterMode = "BY_DATE_DIRECT";
     /** 可选：目标年总用电量校准值(Wh)，若 > 0 则对【模拟补全天数】自动缩放以使全年总电量贴合目标值（实测日原值保持不变） */
     private Double targetAnnualEnergy;
+    /** 可选：1-12月分月目标用电量校准值(kWh)，优先于 targetAnnualEnergy */
+    private Map<Integer, Double> monthlyTargetEnergies;
+    /** 电量校准模式：BASELOAD_PRESERVING（默认，保留基荷仅缩放温敏/占用增量） / PROPORTIONAL（整体等比缩放） */
+    private String calibrationMode = "BASELOAD_PRESERVING";
+    /** 可选：手动指定固定基荷功率(kW)；为空或小于0时自动按夜间低谷/全月低分位估算 */
+    private Double fixedBaseloadKw;
     /** 场景画像: GENERAL / OFFICE / SCHOOL / HOSPITAL_24H / NORTH_HEATING (为空时自动继承所属项目设置) */
     private String sceneType;
 
@@ -56,6 +63,12 @@ public class SimulationRequestDto implements Serializable {
     public void setMultiMeterMode(String multiMeterMode) { this.multiMeterMode = multiMeterMode; }
     public Double getTargetAnnualEnergy() { return targetAnnualEnergy; }
     public void setTargetAnnualEnergy(Double targetAnnualEnergy) { this.targetAnnualEnergy = targetAnnualEnergy; }
+    public Map<Integer, Double> getMonthlyTargetEnergies() { return monthlyTargetEnergies; }
+    public void setMonthlyTargetEnergies(Map<Integer, Double> monthlyTargetEnergies) { this.monthlyTargetEnergies = monthlyTargetEnergies; }
+    public String getCalibrationMode() { return calibrationMode; }
+    public void setCalibrationMode(String calibrationMode) { this.calibrationMode = calibrationMode; }
+    public Double getFixedBaseloadKw() { return fixedBaseloadKw; }
+    public void setFixedBaseloadKw(Double fixedBaseloadKw) { this.fixedBaseloadKw = fixedBaseloadKw; }
     public String getSceneType() { return sceneType; }
     public void setSceneType(String sceneType) { this.sceneType = sceneType; }
 }

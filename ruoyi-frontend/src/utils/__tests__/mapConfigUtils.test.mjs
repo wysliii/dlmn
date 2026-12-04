@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  DEFAULT_GIS_HOME_CONFIG,
+  normalizeGisHomeConfig,
   normalizeRuntimeMapConfig,
+  normalizeTiandituRuntimeConfig,
   resolveEffectiveMapMode,
   maskAmapKey
 } from '../mapConfigUtils.js'
@@ -77,4 +80,116 @@ test('maskAmapKey 对空串、短串与标准 Key 进行掩码脱敏', () => {
   assert.equal(maskAmapKey('   '), '')
   assert.equal(maskAmapKey('12345678'), '****')
   assert.equal(maskAmapKey('1234567890abcdef'), '1234****cdef')
+})
+
+test('normalizeTiandituRuntimeConfig 正确提取并归一化天地图配置（支持服务端代理与直连模式）', () => {
+  assert.deepEqual(normalizeTiandituRuntimeConfig(null), {
+    provider: 'TIANDITU',
+    configured: false,
+    enabled: false,
+    proxyEnabled: false,
+    tileProxyBase: '',
+    tk: ''
+  })
+
+  assert.deepEqual(
+    normalizeTiandituRuntimeConfig({
+      provider: 'AMAP',
+      configured: false,
+      tianditu: {
+        provider: 'TIANDITU',
+        configured: true,
+        enabled: true,
+        proxyEnabled: true,
+        tileProxyBase: '/api/ops/map/tiles/tdt',
+        tk: ''
+      }
+    }),
+    {
+      provider: 'TIANDITU',
+      configured: true,
+      enabled: true,
+      proxyEnabled: true,
+      tileProxyBase: '/api/ops/map/tiles/tdt',
+      tk: ''
+    }
+  )
+
+  assert.deepEqual(
+    normalizeTiandituRuntimeConfig({
+      tianditu: {
+        configured: true,
+        enabled: true,
+        tk: '  080b1c614babc33a2ad079018e6d4ba6  '
+      }
+    }),
+    {
+      provider: 'TIANDITU',
+      configured: true,
+      enabled: true,
+      proxyEnabled: false,
+      tileProxyBase: '',
+      tk: '080b1c614babc33a2ad079018e6d4ba6'
+    }
+  )
+
+  assert.deepEqual(
+    normalizeTiandituRuntimeConfig({
+      tianditu: {
+        configured: false,
+        proxyEnabled: true,
+        tileProxyBase: '/api/ops/map/tiles/tdt',
+        tk: 'should-not-leak'
+      }
+    }),
+    {
+      provider: 'TIANDITU',
+      configured: false,
+      enabled: false,
+      proxyEnabled: false,
+      tileProxyBase: '',
+      tk: ''
+    }
+  )
+})
+
+test('normalizeGisHomeConfig applies defaults, clamps values, and filters invalid arrays', () => {
+  const defaults = normalizeGisHomeConfig(null)
+  assert.deepEqual(defaults, DEFAULT_GIS_HOME_CONFIG)
+
+  const customized = normalizeGisHomeConfig({
+    headerDisplayMode: 'ALWAYS',
+    screenTitle: '  江苏省源网荷储示范大屏  ',
+    showLiveClock: false,
+    defaultBasemap: 'INVALID_MAP',
+    defaultMetricMode: 'ANNUAL_LOAD',
+    defaultPitchDeg: 99,
+    autoFitProjects: 'false',
+    defaultCenterLng: 220,
+    defaultCenterLat: -95,
+    defaultDistanceKm: 2,
+    defaultActiveProvince: '  江苏省  ',
+    provinceTopN: 40,
+    enabledKpiCards: ['ANNUAL_SAVINGS', 'UNKNOWN_CARD', 'PROJECT_TOTAL'],
+    enabledMetricModes: ['MARKER', 'PV_CAP', 'BOGUS'],
+    enabledQuickLinks: [],
+    autoRefreshSeconds: 99999
+  })
+
+  assert.equal(customized.headerDisplayMode, 'ALWAYS')
+  assert.equal(customized.screenTitle, '江苏省源网荷储示范大屏')
+  assert.equal(customized.showLiveClock, false)
+  assert.equal(customized.defaultBasemap, 'satellite')
+  assert.equal(customized.defaultMetricMode, 'MARKER')
+  assert.equal(customized.defaultPitchDeg, 65)
+  assert.equal(customized.autoFitProjects, false)
+  assert.equal(customized.defaultCenterLng, 180)
+  assert.equal(customized.defaultCenterLat, -85)
+  assert.equal(customized.defaultDistanceKm, 10)
+  assert.equal(customized.defaultActiveProvince, '江苏省')
+  assert.equal(customized.provinceTopN, 10)
+  assert.deepEqual(customized.enabledKpiCards, ['ANNUAL_SAVINGS', 'PROJECT_TOTAL'])
+  assert.deepEqual(customized.enabledMetricModes, ['MARKER', 'PV_CAP'])
+  assert.deepEqual(customized.enabledQuickLinks, [])
+  assert.equal(customized.autoRefreshSeconds, 3600)
 })

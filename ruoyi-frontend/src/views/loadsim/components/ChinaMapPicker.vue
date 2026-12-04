@@ -190,15 +190,17 @@ import {
   normalizeAmapPoiList,
   parseAmapLocation
 } from '@/utils/amapSearchUtils'
+import { extractAddressFromAmapRegeocode } from '@/utils/projectLocationUtils'
 
 const props = defineProps({
   wgsLat: { type: Number, required: true },
   wgsLon: { type: Number, required: true },
   weatherGrids: { type: Array, default: () => [] },
-  matchedGrid: { type: Object, default: null }
+  matchedGrid: { type: Object, default: null },
+  defaultMapMode: { type: String, default: 'builtin' }
 })
 
-const emit = defineEmits(['pick'])
+const emit = defineEmits(['pick', 'resolve-address'])
 
 const mapConfigStore = useMapConfigStore()
 const amapConfigured = computed(() => mapConfigStore.configured)
@@ -234,6 +236,7 @@ let amapGeocoder = null
 let searchDebounceTimer = null
 let searchTimeoutTimer = null
 let searchSeq = 0
+let reverseGeoSeq = 0
 let prevBodyOverflow = null
 
 // 中国大陆简化参考轮廓（WGS-84，仅用于视觉地理参考与免 Key 选点背景）
@@ -352,7 +355,29 @@ function handleEscKeydown(e) {
   }
 }
 
-function applyPickedAmapPoint(gcjLon, gcjLat, label = '高德地图选点', targetZoom = null) {
+function reverseGeocodeAmapPoint(gcjLon, gcjLat, wgsLon, wgsLat, label = '高德地图选点') {
+  const seq = ++reverseGeoSeq
+  ensureSearchPlugins()
+    .then((ready) => {
+      if (!ready || !amapGeocoder || typeof amapGeocoder.getAddress !== 'function' || seq !== reverseGeoSeq) {
+        return
+      }
+      amapGeocoder.getAddress([gcjLon, gcjLat], (status, result) => {
+        if (seq !== reverseGeoSeq) return
+        if (status === 'complete' && result?.regeocode) {
+          emit('resolve-address', {
+            lon: Number(wgsLon.toFixed(6)),
+            lat: Number(wgsLat.toFixed(6)),
+            ...extractAddressFromAmapRegeocode(result.regeocode),
+            cityLabel: label
+          })
+        }
+      })
+    })
+    .catch(() => {})
+}
+
+function applyPickedAmapPoint(gcjLon, gcjLat, label = '高德地图选点', targetZoom = null, extraMeta = null) {
   const [wgsLon, wgsLat] = gcj02ToWgs84Exact(gcjLon, gcjLat)
   if (amapMarker) {
     amapMarker.setPosition([gcjLon, gcjLat])
@@ -366,8 +391,11 @@ function applyPickedAmapPoint(gcjLon, gcjLat, label = '高德地图选点', targ
     sourceCrs: 'GCJ-02',
     rawGcjLon: Number(gcjLon.toFixed(6)),
     rawGcjLat: Number(gcjLat.toFixed(6)),
-    cityLabel: label
+    cityLabel: label,
+    fullAddress: extraMeta?.fullAddress || '',
+    district: extraMeta?.district || ''
   })
+  reverseGeocodeAmapPoint(gcjLon, gcjLat, wgsLon, wgsLat, label)
 }
 
 function setMapLayer(type) {
@@ -638,7 +666,10 @@ async function handleSelectSearchResult(item) {
   if (item.hasLocation && item.lng != null && item.lat != null) {
     searchKeyword.value = item.name
     searchDropdownVisible.value = false
-    applyPickedAmapPoint(item.lng, item.lat, item.name, 16)
+    applyPickedAmapPoint(item.lng, item.lat, item.name, 16, {
+      fullAddress: item.fullAddress,
+      district: item.district
+    })
     return
   }
 
@@ -665,7 +696,10 @@ async function handleSelectSearchResult(item) {
     }
     searchKeyword.value = item.name
     searchDropdownVisible.value = false
-    applyPickedAmapPoint(loc.lng, loc.lat, item.name, 16)
+    applyPickedAmapPoint(loc.lng, loc.lat, item.name, 16, {
+      fullAddress: item.fullAddress,
+      district: item.district
+    })
   }
 
   if (amapPlaceSearch) {
@@ -864,11 +898,18 @@ function setupBuiltinChart() {
     echartsInstance.on('click', (params) => {
       if (params.seriesName === '中东部网格(>=80°E)' || params.seriesName === '西部网格(<80°E)') {
         const [lon, lat] = params.value
+        const meta = params.data?.meta || {}
+        const prov = typeof meta.province === 'string' ? meta.province.trim() : ''
+        const city = typeof meta.city === 'string' ? meta.city.trim() : (params.name || '')
+        const fullAddr = prov && city && !city.includes(prov) ? `${prov}${city}` : (city || prov)
         emit('pick', {
           lon: Number(lon.toFixed(6)),
           lat: Number(lat.toFixed(6)),
           sourceCrs: 'WGS-84',
-          cityLabel: params.name
+          cityLabel: params.name,
+          province: prov,
+          city,
+          fullAddress: fullAddr
         })
       }
     })
@@ -1030,6 +1071,8 @@ watch(amapConfigured, (configured) => {
       setupBuiltinChart()
       echartsInstance?.resize()
     })
+  } else if (props.defaultMapMode === 'auto') {
+    handleModeChange('amap')
   }
 })
 
@@ -1067,8 +1110,15 @@ watch(
 
 onMounted(() => {
   window.addEventListener('keydown', handleEscKeydown)
-  mapConfigStore.fetchRuntimeConfig(true)
+  mapConfigStore.fetchRuntimeConfig(true).then(() => {
+    if (props.defaultMapMode === 'auto' && amapConfigured.value && mapMode.value !== 'amap') {
+      handleModeChange('amap')
+    }
+  })
   setupBuiltinChart()
+  if (props.defaultMapMode === 'auto' && amapConfigured.value) {
+    handleModeChange('amap')
+  }
   if (typeof ResizeObserver !== 'undefined' && echartsMapRef.value) {
     resizeObserver = new ResizeObserver(() => {
       echartsInstance?.resize()

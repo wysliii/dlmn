@@ -6,7 +6,7 @@
         <div class="toolbar-title-area">
           <h3 class="page-title">
             <el-icon color="#E6A23C" style="margin-right: 6px; vertical-align: -2px"><Sunny /></el-icon>
-            【{{ projectStore.currentProject?.projectName || '当前项目' }}】光伏发电量测算（pvlib 物理仿真）
+            【{{ projectStore.currentProject?.projectName || '当前项目' }}】光伏发电量计算（pvlib 物理仿真）
           </h3>
           <div class="badge-row">
             <el-tag size="small" type="primary" effect="plain">后端统一坐标系：WGS-84</el-tag>
@@ -107,6 +107,34 @@
           </template>
 
           <el-form label-width="104px" size="small">
+            <div class="proj-loc-sync-strip">
+              <div class="proj-loc-info">
+                <strong>项目位置联动：</strong>
+                <template v-if="projectHasCoords">
+                  <span>
+                    {{ projectLocationLabel || '当前项目' }}
+                    ({{ Number(projectStore.currentProject.longitude).toFixed(4) }}°E,
+                    {{ Number(projectStore.currentProject.latitude).toFixed(4) }}°N)
+                  </span>
+                </template>
+                <span v-else class="linkage-muted">当前项目暂未在【项目管理】设置位置坐标</span>
+              </div>
+              <div class="proj-loc-actions">
+                <el-button v-if="projectHasCoords" size="small" type="primary" link @click="applyProjectLocation">
+                  载入项目位置
+                </el-button>
+                <el-button
+                  v-if="canEditProjectLocation"
+                  size="small"
+                  type="success"
+                  link
+                  :loading="writingProjectLoc"
+                  @click="writeCurrentLocationToProject"
+                >
+                  将当前坐标回写至项目
+                </el-button>
+              </div>
+            </div>
             <el-form-item label="输入坐标系">
               <el-radio-group v-model="sourceCrs">
                 <el-radio-button label="GCJ-02">GCJ-02（高德/腾讯）</el-radio-button>
@@ -197,6 +225,7 @@
             :weather-grids="weatherGrids"
             :matched-grid="previewOrResultGrid"
             @pick="handleMapPick"
+            @resolve-address="handleMapResolveAddress"
           />
 
           <!-- 最近气象网格预览条 -->
@@ -638,11 +667,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
-import { pvEstimateApi } from '@/api/loadsim'
+import { projectApi, pvEstimateApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import ChinaMapPicker from '@/views/loadsim/components/ChinaMapPicker.vue'
 import { parseCoordPairText, toWgs84 } from '@/utils/coordTransform'
+import { formatProjectLocationSummary, hasValidProjectCoords, parseDistrictTextToParts } from '@/utils/projectLocationUtils'
 import {
   DEFAULT_AC_LOSSES_PCT,
   DEFAULT_DC_LOSSES_PCT,
@@ -707,6 +737,16 @@ const authStore = useAuthStore()
 const canSaveEstimate = computed(() =>
   authStore.hasPermi(['loadsim:pvstorage:exec', 'loadsim:pvdata:edit', 'loadsim:rooftop:edit'])
 )
+const canEditProjectLocation = computed(() => authStore.hasPermi('loadsim:project:edit'))
+const projectHasCoords = computed(() => hasValidProjectCoords(projectStore.currentProject))
+const projectLocationLabel = computed(() => formatProjectLocationSummary(projectStore.currentProject))
+const writingProjectLoc = ref(false)
+const pickedAddrMeta = reactive({
+  provinceName: '',
+  cityName: '',
+  districtName: '',
+  locationAddress: ''
+})
 const rooftopSummary = computed(() => projectStore.sharedContext?.rooftopPv || null)
 
 const sourceCrs = ref('WGS-84')
@@ -891,6 +931,15 @@ function applyPastedCoord() {
 
 function handleMapPick(payload) {
   selectedCityKey.value = ''
+  if (payload.district) {
+    Object.assign(pickedAddrMeta, parseDistrictTextToParts(payload.district))
+  } else {
+    pickedAddrMeta.provinceName = payload.province || ''
+    pickedAddrMeta.cityName = payload.city || ''
+    pickedAddrMeta.districtName = ''
+  }
+  pickedAddrMeta.locationAddress = payload.fullAddress || ''
+
   if (payload.sourceCrs === 'GCJ-02' && payload.rawGcjLon != null && payload.rawGcjLat != null) {
     sourceCrs.value = 'GCJ-02'
     inputLon.value = payload.rawGcjLon
@@ -904,6 +953,52 @@ function handleMapPick(payload) {
     sourceCrs.value = 'WGS-84'
     inputLon.value = payload.lon
     inputLat.value = payload.lat
+  }
+}
+
+function handleMapResolveAddress(payload) {
+  if (!payload) return
+  if (payload.provinceName) pickedAddrMeta.provinceName = payload.provinceName
+  if (payload.cityName) pickedAddrMeta.cityName = payload.cityName
+  if (payload.districtName) pickedAddrMeta.districtName = payload.districtName
+  if (payload.locationAddress) pickedAddrMeta.locationAddress = payload.locationAddress
+}
+
+function applyProjectLocation() {
+  const cur = projectStore.currentProject
+  if (!hasValidProjectCoords(cur)) {
+    ElMessage.info('当前项目尚未设置地理坐标')
+    return
+  }
+  sourceCrs.value = 'WGS-84'
+  inputLon.value = Number(cur.longitude)
+  inputLat.value = Number(cur.latitude)
+  selectedCityKey.value = ''
+  form.tilt = recommendedTiltByLat(Number(cur.latitude))
+  ElMessage.success(`已载入项目位置 (${inputLon.value.toFixed(4)}°E, ${inputLat.value.toFixed(4)}°N) 并同步推荐倾角 ${form.tilt}°`)
+}
+
+async function writeCurrentLocationToProject() {
+  const pid = projectStore.currentProjectId
+  if (!pid) return
+  const { lon, lat } = convertedWgs.value
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return
+  writingProjectLoc.value = true
+  try {
+    const patch = {
+      projectId: pid,
+      longitude: Number(lon.toFixed(6)),
+      latitude: Number(lat.toFixed(6))
+    }
+    if (pickedAddrMeta.provinceName) patch.provinceName = pickedAddrMeta.provinceName
+    if (pickedAddrMeta.cityName) patch.cityName = pickedAddrMeta.cityName
+    if (pickedAddrMeta.districtName) patch.districtName = pickedAddrMeta.districtName
+    if (pickedAddrMeta.locationAddress) patch.locationAddress = pickedAddrMeta.locationAddress
+    await projectApi.update(patch)
+    await projectStore.fetchProjects()
+    ElMessage.success('已将当前 WGS-84 坐标回写保存至项目基础信息！')
+  } finally {
+    writingProjectLoc.value = false
   }
 }
 
@@ -1078,9 +1173,19 @@ async function loadSavedForProject(pid) {
         await nextTick()
         renderAllCharts()
       }
-    } else if (rooftopSummary.value?.exists && Number(rooftopSummary.value.recommendedCapacityKw) > 0) {
-      form.capacityKw = Number(Number(rooftopSummary.value.recommendedCapacityKw).toFixed(2))
-      form.inverterAcKw = computeInverterAcKw(form.capacityKw, form.dcAcRatio)
+    } else {
+      const curProj = projectStore.currentProject
+      if (hasValidProjectCoords(curProj)) {
+        sourceCrs.value = 'WGS-84'
+        inputLon.value = Number(curProj.longitude)
+        inputLat.value = Number(curProj.latitude)
+        selectedCityKey.value = ''
+        form.tilt = recommendedTiltByLat(Number(curProj.latitude))
+      }
+      if (rooftopSummary.value?.exists && Number(rooftopSummary.value.recommendedCapacityKw) > 0) {
+        form.capacityKw = Number(Number(rooftopSummary.value.recommendedCapacityKw).toFixed(2))
+        form.inverterAcKw = computeInverterAcKw(form.capacityKw, form.dcAcRatio)
+      }
     }
   } finally {
     refreshNearestGridPreview()
@@ -1109,7 +1214,7 @@ async function saveToProject(silent = false) {
     }
     await projectStore.fetchSharedContext(pid)
     if (!silent) {
-      ElMessage.success('光伏发电量测算方案已保存并绑定至当前项目！')
+      ElMessage.success('光伏发电量计算方案已保存并绑定至当前项目！')
     }
     return true
   } catch {
@@ -1804,5 +1909,34 @@ onBeforeUnmount(() => {
   .form-tip-indented {
     margin: -4px 0 10px 0;
   }
+}
+
+.proj-loc-sync-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  font-size: 12px;
+  color: #0f172a;
+}
+
+.proj-loc-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.proj-loc-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 </style>

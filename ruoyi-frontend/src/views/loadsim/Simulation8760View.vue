@@ -70,15 +70,23 @@
             <el-option label="分表独立补全后累加 (并网缺测表)" value="PER_METER_INDEPENDENT" />
           </el-select>
         </el-form-item>
-        <el-form-item label="供电局年总电量校准(kWh)">
-          <el-input-number
-            v-model="simForm.targetAnnualEnergy"
-            :min="0"
-            :precision="2"
-            :controls="false"
-            placeholder="选填，如 1600"
-            style="width: 125px"
-          />
+        <el-form-item label="电量校准(月度/基荷保留)">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+            <el-input-number
+              v-model="simForm.targetAnnualEnergy"
+              :min="0"
+              :precision="2"
+              :controls="false"
+              placeholder="年总量(选填 kWh)"
+              style="width: 125px"
+            />
+            <el-button type="primary" plain @click="openCalibrationDialog">
+              <el-icon><Setting /></el-icon> 配置月度校准
+            </el-button>
+            <el-tag :type="hasCalibrationEnabled ? 'success' : 'info'" size="small">
+              {{ calibrationBadgeText }}
+            </el-tag>
+          </div>
         </el-form-item>
       </el-form>
 
@@ -235,6 +243,16 @@
       </el-row>
     </el-card>
 
+    <!-- 1.5 8760 模拟精度可信度验证卡片 (ASHRAE 14 留出交叉验证) -->
+    <SimulationValidationCard
+      ref="validationCardRef"
+      :project-id="projectStore.currentProjectId || 1"
+      :task-id="queryParams.taskId"
+      :sim-form="simForm"
+      :can-apply-algorithm="authStore.hasPermi('loadsim:sim:exec')"
+      @apply-algorithm="handleApplyRecommendedAlgorithm"
+    />
+
     <!-- 若当前项目尚未生成 8760 数据的引导提示 -->
     <el-empty
       v-if="!currentTask"
@@ -270,7 +288,18 @@
             <div class="kpi-value" style="color: #E6A23C">
               {{ Number(currentTask.totalActiveEnergy).toFixed(2) }} <small>kWh</small>
             </div>
-            <div class="kpi-sub">模型：{{ currentTask.algorithmCode }} (K={{ currentTask.neighborK }})</div>
+            <div class="kpi-sub">
+              模型：{{ currentTask.algorithmCode }} (K={{ currentTask.neighborK }})
+              <el-link
+                v-if="lastCalibrationSummary && lastCalibrationSummary.calibrationType && lastCalibrationSummary.calibrationType !== 'NONE'"
+                type="primary"
+                :underline="false"
+                style="margin-left: 6px; font-size: 12px"
+                @click="openCalibrationDialog"
+              >
+                · {{ lastCalibrationSummary.calibrationMode === 'PROPORTIONAL' ? '整体等比' : '保留基荷' }}校准(查看对比)
+              </el-link>
+            </div>
           </el-card>
         </el-col>
         <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
@@ -432,6 +461,16 @@
 
     <!-- 手动录入单日 24 点负荷数据弹窗 -->
     <ManualDayDialog ref="manualDayDialogRef" @saved="handleManualDaySaved" />
+
+    <!-- 月度电量校准与基荷保留配置弹窗 -->
+    <MonthlyCalibrationDialog
+      ref="calibrationDialogRef"
+      :can-edit="authStore.hasPermi('loadsim:sim:exec')"
+      :survey-monthly-bills="surveyMonthlyBills"
+      :last-calibration-summary="lastCalibrationSummary"
+      @save-config="handleSaveCalibrationConfig"
+      @save-and-generate="handleSaveAndGenerateCalibration"
+    />
   </div>
 </template>
 
@@ -443,6 +482,9 @@ import { simApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import ManualDayDialog from './components/ManualDayDialog.vue'
+import SimulationValidationCard from './components/SimulationValidationCard.vue'
+import MonthlyCalibrationDialog from './components/MonthlyCalibrationDialog.vue'
+import { formatCalibrationBadgeText, sumMonthlyTargets } from '@/utils/monthlyCalibrationUtils'
 
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
@@ -459,6 +501,10 @@ const simulatingDay = ref(false)
 const simulatingMonth = ref(false)
 const tableLoading = ref(false)
 const manualDayDialogRef = ref(null)
+const validationCardRef = ref(null)
+const calibrationDialogRef = ref(null)
+const surveyMonthlyBills = ref([])
+const lastCalibrationSummary = ref(null)
 
 const defaultYear = computed(() => projectStore.defaultProjectYear || 2026)
 
@@ -527,10 +573,21 @@ const fetchLatestTask = async () => {
 const handleTaskChange = async () => {
   queryParams.value.pageNum = 1
   await Promise.all([fetchAnalytics(), fetchTablePage()])
+  validationCardRef.value?.runValidation()
+}
+
+const handleApplyRecommendedAlgorithm = (algCode) => {
+  if (!algCode) return
+  simForm.value.algorithmCode = algCode
+  ElMessage.success(`已切换模拟算法为 ${algCode}，正在同步刷新验证指标...`)
+  nextTick(() => {
+    validationCardRef.value?.runValidation()
+  })
 }
 
 const handleManualDaySaved = async () => {
   ElMessage.success('手动录入日数据已并入聚合底层数据池！正在同步刷新当前模拟结果...')
+  validationCardRef.value?.runValidation()
   if (partialSimResult.rows && partialSimResult.rows.length > 0) {
     if (partialSimResult.mode === 'DAY') {
       await handleSimulateDay()
@@ -555,8 +612,65 @@ const simForm = ref({
   noiseSigma: 0.0,
   strict8760: true,
   multiMeterMode: 'BY_DATE_DIRECT',
-  targetAnnualEnergy: undefined
+  targetAnnualEnergy: undefined,
+  monthlyTargetEnergies: {},
+  calibrationMode: 'BASELOAD_PRESERVING',
+  fixedBaseloadKw: undefined
 })
+
+const calibrationBadgeText = computed(() => formatCalibrationBadgeText(simForm.value))
+const hasCalibrationEnabled = computed(() => {
+  const { filledCount } = sumMonthlyTargets(simForm.value.monthlyTargetEnergies)
+  return filledCount > 0 || Number(simForm.value.targetAnnualEnergy) > 0
+})
+
+const fetchCalibrationConfig = async () => {
+  const pid = projectStore.currentProjectId || 1
+  try {
+    const res = await simApi.getCalibrationConfig(pid, { silentError: true })
+    const data = res.data || {}
+    const cfg = data.config || {}
+    simForm.value.monthlyTargetEnergies = cfg.monthlyTargetEnergies || {}
+    simForm.value.targetAnnualEnergy = cfg.targetAnnualEnergy > 0 ? Number(cfg.targetAnnualEnergy) : undefined
+    simForm.value.calibrationMode = cfg.calibrationMode || 'BASELOAD_PRESERVING'
+    simForm.value.fixedBaseloadKw =
+      cfg.fixedBaseloadKw !== null && cfg.fixedBaseloadKw !== undefined ? Number(cfg.fixedBaseloadKw) : undefined
+    surveyMonthlyBills.value = data.surveyMonthlyBills || []
+    lastCalibrationSummary.value = data.lastCalibrationSummary || null
+  } catch (_) {
+    surveyMonthlyBills.value = []
+  }
+}
+
+const openCalibrationDialog = () => {
+  calibrationDialogRef.value?.open(simForm.value)
+}
+
+const applyCalibrationPayloadToForm = (payload) => {
+  simForm.value.monthlyTargetEnergies = payload.monthlyTargetEnergies || {}
+  simForm.value.targetAnnualEnergy = payload.targetAnnualEnergy > 0 ? Number(payload.targetAnnualEnergy) : undefined
+  simForm.value.calibrationMode = payload.calibrationMode || 'BASELOAD_PRESERVING'
+  simForm.value.fixedBaseloadKw =
+    payload.fixedBaseloadKw !== null && payload.fixedBaseloadKw !== undefined ? Number(payload.fixedBaseloadKw) : undefined
+}
+
+const handleSaveCalibrationConfig = async (payload) => {
+  const pid = projectStore.currentProjectId || 1
+  applyCalibrationPayloadToForm(payload)
+  const res = await simApi.saveCalibrationConfig({ projectId: pid, ...payload })
+  const data = res.data || {}
+  if (data.lastCalibrationSummary !== undefined) {
+    lastCalibrationSummary.value = data.lastCalibrationSummary
+  }
+  ElMessage.success('月度电量校准配置已保存！')
+}
+
+const handleSaveAndGenerateCalibration = async (payload) => {
+  const pid = projectStore.currentProjectId || 1
+  applyCalibrationPayloadToForm(payload)
+  await simApi.saveCalibrationConfig({ projectId: pid, ...payload })
+  await handleGenerate8760()
+}
 
 const queryParams = ref({
   projectId: 1,
@@ -592,10 +706,14 @@ const handleGenerate8760 = async () => {
     const res = await simApi.generate8760(simForm.value)
     ElMessage.success(res.msg)
     currentTask.value = res.data
+    if (res.calibrationSummary !== undefined) {
+      lastCalibrationSummary.value = res.calibrationSummary
+    }
     queryParams.value.projectId = pid
     queryParams.value.taskId = res.data.taskId
     await fetchTaskList()
     await Promise.all([fetchAnalytics(), fetchTablePage(), projectStore.fetchProjects()])
+    validationCardRef.value?.runValidation()
   } finally {
     generating.value = false
   }
@@ -617,7 +735,10 @@ const handleSimulateDay = async () => {
       neighborK: simForm.value.neighborK,
       arRho: simForm.value.arRho,
       multiMeterMode: simForm.value.multiMeterMode,
-      targetAnnualEnergy: simForm.value.targetAnnualEnergy
+      targetAnnualEnergy: simForm.value.targetAnnualEnergy,
+      monthlyTargetEnergies: simForm.value.monthlyTargetEnergies,
+      calibrationMode: simForm.value.calibrationMode,
+      fixedBaseloadKw: simForm.value.fixedBaseloadKw
     })
     const rows = res.data || []
     partialSimResult.mode = 'DAY'
@@ -662,7 +783,10 @@ const handleSimulateMonth = async () => {
       neighborK: simForm.value.neighborK,
       arRho: simForm.value.arRho,
       multiMeterMode: simForm.value.multiMeterMode,
-      targetAnnualEnergy: simForm.value.targetAnnualEnergy
+      targetAnnualEnergy: simForm.value.targetAnnualEnergy,
+      monthlyTargetEnergies: simForm.value.monthlyTargetEnergies,
+      calibrationMode: simForm.value.calibrationMode,
+      fixedBaseloadKw: simForm.value.fixedBaseloadKw
     })
     const rows = res.data || []
     partialSimResult.mode = 'MONTH'
@@ -805,6 +929,9 @@ const fetchAnalytics = async () => {
   if (data.task) {
     currentTask.value = data.task
     queryParams.value.taskId = data.task.taskId
+    if (data.calibrationSummary) {
+      lastCalibrationSummary.value = data.calibrationSummary
+    }
     renderYearChart(data)
     renderMonthHourlyChart(data.focusMonthHourly || [])
   } else {
@@ -983,6 +1110,7 @@ watch(
     clearPartialSimResult()
     disposeAnalyticsCharts()
     await fetchTaskList()
+    await fetchCalibrationConfig()
     await Promise.all([fetchAnalytics(), fetchTablePage()])
   }
 )
@@ -991,6 +1119,7 @@ onMounted(async () => {
   syncYearDefaults()
   window.addEventListener('resize', handleResize)
   await fetchTaskList()
+  await fetchCalibrationConfig()
   await Promise.all([fetchAnalytics(), fetchTablePage()])
 })
 

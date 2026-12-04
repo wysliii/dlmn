@@ -7,6 +7,12 @@ CREATE TABLE IF NOT EXISTS load_project (
   project_code VARCHAR(64) NOT NULL,
   project_name VARCHAR(128) NOT NULL,
   region_name VARCHAR(128) DEFAULT '默认区域',
+  province_name VARCHAR(64) DEFAULT '',
+  city_name VARCHAR(64) DEFAULT '',
+  district_name VARCHAR(64) DEFAULT '',
+  location_address VARCHAR(255) DEFAULT '',
+  longitude DECIMAL(10, 6) DEFAULT NULL,
+  latitude DECIMAL(10, 6) DEFAULT NULL,
   voltage_level VARCHAR(32) DEFAULT '10kV',
   default_year INT NOT NULL DEFAULT 2026,
   scene_type VARCHAR(32) NOT NULL DEFAULT 'GENERAL',
@@ -365,6 +371,7 @@ CREATE TABLE IF NOT EXISTS sys_map_config (
   amap_key VARCHAR(256) NOT NULL DEFAULT '',
   amap_security_code VARCHAR(256) NOT NULL DEFAULT '',
   remark VARCHAR(500) DEFAULT '',
+  config_json TEXT,
   update_by VARCHAR(64) DEFAULT '',
   update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   del_flag CHAR(1) NOT NULL DEFAULT '0',
@@ -395,5 +402,79 @@ CREATE TABLE IF NOT EXISTS sys_security_policy (
   del_token BIGINT NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sec_policy_key ON sys_security_policy (policy_key, del_token);
+
+CREATE TABLE IF NOT EXISTS load_project_survey (
+  survey_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  template_type VARCHAR(32) NOT NULL DEFAULT 'GOV_AGENCY',
+  survey_status VARCHAR(32) NOT NULL DEFAULT 'DRAFT',
+  unit_name VARCHAR(200) DEFAULT '',
+  contact_name VARCHAR(64) DEFAULT '',
+  contact_phone VARCHAR(64) DEFAULT '',
+  building_area_m2 DECIMAL(16, 2) DEFAULT NULL,
+  roof_area_m2 DECIMAL(16, 2) DEFAULT NULL,
+  heating_area_m2 DECIMAL(16, 2) DEFAULT NULL,
+  transformer_total_kva DECIMAL(16, 2) DEFAULT NULL,
+  annual_elec_fee_wan DECIMAL(16, 4) DEFAULT NULL,
+  annual_water_fee_wan DECIMAL(16, 4) DEFAULT NULL,
+  annual_gas_fee_wan DECIMAL(16, 4) DEFAULT NULL,
+  annual_heating_fee_wan DECIMAL(16, 4) DEFAULT NULL,
+  total_energy_fee_wan DECIMAL(16, 4) DEFAULT NULL,
+  completeness_pct INT NOT NULL DEFAULT 0,
+  filled_item_count INT NOT NULL DEFAULT 0,
+  total_item_count INT NOT NULL DEFAULT 0,
+  survey_json LONGTEXT NOT NULL,
+  remark VARCHAR(1000) DEFAULT '',
+  survey_date VARCHAR(32) DEFAULT '',
+  surveyor_name VARCHAR(64) DEFAULT '',
+  update_by VARCHAR(64) DEFAULT 'admin',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_survey_proj ON load_project_survey (project_id, del_token);
+CREATE INDEX IF NOT EXISTS idx_survey_type_status ON load_project_survey (template_type, survey_status);
+
+CREATE TABLE IF NOT EXISTS load_project_survey_file (
+  file_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  survey_id BIGINT DEFAULT NULL,
+  section_code VARCHAR(64) NOT NULL DEFAULT 'OTHER',
+  item_label VARCHAR(128) DEFAULT '',
+  original_name VARCHAR(255) NOT NULL,
+  storage_path VARCHAR(512) NOT NULL,
+  content_type VARCHAR(128) DEFAULT 'application/octet-stream',
+  file_size BIGINT NOT NULL DEFAULT 0,
+  is_image INT NOT NULL DEFAULT 0,
+  upload_by VARCHAR(64) DEFAULT 'admin',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0'
+);
+CREATE INDEX IF NOT EXISTS idx_survey_file_proj_sec ON load_project_survey_file (project_id, section_code);
+
+CREATE TABLE IF NOT EXISTS load_project_survey_share (
+  share_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  share_token VARCHAR(64) NOT NULL,
+  enabled INT NOT NULL DEFAULT 1,
+  expire_time TIMESTAMP DEFAULT NULL,
+  allow_upload INT NOT NULL DEFAULT 1,
+  remark VARCHAR(500) DEFAULT '',
+  create_by VARCHAR(64) DEFAULT 'admin',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  update_by VARCHAR(64) DEFAULT 'admin',
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  last_access_time TIMESTAMP DEFAULT NULL,
+  last_save_time TIMESTAMP DEFAULT NULL,
+  last_filler_name VARCHAR(64) DEFAULT '',
+  save_count INT NOT NULL DEFAULT 0,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_survey_share_proj ON load_project_survey_share (project_id, del_token);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_survey_share_token ON load_project_survey_share (share_token);
+
+
 
 

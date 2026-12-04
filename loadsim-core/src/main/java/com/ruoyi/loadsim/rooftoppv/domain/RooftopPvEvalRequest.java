@@ -1,6 +1,7 @@
 package com.ruoyi.loadsim.rooftoppv.domain;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import javax.validation.Valid;
 import javax.validation.constraints.DecimalMax;
@@ -200,6 +201,42 @@ public class RooftopPvEvalRequest implements Serializable {
     @Valid
     private List<BuildingRoofItem> buildings;
 
+    /** 可选：真实屋顶多边形轮廓顶点集合（局部平面坐标系，单位 m，原点为包络矩形西北角，x向东、y向南） */
+    @Valid
+    private List<PolygonVertex> roofPolygon;
+
+    /**
+     * 屋顶多边形局部平面顶点 (单位 m)
+     */
+    public static class PolygonVertex implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        @JsonProperty("xM")
+        private Double xM;
+
+        @JsonProperty("yM")
+        private Double yM;
+
+        public PolygonVertex() {}
+
+        public PolygonVertex(Double xM, Double yM) {
+            this.xM = xM;
+            this.yM = yM;
+        }
+
+        @JsonProperty("xM")
+        public Double getXM() { return xM; }
+
+        @JsonProperty("xM")
+        public void setXM(Double xM) { this.xM = xM; }
+
+        @JsonProperty("yM")
+        public Double getYM() { return yM; }
+
+        @JsonProperty("yM")
+        public void setYM(Double yM) { this.yM = yM; }
+    }
+
     /**
      * 单栋建筑屋面评估配置项（用于一个项目包含多栋建筑屋面时分批计算后合并）
      */
@@ -264,6 +301,9 @@ public class RooftopPvEvalRequest implements Serializable {
 
         private String remark;
 
+        @Valid
+        private List<PolygonVertex> roofPolygon;
+
         public String getBuildingId() { return buildingId; }
         public void setBuildingId(String buildingId) { this.buildingId = buildingId; }
         public String getBuildingName() { return buildingName; }
@@ -306,6 +346,8 @@ public class RooftopPvEvalRequest implements Serializable {
         public void setManualAvgLoadKw(BigDecimal manualAvgLoadKw) { this.manualAvgLoadKw = manualAvgLoadKw; }
         public String getRemark() { return remark; }
         public void setRemark(String remark) { this.remark = remark; }
+        public List<PolygonVertex> getRoofPolygon() { return roofPolygon; }
+        public void setRoofPolygon(List<PolygonVertex> roofPolygon) { this.roofPolygon = roofPolygon; }
     }
 
     /**
@@ -467,4 +509,7 @@ public class RooftopPvEvalRequest implements Serializable {
 
     public List<BuildingRoofItem> getBuildings() { return buildings; }
     public void setBuildings(List<BuildingRoofItem> buildings) { this.buildings = buildings; }
+
+    public List<PolygonVertex> getRoofPolygon() { return roofPolygon; }
+    public void setRoofPolygon(List<PolygonVertex> roofPolygon) { this.roofPolygon = roofPolygon; }
 }

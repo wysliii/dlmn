@@ -14,6 +14,9 @@ public class RooftopPvEvalResponse implements Serializable {
     private static final long serialVersionUID = 1L;
 
     // ==================== 1. 实际生效的基础参数 ====================
+    private Boolean polygonMode = false;
+    private BigDecimal roofAreaM2;
+    private BigDecimal roofPerimeterM;
     private BigDecimal roofLengthEwM;
     private BigDecimal roofWidthNsM;
     private BigDecimal parapetDistanceEwM;
@@ -105,6 +108,8 @@ public class RooftopPvEvalResponse implements Serializable {
         private BigDecimal roofLengthEwM;
         private BigDecimal roofWidthNsM;
         private BigDecimal roofAreaM2;
+        private BigDecimal roofPerimeterM;
+        private Boolean polygonMode = false;
         private BigDecimal moduleRatedPowerW;
         private int colsPerRow;
         private int rowCount;
@@ -187,6 +192,10 @@ public class RooftopPvEvalResponse implements Serializable {
         public void setCalculationSteps(List<CalculationStep> calculationSteps) { this.calculationSteps = calculationSteps; }
         public CadLayoutData getCadLayout() { return cadLayout; }
         public void setCadLayout(CadLayoutData cadLayout) { this.cadLayout = cadLayout; }
+        public BigDecimal getRoofPerimeterM() { return roofPerimeterM; }
+        public void setRoofPerimeterM(BigDecimal roofPerimeterM) { this.roofPerimeterM = roofPerimeterM; }
+        public Boolean getPolygonMode() { return polygonMode; }
+        public void setPolygonMode(Boolean polygonMode) { this.polygonMode = polygonMode; }
     }
 
     public static class LoadConsumptionStats implements Serializable {
@@ -273,8 +282,34 @@ public class RooftopPvEvalResponse implements Serializable {
         public void setSummary(String summary) { this.summary = summary; }
     }
 
+    public static class CadPointMm implements Serializable {
+        private static final long serialVersionUID = 1L;
+        @JsonProperty("xMm")
+        private double xMm;
+        @JsonProperty("yMm")
+        private double yMm;
+
+        public CadPointMm() {}
+
+        public CadPointMm(double xMm, double yMm) {
+            this.xMm = xMm;
+            this.yMm = yMm;
+        }
+
+        @JsonProperty("xMm")
+        public double getXMm() { return xMm; }
+        @JsonProperty("xMm")
+        public void setXMm(double xMm) { this.xMm = xMm; }
+        @JsonProperty("yMm")
+        public double getYMm() { return yMm; }
+        @JsonProperty("yMm")
+        public void setYMm(double yMm) { this.yMm = yMm; }
+    }
+
     public static class CadLayoutData implements Serializable {
         private static final long serialVersionUID = 1L;
+        private Boolean polygonMode = false;
+        private List<CadPointMm> roofPolygonMm = new ArrayList<>();
         private double roofLengthMm;
         private double roofWidthMm;
         private double parapetEwMm;
@@ -315,6 +350,10 @@ public class RooftopPvEvalResponse implements Serializable {
         public void setArrayHeightMm(double arrayHeightMm) { this.arrayHeightMm = arrayHeightMm; }
         public List<CadModulePlacement> getModules() { return modules; }
         public void setModules(List<CadModulePlacement> modules) { this.modules = modules; }
+        public Boolean getPolygonMode() { return polygonMode; }
+        public void setPolygonMode(Boolean polygonMode) { this.polygonMode = polygonMode; }
+        public List<CadPointMm> getRoofPolygonMm() { return roofPolygonMm; }
+        public void setRoofPolygonMm(List<CadPointMm> roofPolygonMm) { this.roofPolygonMm = roofPolygonMm; }
     }
 
     /**
@@ -358,6 +397,12 @@ public class RooftopPvEvalResponse implements Serializable {
         public void setSelectedForInstall(boolean selectedForInstall) { this.selectedForInstall = selectedForInstall; }
     }
 
+    public Boolean getPolygonMode() { return polygonMode; }
+    public void setPolygonMode(Boolean polygonMode) { this.polygonMode = polygonMode; }
+    public BigDecimal getRoofAreaM2() { return roofAreaM2; }
+    public void setRoofAreaM2(BigDecimal roofAreaM2) { this.roofAreaM2 = roofAreaM2; }
+    public BigDecimal getRoofPerimeterM() { return roofPerimeterM; }
+    public void setRoofPerimeterM(BigDecimal roofPerimeterM) { this.roofPerimeterM = roofPerimeterM; }
     public BigDecimal getRoofLengthEwM() { return roofLengthEwM; }
     public void setRoofLengthEwM(BigDecimal roofLengthEwM) { this.roofLengthEwM = roofLengthEwM; }
     public BigDecimal getRoofWidthNsM() { return roofWidthNsM; }

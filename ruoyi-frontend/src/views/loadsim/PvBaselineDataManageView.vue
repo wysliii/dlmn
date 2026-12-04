@@ -11,18 +11,18 @@
             </el-tag>
           </h3>
           <p class="page-desc">
-            统一管理当前项目的光伏基准出力时序数据（包含在本页上传或从【光储荷情况测算 -> AE列光伏基准出力】手动上传自动归档的曲线）。设为默认的数据集将作为光储 8760h 仿真与单 kWp 标幺化扩容的基准源。
+            统一管理当前项目的光伏基准出力时序数据（包含在本页上传或从【源网荷储联合测算 -> AE列光伏基准出力】手动上传自动归档的曲线）。设为默认的数据集将作为光储 8760h 仿真与单 kWp 标幺化扩容的基准源。
           </p>
         </div>
         <div class="header-actions">
           <el-button size="small" plain @click="$router.push('/pv/generation-estimate')">
-            ☀️ 光伏发电量测算
+            ☀️ 光伏发电量计算
           </el-button>
           <el-button size="small" plain @click="$router.push('/loadsim/rooftop-pv')">
-            🏢 混凝土屋面光伏评估
+            🏢 屋面光伏排布评估
           </el-button>
           <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
-            ⚡ 前往光储荷情况测算
+            ⚡ 前往源网荷储联合测算
           </el-button>
           <el-button v-if="canEdit" size="small" type="primary" @click="openUploadDialog('FILE')">
             📤 上传光伏出力 Excel/CSV

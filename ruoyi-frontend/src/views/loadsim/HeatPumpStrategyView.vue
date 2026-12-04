@@ -14,7 +14,7 @@
             </el-tag>
           </h3>
           <p class="page-desc">
-            独立配置热泵主机功率、水泵基础功耗及全年 12 个季节/时段的开机台数策略，结合项目工作日历与分时电价自动测算全年 365 天（8760h）热泵耗电量与电费，并与【光储荷情况测算】双向同步。
+            独立配置热泵主机功率、水泵基础功耗及全年 12 个季节/时段的开机台数策略，结合项目工作日历与分时电价自动测算全年 365 天（8760h）热泵耗电量与电费，并与【源网荷储联合测算】双向同步。
           </p>
         </div>
         <div class="header-actions">
@@ -22,7 +22,7 @@
             📂 热泵负荷数据管理
           </el-button>
           <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
-            ⚡ 前往光储荷情况测算
+            ⚡ 前往源网荷储联合测算
           </el-button>
           <el-button size="small" type="primary" :loading="calculating" @click="runCalculate">
             🧮 立即测算 365 天能耗与电费

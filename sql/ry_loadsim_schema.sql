@@ -22,6 +22,12 @@ CREATE TABLE `load_project` (
   `project_code` VARCHAR(64) NOT NULL COMMENT '项目编码',
   `project_name` VARCHAR(128) NOT NULL COMMENT '项目名称',
   `region_name` VARCHAR(128) DEFAULT '默认区域' COMMENT '所属园区/台区/地区',
+  `province_name` VARCHAR(64) DEFAULT '' COMMENT '所在省份/自治区/直辖市',
+  `city_name` VARCHAR(64) DEFAULT '' COMMENT '所在城市/盟市',
+  `district_name` VARCHAR(64) DEFAULT '' COMMENT '所在区县/旗',
+  `location_address` VARCHAR(255) DEFAULT '' COMMENT '详细地址/地标',
+  `longitude` DECIMAL(10, 6) DEFAULT NULL COMMENT '标准WGS-84经度(°E)',
+  `latitude` DECIMAL(10, 6) DEFAULT NULL COMMENT '标准WGS-84纬度(°N)',
   `voltage_level` VARCHAR(32) DEFAULT '10kV' COMMENT '电压等级 (如 0.4kV / 10kV / 35kV / 110kV)',
   `default_year` INT NOT NULL DEFAULT 2026 COMMENT '默认模拟年份',
   `scene_type` VARCHAR(32) NOT NULL DEFAULT 'GENERAL' COMMENT '场景画像: GENERAL / OFFICE / SCHOOL / HOSPITAL_24H / NORTH_HEATING',
@@ -219,32 +225,63 @@ INSERT INTO `sys_menu` (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`
 (1043, '账号安全解锁', 104, 3, '', '', 'F', '0', '0', 'system:loginlog:unlock', '#', ''),
 (1051, '操作日志删除', 105, 1, '', '', 'F', '0', '0', 'system:operlog:remove', '#', ''),
 (1052, '操作日志导出', 105, 2, '', '', 'F', '0', '0', 'system:operlog:export', '#', ''),
-(2000, '电力负荷模拟中心', 0, 1, '/loadsim', NULL, 'M', '0', '0', '', 'DataLine', '电力负荷聚合与8760小时模拟目录'),
-(2001, '负荷项目管理', 2000, 1, '/loadsim/project-manage', 'loadsim/ProjectManageView', 'C', '0', '0', 'loadsim:project:list', 'FolderOpened', '树形多项目层级创建、分组调整与切换管理'),
+
+(1000, '项目与前期管理', 0, 1, '/project-center', NULL, 'M', '0', '0', '', 'FolderOpened', '项目立项、前期收资与日历管理'),
+(2001, '项目树形管理', 1000, 1, '/loadsim/project-manage', 'loadsim/ProjectManageView', 'C', '0', '0', 'loadsim:project:list', 'FolderOpened', '树形多项目层级创建、分组调整与切换管理'),
 (20011, '项目新增', 2001, 1, '', '', 'F', '0', '0', 'loadsim:project:add', '#', ''),
 (20012, '项目修改', 2001, 2, '', '', 'F', '0', '0', 'loadsim:project:edit', '#', ''),
 (20013, '项目删除', 2001, 3, '', '', 'F', '0', '0', 'loadsim:project:remove', '#', ''),
-(2009, '项目树级统计与总表', 2000, 2, '/loadsim/tree-summary', 'loadsim/ProjectTreeSummaryView', 'C', '0', '0', 'loadsim:project:summary', 'DataAnalysis', '树形项目节点光伏/屋面/负荷合并统计与总表导出'),
-(20091, '导出树级统计总表', 2009, 1, '', '', 'F', '0', '0', 'loadsim:project:export', '#', ''),
-(2002, '原始负荷导入管理', 2000, 3, '/loadsim/raw-import', 'loadsim/RawImportView', 'C', '0', '0', 'loadsim:raw:list', 'Upload', '按项目导入多表24小时负荷'),
+(1001, '项目收资情况表', 1000, 2, '/project/survey', 'loadsim/ProjectSurveyView', 'C', '0', '0', 'loadsim:survey:view', 'DocumentChecked', '学校/医院/机关能源费用托管项目调研收资表'),
+(10011, '收资表编辑保存', 1001, 1, '', '', 'F', '0', '0', 'loadsim:survey:edit', '#', ''),
+(10012, '收资表导入导出', 1001, 2, '', '', 'F', '0', '0', 'loadsim:survey:export', '#', ''),
+(10013, '收资附件删除', 1001, 3, '', '', 'F', '0', '0', 'loadsim:survey:remove', '#', ''),
+(2005, '工作日历与节假日', 1000, 3, '/loadsim/calendar-config', 'loadsim/CalendarConfigView', 'C', '0', '0', 'loadsim:calendar:list', 'Calendar', '工作日/非工作日历与寒暑假维护'),
+(20051, '修改工作日历', 2005, 1, '', '', 'F', '0', '0', 'loadsim:calendar:edit', '#', ''),
+
+(2000, '电力负荷分析', 0, 2, '/loadsim', NULL, 'M', '0', '0', '', 'DataLine', '电力负荷聚合、质量核查与8760小时模拟'),
+(2002, '电力负荷数据管理', 2000, 1, '/loadsim/raw-import', 'loadsim/RawImportView', 'C', '0', '0', 'loadsim:raw:list', 'Upload', '按项目导入多表24小时负荷'),
 (20021, '原始负荷导入', 2002, 1, '', '', 'F', '0', '0', 'loadsim:raw:import', '#', ''),
 (20022, '原始批次删除', 2002, 2, '', '', 'F', '0', '0', 'loadsim:raw:remove', '#', ''),
-(2003, '同一时刻负荷累加', 2000, 4, '/loadsim/aggregation', 'loadsim/AggregationView', 'C', '0', '0', 'loadsim:agg:list', 'Histogram', '按项目同一时刻有功/无功累加汇总'),
+(2003, '同一时刻负荷累加', 2000, 2, '/loadsim/aggregation', 'loadsim/AggregationView', 'C', '0', '0', 'loadsim:agg:list', 'Histogram', '按项目同一时刻有功/无功累加汇总'),
 (20031, '执行同一时刻累加', 2003, 1, '', '', 'F', '0', '0', 'loadsim:agg:exec', '#', ''),
-(2004, '8760小时时序模拟', 2000, 6, '/loadsim/simulation-8760', 'loadsim/Simulation8760View', 'C', '0', '0', 'loadsim:sim:list', 'TrendCharts', '按项目全年8760小时模拟与标准5列导出'),
+(2006, '数据质量检查', 2000, 3, '/loadsim/data-quality', 'loadsim/DataQualityView', 'C', '0', '0', 'loadsim:quality:list', 'WarnTriangleFilled', '负荷异常日检测、寒暑假识别与人工处置'),
+(20061, '异常处理', 2006, 1, '', '', 'F', '0', '0', 'loadsim:quality:handle', '#', ''),
+(2004, '8760小时时序模拟', 2000, 4, '/loadsim/simulation-8760', 'loadsim/Simulation8760View', 'C', '0', '0', 'loadsim:sim:list', 'TrendCharts', '按项目全年8760小时模拟与标准5列导出'),
 (20041, '执行8760模拟', 2004, 1, '', '', 'F', '0', '0', 'loadsim:sim:exec', '#', ''),
 (20042, '导出8760负荷表', 2004, 2, '', '', 'F', '0', '0', 'loadsim:sim:export', '#', ''),
-(2005, '工作日历与节假日', 2000, 7, '/loadsim/calendar-config', 'loadsim/CalendarConfigView', 'C', '0', '0', 'loadsim:calendar:list', 'Calendar', '工作日/非工作日历与寒暑假维护'),
-(20051, '修改工作日历', 2005, 1, '', '', 'F', '0', '0', 'loadsim:calendar:edit', '#', ''),
-(2006, '数据质量检查', 2000, 5, '/loadsim/data-quality', 'loadsim/DataQualityView', 'C', '0', '0', 'loadsim:quality:list', 'WarnTriangleFilled', '负荷异常日检测、寒暑假识别与人工处置'),
-(20061, '异常处理', 2006, 1, '', '', 'F', '0', '0', 'loadsim:quality:handle', '#', ''),
-(4000, '光伏测算中心', 0, 2, '/pv-center', NULL, 'M', '0', '0', '', 'Sunny', '光伏与光储荷仿真测算一级目录'),
-(2008, '混凝土屋面光伏评估', 4000, 1, '/loadsim/rooftop-pv', 'loadsim/RooftopPvEvaluationView', 'C', '0', '0', 'loadsim:rooftop:view', 'Grid', '混凝土平屋面光伏排布与消纳容量评估'),
+(4002, '通用基准曲线配置', 2000, 5, '/pv/builtin-curves', 'loadsim/BuiltinCurveConfigView', 'C', '0', '0', 'loadsim:pvstorage:view', 'SetUp', '内置D/E/F/AE基准曲线参数与年电量校准'),
+
+(7000, '专项改造计算', 0, 3, '/retrofit-center', NULL, 'M', '0', '0', '', 'Operation', '热泵、光伏、节水、照明与其他专项改造计算'),
+(5000, '热泵改造', 7000, 1, '/heatpump-center', NULL, 'M', '0', '0', '', 'Odometer', '热泵选型计算、负荷数据管理与策略测算'),
+(5003, '热泵选型与改造计算', 5000, 1, '/retrofit/heatpump-calc', 'loadsim/RetrofitWorkspaceView', 'C', '0', '0', 'loadsim:retrofit:view', 'Cpu', '热泵负荷初判、主机选型与节能经济性对比'),
+(50031, '热泵选型保存', 5003, 1, '', '', 'F', '0', '0', 'loadsim:retrofit:edit', '#', ''),
+(5001, '热泵负荷数据管理', 5000, 2, '/heatpump/data-manage', 'loadsim/HeatPumpDataManageView', 'C', '0', '0', 'loadsim:heatpump:view', 'Upload', '热泵负荷时序数据集管理'),
+(50011, '热泵数据导入与维护', 5001, 1, '', '', 'F', '0', '0', 'loadsim:heatpump:edit', '#', ''),
+(50012, '热泵数据删除', 5001, 2, '', '', 'F', '0', '0', 'loadsim:heatpump:remove', '#', ''),
+(5002, '热泵策略与电费测算', 5000, 3, '/heatpump/strategy-calc', 'loadsim/HeatPumpStrategyView', 'C', '0', '0', 'loadsim:heatpump:view', 'SetUp', '热泵12时段运行策略与全年电费测算'),
+(50021, '热泵策略保存与测算', 5002, 1, '', '', 'F', '0', '0', 'loadsim:heatpump:edit', '#', ''),
+(4000, '光伏改造', 7000, 2, '/pv-center', NULL, 'M', '0', '0', '', 'Sunny', '屋面光伏排布评估、发电量计算与出力数据管理'),
+(2008, '屋面光伏排布评估', 4000, 1, '/loadsim/rooftop-pv', 'loadsim/RooftopPvEvaluationView', 'C', '0', '0', 'loadsim:rooftop:view', 'Grid', '混凝土平屋面光伏排布与消纳容量评估'),
 (20081, '屋面评估保存', 2008, 1, '', '', 'F', '0', '0', 'loadsim:rooftop:edit', '#', ''),
-(2007, '光伏情况测算', 4000, 2, '/loadsim/pv-storage', 'loadsim/PvStorageCalculation', 'C', '0', '0', 'loadsim:pvstorage:view', 'Odometer', '光储荷8760小时仿真与全年节假日收益外推'),
+(4003, '光伏发电量计算', 4000, 2, '/pv/generation-estimate', 'loadsim/PvGenerationEstimateView', 'C', '0', '0', 'loadsim:pvestimate:view', 'Sunny', '基于pvlib的8760小时光伏发电量计算'),
+(4001, '光伏出力数据管理', 4000, 3, '/pv/baseline-data', 'loadsim/PvBaselineDataManageView', 'C', '0', '0', 'loadsim:pvdata:view', 'Upload', '光伏基准出力时序数据管理'),
+(40011, '光伏数据导入与维护', 4001, 1, '', '', 'F', '0', '0', 'loadsim:pvdata:edit', '#', ''),
+(40012, '光伏数据删除', 4001, 2, '', '', 'F', '0', '0', 'loadsim:pvdata:remove', '#', ''),
+(7001, '节水改造计算', 7000, 3, '/retrofit/water', 'loadsim/RetrofitWorkspaceView', 'C', '0', '0', 'loadsim:retrofit:view', 'Pouring', '节水器具、管网漏损与中水回用改造计算'),
+(70011, '节水方案保存', 7001, 1, '', '', 'F', '0', '0', 'loadsim:retrofit:edit', '#', ''),
+(7002, '照明改造计算', 7000, 4, '/retrofit/lighting', 'loadsim/RetrofitWorkspaceView', 'C', '0', '0', 'loadsim:retrofit:view', 'Opportunity', '分区域老旧灯具替换与智能照明节电计算'),
+(70021, '照明方案保存', 7002, 1, '', '', 'F', '0', '0', 'loadsim:retrofit:edit', '#', ''),
+(7003, '其他改造计算', 7000, 5, '/retrofit/other', 'loadsim/RetrofitWorkspaceView', 'C', '0', '0', 'loadsim:retrofit:view', 'MagicStick', '空调群控、围护保温、分项计量等其他改造计算'),
+(70031, '其他改造保存', 7003, 1, '', '', 'F', '0', '0', 'loadsim:retrofit:edit', '#', ''),
+
+(8000, '综合仿真与汇总', 0, 4, '/comprehensive-center', NULL, 'M', '0', '0', '', 'DataAnalysis', '源网荷储联合测算与项目综合汇总总表'),
+(2007, '源网荷储联合测算', 8000, 1, '/loadsim/pv-storage', 'loadsim/PvStorageCalculation', 'C', '0', '0', 'loadsim:pvstorage:view', 'Odometer', '光储荷8760小时联合仿真与全年节假日收益外推'),
 (20071, '执行光储仿真测算', 2007, 1, '', '', 'F', '0', '0', 'loadsim:pvstorage:exec', '#', ''),
 (20072, '导出光储8760报表', 2007, 2, '', '', 'F', '0', '0', 'loadsim:pvstorage:export', '#', ''),
-(3000, '组态画布中心', 0, 3, '/scada-canvas', 'loadsim/ScadaCanvasView', 'C', '0', '0', 'loadsim:scada:view', 'Cpu', '源网荷储与热泵组态画布编辑、运行展示及SVG导出'),
+(2009, '项目综合汇总与总表', 8000, 2, '/loadsim/tree-summary', 'loadsim/ProjectTreeSummaryView', 'C', '0', '0', 'loadsim:project:summary', 'DataAnalysis', '树形项目节点综合测算汇总与总表导出'),
+(20091, '导出树级统计总表', 2009, 1, '', '', 'F', '0', '0', 'loadsim:project:export', '#', ''),
+
+(3000, '组态画布中心', 0, 5, '/scada-canvas', 'loadsim/ScadaCanvasView', 'C', '0', '0', 'loadsim:scada:view', 'Cpu', '源网荷储与热泵组态画布编辑、运行展示及SVG导出'),
 (3001, '组态画布编辑', 3000, 1, '', '', 'F', '0', '0', 'loadsim:scada:edit', '#', ''),
 (3002, '组态画布删除', 3000, 2, '', '', 'F', '0', '0', 'loadsim:scada:remove', '#', ''),
 (6000, '运维管理', 0, 6, '/ops', NULL, 'M', '0', '0', '', 'Tools', '运维配置与基础能力管理'),
@@ -489,11 +526,12 @@ CREATE TABLE `weather_grid_index` (
 DROP TABLE IF EXISTS `sys_map_config`;
 CREATE TABLE `sys_map_config` (
   `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `provider` VARCHAR(32) NOT NULL DEFAULT 'AMAP' COMMENT '地图服务商标识(AMAP=高德地图)',
+  `provider` VARCHAR(32) NOT NULL DEFAULT 'AMAP' COMMENT '地图服务商标识(AMAP=高德地图 / TIANDITU=天地图 / GIS_HOME=GIS首页与大屏配置)',
   `enabled` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否启用(1启用 0停用)',
   `amap_key` VARCHAR(256) NOT NULL DEFAULT '' COMMENT '高德地图 Web 端 JS API Key',
   `amap_security_code` VARCHAR(256) NOT NULL DEFAULT '' COMMENT '高德地图安全密钥(securityJsCode)',
   `remark` VARCHAR(500) DEFAULT '' COMMENT '备注说明',
+  `config_json` TEXT COMMENT '扩展配置JSON(如GIS_HOME大屏配置)',
   `update_by` VARCHAR(64) DEFAULT '' COMMENT '最后更新人',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后更新时间',
   `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志（0代表存在 2代表删除）',
@@ -530,5 +568,92 @@ CREATE TABLE `sys_security_policy` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_sec_policy_key` (`policy_key`, `del_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统登录安全与密码策略配置表';
+
+-- ----------------------------
+-- 15. 项目前期调研收资表 (load_project_survey)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_project_survey`;
+CREATE TABLE `load_project_survey` (
+  `survey_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '收资表主键ID',
+  `project_id` BIGINT NOT NULL COMMENT '所属项目ID',
+  `template_type` VARCHAR(32) NOT NULL DEFAULT 'GOV_AGENCY' COMMENT '收资模板类型: SCHOOL-学校 / HOSPITAL-医院 / GOV_AGENCY-机关单位',
+  `survey_status` VARCHAR(32) NOT NULL DEFAULT 'DRAFT' COMMENT '填报状态: DRAFT-草稿 / COMPLETED-已完备 / REVIEWED-已审核',
+  `unit_name` VARCHAR(200) DEFAULT '' COMMENT '单位名称(全称)',
+  `contact_name` VARCHAR(64) DEFAULT '' COMMENT '联系人',
+  `contact_phone` VARCHAR(64) DEFAULT '' COMMENT '联系方式',
+  `building_area_m2` DECIMAL(16, 2) DEFAULT NULL COMMENT '总建筑面积(㎡)',
+  `roof_area_m2` DECIMAL(16, 2) DEFAULT NULL COMMENT '屋顶面积(㎡)',
+  `heating_area_m2` DECIMAL(16, 2) DEFAULT NULL COMMENT '供暖面积(㎡)',
+  `transformer_total_kva` DECIMAL(16, 2) DEFAULT NULL COMMENT '变压器总容量(kVA)',
+  `annual_elec_fee_wan` DECIMAL(16, 4) DEFAULT NULL COMMENT '最近完整年度电费(万元)',
+  `annual_water_fee_wan` DECIMAL(16, 4) DEFAULT NULL COMMENT '最近完整年度水费(万元)',
+  `annual_gas_fee_wan` DECIMAL(16, 4) DEFAULT NULL COMMENT '最近完整年度燃气费(万元)',
+  `annual_heating_fee_wan` DECIMAL(16, 4) DEFAULT NULL COMMENT '最近完整年度供暖费(万元)',
+  `total_energy_fee_wan` DECIMAL(16, 4) DEFAULT NULL COMMENT '最近完整年度能源总费用(万元)',
+  `completeness_pct` INT NOT NULL DEFAULT 0 COMMENT '调研收资完备率(0-100)',
+  `filled_item_count` INT NOT NULL DEFAULT 0 COMMENT '已填条目数',
+  `total_item_count` INT NOT NULL DEFAULT 0 COMMENT '总条目数',
+  `survey_json` LONGTEXT NOT NULL COMMENT '结构化调研收资完整JSON',
+  `remark` VARCHAR(1000) DEFAULT '' COMMENT '踏勘总结备注',
+  `survey_date` VARCHAR(32) DEFAULT '' COMMENT '踏勘日期',
+  `surveyor_name` VARCHAR(64) DEFAULT '' COMMENT '踏勘人',
+  `update_by` VARCHAR(64) DEFAULT 'admin' COMMENT '更新人',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志(0正常 2删除)',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌',
+  PRIMARY KEY (`survey_id`),
+  UNIQUE KEY `uk_survey_proj` (`project_id`, `del_token`),
+  KEY `idx_survey_type_status` (`template_type`, `survey_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目前期能源费用托管调研收资表';
+
+-- ----------------------------
+-- 16. 项目前期收资附件与现场照片表 (load_project_survey_file)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_project_survey_file`;
+CREATE TABLE `load_project_survey_file` (
+  `file_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '附件主键ID',
+  `project_id` BIGINT NOT NULL COMMENT '所属项目ID',
+  `survey_id` BIGINT DEFAULT NULL COMMENT '关联收资表ID',
+  `section_code` VARCHAR(64) NOT NULL DEFAULT 'OTHER' COMMENT '所属调研分类编码',
+  `item_label` VARCHAR(128) DEFAULT '' COMMENT '对应调研条目名称',
+  `original_name` VARCHAR(255) NOT NULL COMMENT '原始文件名',
+  `storage_path` VARCHAR(512) NOT NULL COMMENT '服务端存储相对路径',
+  `content_type` VARCHAR(128) DEFAULT 'application/octet-stream' COMMENT 'MIME类型',
+  `file_size` BIGINT NOT NULL DEFAULT 0 COMMENT '文件字节数',
+  `is_image` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否图片(1是 0否)',
+  `upload_by` VARCHAR(64) DEFAULT 'admin' COMMENT '上传人',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '上传时间',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志(0正常 2删除)',
+  PRIMARY KEY (`file_id`),
+  KEY `idx_survey_file_proj_sec` (`project_id`, `section_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目前期收资现场照片与附件表';
+
+-- ----------------------------
+-- 17. 项目收资表免登录分享链接表 (load_project_survey_share)
+-- ----------------------------
+DROP TABLE IF EXISTS `load_project_survey_share`;
+CREATE TABLE `load_project_survey_share` (
+  `share_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '分享主键ID',
+  `project_id` BIGINT NOT NULL COMMENT '所属项目ID',
+  `share_token` VARCHAR(64) NOT NULL COMMENT '免登录分享访问令牌',
+  `enabled` INT NOT NULL DEFAULT 1 COMMENT '是否启用(1启用 0停用)',
+  `expire_time` DATETIME DEFAULT NULL COMMENT '过期时间(NULL表示长期有效)',
+  `allow_upload` INT NOT NULL DEFAULT 1 COMMENT '是否允许业主上传现场照片/附件(1允许 0禁止)',
+  `remark` VARCHAR(500) DEFAULT '' COMMENT '给业主的填写提示/说明',
+  `create_by` VARCHAR(64) DEFAULT 'admin' COMMENT '创建人',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by` VARCHAR(64) DEFAULT 'admin' COMMENT '更新人',
+  `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `last_access_time` DATETIME DEFAULT NULL COMMENT '最近访问时间',
+  `last_save_time` DATETIME DEFAULT NULL COMMENT '业主最近自动保存时间',
+  `last_filler_name` VARCHAR(64) DEFAULT '' COMMENT '最近填报业主姓名',
+  `save_count` INT NOT NULL DEFAULT 0 COMMENT '业主累计保存次数',
+  `del_flag` CHAR(1) NOT NULL DEFAULT '0' COMMENT '删除标志(0正常 2删除)',
+  `del_token` BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除防冲突令牌',
+  PRIMARY KEY (`share_id`),
+  UNIQUE KEY `uk_survey_share_proj` (`project_id`, `del_token`),
+  UNIQUE KEY `uk_survey_share_token` (`share_token`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目收资表免登录分享链接表';
 
 SET FOREIGN_KEY_CHECKS = 1;

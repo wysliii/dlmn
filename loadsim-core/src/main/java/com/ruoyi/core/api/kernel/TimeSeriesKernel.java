@@ -2,6 +2,8 @@ package com.ruoyi.core.api.kernel;
 
 import com.ruoyi.core.api.dto.TimeSeriesInput;
 import com.ruoyi.core.api.dto.TimeSeriesRow;
+import com.ruoyi.core.api.dto.TimeSeriesValidationInput;
+import com.ruoyi.core.api.dto.TimeSeriesValidationResult;
 
 import java.util.List;
 
@@ -13,4 +15,6 @@ public interface TimeSeriesKernel {
     List<TimeSeriesRow> simulateYear8760(TimeSeriesInput input);
 
     double[] computeFourierHarmonicCurve(double[] series24, int maxOrder);
+
+    TimeSeriesValidationResult validateSimulation(TimeSeriesValidationInput input);
 }

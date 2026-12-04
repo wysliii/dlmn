@@ -13,7 +13,7 @@
               <el-tag size="small" type="primary" effect="plain">{{ projectStore.currentProject.projectCode }}</el-tag>
             </h3>
             <p class="es-banner-desc">
-              在此上传或在【光储荷情况测算】中手动上传的 E 列热泵负荷数据均自动归档保存在本模块下，供热泵策略与光储仿真统一调用。
+              在此上传或在【源网荷储联合测算】中手动上传的 E 列热泵负荷数据均自动归档保存在本模块下，供热泵策略与综合仿真统一调用。
             </p>
           </div>
         </div>

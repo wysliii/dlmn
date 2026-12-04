@@ -450,4 +450,143 @@ public class RooftopPvCapacityEvaluatorTest {
         Assertions.assertEquals(35.0, resIndep.getConsumptionLimitKw().doubleValue(), 1e-6);
         Assertions.assertEquals(LimitingFactor.LOAD_CONSUMPTION_LIMITED, resIndep.getLimitingFactor());
     }
+
+    /**
+     * 用例 6：验证真实多边形轮廓精准排布（矩形等效、L型凹多边形内缩避让、点选障碍、消纳约束、混合多栋及 REST 序列化）
+     */
+    @Test
+    public void testPolygonContourPrecisionLayoutAndRestApi() throws Exception {
+        // 6.1 25m × 10m 矩形多边形应与标准矩形基准完全一致（40 块 / 26.0 kW）
+        RooftopPvEvalRequest rectPolyReq = new RooftopPvEvalRequest();
+        rectPolyReq.setRoofPolygon(Arrays.asList(
+                new RooftopPvEvalRequest.PolygonVertex(0.0, 0.0),
+                new RooftopPvEvalRequest.PolygonVertex(25.0, 0.0),
+                new RooftopPvEvalRequest.PolygonVertex(25.0, 10.0),
+                new RooftopPvEvalRequest.PolygonVertex(0.0, 10.0)
+        ));
+        RooftopPvEvalResponse rectPolyRes = evaluatorService.evaluate(rectPolyReq);
+        Assertions.assertTrue(Boolean.TRUE.equals(rectPolyRes.getPolygonMode()));
+        Assertions.assertEquals(250.0, rectPolyRes.getRoofAreaM2().doubleValue(), 1e-4);
+        Assertions.assertEquals(70.0, rectPolyRes.getRoofPerimeterM().doubleValue(), 1e-4);
+        Assertions.assertEquals(40, rectPolyRes.getTheoreticalModuleCount());
+        Assertions.assertEquals(26.0, rectPolyRes.getPhysicalCapacityKw().doubleValue(), 1e-6);
+        Assertions.assertNotNull(rectPolyRes.getCadLayout());
+        Assertions.assertTrue(Boolean.TRUE.equals(rectPolyRes.getCadLayout().getPolygonMode()));
+        Assertions.assertEquals(4, rectPolyRes.getCadLayout().getRoofPolygonMm().size());
+
+        // 6.2 L 型凹多边形（20×20 东北角缺口 10×10，真实面积 = 300 m²）
+        // 边界：(0,0)->(10,0)->(10,10)->(20,10)->(20,20)->(0,20)
+        RooftopPvEvalRequest lReq = new RooftopPvEvalRequest();
+        lReq.setRoofPolygon(Arrays.asList(
+                new RooftopPvEvalRequest.PolygonVertex(0.0, 0.0),
+                new RooftopPvEvalRequest.PolygonVertex(10.0, 0.0),
+                new RooftopPvEvalRequest.PolygonVertex(10.0, 10.0),
+                new RooftopPvEvalRequest.PolygonVertex(20.0, 10.0),
+                new RooftopPvEvalRequest.PolygonVertex(20.0, 20.0),
+                new RooftopPvEvalRequest.PolygonVertex(0.0, 20.0)
+        ));
+        RooftopPvEvalResponse lRes = evaluatorService.evaluate(lReq);
+        Assertions.assertTrue(Boolean.TRUE.equals(lRes.getPolygonMode()));
+        Assertions.assertEquals(300.0, lRes.getRoofAreaM2().doubleValue(), 1e-4);
+        Assertions.assertEquals(80.0, lRes.getRoofPerimeterM().doubleValue(), 1e-4);
+        Assertions.assertTrue(lRes.getTheoreticalModuleCount() > 0);
+        // 20×20 满矩形在相同参数下至少可放更多组件，L 型应严格小于 20×20 满矩形
+        RooftopPvEvalRequest full20x20Req = new RooftopPvEvalRequest();
+        full20x20Req.setRoofLengthEw(new BigDecimal("20.0"));
+        full20x20Req.setRoofWidthNs(new BigDecimal("20.0"));
+        RooftopPvEvalResponse full20x20Res = evaluatorService.evaluate(full20x20Req);
+        Assertions.assertTrue(lRes.getTheoreticalModuleCount() < full20x20Res.getTheoreticalModuleCount());
+
+        // 验证 CAD 中每一块组件都严格避开 [10000,20000]×[0,10000] 缺口且满足内缩 >= 800mm
+        for (RooftopPvEvalResponse.CadModulePlacement mod : lRes.getCadLayout().getModules()) {
+            double x1 = mod.getXMm();
+            double y1 = mod.getYMm();
+            double x2 = x1 + mod.getWidthMm();
+            double y2 = y1 + mod.getHeightMm();
+            Assertions.assertTrue(x1 >= 799.0 && x2 <= 19201.0);
+            Assertions.assertTrue(y1 >= 799.0 && y2 <= 19201.0);
+            // 若组件上方进入北半部分 (y1 < 10800)，其右边界必须满足 x2 <= 9200 (距 x=10000 缺口壁 >= 800mm)
+            if (y1 < 10799.0) {
+                Assertions.assertTrue(x2 <= 9201.0,
+                        "北半区组件越入东北缺口安全区: x2=" + x2 + ", y1=" + y1);
+            }
+        }
+
+        // 6.3 梯形/斜边多边形 + 点选障碍 + 机关/医院消纳截断
+        RooftopPvEvalRequest trapReq = new RooftopPvEvalRequest();
+        trapReq.setRoofPolygon(Arrays.asList(
+                new RooftopPvEvalRequest.PolygonVertex(4.0, 0.0),
+                new RooftopPvEvalRequest.PolygonVertex(24.0, 0.0),
+                new RooftopPvEvalRequest.PolygonVertex(28.0, 12.0),
+                new RooftopPvEvalRequest.PolygonVertex(0.0, 12.0)
+        ));
+        RooftopPvEvalResponse trapBase = evaluatorService.evaluate(trapReq);
+        Assertions.assertTrue(trapBase.getTheoreticalModuleCount() > 15);
+
+        RooftopPvEvalResponse.CadModulePlacement firstMod = trapBase.getCadLayout().getModules().get(0);
+        trapReq.setDisabledSlots(Collections.singletonList(
+                new ModuleSlot(firstMod.getRowIndex(), firstMod.getColIndex(), "空调外机")
+        ));
+        trapReq.setBuildingConsumptionType(BuildingConsumptionType.GOV_HOSPITAL);
+        trapReq.setLoadDataMode(LoadDataMode.MANUAL);
+        trapReq.setManualAvgLoadKw(new BigDecimal("6.5"));
+        RooftopPvEvalResponse trapConstrained = evaluatorService.evaluate(trapReq);
+        Assertions.assertEquals(1, trapConstrained.getDisabledSlotCount());
+        Assertions.assertEquals(trapBase.getTheoreticalModuleCount() - 1, trapConstrained.getPhysicalModuleCount());
+        Assertions.assertEquals(10, trapConstrained.getRecommendedModuleCount());
+        Assertions.assertEquals(LimitingFactor.LOAD_CONSUMPTION_LIMITED, trapConstrained.getLimitingFactor());
+
+        // 6.4 多栋混合模式：1号楼采用 L 型多边形 + 2号楼采用经典 25×10 矩形
+        RooftopPvEvalRequest mixedReq = new RooftopPvEvalRequest();
+        RooftopPvEvalRequest.BuildingRoofItem bPoly = new RooftopPvEvalRequest.BuildingRoofItem();
+        bPoly.setBuildingId("B_POLY");
+        bPoly.setBuildingName("L型教学楼");
+        bPoly.setEnabled(true);
+        bPoly.setRoofPolygon(lReq.getRoofPolygon());
+
+        RooftopPvEvalRequest.BuildingRoofItem bRect = new RooftopPvEvalRequest.BuildingRoofItem();
+        bRect.setBuildingId("B_RECT");
+        bRect.setBuildingName("标准实验楼");
+        bRect.setEnabled(true);
+        bRect.setRoofLengthEw(new BigDecimal("25.0"));
+        bRect.setRoofWidthNs(new BigDecimal("10.0"));
+
+        mixedReq.setBuildings(Arrays.asList(bPoly, bRect));
+        mixedReq.setActiveBuildingId("B_POLY");
+        RooftopPvEvalResponse mixedRes = evaluatorService.evaluate(mixedReq);
+        Assertions.assertTrue(Boolean.TRUE.equals(mixedRes.getPolygonMode()));
+        Assertions.assertEquals(lRes.getPhysicalModuleCount() + 40, mixedRes.getPhysicalModuleCount());
+        Assertions.assertTrue(Boolean.TRUE.equals(mixedRes.getBuildingResults().get(0).getPolygonMode()));
+        Assertions.assertFalse(Boolean.TRUE.equals(mixedRes.getBuildingResults().get(1).getPolygonMode()));
+
+        // 6.5 REST HTTP MockMvc 序列化验证（确认 xM/yM 与 xMm/yMm Jackson 大小写正确）
+        SysUser adminUser = new SysUser();
+        adminUser.setUserId(1L);
+        adminUser.setUsername("admin");
+        adminUser.setNickName("超级管理员");
+        adminUser.setStatus("0");
+        LoginUser loginUser = new LoginUser(adminUser, "admin", new HashSet<>(Collections.singletonList("*:*:*")));
+        String token = jwtTokenService.createToken(loginUser);
+
+        String polyJson = "{\"roofPolygon\":["
+                + "{\"xM\":0,\"yM\":0},"
+                + "{\"xM\":10,\"yM\":0},"
+                + "{\"xM\":10,\"yM\":10},"
+                + "{\"xM\":20,\"yM\":10},"
+                + "{\"xM\":20,\"yM\":20},"
+                + "{\"xM\":0,\"yM\":20}"
+                + "]}";
+        mockMvc.perform(post("/api/pv/rooftop-capacity/evaluate")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(polyJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.polygonMode").value(true))
+                .andExpect(jsonPath("$.data.roofAreaM2").value(300.0))
+                .andExpect(jsonPath("$.data.cadLayout.polygonMode").value(true))
+                .andExpect(jsonPath("$.data.cadLayout.roofPolygonMm.length()").value(6))
+                .andExpect(jsonPath("$.data.cadLayout.roofPolygonMm[3].xMm").value(20000.0))
+                .andExpect(jsonPath("$.data.cadLayout.roofPolygonMm[3].yMm").value(10000.0));
+    }
 }

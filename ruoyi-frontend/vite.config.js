@@ -22,6 +22,35 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     assetsDir: 'assets',
-    sourcemap: false
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) {
+            return undefined
+          }
+          if (id.includes('three') || id.includes('3d-tiles-renderer') || id.includes('supercluster')) {
+            return 'vendor-gis-three'
+          }
+          if (id.includes('echarts') || id.includes('zrender')) {
+            return 'vendor-echarts'
+          }
+          if (id.includes('element-plus') || id.includes('@element-plus')) {
+            return 'vendor-element-plus'
+          }
+          if (
+            id.includes('/vue/') ||
+            id.includes('\\vue\\') ||
+            id.includes('@vue') ||
+            id.includes('pinia') ||
+            id.includes('vue-router') ||
+            id.includes('axios')
+          ) {
+            return 'vendor-vue-core'
+          }
+          return undefined
+        }
+      }
+    }
   }
 })

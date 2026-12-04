@@ -4,6 +4,12 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.ruoyi.loadsim.domain.*;
 import com.ruoyi.loadsim.mapper.*;
+import com.ruoyi.loadsim.survey.domain.LoadProjectSurvey;
+import com.ruoyi.loadsim.survey.domain.LoadProjectSurveyFile;
+import com.ruoyi.loadsim.survey.domain.LoadProjectSurveyShare;
+import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyFileMapper;
+import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyMapper;
+import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyShareMapper;
 import com.ruoyi.security.ProjectAccessService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
@@ -38,6 +44,15 @@ public class LoadProjectService {
 
     @Autowired(required = false)
     private LoadProjectModuleConfigService moduleConfigService;
+
+    @Autowired(required = false)
+    private LoadProjectSurveyMapper surveyMapper;
+
+    @Autowired(required = false)
+    private LoadProjectSurveyFileMapper surveyFileMapper;
+
+    @Autowired(required = false)
+    private LoadProjectSurveyShareMapper surveyShareMapper;
 
     public LoadProjectService(
             LoadProjectMapper projectMapper,
@@ -198,8 +213,9 @@ public class LoadProjectService {
             projectAccessService.checkProjectReadable(parentId);
         }
         String ancestors = "0";
+        LoadProject parent = null;
         if (parentId > 0L) {
-            LoadProject parent = projectMapper.selectById(parentId);
+            parent = projectMapper.selectById(parentId);
             if (parent == null) {
                 throw new IllegalArgumentException("指定的上级分组/父项目不存在或已被删除！");
             }
@@ -217,6 +233,22 @@ public class LoadProjectService {
             project.setOrderNum(0);
         }
 
+        validateAndNormalizeLocation(project);
+        if (parent != null
+                && project.getLongitude() == null
+                && project.getLatitude() == null
+                && isBlankStr(project.getLocationAddress())
+                && isBlankStr(project.getProvinceName())
+                && isBlankStr(project.getCityName())
+                && isBlankStr(project.getDistrictName())) {
+            project.setProvinceName(parent.getProvinceName());
+            project.setCityName(parent.getCityName());
+            project.setDistrictName(parent.getDistrictName());
+            project.setLocationAddress(parent.getLocationAddress());
+            project.setLongitude(parent.getLongitude());
+            project.setLatitude(parent.getLatitude());
+        }
+
         if (project.getProjectCode() == null || project.getProjectCode().trim().isEmpty()) {
             String prefix = LoadProject.NODE_TYPE_GROUP.equals(cleanNodeType) ? "AREA-" : "PROJ-";
             project.setProjectCode(prefix + (System.currentTimeMillis() % 1000000));
@@ -229,7 +261,16 @@ public class LoadProjectService {
             throw new IllegalArgumentException("项目编码 [" + project.getProjectCode() + "] 已存在，请更换编码！");
         }
         if (project.getRegionName() == null || project.getRegionName().trim().isEmpty()) {
-            project.setRegionName(LoadProject.NODE_TYPE_GROUP.equals(cleanNodeType) ? project.getProjectName() : "默认园区/台区");
+            String inferredRegion = firstNonBlankStr(
+                    project.getDistrictName(),
+                    project.getCityName(),
+                    project.getProvinceName(),
+                    project.getLocationAddress());
+            if (inferredRegion != null) {
+                project.setRegionName(inferredRegion);
+            } else {
+                project.setRegionName(LoadProject.NODE_TYPE_GROUP.equals(cleanNodeType) ? project.getProjectName() : "默认园区/台区");
+            }
         } else {
             project.setRegionName(project.getRegionName().trim());
         }
@@ -290,6 +331,7 @@ public class LoadProjectService {
         if (project.getSceneType() != null && !project.getSceneType().trim().isEmpty()) {
             project.setSceneType(project.getSceneType().trim().toUpperCase());
         }
+        validateAndNormalizeLocation(project);
         if (project.getNodeType() != null && !project.getNodeType().trim().isEmpty()) {
             String nextType = normalizeNodeType(project.getNodeType());
             String curType = existing.isGroupNode() ? LoadProject.NODE_TYPE_GROUP : LoadProject.NODE_TYPE_PROJECT;
@@ -447,6 +489,15 @@ public class LoadProjectService {
         if (categorizedDatasetMapper != null) {
             categorizedDatasetMapper.delete(new LambdaQueryWrapper<LoadCategorizedDataset>().eq(LoadCategorizedDataset::getProjectId, projectId));
         }
+        if (surveyShareMapper != null) {
+            surveyShareMapper.delete(new LambdaQueryWrapper<LoadProjectSurveyShare>().eq(LoadProjectSurveyShare::getProjectId, projectId));
+        }
+        if (surveyFileMapper != null) {
+            surveyFileMapper.delete(new LambdaQueryWrapper<LoadProjectSurveyFile>().eq(LoadProjectSurveyFile::getProjectId, projectId));
+        }
+        if (surveyMapper != null) {
+            surveyMapper.delete(new LambdaQueryWrapper<LoadProjectSurvey>().eq(LoadProjectSurvey::getProjectId, projectId));
+        }
         projectMapper.deleteById(projectId);
         if (projectAccessService != null) {
             projectAccessService.cleanupMappingsOnProjectDelete(projectId);
@@ -468,6 +519,10 @@ public class LoadProjectService {
         }
         if (categorizedDatasetMapper != null && categorizedDatasetMapper.selectCount(
                 new LambdaQueryWrapper<LoadCategorizedDataset>().eq(LoadCategorizedDataset::getProjectId, projectId)) > 0) {
+            return true;
+        }
+        if (surveyMapper != null && surveyMapper.selectCount(
+                new LambdaQueryWrapper<LoadProjectSurvey>().eq(LoadProjectSurvey::getProjectId, projectId)) > 0) {
             return true;
         }
         long modCnt = moduleConfigMapper.selectCount(
@@ -548,6 +603,41 @@ public class LoadProjectService {
             }
         }
 
+        String provinceName = trimOrNull(cleanCfg.get("provinceName"));
+        String cityName = trimOrNull(cleanCfg.get("cityName"));
+        String districtName = trimOrNull(cleanCfg.get("districtName"));
+        String locationAddress = trimOrNull(cleanCfg.get("locationAddress"));
+        Double cfgLongitude = parseFiniteDouble(cleanCfg.get("longitude"));
+        Double cfgLatitude = parseFiniteDouble(cleanCfg.get("latitude"));
+
+        LoadProject locProbe = new LoadProject();
+        locProbe.setProvinceName(provinceName);
+        locProbe.setCityName(cityName);
+        locProbe.setDistrictName(districtName);
+        locProbe.setLocationAddress(locationAddress);
+        locProbe.setLongitude(cfgLongitude);
+        locProbe.setLatitude(cfgLatitude);
+        validateAndNormalizeLocation(locProbe);
+
+        boolean hasGroupLocPatch = !isBlankStr(locProbe.getProvinceName())
+                || !isBlankStr(locProbe.getCityName())
+                || !isBlankStr(locProbe.getDistrictName())
+                || !isBlankStr(locProbe.getLocationAddress())
+                || (locProbe.getLongitude() != null && locProbe.getLatitude() != null);
+        if (hasGroupLocPatch) {
+            LoadProject groupLocPatch = new LoadProject();
+            groupLocPatch.setProjectId(groupId);
+            if (!isBlankStr(locProbe.getProvinceName())) groupLocPatch.setProvinceName(locProbe.getProvinceName());
+            if (!isBlankStr(locProbe.getCityName())) groupLocPatch.setCityName(locProbe.getCityName());
+            if (!isBlankStr(locProbe.getDistrictName())) groupLocPatch.setDistrictName(locProbe.getDistrictName());
+            if (!isBlankStr(locProbe.getLocationAddress())) groupLocPatch.setLocationAddress(locProbe.getLocationAddress());
+            if (locProbe.getLongitude() != null && locProbe.getLatitude() != null) {
+                groupLocPatch.setLongitude(locProbe.getLongitude());
+                groupLocPatch.setLatitude(locProbe.getLatitude());
+            }
+            projectMapper.updateById(groupLocPatch);
+        }
+
         int cascadedBasicCount = 0;
         if (cascadeBasicAttrs && !childLeafIds.isEmpty()) {
             String regionName = cleanCfg.get("regionName") != null ? String.valueOf(cleanCfg.get("regionName")).trim() : null;
@@ -564,6 +654,27 @@ public class LoadProjectService {
                 boolean changed = false;
                 if (regionName != null && !regionName.isEmpty()) {
                     patch.setRegionName(regionName);
+                    changed = true;
+                }
+                if (!isBlankStr(locProbe.getProvinceName())) {
+                    patch.setProvinceName(locProbe.getProvinceName());
+                    changed = true;
+                }
+                if (!isBlankStr(locProbe.getCityName())) {
+                    patch.setCityName(locProbe.getCityName());
+                    changed = true;
+                }
+                if (!isBlankStr(locProbe.getDistrictName())) {
+                    patch.setDistrictName(locProbe.getDistrictName());
+                    changed = true;
+                }
+                if (!isBlankStr(locProbe.getLocationAddress())) {
+                    patch.setLocationAddress(locProbe.getLocationAddress());
+                    changed = true;
+                }
+                if (locProbe.getLongitude() != null && locProbe.getLatitude() != null) {
+                    patch.setLongitude(locProbe.getLongitude());
+                    patch.setLatitude(locProbe.getLatitude());
                     changed = true;
                 }
                 if (voltageLevel != null && !voltageLevel.isEmpty()) {
@@ -767,6 +878,19 @@ public class LoadProjectService {
             nameMap.put(p.getProjectId(), p.getProjectName());
         }
 
+        Map<Long, LoadProjectSurvey> surveyMetaMap = new HashMap<>();
+        if (surveyMapper != null) {
+            List<LoadProjectSurvey> surveys = surveyMapper.selectList(
+                    new LambdaQueryWrapper<LoadProjectSurvey>()
+                            .select(LoadProjectSurvey::getProjectId,
+                                    LoadProjectSurvey::getTemplateType,
+                                    LoadProjectSurvey::getSurveyStatus,
+                                    LoadProjectSurvey::getCompletenessPct));
+            for (LoadProjectSurvey sv : surveys) {
+                surveyMetaMap.put(sv.getProjectId(), sv);
+            }
+        }
+
         for (LoadProject p : projects) {
             Long pid = p.getProjectId();
             p.setBatchCount(batchCntMap.getOrDefault(pid, 0L));
@@ -777,6 +901,15 @@ public class LoadProjectService {
             int staleCnt = staleCountMap.getOrDefault(pid, 0);
             p.setStaleModuleCount(staleCnt);
             p.setHasStaleModules(staleCnt > 0);
+            LoadProjectSurvey sv = surveyMetaMap.get(pid);
+            if (sv != null) {
+                p.setSurveyTemplateType(sv.getTemplateType());
+                p.setSurveyStatus(sv.getSurveyStatus());
+                p.setSurveyCompletenessPct(sv.getCompletenessPct() != null ? sv.getCompletenessPct() : 0);
+            } else {
+                p.setSurveyStatus("NOT_STARTED");
+                p.setSurveyCompletenessPct(0);
+            }
             if (p.getParentId() != null && p.getParentId() > 0L) {
                 p.setParentName(nameMap.getOrDefault(p.getParentId(), ""));
             } else {
@@ -907,6 +1040,80 @@ public class LoadProjectService {
             return LoadProject.NODE_TYPE_PROJECT;
         }
         throw new IllegalArgumentException("非法的节点类型 [" + raw + "]，仅支持 GROUP 或 PROJECT！");
+    }
+
+    private void validateAndNormalizeLocation(LoadProject project) {
+        if (project == null) {
+            return;
+        }
+        if (project.getProvinceName() != null) {
+            project.setProvinceName(project.getProvinceName().trim());
+        }
+        if (project.getCityName() != null) {
+            project.setCityName(project.getCityName().trim());
+        }
+        if (project.getDistrictName() != null) {
+            project.setDistrictName(project.getDistrictName().trim());
+        }
+        if (project.getLocationAddress() != null) {
+            project.setLocationAddress(project.getLocationAddress().trim());
+        }
+        Double lng = project.getLongitude();
+        Double lat = project.getLatitude();
+        if ((lng != null) != (lat != null)) {
+            throw new IllegalArgumentException("请同时提供合法的经度与纬度坐标！");
+        }
+        if (lng != null) {
+            if (!Double.isFinite(lng) || lng < -180.0 || lng > 180.0) {
+                throw new IllegalArgumentException("经度范围必须在 -180° ~ 180° 之间！");
+            }
+            project.setLongitude(Math.round(lng * 1_000_000.0) / 1_000_000.0);
+        }
+        if (lat != null) {
+            if (!Double.isFinite(lat) || lat < -90.0 || lat > 90.0) {
+                throw new IllegalArgumentException("纬度范围必须在 -90° ~ 90° 之间！");
+            }
+            project.setLatitude(Math.round(lat * 1_000_000.0) / 1_000_000.0);
+        }
+    }
+
+    private Double parseFiniteDouble(Object val) {
+        if (val == null || String.valueOf(val).trim().isEmpty()) {
+            return null;
+        }
+        try {
+            double d = Double.parseDouble(String.valueOf(val).trim());
+            if (!Double.isFinite(d)) {
+                throw new IllegalArgumentException("非法的经纬度数值！");
+            }
+            return d;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("非法的经纬度数值: " + val);
+        }
+    }
+
+    private String trimOrNull(Object val) {
+        if (val == null) {
+            return null;
+        }
+        String s = String.valueOf(val).trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private boolean isBlankStr(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    private String firstNonBlankStr(String... candidates) {
+        if (candidates == null) {
+            return null;
+        }
+        for (String c : candidates) {
+            if (c != null && !c.trim().isEmpty()) {
+                return c.trim();
+            }
+        }
+        return null;
     }
 
     private String resolveCurrentUsername() {

@@ -7,11 +7,28 @@ const routes = [
     path: '/login',
     name: 'Login',
     component: () => import('@/views/LoginView.vue'),
-    meta: { title: '系统登录', public: true }
+    meta: { title: '系统登录', public: true, standalone: true }
+  },
+  {
+    path: '/survey-share/:token',
+    name: 'PublicSurveyShare',
+    component: () => import('@/views/loadsim/PublicSurveyFillView.vue'),
+    meta: { title: '项目调研收资表（免登录填报）', public: true, standalone: true }
   },
   {
     path: '/',
-    redirect: '/loadsim/project-manage'
+    redirect: '/home'
+  },
+  {
+    path: '/home',
+    name: 'GisHome',
+    component: () => import('@/views/home/HomeView.vue'),
+    meta: {
+      title: '全域地图首页',
+      icon: 'Compass',
+      perm: ['loadsim:home:view', 'loadsim:project:list'],
+      fullBleed: true
+    }
   },
   {
     path: '/loadsim/project-manage',
@@ -20,10 +37,16 @@ const routes = [
     meta: { title: '项目树形管理', icon: 'FolderOpened', perm: 'loadsim:project:list' }
   },
   {
+    path: '/project/survey',
+    name: 'ProjectSurvey',
+    component: () => import('@/views/loadsim/ProjectSurveyView.vue'),
+    meta: { title: '项目收资情况表', icon: 'DocumentChecked', perm: ['loadsim:survey:view', 'loadsim:project:list'] }
+  },
+  {
     path: '/loadsim/tree-summary',
     name: 'ProjectTreeSummary',
     component: () => import('@/views/loadsim/ProjectTreeSummaryView.vue'),
-    meta: { title: '项目树级统计与总表', icon: 'DataAnalysis', perm: 'loadsim:project:summary' }
+    meta: { title: '项目综合汇总与总表', icon: 'DataAnalysis', perm: 'loadsim:project:summary' }
   },
   {
     path: '/loadsim/calendar-config',
@@ -77,14 +100,14 @@ const routes = [
     path: '/pv/builtin-curves',
     name: 'BuiltinCurveConfig',
     component: () => import('@/views/loadsim/BuiltinCurveConfigView.vue'),
-    meta: { title: '内置曲线参数管理', icon: 'SetUp', perm: 'loadsim:pvstorage:view' }
+    meta: { title: '通用基准曲线配置', icon: 'SetUp', perm: 'loadsim:pvstorage:view' }
   },
   {
     path: '/pv/generation-estimate',
     name: 'PvGenerationEstimate',
     component: () => import('@/views/loadsim/PvGenerationEstimateView.vue'),
     meta: {
-      title: '光伏发电量测算',
+      title: '光伏发电量计算',
       icon: 'Sunny',
       perm: ['loadsim:pvestimate:view', 'loadsim:pvstorage:view', 'loadsim:rooftop:view']
     }
@@ -93,13 +116,57 @@ const routes = [
     path: '/loadsim/rooftop-pv',
     name: 'RooftopPvEvaluation',
     component: () => import('@/views/loadsim/RooftopPvEvaluationView.vue'),
-    meta: { title: '混凝土屋面光伏评估', icon: 'Grid', perm: ['loadsim:rooftop:view', 'loadsim:pvstorage:view'] }
+    meta: { title: '屋面光伏排布评估', icon: 'Grid', perm: ['loadsim:rooftop:view', 'loadsim:pvstorage:view'] }
   },
   {
     path: '/loadsim/pv-storage',
     name: 'PvStorageCalculation',
     component: () => import('@/views/loadsim/PvStorageCalculation.vue'),
-    meta: { title: '光储荷情况测算', icon: 'Sunny', perm: 'loadsim:pvstorage:view' }
+    meta: { title: '源网荷储联合测算', icon: 'Odometer', perm: 'loadsim:pvstorage:view' }
+  },
+  {
+    path: '/retrofit/heatpump-calc',
+    name: 'RetrofitHeatPumpCalc',
+    component: () => import('@/views/loadsim/RetrofitWorkspaceView.vue'),
+    meta: {
+      title: '热泵选型与改造计算',
+      icon: 'Cpu',
+      retrofitType: 'HEATPUMP',
+      perm: ['loadsim:retrofit:view', 'loadsim:heatpump:view', 'loadsim:pvstorage:view']
+    }
+  },
+  {
+    path: '/retrofit/water',
+    name: 'RetrofitWaterCalc',
+    component: () => import('@/views/loadsim/RetrofitWorkspaceView.vue'),
+    meta: {
+      title: '节水改造计算',
+      icon: 'Pouring',
+      retrofitType: 'WATER',
+      perm: ['loadsim:retrofit:view', 'loadsim:survey:view']
+    }
+  },
+  {
+    path: '/retrofit/lighting',
+    name: 'RetrofitLightingCalc',
+    component: () => import('@/views/loadsim/RetrofitWorkspaceView.vue'),
+    meta: {
+      title: '照明改造计算',
+      icon: 'Opportunity',
+      retrofitType: 'LIGHTING',
+      perm: ['loadsim:retrofit:view', 'loadsim:survey:view']
+    }
+  },
+  {
+    path: '/retrofit/other',
+    name: 'RetrofitOtherCalc',
+    component: () => import('@/views/loadsim/RetrofitWorkspaceView.vue'),
+    meta: {
+      title: '其他改造计算',
+      icon: 'MagicStick',
+      retrofitType: 'OTHER',
+      perm: ['loadsim:retrofit:view', 'loadsim:survey:view']
+    }
   },
   {
     path: '/scada-canvas',
@@ -162,22 +229,27 @@ export function resolveFirstPermittedPath(authStore) {
 // 全局路由鉴权守卫：校验登录态与页面菜单权限
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('ry_loadsim_token')
-  if (!to.meta?.public && !token) {
+  if (to.meta?.public) {
+    if (to.path === '/login' && token) {
+      const authStore = useAuthStore()
+      const fallback = resolveFirstPermittedPath(authStore)
+      if (fallback) {
+        next(fallback)
+      } else {
+        authStore.clearAuth()
+        next()
+      }
+      return
+    }
+    next()
+    return
+  }
+  if (!token) {
     next('/login')
     return
   }
   const authStore = useAuthStore()
-  if (to.path === '/login' && token) {
-    const fallback = resolveFirstPermittedPath(authStore)
-    if (fallback) {
-      next(fallback)
-    } else {
-      authStore.clearAuth()
-      next()
-    }
-    return
-  }
-  if (!to.meta?.public && to.meta?.perm && !authStore.hasPermi(to.meta.perm)) {
+  if (to.meta?.perm && !authStore.hasPermi(to.meta.perm)) {
     const fallback = resolveFirstPermittedPath(authStore)
     if (fallback && fallback !== to.path) {
       if (from.path && from.path !== '/login' && from.path !== '/') {

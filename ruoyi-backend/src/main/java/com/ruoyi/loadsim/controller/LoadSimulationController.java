@@ -3,9 +3,12 @@ package com.ruoyi.loadsim.controller;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
+import com.ruoyi.core.api.dto.TimeSeriesValidationResult;
+import com.ruoyi.loadsim.domain.EnergyCalibrationSummaryDto;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.domain.LoadSimTask;
 import com.ruoyi.loadsim.domain.SimulationRequestDto;
+import com.ruoyi.loadsim.domain.SimulationValidationRequestDto;
 import com.ruoyi.loadsim.service.LoadProjectService;
 import com.ruoyi.loadsim.service.LoadSimulationService;
 import com.ruoyi.security.ProjectAccessService;
@@ -13,8 +16,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import com.ruoyi.loadsim.domain.LoadSimulated8760;
 
@@ -50,8 +56,54 @@ public class LoadSimulationController {
         Long pid = projectAccessService.resolveTargetLeafProjectId(request.getProjectId());
         projectAccessService.checkLeafProjectExecutable(pid);
         request.setProjectId(pid);
-        LoadSimTask task = simulationService.generate8760Simulation(request);
-        return AjaxResult.success("已为当前项目成功生成 " + task.getSimYear() + " 年 " + task.getTotalHours() + " 小时负荷数据！", task);
+        Map<String, Object> generated = simulationService.generate8760SimulationWithSummary(request);
+        LoadSimTask task = (LoadSimTask) generated.get("task");
+        AjaxResult res = AjaxResult.success("已为当前项目成功生成 " + task.getSimYear() + " 年 " + task.getTotalHours() + " 小时负荷数据！", task);
+        Object summary = generated.get("calibrationSummary");
+        if (summary != null) {
+            res.put("calibrationSummary", summary);
+        }
+        return res;
+    }
+
+    /**
+     * 获取当前项目的电量校准配置、最近一次校准摘要及收资表月度电量账单
+     */
+    @GetMapping("/calibration-config")
+    @PreAuthorize("@ss.hasPermi('loadsim:sim:list') or @ss.hasPermi('loadsim:sim:exec')")
+    public AjaxResult getCalibrationConfig(@RequestParam(required = false) Long projectId) {
+        Long pid = resolveSimulationReadProjectId(projectId, null);
+        return AjaxResult.success(simulationService.getCalibrationConfig(pid));
+    }
+
+    /**
+     * 保存当前项目的月度/基荷保留电量校准配置
+     */
+    @PostMapping("/calibration-config")
+    @PreAuthorize("@ss.hasPermi('loadsim:sim:exec')")
+    @Log(title = "8760电量校准配置", businessType = BusinessType.UPDATE)
+    public AjaxResult saveCalibrationConfig(@RequestBody(required = false) Map<String, Object> body) {
+        Long rawPid = resolveLongParam(null, body, "projectId");
+        Long pid = projectAccessService.resolveTargetLeafProjectId(rawPid);
+        projectAccessService.checkLeafProjectExecutable(pid);
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String username = auth != null ? auth.getName() : "admin";
+        return AjaxResult.success("校准配置保存成功", simulationService.saveCalibrationConfig(pid, body, username));
+    }
+
+    /**
+     * 只读精度验证接口（ASHRAE 14 / IPMVP 留出交叉验证与算法横向对比，不写库、不建任务）
+     */
+    @PostMapping("/validate")
+    @PreAuthorize("@ss.hasPermi('loadsim:sim:list') or @ss.hasPermi('loadsim:sim:exec')")
+    public AjaxResult validate(@RequestBody(required = false) SimulationValidationRequestDto request) {
+        if (request == null) {
+            request = new SimulationValidationRequestDto();
+        }
+        Long pid = resolveSimulationReadProjectId(request.getProjectId(), request.getTaskId());
+        request.setProjectId(pid);
+        TimeSeriesValidationResult result = simulationService.validate8760Simulation(request);
+        return AjaxResult.success(result.getMessage() != null ? result.getMessage() : "精度验证完成", result);
     }
 
     /**
@@ -208,6 +260,34 @@ public class LoadSimulationController {
         Double targetE = targetAnnualEnergy != null ? targetAnnualEnergy : resolveDoubleParam(body, "targetAnnualEnergy");
         if (targetE != null && targetE > 0) {
             req.setTargetAnnualEnergy(targetE);
+        }
+        String calMode = resolveStringParam(null, body, "calibrationMode");
+        if (calMode != null && !calMode.trim().isEmpty()) {
+            req.setCalibrationMode(calMode.trim());
+        }
+        Double fixedBase = resolveDoubleParam(body, "fixedBaseloadKw");
+        if (fixedBase != null && fixedBase >= 0) {
+            req.setFixedBaseloadKw(fixedBase);
+        }
+        if (body != null && body.get("monthlyTargetEnergies") instanceof Map) {
+            Map<Integer, Double> monthlyMap = new java.util.TreeMap<>();
+            Map<?, ?> rawMap = (Map<?, ?>) body.get("monthlyTargetEnergies");
+            for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null) {
+                    continue;
+                }
+                try {
+                    int m = Integer.parseInt(entry.getKey().toString().trim());
+                    double v = Double.parseDouble(entry.getValue().toString().trim());
+                    if (m >= 1 && m <= 12 && v > 0) {
+                        monthlyMap.put(m, v);
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (!monthlyMap.isEmpty()) {
+                req.setMonthlyTargetEnergies(monthlyMap);
+            }
         }
         return req;
     }

@@ -8,22 +8,100 @@
           </div>
           <div>
             <h3 class="es-banner-title">
-              地图管理（高德地图配置）
-              <el-tag size="small" type="info" effect="plain">GIS · 地理选址</el-tag>
+              地图与 GIS 大屏统一管理中心
+              <el-tag size="small" type="info" effect="plain">GIS · 天地图 · 高德选址</el-tag>
             </h3>
             <p class="es-banner-desc">
-              统一配置系统高德地图 Web 端 JS API Key 与安全密钥；未配置或停用时，业务页面将自动隐藏高德地图模块。
+              集中配置全域 GIS 首页默认视角、大屏标题、面板卡片显隐、天地图底图代理缓存与高德选址密钥；所有配置全局持久化并实时生效。
             </p>
           </div>
         </div>
         <div class="es-banner-actions">
-          <el-tag :type="statusTagType" size="large" effect="light">
+          <el-tag :type="tiandituStatusTagType" size="small" effect="light">
+            {{ tiandituStatusTagLabel }}
+          </el-tag>
+          <el-tag :type="statusTagType" size="small" effect="light">
             {{ statusTagLabel }}
           </el-tag>
         </div>
       </div>
     </el-card>
 
+    <el-tabs v-model="activeTab" class="map-manage-tabs" type="border-card" @tab-change="handleTabChange">
+      <!-- Tab 1: 全域 GIS 大屏配置 -->
+      <el-tab-pane label="全域 GIS 大屏配置" name="gisHome">
+        <el-card v-loading="gisHomeLoading" class="box-card" shadow="never" style="border: none">
+          <template #header>
+            <div class="card-header">
+              <span>全域 GIS 首页与汇报大屏可视化配置</span>
+              <div style="display: flex; gap: 8px; align-items: center">
+                <el-tag size="small" :type="gisHomeMeta.customized ? 'success' : 'info'" effect="light">
+                  {{ gisHomeMeta.customized ? '已自定义配置' : '当前使用默认配置' }}
+                </el-tag>
+                <el-button size="small" type="primary" plain @click="router.push('/home')">
+                  前往首页查看效果 →
+                </el-button>
+              </div>
+            </div>
+          </template>
+
+          <el-alert
+            v-if="!canEdit"
+            title="当前账号仅具备查看权限 (ops:map:view)，如需修改配置请联系管理员授予 ops:map:edit 权限。"
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 14px"
+          />
+
+          <GisScreenConfigForm v-model="gisHomeForm" :disabled="!canEdit" />
+
+          <el-form label-width="140px" size="small" :disabled="!canEdit" style="margin-top: 12px">
+            <el-form-item label="配置备注">
+              <el-input
+                v-model="gisHomeRemark"
+                type="textarea"
+                :rows="2"
+                maxlength="500"
+                show-word-limit
+                placeholder="选填，记录本次大屏配置用途或汇报场景"
+              />
+            </el-form-item>
+          </el-form>
+
+          <div v-if="gisHomeMeta.customized || gisHomeMeta.updateBy" class="meta-summary">
+            <div class="meta-item">
+              <span class="meta-label">最近更新人：</span>
+              <span>{{ gisHomeMeta.updateBy || '-' }}</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">最近更新时间：</span>
+              <span>{{ gisHomeMeta.updateTime || '-' }}</span>
+            </div>
+          </div>
+
+          <div v-if="canEdit" class="form-actions">
+            <el-button type="primary" :loading="gisHomeSaving" @click="handleSaveGisHome">
+              保存大屏配置
+            </el-button>
+            <el-button :disabled="gisHomeSaving || gisHomeResetting" @click="resetGisHomeDraftToServer">
+              撤销未保存修改
+            </el-button>
+            <el-button
+              type="danger"
+              plain
+              :loading="gisHomeResetting"
+              :disabled="!gisHomeMeta.customized || gisHomeSaving"
+              @click="handleResetGisHome"
+            >
+              恢复出厂默认
+            </el-button>
+          </div>
+        </el-card>
+      </el-tab-pane>
+
+      <!-- Tab 2: 高德地图选点配置 -->
+      <el-tab-pane label="高德地图选点配置" name="amap">
     <el-row :gutter="16">
       <!-- 左侧：高德地图 Key 配置表单 -->
       <el-col :xs="24" :lg="12">
@@ -170,7 +248,7 @@
           <div v-else class="configured-panel">
             <el-descriptions :column="1" border size="small" style="margin-bottom: 14px">
               <el-descriptions-item label="生效页面">
-                光伏测算中心 → 光伏发电量测算（交互式选点地图）
+                专项改造计算 → 光伏改造 → 光伏发电量计算（交互式选点地图）
               </el-descriptions-item>
               <el-descriptions-item label="Key 摘要">
                 {{ serverConfig.amapKeyMasked }}
@@ -278,26 +356,267 @@
         </el-card>
       </el-col>
     </el-row>
+      </el-tab-pane>
+
+      <!-- Tab 3: 天地图底图与瓦片缓存 -->
+      <el-tab-pane label="天地图底图与瓦片缓存" name="tianditu">
+    <el-row :gutter="16" style="margin-top: 4px">
+      <el-col :xs="24" :lg="12">
+        <el-card v-loading="tiandituLoading" class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>天地图配置（GIS 首页底图 · WGS-84）</span>
+              <el-tag :type="tiandituStatusTagType" size="small" effect="light">
+                {{ tiandituStatusTagLabel }}
+              </el-tag>
+            </div>
+          </template>
+
+          <el-form :model="tiandituForm" label-width="148px" :disabled="!canEdit">
+            <el-form-item label="启用天地图底图">
+              <el-switch
+                v-model="tiandituForm.enabled"
+                active-text="启用"
+                inactive-text="停用"
+              />
+              <div class="form-help">
+                启用并填写有效密钥 (tk) 后，全域 GIS 地图首页将默认加载天地图在线影像与矢量瓦片；停用或无外网时自动降级为离线经纬底图。
+              </div>
+            </el-form-item>
+
+            <el-form-item label="天地图密钥 (tk)">
+              <el-input
+                v-model="tiandituForm.tiandituTk"
+                type="password"
+                show-password
+                clearable
+                maxlength="128"
+                autocomplete="off"
+                placeholder="请输入天地图开放平台 Web 服务密钥 (tk)"
+              />
+            </el-form-item>
+
+            <el-form-item label="备注说明">
+              <el-input
+                v-model="tiandituForm.remark"
+                type="textarea"
+                :rows="2"
+                maxlength="500"
+                show-word-limit
+                placeholder="例如：天地图 Web 瓦片服务密钥（CGCS2000 / WGS-84）"
+              />
+            </el-form-item>
+          </el-form>
+
+          <div v-if="tiandituServerConfig.hasKey || tiandituServerConfig.updateBy" class="meta-summary">
+            <div class="meta-item">
+              <span class="meta-label">当前密钥摘要：</span>
+              <span>{{ tiandituServerConfig.tiandituTkMasked || '未配置' }}</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">最近更新人：</span>
+              <span>{{ tiandituServerConfig.updateBy || '-' }}</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">最近更新时间：</span>
+              <span>{{ tiandituServerConfig.updateTime || '-' }}</span>
+            </div>
+          </div>
+
+          <div v-if="canEdit" class="form-actions">
+            <el-button type="primary" :loading="tiandituSaving" @click="handleSaveTianditu">
+              保存天地图配置
+            </el-button>
+            <el-button :disabled="tiandituSaving || tiandituClearing" @click="resetTiandituFormToServer">
+              重置
+            </el-button>
+            <el-button
+              type="danger"
+              plain
+              :loading="tiandituClearing"
+              :disabled="!tiandituServerConfig.hasKey || tiandituSaving"
+              @click="handleClearTianditu"
+            >
+              清空配置
+            </el-button>
+          </div>
+        </el-card>
+      </el-col>
+
+      <el-col :xs="24" :lg="12">
+        <el-card class="box-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span>天地图代理连通性与瓦片缓存</span>
+              <div style="display: flex; gap: 8px">
+                <el-button
+                  size="small"
+                  plain
+                  :loading="tiandituCacheLoading"
+                  @click="fetchTiandituCacheStats"
+                >
+                  刷新缓存状态
+                </el-button>
+                <el-button
+                  size="small"
+                  type="primary"
+                  plain
+                  :loading="tiandituTesting"
+                  :disabled="!(tiandituForm.tiandituTk || tiandituServerConfig.tiandituTk)"
+                  @click="testTiandituConnectivity"
+                >
+                  测试代理连通性
+                </el-button>
+              </div>
+            </div>
+          </template>
+
+          <el-descriptions :column="1" border size="small" style="margin-bottom: 12px">
+            <el-descriptions-item label="生效页面">
+              全域地图首页（Three.js + WGS-84 + 服务端缓存代理）
+            </el-descriptions-item>
+            <el-descriptions-item label="默认图层">
+              天地图影像底图 (img_w) + 影像注记 (cia_w)，支持切换矢量/深蓝暗色/离线模式
+            </el-descriptions-item>
+            <el-descriptions-item label="当前密钥摘要">
+              {{ tiandituServerConfig.tiandituTkMasked || '未配置' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="代理缓存状态">
+              <div class="cache-stats-row">
+                <span>
+                  内存 {{ tiandituCacheStats.memoryEntries }}/{{ tiandituCacheStats.memoryMaxEntries }} ·
+                  磁盘 {{ tiandituCacheStats.diskFileCount }} 张 ({{ formatBytesText(tiandituCacheStats.diskBytes) }}) ·
+                  命中 {{ totalCacheHits }} 次
+                </span>
+                <el-button
+                  v-if="canEdit"
+                  type="danger"
+                  link
+                  size="small"
+                  :loading="tiandituCacheClearing"
+                  @click="handleClearTiandituCache"
+                >
+                  清空缓存
+                </el-button>
+              </div>
+            </el-descriptions-item>
+          </el-descriptions>
+
+          <el-alert
+            v-if="tiandituTestResult"
+            :title="tiandituTestResult.message"
+            :type="tiandituTestResult.ok ? 'success' : 'warning'"
+            show-icon
+            :closable="false"
+            style="margin-bottom: 12px"
+          />
+
+          <div class="guide-box">
+            <div class="guide-title">天地图与高德双引擎分工说明</div>
+            <ol class="guide-list">
+              <li><strong>天地图（CGCS2000 ≈ WGS-84）</strong>：由服务端代理并做内存+磁盘二级缓存，隐藏 <code>tk</code> 不暴露给客户端，大幅减少并发 429 限流。</li>
+              <li><strong>高德地图（GCJ-02）</strong>：保留用于项目新建/编辑与光伏选址中的 POI 地点搜索与逆地理编码。</li>
+            </ol>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { mapConfigApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
+import GisScreenConfigForm from '@/components/GisScreenConfigForm.vue'
+import { normalizeGisHomeConfig } from '@/utils/mapConfigUtils'
 import { DEFAULT_AMAP_PLUGINS, ensureAmapPlugins, loadAmapSdk } from '@/utils/amapLoader'
 import { formatAmapSearchError, normalizeAmapCityList, normalizeAmapPoiList } from '@/utils/amapSearchUtils'
 
+const router = useRouter()
 const authStore = useAuthStore()
 const mapConfigStore = useMapConfigStore()
 
+const activeTab = ref('gisHome')
 const canEdit = computed(() => authStore.hasPermi('ops:map:edit'))
+
+const gisHomeLoading = ref(false)
+const gisHomeSaving = ref(false)
+const gisHomeResetting = ref(false)
+const gisHomeServerConfig = ref(normalizeGisHomeConfig(null))
+const gisHomeForm = ref(normalizeGisHomeConfig(null))
+const gisHomeRemark = ref('')
+const gisHomeMeta = reactive({
+  customized: false,
+  remark: '',
+  updateBy: '',
+  updateTime: null
+})
 
 const loading = ref(false)
 const saving = ref(false)
 const clearing = ref(false)
+
+const tiandituLoading = ref(false)
+const tiandituSaving = ref(false)
+const tiandituClearing = ref(false)
+const tiandituTesting = ref(false)
+const tiandituTestResult = ref(null)
+const tiandituCacheLoading = ref(false)
+const tiandituCacheClearing = ref(false)
+const tiandituCacheStats = reactive({
+  memoryEntries: 0,
+  memoryMaxEntries: 512,
+  diskFileCount: 0,
+  diskBytes: 0,
+  memoryHits: 0,
+  diskHits: 0,
+  offlineHits: 0,
+  upstreamFetches: 0,
+  upstreamErrors: 0
+})
+
+const totalCacheHits = computed(
+  () =>
+    (Number(tiandituCacheStats.memoryHits) || 0) +
+    (Number(tiandituCacheStats.diskHits) || 0) +
+    (Number(tiandituCacheStats.offlineHits) || 0)
+)
+
+const tiandituServerConfig = reactive({
+  provider: 'TIANDITU',
+  configured: false,
+  enabled: false,
+  hasKey: false,
+  tiandituTk: '',
+  tiandituTkMasked: '',
+  remark: '',
+  updateBy: '',
+  updateTime: null
+})
+
+const tiandituForm = reactive({
+  enabled: true,
+  tiandituTk: '',
+  remark: ''
+})
+
+const tiandituStatusTagType = computed(() => {
+  if (tiandituServerConfig.configured) return 'success'
+  if (tiandituServerConfig.hasKey && !tiandituServerConfig.enabled) return 'warning'
+  return 'info'
+})
+
+const tiandituStatusTagLabel = computed(() => {
+  if (tiandituServerConfig.configured) return '已启用 · GIS 首页在线底图'
+  if (tiandituServerConfig.hasKey && !tiandituServerConfig.enabled) return '已停用 · 降级离线底图'
+  return '未配置 · 降级离线底图'
+})
 
 const serverConfig = reactive({
   provider: 'AMAP',
@@ -442,11 +761,245 @@ function resetFormToServer() {
 
 async function fetchConfig() {
   loading.value = true
+  tiandituLoading.value = true
+  gisHomeLoading.value = true
   try {
-    const res = await mapConfigApi.getAdminConfig()
-    applyServerData(res?.data || {})
+    const [amapRes, tiandituRes, gisHomeRes] = await Promise.all([
+      mapConfigApi.getAdminConfig(),
+      mapConfigApi.getTiandituConfig().catch(() => ({ data: {} })),
+      mapConfigApi.getGisHomeConfig().catch(() => ({ data: {} }))
+    ])
+    applyServerData(amapRes?.data || {})
+    applyTiandituServerData(tiandituRes?.data || {})
+    applyGisHomeServerData(gisHomeRes?.data || {})
+    await fetchTiandituCacheStats()
   } finally {
     loading.value = false
+    tiandituLoading.value = false
+    gisHomeLoading.value = false
+  }
+}
+
+function applyGisHomeServerData(data) {
+  const normalized = normalizeGisHomeConfig(data?.config || data || null)
+  gisHomeServerConfig.value = normalized
+  gisHomeForm.value = normalizeGisHomeConfig(normalized)
+  gisHomeMeta.customized = Boolean(data?.customized)
+  gisHomeMeta.remark = data?.remark || ''
+  gisHomeMeta.updateBy = data?.updateBy || ''
+  gisHomeMeta.updateTime = data?.updateTime || null
+  gisHomeRemark.value = gisHomeMeta.remark
+  mapConfigStore.applyGisHomeConfig(normalized)
+}
+
+function resetGisHomeDraftToServer() {
+  gisHomeForm.value = normalizeGisHomeConfig(gisHomeServerConfig.value)
+  gisHomeRemark.value = gisHomeMeta.remark
+}
+
+async function handleSaveGisHome() {
+  gisHomeSaving.value = true
+  try {
+    const res = await mapConfigApi.saveGisHomeConfig({
+      config: normalizeGisHomeConfig(gisHomeForm.value),
+      remark: (gisHomeRemark.value || '').trim()
+    })
+    applyGisHomeServerData(res?.data || {})
+    await mapConfigStore.fetchRuntimeConfig(true)
+    ElMessage.success(res?.msg || '全域 GIS 大屏配置保存成功')
+  } finally {
+    gisHomeSaving.value = false
+  }
+}
+
+async function handleResetGisHome() {
+  try {
+    await ElMessageBox.confirm(
+      '恢复默认后，全域 GIS 首页与大屏将重置为系统默认视角、默认标题及面板布局。确认继续吗？',
+      '恢复默认确认',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  gisHomeResetting.value = true
+  try {
+    const res = await mapConfigApi.resetGisHomeConfig()
+    applyGisHomeServerData(res?.data || {})
+    await mapConfigStore.fetchRuntimeConfig(true)
+    ElMessage.success(res?.msg || '已恢复默认配置')
+  } finally {
+    gisHomeResetting.value = false
+  }
+}
+
+function handleTabChange(tabName) {
+  if (tabName === 'amap') {
+    nextTick(() => {
+      previewMapInstance?.resize?.()
+    })
+  }
+}
+
+function applyTiandituCacheStats(data) {
+  if (!data || typeof data !== 'object') return
+  tiandituCacheStats.memoryEntries = Number(data.memoryEntries) || 0
+  tiandituCacheStats.memoryMaxEntries = Number(data.memoryMaxEntries) || 512
+  tiandituCacheStats.diskFileCount = Number(data.diskFileCount) || 0
+  tiandituCacheStats.diskBytes = Number(data.diskBytes) || 0
+  tiandituCacheStats.memoryHits = Number(data.memoryHits) || 0
+  tiandituCacheStats.diskHits = Number(data.diskHits) || 0
+  tiandituCacheStats.offlineHits = Number(data.offlineHits) || 0
+  tiandituCacheStats.upstreamFetches = Number(data.upstreamFetches) || 0
+  tiandituCacheStats.upstreamErrors = Number(data.upstreamErrors) || 0
+}
+
+async function fetchTiandituCacheStats() {
+  tiandituCacheLoading.value = true
+  try {
+    const res = await mapConfigApi.getTiandituCacheStats()
+    applyTiandituCacheStats(res?.data)
+  } catch {
+    // 忽略瞬时统计查询异常
+  } finally {
+    tiandituCacheLoading.value = false
+  }
+}
+
+async function handleClearTiandituCache() {
+  try {
+    await ElMessageBox.confirm(
+      '清空后将移除服务端内存与磁盘中的天地图缓存瓦片，后续访问将重新从天地图回源拉取。确认继续吗？',
+      '清空缓存确认',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  tiandituCacheClearing.value = true
+  try {
+    const res = await mapConfigApi.clearTiandituCache()
+    applyTiandituCacheStats(res?.data?.stats)
+    ElMessage.success(res?.msg || '已清空天地图代理缓存')
+  } finally {
+    tiandituCacheClearing.value = false
+  }
+}
+
+function formatBytesText(bytes) {
+  const val = Number(bytes) || 0
+  if (val < 1024) return `${val} B`
+  if (val < 1024 * 1024) return `${(val / 1024).toFixed(1)} KB`
+  return `${(val / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function applyTiandituServerData(data) {
+  tiandituServerConfig.provider = data?.provider || 'TIANDITU'
+  tiandituServerConfig.configured = Boolean(data?.configured)
+  tiandituServerConfig.enabled = Boolean(data?.enabled)
+  tiandituServerConfig.hasKey = Boolean(data?.hasKey)
+  tiandituServerConfig.tiandituTk = data?.tiandituTk || ''
+  tiandituServerConfig.tiandituTkMasked = data?.tiandituTkMasked || ''
+  tiandituServerConfig.remark = data?.remark || ''
+  tiandituServerConfig.updateBy = data?.updateBy || ''
+  tiandituServerConfig.updateTime = data?.updateTime || null
+
+  resetTiandituFormToServer()
+  mapConfigStore.applyTiandituRuntimeConfig(
+    tiandituServerConfig.configured
+      ? {
+          provider: 'TIANDITU',
+          configured: true,
+          enabled: true,
+          proxyEnabled: true,
+          tileProxyBase: '/api/ops/map/tiles/tdt',
+          tk: ''
+        }
+      : {
+          provider: 'TIANDITU',
+          configured: false,
+          enabled: false,
+          proxyEnabled: false,
+          tileProxyBase: '',
+          tk: ''
+        }
+  )
+}
+
+function resetTiandituFormToServer() {
+  tiandituForm.enabled = tiandituServerConfig.hasKey ? tiandituServerConfig.enabled : true
+  tiandituForm.tiandituTk = tiandituServerConfig.tiandituTk
+  tiandituForm.remark = tiandituServerConfig.remark
+}
+
+async function handleSaveTianditu() {
+  const tk = (tiandituForm.tiandituTk || '').trim()
+  if (/\s/.test(tk)) {
+    ElMessage.warning('天地图密钥 (tk) 不能包含空白字符')
+    return
+  }
+
+  tiandituSaving.value = true
+  tiandituTestResult.value = null
+  try {
+    const res = await mapConfigApi.saveTiandituConfig({
+      enabled: tk ? tiandituForm.enabled : false,
+      tiandituTk: tk,
+      remark: (tiandituForm.remark || '').trim()
+    })
+    applyTiandituServerData(res?.data || {})
+    await mapConfigStore.fetchRuntimeConfig(true)
+    ElMessage.success(res?.msg || '天地图配置保存成功')
+  } finally {
+    tiandituSaving.value = false
+  }
+}
+
+async function handleClearTianditu() {
+  try {
+    await ElMessageBox.confirm(
+      '清空后将移除当前天地图密钥，GIS 首页将自动降级为离线经纬底图。确认继续吗？',
+      '清空确认',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+
+  tiandituClearing.value = true
+  tiandituTestResult.value = null
+  try {
+    const res = await mapConfigApi.clearTiandituConfig()
+    applyTiandituServerData(res?.data || {})
+    await mapConfigStore.fetchRuntimeConfig(true)
+    ElMessage.success(res?.msg || '已清空天地图配置')
+  } finally {
+    tiandituClearing.value = false
+  }
+}
+
+async function testTiandituConnectivity() {
+  const tk = (tiandituForm.tiandituTk || tiandituServerConfig.tiandituTk || '').trim()
+  if (!tk) {
+    ElMessage.warning('请先填写天地图密钥 (tk)')
+    return
+  }
+  tiandituTesting.value = true
+  tiandituTestResult.value = null
+  try {
+    const res = await mapConfigApi.testTiandituConnectivity({ tiandituTk: tk })
+    const result = res?.data || {}
+    tiandituTestResult.value = {
+      ok: Boolean(result.ok),
+      message: result.message || (result.ok ? '服务端代理连接成功' : '服务端代理连通测试异常')
+    }
+  } catch (err) {
+    tiandituTestResult.value = {
+      ok: false,
+      message: `连接测试失败：${err?.message || '服务端代理请求异常'}`
+    }
+  } finally {
+    tiandituTesting.value = false
   }
 }
 
@@ -802,6 +1355,14 @@ onBeforeUnmount(() => {
   color: var(--es-text-primary);
 }
 
+.cache-stats-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .form-actions {
   display: flex;
   gap: 10px;
@@ -1004,5 +1565,39 @@ onBeforeUnmount(() => {
   z-index: 1;
   width: 100%;
   height: 400px;
+}
+
+.map-manage-tabs {
+  margin-top: 14px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+:deep(.es-banner-actions) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .form-actions {
+    padding-left: 0;
+    flex-wrap: wrap;
+  }
+  .preview-wrap,
+  .preview-canvas,
+  .preview-placeholder {
+    height: 300px;
+  }
+  .preview-floating-search {
+    width: calc(100% - 20px);
+    left: 10px;
+    right: 10px;
+  }
+  .preview-layer-switch {
+    top: 58px;
+    right: 10px;
+  }
 }
 </style>

@@ -20,6 +20,6 @@ public class LicenseWebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(licenseInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/license/**", "/api/auth/**");
+                .excludePathPatterns("/api/license/**", "/api/auth/**", "/api/public/survey-share/**");
     }
 }

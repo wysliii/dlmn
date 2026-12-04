@@ -55,3 +55,6 @@ __pycache__/
 pv-calc-service/data/weather/*.csv
 pv-calc-service/data/weather/*.json
 pv-calc-service/data/weather/*.sql
+
+# Backend Runtime Data (Uploads & GIS Tile Cache)
+ruoyi-backend/data/

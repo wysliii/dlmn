@@ -1,6 +1,6 @@
 <template>
-  <!-- 登录页全屏渲染 -->
-  <router-view v-if="route.path === '/login'" />
+  <!-- 独立全屏页渲染（登录页、业主免登录收资分享页等） -->
+  <router-view v-if="isStandalonePage" />
 
   <!-- 主管理后台布局 -->
   <el-container v-else class="ruoyi-layout">
@@ -32,35 +32,17 @@
           :collapse="isCollapse"
           router
         >
-          <template v-for="menu in authStore.menus" :key="menu.menuId">
-            <!-- 目录 M（含子菜单） -->
-            <el-sub-menu v-if="menu.children && menu.children.length > 0" :index="menu.path || String(menu.menuId)">
-              <template #title>
-                <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
-                <span>{{ menu.menuName }}</span>
-              </template>
-              <el-menu-item
-                v-for="sub in menu.children"
-                :key="sub.menuId"
-                :index="sub.path"
-              >
-                <el-icon><component :is="sub.icon || 'Document'" /></el-icon>
-                <template #title>{{ sub.menuName }}</template>
-              </el-menu-item>
-            </el-sub-menu>
-
-            <!-- 一级菜单 C -->
-            <el-menu-item v-else :index="menu.path">
-              <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
-              <template #title>{{ menu.menuName }}</template>
-            </el-menu-item>
-          </template>
+          <SidebarMenuItem
+            v-for="menu in authStore.menus"
+            :key="menu.menuId"
+            :menu="menu"
+          />
         </el-menu>
       </el-scrollbar>
 
       <div v-show="!isCollapse" class="sidebar-footer">
         <span class="sidebar-status-dot"></span>
-        <span>BESS · 8760 · SCADA</span>
+        <span>EMC · 8760 · SCADA</span>
       </div>
     </el-aside>
 
@@ -104,33 +86,17 @@
             router
             @select="mobileMenuVisible = false"
           >
-            <template v-for="menu in authStore.menus" :key="menu.menuId">
-              <el-sub-menu v-if="menu.children && menu.children.length > 0" :index="menu.path || String(menu.menuId)">
-                <template #title>
-                  <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
-                  <span>{{ menu.menuName }}</span>
-                </template>
-                <el-menu-item
-                  v-for="sub in menu.children"
-                  :key="sub.menuId"
-                  :index="sub.path"
-                >
-                  <el-icon><component :is="sub.icon || 'Document'" /></el-icon>
-                  <template #title>{{ sub.menuName }}</template>
-                </el-menu-item>
-              </el-sub-menu>
-
-              <el-menu-item v-else :index="menu.path">
-                <el-icon><component :is="menu.icon || 'Menu'" /></el-icon>
-                <template #title>{{ menu.menuName }}</template>
-              </el-menu-item>
-            </template>
+            <SidebarMenuItem
+              v-for="menu in authStore.menus"
+              :key="menu.menuId"
+              :menu="menu"
+            />
           </el-menu>
         </el-scrollbar>
 
         <div class="sidebar-footer">
           <span class="sidebar-status-dot"></span>
-          <span>BESS · 8760 · SCADA</span>
+          <span>EMC · 8760 · SCADA</span>
         </div>
       </div>
     </el-drawer>
@@ -154,7 +120,13 @@
           <span v-if="isPhone" class="mobile-header-title">{{ currentTitle }}</span>
           <el-breadcrumb v-else separator="/">
             <el-breadcrumb-item>{{ SHOW_ENTERPRISE_BRAND ? '蒙科新能源' : '能碳管理平台' }}</el-breadcrumb-item>
-            <el-breadcrumb-item class="breadcrumb-current">{{ currentTitle }}</el-breadcrumb-item>
+            <el-breadcrumb-item
+              v-for="(item, idx) in breadcrumbTrail"
+              :key="idx"
+              :class="{ 'breadcrumb-current': idx === breadcrumbTrail.length - 1 }"
+            >
+              {{ item }}
+            </el-breadcrumb-item>
           </el-breadcrumb>
         </div>
 
@@ -241,8 +213,8 @@
         </div>
       </el-header>
 
-      <!-- 移动端专属项目切换子栏 -->
-      <div v-if="isMobile && authStore.hasPermi('loadsim:project:list')" class="mobile-project-bar">
+      <!-- 移动端专属项目切换子栏（全画幅首页不占用地图空间） -->
+      <div v-if="isMobile && !route.meta?.fullBleed && authStore.hasPermi('loadsim:project:list')" class="mobile-project-bar">
         <el-icon color="#93c5fd" style="flex-shrink: 0"><FolderOpened /></el-icon>
         <el-tree-select
           :model-value="projectStore.currentProjectId"
@@ -309,7 +281,7 @@
         style="border-radius: 0; flex-shrink: 0"
       />
 
-      <el-main class="ruoyi-main">
+      <el-main :class="['ruoyi-main', { 'is-full-bleed': Boolean(route.meta?.fullBleed) }]">
         <router-view v-if="projectStore.initialized" v-slot="{ Component }">
           <keep-alive :include="['ScadaCanvasView']">
             <component :is="Component" />
@@ -469,6 +441,7 @@ import { projectApi, authApi, licenseApi } from '@/api/loadsim'
 import { resolveFirstPermittedPath } from '@/router'
 import { SHOW_ENTERPRISE_BRAND } from '@/config/brand'
 import EnergyLogo from '@/components/EnergyLogo.vue'
+import SidebarMenuItem from '@/components/SidebarMenuItem.vue'
 import { useViewport } from '@/composables/useViewport'
 
 const route = useRoute()
@@ -478,10 +451,14 @@ const authStore = useAuthStore()
 const mapConfigStore = useMapConfigStore()
 const { isMobile, isPhone } = useViewport()
 
+const isStandalonePage = computed(
+  () => Boolean(route.meta?.standalone) || route.path === '/login' || route.path.startsWith('/survey-share/')
+)
+
 const licenseStatus = ref(null)
 const licenseBanner = computed(() => {
   const st = licenseStatus.value
-  if (!st || route.path === '/login' || !authStore.isLoggedIn) return null
+  if (!st || isStandalonePage.value || !authStore.isLoggedIn) return null
   if (st.inGrace) {
     return {
       type: 'error',
@@ -498,7 +475,7 @@ const licenseBanner = computed(() => {
 })
 
 const fetchLicenseStatus = async () => {
-  if (!authStore.isLoggedIn || route.path === '/login') {
+  if (!authStore.isLoggedIn || isStandalonePage.value) {
     licenseStatus.value = null
     return
   }
@@ -520,7 +497,28 @@ const handleToggleSidebar = () => {
   }
 }
 const activeMenu = computed(() => route.path)
-const currentTitle = computed(() => route.meta?.title || '负荷项目管理')
+const currentTitle = computed(() => route.meta?.title || '项目树形管理')
+
+const findMenuPathTrail = (menus, targetPath, trail = []) => {
+  if (!Array.isArray(menus)) return null
+  for (const m of menus) {
+    const nextTrail = [...trail, m.menuName]
+    if (m.path && m.path === targetPath && (!m.children || m.children.length === 0)) {
+      return nextTrail
+    }
+    if (Array.isArray(m.children) && m.children.length > 0) {
+      const found = findMenuPathTrail(m.children, targetPath, nextTrail)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+const breadcrumbTrail = computed(() => {
+  const found = findMenuPathTrail(authStore.menus, route.path)
+  if (found && found.length > 0) return found
+  return [currentTitle.value]
+})
 const userInitial = computed(() => {
   const name = authStore.user?.nickName || authStore.user?.username || 'U'
   return String(name).trim().charAt(0).toUpperCase()
@@ -731,7 +729,7 @@ const submitUpdatePwd = async () => {
 let syncInFlight = null
 
 const ensureSessionAndProjects = async () => {
-  if (authStore.isLoggedIn && route.path !== '/login') {
+  if (authStore.isLoggedIn && !isStandalonePage.value) {
     const needSync = !authStore.user || Date.now() - (authStore.lastSyncedAt || 0) > 15000
     if (needSync) {
       if (!syncInFlight) {
@@ -872,6 +870,37 @@ html, body, #app {
   border-radius: 8px;
   margin: 2px 0 4px;
   padding: 3px 0;
+}
+.sidebar-menu .el-sub-menu .el-sub-menu .el-menu {
+  background-color: rgba(2, 8, 22, 0.55) !important;
+  margin: 2px 4px 4px;
+}
+.sidebar-menu .el-sub-menu .el-sub-menu > .el-sub-menu__title {
+  height: 38px;
+  line-height: 38px;
+  font-size: 13px;
+}
+.sidebar-menu .el-sub-menu .el-sub-menu .el-menu-item {
+  height: 36px;
+  line-height: 36px;
+  font-size: 13px;
+}
+.sidebar-popper-menu .el-menu {
+  background-color: #081838 !important;
+  border: 1px solid rgba(96, 165, 250, 0.22);
+}
+.sidebar-popper-menu .el-menu-item,
+.sidebar-popper-menu .el-sub-menu__title {
+  color: #cbd5e1 !important;
+}
+.sidebar-popper-menu .el-menu-item:hover,
+.sidebar-popper-menu .el-sub-menu__title:hover {
+  background-color: rgba(59, 130, 246, 0.22) !important;
+  color: #ffffff !important;
+}
+.sidebar-popper-menu .el-menu-item.is-active {
+  color: #93c5fd !important;
+  background-color: rgba(29, 78, 216, 0.36) !important;
 }
 .sidebar-menu .el-menu-item.is-active {
   position: relative;
@@ -1031,6 +1060,20 @@ html, body, #app {
   overflow-y: auto;
   background-color: var(--es-canvas, #e6edf7);
 }
+.ruoyi-main.is-full-bleed {
+  padding: 0 !important;
+  overflow: hidden;
+}
+body.gis-big-screen-mode .ruoyi-sidebar,
+body.gis-big-screen-mode .ruoyi-header,
+body.gis-big-screen-mode .mobile-project-bar {
+  display: none !important;
+}
+body.gis-big-screen-mode .ruoyi-main-container,
+body.gis-big-screen-mode .ruoyi-main.is-full-bleed {
+  width: 100vw !important;
+  height: 100vh !important;
+}
 .workspace-loading {
   padding: 72px 20px;
   display: flex;
@@ -1058,6 +1101,12 @@ html, body, #app {
   height: 100%;
   display: flex;
   flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.mobile-drawer-shell .sidebar-menu .el-menu-item,
+.mobile-drawer-shell .sidebar-menu .el-sub-menu__title {
+  height: 44px;
+  line-height: 44px;
 }
 .mobile-drawer-close {
   margin-left: auto;
@@ -1071,7 +1120,8 @@ html, body, #app {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: calc(100vw - 140px);
+  flex: 1;
+  min-width: 0;
 }
 .mobile-project-bar {
   display: flex;
@@ -1094,11 +1144,17 @@ html, body, #app {
 @media (max-width: 992px) {
   .ruoyi-header {
     padding: 0 12px;
+    padding-top: env(safe-area-inset-top);
+  }
+  .collapse-btn {
+    width: 36px;
+    height: 36px;
   }
 }
 
 @media (max-width: 640px) {
   .header-left {
+    flex: 1;
     min-width: 0;
     gap: 8px;
   }

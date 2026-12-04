@@ -157,7 +157,30 @@
           </template>
         </el-table-column>
         <el-table-column prop="projectCode" label="编码" width="135" align="center" />
-        <el-table-column prop="regionName" label="所属区域/台区" width="125" align="center" show-overflow-tooltip />
+        <el-table-column label="所在位置 / 台区" min-width="190" show-overflow-tooltip>
+          <template #default="{ row }">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
+              <span>{{ formatProjectLocationSummary(row) || row.regionName || '-' }}</span>
+              <el-tooltip
+                v-if="hasValidProjectCoords(row)"
+                :content="`WGS-84: ${Number(row.longitude).toFixed(4)}°E, ${Number(row.latitude).toFixed(4)}°N${row.locationAddress ? ' | ' + row.locationAddress : ''}`"
+                placement="top"
+              >
+                <el-tag size="small" type="success" effect="plain">已定位</el-tag>
+              </el-tooltip>
+              <el-tag
+                v-else
+                size="small"
+                type="info"
+                effect="plain"
+                :style="{ cursor: !row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit') ? 'pointer' : 'default' }"
+                @click="!row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit') && openEditDialog(row)"
+              >
+                未定位
+              </el-tag>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="电压 / 场景" width="150" align="center">
           <template #default="{ row }">
             <el-tag type="info" size="small" style="margin-right: 4px">{{ row.voltageLevel }}</el-tag>
@@ -166,11 +189,25 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="光伏测算 / 屋面评估" width="165" align="center">
+        <el-table-column label="收资进度" width="120" align="center">
+          <template #default="{ row }">
+            <span v-if="row.nodeType === 'GROUP'" style="font-size: 12px; color: #94a3b8">目录节点</span>
+            <el-tag
+              v-else
+              size="small"
+              :type="row.surveyStatus === 'REVIEWED' ? 'success' : (row.surveyStatus === 'COMPLETED' ? 'primary' : (row.surveyStatus === 'DRAFT' ? 'warning' : 'info'))"
+              style="cursor: pointer"
+              @click="goToSurvey(row)"
+            >
+              {{ row.surveyStatus && row.surveyStatus !== 'NOT_STARTED' ? `收资 ${row.surveyCompletenessPct || 0}%` : '待收资' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="源网荷储 / 屋面光伏" width="165" align="center">
           <template #default="{ row }">
             <template v-if="row.nodeType === 'GROUP'">
               <el-tag size="small" :type="row.rollupPvStorageCount > 0 ? 'success' : 'info'">
-                光储 {{ row.rollupPvStorageCount || 0 }}/{{ row.descendantProjectCount || 0 }}
+                联合 {{ row.rollupPvStorageCount || 0 }}/{{ row.descendantProjectCount || 0 }}
               </el-tag>
               <el-tag size="small" :type="row.rollupRooftopPvCount > 0 ? 'primary' : 'info'" style="margin-left: 4px">
                 屋面 {{ row.rollupRooftopPvCount || 0 }}
@@ -178,7 +215,7 @@
             </template>
             <template v-else>
               <el-tag size="small" :type="row.hasPvStorage ? 'success' : 'info'">
-                {{ row.hasPvStorage ? '光储已配置' : '光储未配' }}
+                {{ row.hasPvStorage ? '联合已配' : '联合未配' }}
               </el-tag>
               <el-tag size="small" :type="row.hasRooftopPv ? 'primary' : 'info'" style="margin-left: 4px">
                 {{ row.hasRooftopPv ? '屋面已评' : '屋面未评' }}
@@ -197,8 +234,17 @@
           </template>
         </el-table-column>
         <el-table-column prop="orderNum" label="排序" width="65" align="center" />
-        <el-table-column label="操作" width="350" align="center" fixed="right">
+        <el-table-column label="操作" width="380" align="center" fixed="right">
           <template #default="{ row }">
+            <el-button
+              v-if="row.nodeType !== 'GROUP' && authStore.hasPermi(['loadsim:survey:view', 'loadsim:project:list'])"
+              type="primary"
+              link
+              size="small"
+              @click="goToSurvey(row)"
+            >
+              收资表
+            </el-button>
             <el-button
               v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:raw:list')"
               type="primary"
@@ -215,7 +261,7 @@
               size="small"
               @click="goToPvStorage(row)"
             >
-              光储测算
+              源网荷储
             </el-button>
             <el-button
               v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:sim:list')"
@@ -277,7 +323,13 @@
     </el-card>
 
     <!-- 新建/编辑项目或分组弹窗 -->
-    <el-dialog v-model="dialogVisible" :title="form.projectId ? '编辑项目/分组节点' : '新建项目/分组节点'" width="540px">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="form.projectId ? '编辑项目/分组节点' : '新建项目/分组节点'"
+      width="760px"
+      top="4vh"
+      destroy-on-close
+    >
       <el-form :model="form" label-width="110px">
         <el-form-item label="节点类型">
           <el-radio-group v-model="form.nodeType">
@@ -303,8 +355,16 @@
         <el-form-item label="项目编码">
           <el-input v-model="form.projectCode" placeholder="选填，不填自动生成" />
         </el-form-item>
+        <el-form-item label="项目所在位置">
+          <ProjectLocationPicker
+            v-model="formLocationModel"
+            :inherited-hint="locationInheritedHint"
+            :default-open-map="!form.projectId"
+            @location-picked="handleLocationPicked"
+          />
+        </el-form-item>
         <el-form-item label="所属园区/台区">
-          <el-input v-model="form.regionName" placeholder="如：乌拉特后旗" />
+          <el-input v-model="form.regionName" placeholder="如：乌拉特后旗（选定位置后将自动填入）" />
         </el-form-item>
         <template v-if="form.nodeType !== 'GROUP'">
           <el-form-item label="电压等级">
@@ -371,15 +431,24 @@
     </el-dialog>
 
     <!-- 分组共享参数配置弹窗 -->
-    <el-dialog v-model="groupConfigVisible" :title="`分组共享参数配置 - ${groupConfigForm.groupName}`" width="580px">
+    <el-dialog
+      v-model="groupConfigVisible"
+      :title="`分组共享参数配置 - ${groupConfigForm.groupName}`"
+      width="700px"
+      top="5vh"
+      destroy-on-close
+    >
       <div v-loading="groupConfigLoading">
         <el-alert
-          title="分组共享配置可向下继承到未单独覆写的子项目（如默认区域/电压/电价规则/基准光伏参考），保存后会标记下级测算为待重算。"
+          title="分组共享配置可向下继承到未单独覆写的子项目（如默认位置/区域/电压/电价规则/基准光伏参考），保存后会标记下级测算为待重算。"
           type="info"
           :closable="false"
           style="margin-bottom: 14px"
         />
         <el-form :model="groupConfigForm" label-width="135px">
+          <el-form-item label="分组默认位置">
+            <ProjectLocationPicker v-model="groupLocationModel" compact />
+          </el-form-item>
           <el-form-item label="分组区域/园区名称">
             <el-input v-model="groupConfigForm.regionName" placeholder="如：乌拉特后旗" />
           </el-form-item>
@@ -433,12 +502,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { projectApi } from '@/api/loadsim'
+import ProjectLocationPicker from '@/components/ProjectLocationPicker.vue'
+import { formatProjectLocationSummary, hasValidProjectCoords } from '@/utils/projectLocationUtils'
 
 const router = useRouter()
 const projectStore = useProjectStore()
@@ -461,6 +532,12 @@ const groupConfigForm = ref({
   groupId: null,
   groupName: '',
   regionName: '',
+  provinceName: '',
+  cityName: '',
+  districtName: '',
+  locationAddress: '',
+  longitude: null,
+  latitude: null,
   voltageLevel: '10kV',
   sceneType: 'GENERAL',
   defaultYear: 2026,
@@ -479,10 +556,61 @@ const form = ref({
   projectName: '',
   projectCode: '',
   regionName: '',
+  provinceName: '',
+  cityName: '',
+  districtName: '',
+  locationAddress: '',
+  longitude: null,
+  latitude: null,
   voltageLevel: '10kV',
   sceneType: 'GENERAL',
   defaultYear: 2026,
   remark: ''
+})
+
+const userEditedLocation = ref(false)
+const locationInheritedHint = ref('')
+const lastAutoRegionName = ref('')
+
+const formLocationModel = computed({
+  get: () => ({
+    provinceName: form.value.provinceName || '',
+    cityName: form.value.cityName || '',
+    districtName: form.value.districtName || '',
+    locationAddress: form.value.locationAddress || '',
+    longitude: form.value.longitude ?? null,
+    latitude: form.value.latitude ?? null
+  }),
+  set: (val) => {
+    form.value.provinceName = val?.provinceName || ''
+    form.value.cityName = val?.cityName || ''
+    form.value.districtName = val?.districtName || ''
+    form.value.locationAddress = val?.locationAddress || ''
+    form.value.longitude = val?.longitude ?? null
+    form.value.latitude = val?.latitude ?? null
+  }
+})
+
+const groupLocationModel = computed({
+  get: () => ({
+    provinceName: groupConfigForm.value.provinceName || '',
+    cityName: groupConfigForm.value.cityName || '',
+    districtName: groupConfigForm.value.districtName || '',
+    locationAddress: groupConfigForm.value.locationAddress || '',
+    longitude: groupConfigForm.value.longitude ?? null,
+    latitude: groupConfigForm.value.latitude ?? null
+  }),
+  set: (val) => {
+    groupConfigForm.value.provinceName = val?.provinceName || ''
+    groupConfigForm.value.cityName = val?.cityName || ''
+    groupConfigForm.value.districtName = val?.districtName || ''
+    groupConfigForm.value.locationAddress = val?.locationAddress || ''
+    groupConfigForm.value.longitude = val?.longitude ?? null
+    groupConfigForm.value.latitude = val?.latitude ?? null
+    if (!groupConfigForm.value.regionName && (val?.districtName || val?.cityName || val?.provinceName)) {
+      groupConfigForm.value.regionName = val.districtName || val.cityName || val.provinceName
+    }
+  }
 })
 
 const sceneMeta = {
@@ -509,7 +637,11 @@ const filterTreeNodes = (nodes, kw) => {
     const matchedSelf =
       String(node.projectName || '').toLowerCase().includes(lower) ||
       String(node.projectCode || '').toLowerCase().includes(lower) ||
-      String(node.regionName || '').toLowerCase().includes(lower)
+      String(node.regionName || '').toLowerCase().includes(lower) ||
+      String(node.provinceName || '').toLowerCase().includes(lower) ||
+      String(node.cityName || '').toLowerCase().includes(lower) ||
+      String(node.districtName || '').toLowerCase().includes(lower) ||
+      String(node.locationAddress || '').toLowerCase().includes(lower)
     const filteredChildren = filterTreeNodes(node.children || [], kw)
     if (matchedSelf || filteredChildren.length > 0) {
       out.push({
@@ -602,6 +734,11 @@ const selectProject = (row) => {
   ElMessage.success(`已切换当前工作项目为：${row.projectName}`)
 }
 
+const goToSurvey = (row) => {
+  projectStore.setCurrentProjectId(row.projectId)
+  router.push('/project/survey')
+}
+
 const goToImport = (row) => {
   projectStore.setCurrentProjectId(row.projectId)
   router.push('/loadsim/raw-import')
@@ -624,7 +761,66 @@ const goToSummary = (projectId) => {
   })
 }
 
+const applyInheritedLocationFromParent = (parentId) => {
+  const parent = projectStore.projects.find((p) => Number(p.projectId) === Number(parentId))
+  if (
+    parent &&
+    (hasValidProjectCoords(parent) ||
+      parent.provinceName ||
+      parent.cityName ||
+      parent.districtName ||
+      parent.locationAddress)
+  ) {
+    form.value.provinceName = parent.provinceName || ''
+    form.value.cityName = parent.cityName || ''
+    form.value.districtName = parent.districtName || ''
+    form.value.locationAddress = parent.locationAddress || ''
+    form.value.longitude = parent.longitude ?? null
+    form.value.latitude = parent.latitude ?? null
+    const autoRegion = parent.districtName || parent.cityName || parent.provinceName || parent.regionName || ''
+    if (autoRegion && (!form.value.regionName || form.value.regionName === lastAutoRegionName.value)) {
+      form.value.regionName = autoRegion
+      lastAutoRegionName.value = autoRegion
+    }
+    locationInheritedHint.value = `已继承上级分组「${parent.projectName}」位置，可在地图微调至本项目精确坐标`
+  } else {
+    form.value.provinceName = ''
+    form.value.cityName = ''
+    form.value.districtName = ''
+    form.value.locationAddress = ''
+    form.value.longitude = null
+    form.value.latitude = null
+    locationInheritedHint.value = ''
+  }
+}
+
+watch(
+  () => form.value.parentId,
+  (nextParentId) => {
+    if (dialogVisible.value && !form.value.projectId && !userEditedLocation.value) {
+      applyInheritedLocationFromParent(nextParentId)
+    }
+  }
+)
+
+const handleLocationPicked = (loc) => {
+  userEditedLocation.value = true
+  locationInheritedHint.value = ''
+  const nextRegion = loc?.districtName || loc?.cityName || loc?.provinceName || ''
+  if (
+    nextRegion &&
+    (!form.value.regionName ||
+      form.value.regionName === lastAutoRegionName.value ||
+      form.value.regionName === projectStore.rootGroupNode?.regionName)
+  ) {
+    form.value.regionName = nextRegion
+    lastAutoRegionName.value = nextRegion
+  }
+}
+
 const openCreateDialog = (parentId = 0, nodeType = 'PROJECT') => {
+  userEditedLocation.value = false
+  lastAutoRegionName.value = projectStore.rootGroupNode?.regionName || ''
   form.value = {
     projectId: null,
     parentId: parentId || 0,
@@ -633,15 +829,25 @@ const openCreateDialog = (parentId = 0, nodeType = 'PROJECT') => {
     projectName: '',
     projectCode: '',
     regionName: projectStore.rootGroupNode?.regionName || '乌拉特后旗',
+    provinceName: '',
+    cityName: '',
+    districtName: '',
+    locationAddress: '',
+    longitude: null,
+    latitude: null,
     voltageLevel: nodeType === 'GROUP' ? '汇总目录' : '10kV',
     sceneType: 'GENERAL',
     defaultYear: 2026,
     remark: ''
   }
+  applyInheritedLocationFromParent(parentId || 0)
   dialogVisible.value = true
 }
 
 const openEditDialog = (row) => {
+  userEditedLocation.value = false
+  locationInheritedHint.value = ''
+  lastAutoRegionName.value = row.regionName || ''
   form.value = {
     projectId: row.projectId,
     parentId: row.parentId ?? 0,
@@ -650,6 +856,12 @@ const openEditDialog = (row) => {
     projectName: row.projectName,
     projectCode: row.projectCode,
     regionName: row.regionName,
+    provinceName: row.provinceName || '',
+    cityName: row.cityName || '',
+    districtName: row.districtName || '',
+    locationAddress: row.locationAddress || '',
+    longitude: row.longitude ?? null,
+    latitude: row.latitude ?? null,
     voltageLevel: row.voltageLevel,
     sceneType: row.sceneType || 'GENERAL',
     defaultYear: row.defaultYear || 2026,
@@ -661,6 +873,12 @@ const openEditDialog = (row) => {
 const submitForm = async () => {
   if (!form.value.projectName || !form.value.projectName.trim()) {
     ElMessage.warning('名称不能为空！')
+    return
+  }
+  const hasLon = form.value.longitude !== null && form.value.longitude !== undefined && form.value.longitude !== ''
+  const hasLat = form.value.latitude !== null && form.value.latitude !== undefined && form.value.latitude !== ''
+  if (hasLon !== hasLat) {
+    ElMessage.warning('请同时填写合法的经度与纬度坐标，或清空坐标！')
     return
   }
   saving.value = true
@@ -709,6 +927,12 @@ const openGroupConfigDialog = async (row) => {
     groupId: row.projectId,
     groupName: row.projectName,
     regionName: row.regionName || '',
+    provinceName: row.provinceName || '',
+    cityName: row.cityName || '',
+    districtName: row.districtName || '',
+    locationAddress: row.locationAddress || '',
+    longitude: row.longitude ?? null,
+    latitude: row.latitude ?? null,
     voltageLevel: row.voltageLevel && row.voltageLevel !== '汇总目录' ? row.voltageLevel : '10kV',
     sceneType: row.sceneType || 'GENERAL',
     defaultYear: row.defaultYear || 2026,
@@ -724,6 +948,12 @@ const openGroupConfigDialog = async (row) => {
     const res = await projectApi.getGroupConfig(row.projectId)
     const cfg = res.data?.config || {}
     groupConfigForm.value.regionName = cfg.regionName || groupConfigForm.value.regionName
+    groupConfigForm.value.provinceName = cfg.provinceName ?? groupConfigForm.value.provinceName
+    groupConfigForm.value.cityName = cfg.cityName ?? groupConfigForm.value.cityName
+    groupConfigForm.value.districtName = cfg.districtName ?? groupConfigForm.value.districtName
+    groupConfigForm.value.locationAddress = cfg.locationAddress ?? groupConfigForm.value.locationAddress
+    groupConfigForm.value.longitude = cfg.longitude ?? groupConfigForm.value.longitude
+    groupConfigForm.value.latitude = cfg.latitude ?? groupConfigForm.value.latitude
     groupConfigForm.value.voltageLevel = cfg.voltageLevel || groupConfigForm.value.voltageLevel
     groupConfigForm.value.sceneType = cfg.sceneType || groupConfigForm.value.sceneType
     groupConfigForm.value.defaultYear = cfg.defaultYear || groupConfigForm.value.defaultYear
@@ -744,6 +974,12 @@ const submitGroupConfig = async () => {
     const payload = {
       config: {
         regionName: f.regionName,
+        provinceName: f.provinceName,
+        cityName: f.cityName,
+        districtName: f.districtName,
+        locationAddress: f.locationAddress,
+        longitude: f.longitude,
+        latitude: f.latitude,
         voltageLevel: f.voltageLevel,
         sceneType: f.sceneType,
         defaultYear: f.defaultYear,

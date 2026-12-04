@@ -27,6 +27,7 @@ public class SysMapConfig implements Serializable {
     private String amapKey = "";
     private String amapSecurityCode = "";
     private String remark = "";
+    private String configJson;
     private String updateBy;
     private Date updateTime;
 
@@ -53,6 +54,8 @@ public class SysMapConfig implements Serializable {
     public void setAmapSecurityCode(String amapSecurityCode) { this.amapSecurityCode = amapSecurityCode; }
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
+    public String getConfigJson() { return configJson; }
+    public void setConfigJson(String configJson) { this.configJson = configJson; }
     public String getUpdateBy() { return updateBy; }
     public void setUpdateBy(String updateBy) { this.updateBy = updateBy; }
     public Date getUpdateTime() { return updateTime; }

@@ -1,259 +1,373 @@
-# 综合能源负荷模拟与光储荷评估系统 — 整体实现与运行逻辑说明书
+# 综合能源负荷模拟与光储荷评估系统 — 整体架构与运行逻辑说明书
 
-本文档全面梳理当前系统的**整体架构设计、六大业务中心菜单布局、各核心模块的运行逻辑与数学计算口径、跨模块分类数据流转机制以及数据库表结构**，供开发维护、业务核对与系统部署参考。
+本文档全面梳理系统截至 **3.8.8（2026-12）全功能版本** 的**总体架构设计、多模块工程拆分与双形态交付、7 大一级菜单（含三级嵌套目录）与 26 个路由映射、核心业务与数学/物理算法口径、跨模块联动失效机制、安全治理与 RSA-3072 商业授权体系、26 张核心数据库表、19 个 REST 控制器以及自动化测试矩阵**。
 
----
-
-## 一、 全局设计原则与技术架构
-
-### 1.1 技术栈
-- **后端**：Spring Boot 2.7.18 + MyBatis-Plus 3.5 + Spring Security (JWT + RBAC) + Apache Commons Math3 + Apache POI (SXSSF 流式报表导出)
-- **前端**：Vue 3 (Composition API) + Vite 5 + Pinia + Vue Router 4 + Element Plus + ECharts 5
-- **数据库**：MySQL 8.0（生产环境） / H2 MySQL 兼容模式（单元与集成测试环境）
-
-### 1.2 全局硬性标准
-1. **全系统单位统一标准（无 `W` / `Wh`）**：
-   - **功率 / 容量单位**：全系统所有有功功率、无功功率、单块光伏组件额定功率、热泵水泵与主机功率、储能充放电功率、变压器容量均统一采用 **`kW`**（光伏装机标称容量写作 `kWp`），不存在 `W`（瓦）单位。
-   - **电量 / 储能容量单位**：全系统所有日累计电量、8760 全年累计电量、供电局年总电量校准值、储能额定容量与实时 SOC 均统一采用 **`kWh`**，不存在 `Wh`（瓦时）单位。
-   - **几何与金额单位**：屋面与组件输入尺寸为 **`m`**（米），CAD 1:1 排布图纸坐标与尺寸标注为 **`mm`**（毫米）；电价为 **`元/kWh`**，电费与收益为 **`元`** / **`万元`**。
-2. **多项目树形隔离与共享上下文 (`ProjectSharedContext`)**：
-   - 所有业务数据（表计导入批次、汇总负荷、质量问题、8760 模拟任务、分类时序数据集、屋面光伏方案、光储测算方案、热泵策略方案、组态画布）均严格绑定 `project_id`。
-   - 前端顶部项目切换器切换当前项目时，通过 `GET /api/loadsim/project/shared-context` 一次性同步该项目下所有模块的就绪状态与关键摘要，实现跨模块无缝联动。
-3. **逻辑删除与级联清理**：
-   - 核心业务表均采用 `del_flag`（`'0'` 正常，`'2'` 逻辑删除）软删除机制；删除项目时自动级联逻辑删除该项目关联的所有子表与分类数据集。
+> **配套文档导航**：
+> - 全量生产部署、容器编排与运维指南：[DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md)
+> - 纯光伏物理仿真微服务专项说明：[PV_GENERATION_ESTIMATION.md](./PV_GENERATION_ESTIMATION.md)
+> - 商业软件授权（License）部署与使用指南：[LICENSE_DEPLOYMENT_AND_USAGE.md](./LICENSE_DEPLOYMENT_AND_USAGE.md)
 
 ---
 
-## 二、 六大一级菜单架构与代码映射
+## 一、 系统定位、总体架构与多模块工程设计
 
-系统按业务领域划分为 **6 个一级菜单、18 个二级菜单**，动态路由服务 [SysMenuService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/system/service/SysMenuService.java) 在下发角色菜单树时会自动回溯补齐已授权子菜单的父级目录（`M` 类型），确保任意角色侧边栏层级完整。
+### 1.1 技术栈全景
+
+| 层级 | 核心技术与版本 | 关键用途 |
+| :--- | :--- | :--- |
+| **工程构建** | Maven 聚合工程 (`pom.xml`：`loadsim-core` 1.0.0 + `ruoyi-backend` 3.8.8) | 核心算法与授权校验内核与 Spring Boot 业务接入层解耦，支持全源码与离线二进制双形态交付 |
+| **后端服务** | Spring Boot 2.7.18 + MyBatis-Plus 3.5.3.1 + Spring Security + JJWT 0.11.5 | 无状态 JWT 认证、RBAC + 项目级数据权限、SHA-256 防篡改审计、Apache Commons Math3 时序仿真、Apache POI 5.2.3 SXSSF 流式导出 |
+| **网关与异步** | Spring WebFlux (`WebClient`) + Spring Data Redis | 阻塞式调用 Python 光伏物理计算微服务、24 小时 Fail-Open 结果缓存 |
+| **物理计算微服务** | Python 3.11 + FastAPI + Pydantic v2 + `pvlib-python` + Pandas/NumPy/SciPy (`pv-calc-service`) | 无状态 8760 小时太阳能物理仿真、PVGIS 相位修复、5 档安装热力学模型与 RSA-3072 License 验签 |
+| **前端应用** | Vue 3.4 (Composition API) + Vite 5.2 + Pinia 2.1 + Vue Router 4 + Element Plus 2.7 + ECharts 5.5 + Three.js 0.187 | 响应式能源主题门户、1:1 CAD 矢量 SVG 排布、谷歌地球卫星测量窗、2D/3D 数字孪生组态、业主免登录外链表单 |
+| **数据与存储** | MySQL 8.0+ / H2 (MySQL 兼容模式) + Redis 6/7（可选）+ 本地文件存储 (`LOADSIM_UPLOAD_DIR`) | 26 张业务与权限表持久化、收资现场照片与附件持久化、气象 CSV 只读底座 |
+
+### 1.2 系统分层架构拓扑
+
+```mermaid
+flowchart TD
+    UI["Vue 3 前端应用<br/>7大中心 / 26个路由 / Three.js 3D / 业主免登录外链"] -->|"HTTP/HTTPS :80 / :443"| GW["Nginx 反向代理网关<br/>静态托管 dist + /api 转发 (200M / 300s)"]
+    GW -->|"REST /api/**"| SEC["Spring Security + AuditRequestCachingFilter + LicenseInterceptor"]
+    SEC --> CTRL["Spring Boot 业务接入层 (19个Controller)<br/>项目前期/负荷/热泵/光伏/综合仿真/组态/运维/系统管理"]
+    CTRL --> CORE["loadsim-core 核心算法与授权内核<br/>TimeSeriesKernel / RooftopKernel / PvEssKernel / RSA-3072 License"]
+    CTRL -->|"JDBC :3306"| MYSQL[("MySQL 8.0+ (ry_loadsim)<br/>26张核心表")]
+    CTRL -->|"本地磁盘持久化"| UPLOAD[("收资现场附件目录<br/>LOADSIM_UPLOAD_DIR")]
+    CTRL <-->|"24h 缓存 / Fail-Open"| REDIS[("Redis 6/7<br/>pv:estimate:v1:*")]
+    CTRL -->|"WebClient POST /api/v1/pv/simulate"| PY["pv-calc-service (FastAPI + pvlib)<br/>无状态光伏物理仿真 + license_guard"]
+    PY -->|"只读挂载 + mtime LRU 缓存"| CSV[("标准 8760h UTC+8 气象 CSV<br/>PV_WEATHER_BASE_DIR")]
+    CTRL -.->|"启动校验 & 状态查询"| LIC[("RSA-3072 license.lic +<br/>防回拨 license.state")]
+    PY -.->|"启动 & 请求热加载校验"| LIC
+```
+
+### 1.3 双交付形态说明
+
+| 交付形态 | 目录特征 | 编译与打包方式 | 适用场景 |
+| :--- | :--- | :--- | :--- |
+| **形态 A：全源码聚合工程** | 根目录含聚合 [pom.xml](../pom.xml) 与 `loadsim-core/` 模块源码 | 根目录执行 `mvn clean package -DskipTests -pl ruoyi-backend -am`；容器构建使用 [Dockerfile.backend.source](../deploy/Dockerfile.backend.source) | 内部研发、全源码交付及定制迭代 |
+| **形态 B：业务源码 + 核心组件包** | 无 `loadsim-core/` 源码，混淆后的 `loadsim-core` 预先发布至 `ruoyi-backend/local-repo/` | `ruoyi-backend/` 目录执行 `mvn clean package -DskipTests`；容器构建使用 [Dockerfile.backend](../deploy/Dockerfile.backend) | 客户现场离线二开或商业授权保护交付 |
+
+> 注：`loadsim-core/pom.xml` 内置 `obfuscate` Profile（基于 `proguard-maven-plugin` + ProGuard 7.2.2），可在发布形态 B 时对核心算法与 License 验证内部实现进行类重排与混淆，并保留 `com.ruoyi.core.api.**` 与核心 Domain 契约。
+
+### 1.4 四项全局硬性标准
+
+1. **全系统单位统一（无 `W` / `Wh` 混用）**：
+   - 功率与光伏装机容量统一使用 **`kW`**（光伏装机标称容量写作 `kWp`，单块组件输入参数 `moduleRatedPowerW` 除外，引擎自动折算为 `kW`）；
+   - 电量与储能容量统一使用 **`kWh`**；
+   - 屋面几何尺寸采用 **`m`**，CAD 1:1 排布图纸标注采用 **`mm`**，面积采用 **`㎡`**；电价采用 **`元/kWh`**，电费与收益采用 **`元`** / **`万元`**。
+2. **地理坐标、太阳方位角与时区基准**：
+   - 后端与数据库统一采用 **WGS-84** 坐标系；前端高德（`GCJ-02`）与百度（`BD-09`）坐标通过 `coordTransform.js` 精确反解为 `WGS-84` 后入库与计算；
+   - 光伏方位角统一采用罗盘角标准：**`0° = 正北`，`90° = 正东`，`180° = 正南`，`270° = 正西`**；
+   - 气象时序统一为 **ISO-8601 `UTC+8`（北京时间）**，剔除闰日（`02-29`），固定 **8760 小时**（参考非闰年 `2026`）。
+3. **多项目树形隔离、继承与联动失效 (`stale_flag`)**：
+   - 所有业务数据严格绑定 `project_id`；前端通过 `GET /api/loadsim/project/shared-context` 同步项目全链路状态；
+   - 支持 **工作日历三级继承**（全局 `0` → 多级分组祖先 → 独立子项目）与 **分组共享参数批量下发 (`GROUP_SHARED_CONFIG`)**；
+   - 上游数据或参数变更（如重算 8760 负荷、修改日历、同步光伏基准曲线）时，自动将下游关联配置标记为 `stale_flag = 1` 并附带 `stale_reason`，提示用户重算。
+4. **全局逻辑删除与防冲突令牌**：
+   - 核心表采用 `del_flag`（`'0'` 正常，`'2'` 删除）与 `del_token`（`0` 有效，`>0` 为已删除主键 ID）联合唯一索引设计，避免逻辑删除后重建同编码项目/用户/日期时触发唯一键冲突。
+
+---
+
+## 二、 七大一级菜单（含三级嵌套目录）与前端路由全景映射
+
+自 2026-12 Plan A 重构后，系统采用 `SidebarMenuItem.vue` 递归菜单渲染，整合为 **7 个一级目录、2 个二级子目录、24 个鉴权业务页面与 2 个公开独立页面**。动态路由服务 [SysMenuService.java](../ruoyi-backend/src/main/java/com/ruoyi/system/service/SysMenuService.java) 会在下发角色菜单时自动回溯补齐父级目录（`M` 类型），保证三级嵌套菜单结构完整。
 
 ```mermaid
 flowchart TD
     Root["综合能源负荷模拟与光储评估平台"]
-    Root --> M1["1. 项目管理中心 (1000)"]
-    Root --> M2["2. 电力负荷中心 (2000)"]
-    Root --> M3["3. 热泵管理中心 (5000)"]
-    Root --> M4["4. 光伏测算中心 (4000)"]
+    Root --> M1["1. 项目与前期管理 (1000)"]
+    Root --> M2["2. 电力负荷分析 (2000)"]
+    Root --> M3["3. 专项改造计算 (7000)"]
+    Root --> M4["4. 综合仿真与汇总 (8000)"]
     Root --> M5["5. 组态画布中心 (3000)"]
-    Root --> M6["6. 系统管理 (100)"]
+    Root --> M6["6. 运维管理 (6000)"]
+    Root --> M7["7. 系统管理 (100)"]
 
     M1 --> M1_1["项目树形管理 (/loadsim/project-manage)"]
-    M1 --> M1_2["项目树级统计与总表 (/loadsim/tree-summary)"]
+    M1 --> M1_2["项目收资情况表 (/project/survey)"]
     M1 --> M1_3["工作日历与节假日 (/loadsim/calendar-config)"]
 
     M2 --> M2_1["电力负荷数据管理 (/loadsim/raw-import)"]
     M2 --> M2_2["同一时刻负荷累加 (/loadsim/aggregation)"]
     M2 --> M2_3["数据质量检查 (/loadsim/data-quality)"]
     M2 --> M2_4["8760小时时序模拟 (/loadsim/simulation-8760)"]
+    M2 --> M2_5["通用基准曲线配置 (/pv/builtin-curves)"]
 
-    M3 --> M3_1["热泵负荷数据管理 (/heatpump/data-manage)"]
-    M3 --> M3_2["热泵策略与电费测算 (/heatpump/strategy-calc)"]
+    M3 --> M3_HP["热泵改造 (5000)"]
+    M3 --> M3_PV["光伏改造 (4000)"]
+    M3 --> M3_W["节水改造计算 (/retrofit/water)"]
+    M3 --> M3_L["照明改造计算 (/retrofit/lighting)"]
+    M3 --> M3_O["其他改造计算 (/retrofit/other)"]
 
-    M4 --> M4_1["光伏出力数据管理 (/pv/baseline-data)"]
-    M4 --> M4_2["混凝土屋面光伏评估 (/loadsim/rooftop-pv)"]
-    M4 --> M4_3["光储荷情况测算 (/loadsim/pv-storage)"]
+    M3_HP --> M3_HP1["热泵选型与改造计算 (/retrofit/heatpump-calc)"]
+    M3_HP --> M3_HP2["热泵负荷数据管理 (/heatpump/data-manage)"]
+    M3_HP --> M3_HP3["热泵策略与电费测算 (/heatpump/strategy-calc)"]
+
+    M3_PV --> M3_PV1["屋面光伏排布评估 (/loadsim/rooftop-pv)"]
+    M3_PV --> M3_PV2["光伏发电量计算 (/pv/generation-estimate)"]
+    M3_PV --> M3_PV3["光伏出力数据管理 (/pv/baseline-data)"]
+
+    M4 --> M4_1["源网荷储联合测算 (/loadsim/pv-storage)"]
+    M4 --> M4_2["项目综合汇总与总表 (/loadsim/tree-summary)"]
 
     M5 --> M5_1["组态画布编辑与展示 (/scada-canvas)"]
-    M6 --> M6_1["用户 / 角色 / 菜单 / 登录日志 / 操作日志 (/system/*)"]
+    M6 --> M6_1["地图管理 (/ops/map-manage)"]
+    M7 --> M7_1["用户/角色/菜单/登录日志/操作日志 (/system/*)"]
 ```
 
-| 一级菜单 | 二级菜单 | 前端路由 | 前端视图组件 | 后端核心 Controller / Service |
+### 完整路由与源码映射表（26 个注册路由）
+
+| 一级菜单 | 二级 / 三级菜单 | 前端路由 | 前端视图组件 | 后端核心控制器 |
 | :--- | :--- | :--- | :--- | :--- |
-| **项目管理中心** | 项目树形管理 | `/loadsim/project-manage` | [ProjectManageView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/ProjectManageView.vue) | [LoadProjectController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadProjectController.java) / [LoadProjectService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/service/LoadProjectService.java) |
-| **项目管理中心** | 项目树级统计与总表 | `/loadsim/tree-summary` | [ProjectTreeSummaryView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/ProjectTreeSummaryView.vue) | [ProjectTreeSummaryService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/service/ProjectTreeSummaryService.java) |
-| **项目管理中心** | 工作日历与节假日 | `/loadsim/calendar-config` | [CalendarConfigView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/CalendarConfigView.vue) | [CalendarController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/CalendarController.java) / [CalendarService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/service/CalendarService.java) |
-| **电力负荷中心** | 电力负荷数据管理 | `/loadsim/raw-import` | [RawImportView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/RawImportView.vue) | [LoadRawDataController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadRawDataController.java) / [LoadRawImportService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/service/LoadRawImportService.java) |
-| **电力负荷中心** | 同一时刻负荷累加 | `/loadsim/aggregation` | [AggregationView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/AggregationView.vue) | [LoadAggregationController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadAggregationController.java) / [LoadAggregationService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/service/LoadAggregationService.java) |
-| **电力负荷中心** | 数据质量检查 | `/loadsim/data-quality` | [DataQualityView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/DataQualityView.vue) | [DataQualityController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/DataQualityController.java) / [DataQualityService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/service/DataQualityService.java) |
-| **电力负荷中心** | 8760小时时序模拟 | `/loadsim/simulation-8760` | [Simulation8760View.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/Simulation8760View.vue) | [LoadSimulationController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadSimulationController.java) / [LoadSimulationService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/service/LoadSimulationService.java) |
-| **热泵管理中心** | 热泵负荷数据管理 | `/heatpump/data-manage` | [HeatPumpDataManageView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/HeatPumpDataManageView.vue) | [CategorizedDatasetController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/CategorizedDatasetController.java) / [CategorizedDatasetService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/service/CategorizedDatasetService.java) |
-| **热泵管理中心** | 热泵策略与电费测算 | `/heatpump/strategy-calc` | [HeatPumpStrategyView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/HeatPumpStrategyView.vue) | [CategorizedDatasetController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/CategorizedDatasetController.java) / [PvEss8760EngineService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/pvstorage/service/engine/PvEss8760EngineService.java) |
-| **光伏测算中心** | 光伏出力数据管理 | `/pv/baseline-data` | [PvBaselineDataManageView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/PvBaselineDataManageView.vue) | [CategorizedDatasetController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/CategorizedDatasetController.java) / [CategorizedDatasetService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/service/CategorizedDatasetService.java) |
-| **光伏测算中心** | 混凝土屋面光伏评估 | `/loadsim/rooftop-pv` | [RooftopPvEvaluationView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/RooftopPvEvaluationView.vue) | [RooftopPvEvaluationController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/rooftoppv/controller/RooftopPvEvaluationController.java) / [RooftopPvCapacityEvaluatorService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/rooftoppv/service/RooftopPvCapacityEvaluatorService.java) |
-| **光伏测算中心** | 光储荷情况测算 | `/loadsim/pv-storage` | [PvStorageCalculation.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/PvStorageCalculation.vue) | [PvStorageSimulationController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/pvstorage/controller/PvStorageSimulationController.java) / [PvEss8760EngineService.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/pvstorage/service/engine/PvEss8760EngineService.java) |
-| **组态画布中心** | 组态画布编辑与展示 | `/scada-canvas` | [ScadaCanvasView.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/ScadaCanvasView.vue) | [ScadaCanvasController.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/ScadaCanvasController.java) |
+| **公开独立页** | 系统登录 | `/login` | [LoginView.vue](../ruoyi-frontend/src/views/LoginView.vue) | [AuthController.java](../ruoyi-backend/src/main/java/com/ruoyi/system/controller/AuthController.java) |
+| **公开独立页** | 业主免登录收资填报 | `/survey-share/:token` | [PublicSurveyFillView.vue](../ruoyi-frontend/src/views/loadsim/PublicSurveyFillView.vue) | [PublicSurveyShareController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/PublicSurveyShareController.java) |
+| **1. 项目与前期管理** | 项目树形管理 | `/loadsim/project-manage` | [ProjectManageView.vue](../ruoyi-frontend/src/views/loadsim/ProjectManageView.vue) | [LoadProjectController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadProjectController.java) |
+| **1. 项目与前期管理** | 项目收资情况表 | `/project/survey` | [ProjectSurveyView.vue](../ruoyi-frontend/src/views/loadsim/ProjectSurveyView.vue) | [ProjectSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/ProjectSurveyController.java) |
+| **1. 项目与前期管理** | 工作日历与节假日 | `/loadsim/calendar-config` | [CalendarConfigView.vue](../ruoyi-frontend/src/views/loadsim/CalendarConfigView.vue) | [LoadCalendarController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadCalendarController.java) |
+| **2. 电力负荷分析** | 电力负荷数据管理 | `/loadsim/raw-import` | [RawImportView.vue](../ruoyi-frontend/src/views/loadsim/RawImportView.vue) | [LoadRawDataController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadRawDataController.java) / [ManualDayDataController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/ManualDayDataController.java) |
+| **2. 电力负荷分析** | 同一时刻负荷累加 | `/loadsim/aggregation` | [AggregationView.vue](../ruoyi-frontend/src/views/loadsim/AggregationView.vue) | [LoadAggregationController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadAggregationController.java) |
+| **2. 电力负荷分析** | 数据质量检查 | `/loadsim/data-quality` | [DataQualityView.vue](../ruoyi-frontend/src/views/loadsim/DataQualityView.vue) | [LoadQualityController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadQualityController.java) |
+| **2. 电力负荷分析** | 8760小时时序模拟 | `/loadsim/simulation-8760` | [Simulation8760View.vue](../ruoyi-frontend/src/views/loadsim/Simulation8760View.vue) | [LoadSimulationController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadSimulationController.java) |
+| **2. 电力负荷分析** | 通用基准曲线配置 | `/pv/builtin-curves` | [BuiltinCurveConfigView.vue](../ruoyi-frontend/src/views/loadsim/BuiltinCurveConfigView.vue) | [PvStorageSimulationController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/pvstorage/controller/PvStorageSimulationController.java) |
+| **3. 专项改造计算 → 热泵改造** | 热泵选型与改造计算 | `/retrofit/heatpump-calc` | [RetrofitWorkspaceView.vue](../ruoyi-frontend/src/views/loadsim/RetrofitWorkspaceView.vue) | [ProjectSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/ProjectSurveyController.java) |
+| **3. 专项改造计算 → 热泵改造** | 热泵负荷数据管理 | `/heatpump/data-manage` | [HeatPumpDataManageView.vue](../ruoyi-frontend/src/views/loadsim/HeatPumpDataManageView.vue) | [CategorizedDatasetController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/CategorizedDatasetController.java) |
+| **3. 专项改造计算 → 热泵改造** | 热泵策略与电费测算 | `/heatpump/strategy-calc` | [HeatPumpStrategyView.vue](../ruoyi-frontend/src/views/loadsim/HeatPumpStrategyView.vue) | [CategorizedDatasetController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/CategorizedDatasetController.java) |
+| **3. 专项改造计算 → 光伏改造** | 屋面光伏排布评估 | `/loadsim/rooftop-pv` | [RooftopPvEvaluationView.vue](../ruoyi-frontend/src/views/loadsim/RooftopPvEvaluationView.vue) | [RooftopPvEvaluationController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/rooftoppv/controller/RooftopPvEvaluationController.java) |
+| **3. 专项改造计算 → 光伏改造** | 光伏发电量计算 | `/pv/generation-estimate` | [PvGenerationEstimateView.vue](../ruoyi-frontend/src/views/loadsim/PvGenerationEstimateView.vue) | [PvEstimateController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/pvestimate/controller/PvEstimateController.java) |
+| **3. 专项改造计算 → 光伏改造** | 光伏出力数据管理 | `/pv/baseline-data` | [PvBaselineDataManageView.vue](../ruoyi-frontend/src/views/loadsim/PvBaselineDataManageView.vue) | [CategorizedDatasetController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/CategorizedDatasetController.java) |
+| **3. 专项改造计算** | 节水改造计算 | `/retrofit/water` | [RetrofitWorkspaceView.vue](../ruoyi-frontend/src/views/loadsim/RetrofitWorkspaceView.vue) | [ProjectSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/ProjectSurveyController.java) |
+| **3. 专项改造计算** | 照明改造计算 | `/retrofit/lighting` | [RetrofitWorkspaceView.vue](../ruoyi-frontend/src/views/loadsim/RetrofitWorkspaceView.vue) | [ProjectSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/ProjectSurveyController.java) |
+| **3. 专项改造计算** | 其他改造计算 | `/retrofit/other` | [RetrofitWorkspaceView.vue](../ruoyi-frontend/src/views/loadsim/RetrofitWorkspaceView.vue) | [ProjectSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/ProjectSurveyController.java) |
+| **4. 综合仿真与汇总** | 源网荷储联合测算 | `/loadsim/pv-storage` | [PvStorageCalculation.vue](../ruoyi-frontend/src/views/loadsim/PvStorageCalculation.vue) | [PvStorageSimulationController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/pvstorage/controller/PvStorageSimulationController.java) |
+| **4. 综合仿真与汇总** | 项目综合汇总与总表 | `/loadsim/tree-summary` | [ProjectTreeSummaryView.vue](../ruoyi-frontend/src/views/loadsim/ProjectTreeSummaryView.vue) | [LoadProjectController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadProjectController.java) |
+| **5. 组态画布中心** | 组态画布编辑与展示 | `/scada-canvas` | [ScadaCanvasView.vue](../ruoyi-frontend/src/views/loadsim/ScadaCanvasView.vue) | [ScadaCanvasController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/ScadaCanvasController.java) |
+| **6. 运维管理** | 地图管理 | `/ops/map-manage` | [MapManageView.vue](../ruoyi-frontend/src/views/ops/MapManageView.vue) | [SysMapConfigController.java](../ruoyi-backend/src/main/java/com/ruoyi/system/controller/SysMapConfigController.java) |
+| **7. 系统管理** | 用户管理 / 角色管理 / 菜单管理 / 登录日志 / 操作日志 | `/system/user`, `/system/role`, `/system/menu`, `/system/loginlog`, `/system/operlog` | `views/system/*` | [SysUserController.java](../ruoyi-backend/src/main/java/com/ruoyi/system/controller/SysUserController.java) / [SysAuditLogController.java](../ruoyi-backend/src/main/java/com/ruoyi/system/controller/SysAuditLogController.java) |
 
 ---
 
-## 三、 核心业务模块运行逻辑详解
+## 三、 核心业务模块与算法运行逻辑详解
 
-### 3.1 项目管理中心 (`1000`)
+### 3.1 项目与前期管理 (`1000`)
 
-#### 1. 项目树形管理 (`ProjectManageView.vue` / `LoadProjectService.java`)
-- **树形层级结构**：支持多层父子结构，节点类型分为 `GROUP`（园区/集团汇总分组节点）和 `PROJECT`（具体测算子项目节点）。通过 `ancestors`（如 `0,100,101`）维护祖先路径，内置环路检测防止将父节点移动到其子孙节点下。
-- **场景化策略绑定**：每个项目可设置场景类型 `sceneType`：
-  - `INDUSTRIAL`（工业园区）/ `COMMERCIAL`（商业公建）：默认启用 10kV 五段分时电价（TOU）与法定节假日日历。
-  - `SCHOOL`（学校/高校）：自动启用带寒暑假（`VACATION`）的校历规则，并在光储测算中默认匹配学校固定电价模式。
+1. **项目树形管理与标准地理位置 (`ProjectManageView.vue` / `LoadProjectService.java`)**：
+   - 支持多级树形结构（`GROUP` 分组节点与 `PROJECT` 测算叶子节点），通过 `ancestors`（如 `0,100,101`）维护路径并防环路移动。
+   - 场景画像 `sceneType` 支持 `GENERAL` / `OFFICE` / `SCHOOL` / `HOSPITAL_24H` / `NORTH_HEATING`。
+   - **标准地理位置 (`ProjectLocationPicker.vue`)**：支持省/市/区县行政区划、详细地址与标准 `WGS-84` 经纬度维护（兼容地图拾取与自动坐标转换），并透传给光伏发电量计算与屋面卫星测绘窗口定位。
+   - **分组共享参数下发 (`GROUP_SHARED_CONFIG`)**：支持在分组节点配置共享电价/基准参数并批量下发到下属子项目，自动触发受影响子项目方案刷新。
+2. **项目收资情况表与免登录外链分享 (`ProjectSurveyView.vue` / `PublicSurveyFillView.vue` / `ProjectSurveyService.java`)**：
+   - **三类行业模板**：`SCHOOL`（学校）、`HOSPITAL`（医院）、`GOV_AGENCY`（机关单位），覆盖 **10 大板块**（总体情况、电力供应、燃气情况、用水情况、供暖与建筑、生活热水、照明系统、空调系统、运维管理、附件与统计），支持保留既有数据的模板切换。
+   - **完备率核算与导入导出**：实时计算 `completeness_pct` 与 `filled_item_count / total_item_count`；支持 1:1 标准 4 列 Excel/CSV 空白模板下载、回填导入与区域树级收资汇总 Excel 导出；支持一键将单位概况、供暖面积、寒暑假起止及地理位置同步回项目与工作日历。
+   - **现场照片与资料附件**：单文件上限 `20 MB`，允许 `jpg/jpeg/png/webp/gif/bmp/pdf/doc/docx/xls/xlsx/csv/txt/dwg/dxf/zip` 共 16 种格式，落盘路径由 `LOADSIM_UPLOAD_DIR`（默认 `./data/uploads`）控制。
+   - **业主免登录分享 (`load_project_survey_share`)**：基于高熵随机 `shareToken` 生成公开链接 `/survey-share/:token`，后台可控制启用/停用、有效期（`expireTime`）、是否允许业主上传附件（`allowUpload`）及一键重置令牌作废旧链；业主端支持自动防抖保存与拍照上传，且仅允许删除业主侧上传的附件。
+3. **工作日历三级继承 (`CalendarConfigView.vue` / `CalendarService.java`)**：
+   - 支持 `WORKDAY`（工作日）、`NON_WORKDAY`（休息/法定节假日）、`VACATION`（寒暑假/连续停产）三态；
+   - 按 **`全局 (0) → 多级祖先分组 → 当前子项目`** 优先级逐级继承覆盖，作用于 8760 负荷模拟、热泵 12 时段测算、屋面 9~16 点消纳提取与光储 365 天外推。
 
-#### 2. 工作日历与节假日 (`CalendarConfigView.vue` / `CalendarService.java`)
-- **三态日类型**：将全年每一天标记为 `WORKDAY`（工作日）、`NON_WORKDAY`（周末及法定节假日）或 `VACATION`（寒暑假）。
-- **项目级独立覆盖**：子项目默认继承全局年度日历，也可针对单项目单独划定寒暑假起止区间或手工切换特定日期类型，直接作用于该项目的 8760 负荷模拟、热泵 12 时段测算、屋面光伏 9~16 点消纳均荷提取以及光储 365 天收益外推。
+### 3.2 跨模块数据流转、分类持久化与下游失效联动
 
-#### 3. 项目树级统计与总表 (`ProjectTreeSummaryView.vue` / `ProjectTreeSummaryService.java`)
-- **自底向上递归汇聚**：
-  - 支持对整棵项目树（或用户勾选的任意子项目集合）进行实时汇总，支持 `SAVED_ONLY`（仅汇总已保存方案）与 `AUTO_SIMULATE`（未保存项目按默认配置即时补算后汇总）两种模式。
-  - **可加和总量指标**（装机容量、储能容量、全年总负荷、光伏总发电量、光伏直供量、弃光量、电网购电量、8760 收益、365 外推收益、屋面物理/推荐容量、12 个月月度电量、24 小时典型日功率曲线）严格按子项目逐项相加。
-  - **比率指标**（综合光伏自用率、综合弃光率）在父分组层按汇总后的总直供量/总发电量重新折算，绝不简单平均。
-  - **非同时峰值说明**：对各子项目最大电网负荷与充电桩最小余量的代数叠加提供 `peakAggregationNote` 峰值非同时率提示，并输出各子项目关联的分类数据集状态徽标。
-
----
-
-### 3.2 分类时序数据持久化与跨模块流转机制 (`load_categorized_dataset`)
-
-当用户在【光储荷情况测算】中手动上传或粘贴各分项负荷/出力时序数据，或者在各专门二级菜单中上传数据时，系统会自动将数据按业务类别归档至 `load_categorized_dataset` 表，并设为当前项目在该类别下的默认激活数据集（`is_default = 1`）。
+系统通过 `load_categorized_dataset`（分项时序曲线库）和 `load_project_module_config`（模块方案与结果库）两大枢纽表打通全流程数据流：
 
 ```mermaid
 flowchart LR
-    subgraph 光储荷情况测算手动上传
-        U_D["上传 D列 日常基础负荷"]
-        U_F["上传 F列 其他扩展负荷"]
-        U_E["上传 E列 热泵运行负荷"]
-        U_AE["上传 AE列 光伏基准出力"]
-    end
+    SUR["项目收资情况表<br/>(load_project_survey)"] -->|"基线同步"| RET["专项改造工作台<br/>热泵 / 节水 / 照明 / 其他"]
+    SUR -->|"同步寒暑假/地理信息"| PROJ["项目属性与三级日历"]
 
-    subgraph 分类数据库表 load_categorized_dataset
-        DB_E1[("ELECTRIC_BASE<br/>电力基础负荷")]
-        DB_E2[("ELECTRIC_EXT<br/>其他扩展电力负荷")]
-        DB_HP[("HEAT_PUMP_LOAD<br/>热泵负荷数据")]
-        DB_PV[("PV_BASELINE<br/>光伏基准出力")]
-    end
+    SIM8760["8760小时负荷模拟<br/>(load_simulated_8760)"] -->|"D列默认负荷"| PVESS["源网荷储联合测算<br/>(PV_STORAGE)"]
+    EST["光伏发电量计算<br/>(PV_ESTIMATE)"] -->|"一键同步 8760h 出力"| DS_PV[("load_categorized_dataset<br/>PV_BASELINE")]
+    HP_ST["热泵策略与电费测算<br/>(HEAT_PUMP_CONFIG)"] <-->|"双向同步策略与负荷"| PVESS
 
-    subgraph 各一级菜单下的二级数据管理页
-        M_ELEC["电力负荷中心 -> 电力负荷数据管理<br/>RawImportView.vue"]
-        M_HP["热泵管理中心 -> 热泵负荷数据管理<br/>HeatPumpDataManageView.vue"]
-        M_PV["光伏测算中心 -> 光伏出力数据管理<br/>PvBaselineDataManageView.vue"]
-    end
+    UPLOAD_UI["光储测算手动上传<br/>D / F / E / AE 列"] -->|"自动分类归档"| DS_ALL[("load_categorized_dataset<br/>ELECTRIC_BASE / ELECTRIC_EXT /<br/>HEAT_PUMP_LOAD / PV_BASELINE")]
+    DS_ALL -->|"整日24h周期平铺对齐"| PVESS
+    DS_PV -->|"切换 AE 列为 EXISTING_SERVICE"| PVESS
 
-    U_D -->|自动分类归档| DB_E1 --> M_ELEC
-    U_F -->|自动分类归档| DB_E2 --> M_ELEC
-    U_E -->|自动分类归档| DB_HP --> M_HP
-    U_AE -->|自动分类归档| DB_PV --> M_PV
-    M_ELEC -->|一键同步为表计批次| BATCH[("load_import_batch +<br/>load_raw_data 同刻累加")]
+    PVESS -->|"结果汇总"| SUM["项目综合汇总与总表<br/>(TreeSummary)"]
+    PVESS -->|"实时绑定运行指标"| SCADA["2D / 3D 数字孪生组态<br/>(SCADA_CANVAS)"]
+    ROOF["屋面光伏排布评估<br/>(ROOFTOP_PV)"] -->|"装机与推荐容量"| SUM
 ```
 
-- **整日周期循环平铺对齐 (`SimulationRequestContext.alignSeries`)**：
-  - 当上传的分类数据集为 **24 点典型日** 或 **少于 8760 点的多日样本** 时，对齐到 8760 小时仿真序列不会将剩余天数补 `0`，而是按 `24` 小时整日周期边界（`period = (srcSize >= 24) ? (srcSize / 24) * 24 : srcSize`）循环平铺至 8760 小时，确保上传单日或多日样本即可获得物理正确的全年仿真结果。
+- **7 类模块持久化标识 (`load_project_module_config.module_key`)**：
+  `ROOFTOP_PV`、`PV_ESTIMATE`、`PV_STORAGE`、`PV_BUILTIN_CURVES`、`HEAT_PUMP_CONFIG`、`SCADA_CANVAS`、`GROUP_SHARED_CONFIG`。
+- **上游变更失效标记 (`stale_flag`)**：当上游重算 8760 基础负荷、更新工作日历或同步光伏基准曲线时，系统自动对下游受影响的 `load_project_module_config` 记录设置 `stale_flag = 1` 与 `stale_reason`，前端立即展示待重算提醒。
+
+### 3.3 电力负荷分析 (`2000`)
+
+1. **电力负荷数据管理 (`RawImportView.vue`)**：支持标准 5 列（`数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)`）多文件拖拽导入（自动归纳 15/30/60 分钟采样粒度）、CSV 文本粘贴与单日 24 点手工录入，以及集中管理从光储测算上传归档的 `ELECTRIC_BASE` / `ELECTRIC_EXT` 数据集（支持一键同步为表计批次）。
+2. **同一时刻负荷累加 (`AggregationView.vue`)**：同项目下同 `meter_code` 同刻覆盖去重，不同 `meter_code` 按 `DECIMAL(16,6)` 高精度相加写入 `load_aggregated_data`。
+3. **数据质量检查 (`DataQualityView.vue`)**：内置 R0~R7 七类异常检测规则（休息日倒挂、小时缺测、数量级突变、夜间高于白天、MAD 离群、负值/僵死值、疑似寒暑假），支持自动/人工剔除隔离。
+4. **8760 小时时序模拟 (`TimeSeriesKernelImpl.java`)**：实测正常日与手工日 100% 原值填入；缺失日优先同月同日类型（不足时跨月回退 `ADJACENT_MONTH_FALLBACK`），提供 `STL_FOURIER_AR`（STL 分解 + 4 阶傅里叶谐波 + 高斯衰减核 + $\text{AR}(1)$ 跨日零点平滑）、`IDW_WEIGHTED`、`NEAREST_COPY` 三种算法，并支持供电局年总电量（`kWh`）比例校准。
+5. **通用基准曲线配置 (`BuiltinCurveConfigView.vue`)**：统一维护 D 列日常基础负荷、F 列扩展负荷 24h 标幺形状与 AE 列光伏典型辐照参数，支持沿项目祖先链继承与年电量目标校准预览。
+
+### 3.4 专项改造计算 (`7000`)
+
+1. **专项改造工作台 (`RetrofitWorkspaceView.vue`)**：覆盖热泵选型（`/retrofit/heatpump-calc`）、节水改造（`/retrofit/water`）、照明改造（`/retrofit/lighting`）、其他改造（`/retrofit/other`），自动拉取并呈现项目收资表的专业基线指标（供暖面积/超高折算/主管长、用水单价/老旧水龙头、老旧灯具功率与开灯时长、空调冷热源与群控信息等），并可一键跳转热泵策略测算或源网荷储联合测算。
+2. **热泵管理与 12 时段策略 (`HeatPumpDataManageView.vue` / `HeatPumpStrategyView.vue`)**：管理 `HEAT_PUMP_LOAD` 数据集；支持水泵固定功耗 $P_{\text{pump}}$、单台主机功率 $P_{\text{unit}}$ 及全年 12 个季节区间的工作日/非工作日开机台数策略，结合项目日历与 TOU 分时/固定电价测算 365 天耗电量与电费支出。
+3. **屋面光伏排布评估 (`RooftopPvEvaluationView.vue` / `RooftopKernelImpl.java`)**：
+   - **标准矩形 6 步推导**：女儿墙安全距校核（$\ge 0.8\text{ m}$）→ 投影长度折算（$L_{\text{proj}} = L_{\text{mod}} \cos\theta$）→ 东西向列数与南北向排数 → 障碍物避让（手填 + CAD 点选坐标扣减）→ 物理装机上限 → 机关/学校 9~16 点消纳负荷截断。
+   - **异形多边形屋面排布 (`roofPolygon`)**：支持传入局部平面多边形顶点集合，自动执行内缩安全边界与多边形网格裁剪排布，精确计算异形屋面面积、周长与可装组件阵列。
+   - **多栋楼分批合并**：支持 `UNIFIED_LOAD`（统一总荷按物理容量占比 + 最大余数贪心法回分）与 `INDEPENDENT_LOAD`（分楼独立消纳后相加），生成 1:1 CAD 矢量 SVG 排布图纸。
+   - **谷歌地球屋顶放大测量窗 (`RooftopEarthMeasureWindow.vue`)**：内置可拖拽/缩放/最小化/全屏悬浮测量窗口，支持多源高清卫星图切换、地名/坐标/谷歌地球链接解析及屋面长宽/多边形描点测绘直接回填评估。
+4. **光伏发电量物理计算 (`PvGenerationEstimateView.vue` / `pv-calc-service`)**：
+   - **P0 物理精度版**：PVGIS 上游 `HH:00` 截断与反算 DNI 相位自适应修复（`_repair_pvgis_hourly_start_phase`）、`perez_driesse` 连续斜面转置、AR 减反膜玻璃（`n=1.3`）全分量 IAM、5 档安装方式热力学模型（含工商业架空屋顶 `semi_integrated_rooftop` PVsyst 半集成模型）、交直流瀑布流扣损与逆变器启动阈值（默认 `1.0%`）；
+   - **项目绑定与联动**：支持绑定到当前项目（`PV_ESTIMATE`），并将 8760h 出力曲线一键同步至项目 `PV_BASELINE` 基准库及 `PV_STORAGE`（详情参见 [PV_GENERATION_ESTIMATION.md](./PV_GENERATION_ESTIMATION.md)）。
+
+### 3.5 综合仿真与汇总 (`8000`)
+
+1. **源网荷储联合测算 (`PvStorageCalculation.vue` / `PvEssKernelImpl.java`)**：
+   - D（基础负荷）+ E（热泵负荷）+ F（扩展负荷）= G（总负荷）；AE（光伏基准出力）按装机比缩放为 I（光伏实际出力）；
+   - 执行 25 列（A~AD）8760 小时逐时仿真与储能削峰/TOU 套利状态机，支持 `MARGINAL`（零重复计费推荐）、`EXCEL_TRANSFER`、`EXCEL_8760_GROSS` 三种分账口径与 365 天日历外推。
+2. **项目综合汇总与总表 (`ProjectTreeSummaryView.vue` / `ProjectTreeSummaryService.java`)**：
+   - 支持整树或勾选子项目自底向上递归汇总（`SAVED_ONLY` / `AUTO_SIMULATE` 补算模式），总量指标相加、比率指标按总直供/总发电重算，导出多 Sheet 汇总 Excel。
+
+### 3.6 组态画布中心 (`3000`) & 运维管理 (`6000`)
+
+- **组态画布中心 (`ScadaCanvasView.vue` / `Scada3DScene.vue`)**：支持 2D SVG 与 Three.js 3D 数字孪生实时联动、多套背景预设与图片在线裁剪、母线参数编辑与名称/数值标签拖拽定位、2D/3D 独立字号配置、SVG 矢量与独立 3D 交互 HTML/SVG 导出。
+- **运维地图管理 (`MapManageView.vue` / `SysMapConfigController.java`)**：通过数据库 `sys_map_config` 统一配置、启停和清空高德 Web JS API Key 与安全密钥，无需重编前端代码；操作日志显式屏蔽敏感密钥落库（`excludeParamNames = {"amapKey", "amapSecurityCode"}`）。
 
 ---
 
-### 3.3 电力负荷中心 (`2000`)
+## 四、 安全治理、权限模型与商业授权架构
 
-1. **电力负荷数据管理 (`RawImportView.vue` / `LoadRawImportService.java`)**：
-   - 支持拖拽上传多份 CSV/Excel 表计采样文件、直接粘贴 CSV 文本（标准 5 列：`数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)`）以及通过 [ManualDayDialog.vue](file:///d:/zdmk/dlmn/ruoyi-frontend/src/views/loadsim/components/ManualDayDialog.vue) 手工录入单日 24 点负荷。
-   - 支持自动识别 15 分钟（96 点）、30 分钟（48 点）、1 小时（24 点）采样粒度并归纳为整点序列。
-   - 页面底部集成 **「分类归档的电力负荷时序库」**，集中展示从光储测算中心手动上传的 D 列日常负荷与 F 列扩展负荷，并支持一键同步为 24h 表计采样批次。
-2. **同一时刻负荷累加 (`AggregationView.vue` / `LoadAggregationService.java`)**：
-   - **同表去重、异表同刻相加**：同一 `projectId` 下，相同 `meter_code` 在同一 `(data_date, hour_index)` 的重复上传自动以最新批次覆盖去重；不同 `meter_code`（多块主变/专线表计）在同一时刻的有功功率（`kW`）与无功功率（`kW`）精确累加写入 `load_aggregated_data`。
-3. **数据质量检查 (`DataQualityView.vue` / `DataQualityService.java`)**：
-   - 内置 7 类规则扫描：`R0_REST_HIGHER_WORKDAY`（休息日高于工作日）、`R1_INCOMPLETE`（小时缺测）、`R3_MAGNITUDE_OUTLIER`（数量级突变）、`R4_NIGHT_HIGHER_DAY`（夜间高于白天）、`R5_MAD_OUTLIER`（MAD 离群波动）、`R6_STUCK_OR_NEGATIVE`（负值/僵死值）、`R7_VACATION_OR_LOW_LOAD`（疑似寒暑假连续低负荷）。
-   - 被标记为 `AUTO_EXCLUDED` 或 `EXCLUDED` 的异常日自动从 8760 模拟参考池中隔离；当全部批次被删除时自动清空历史残留质量告警。
-4. **8760 小时时序模拟 (`Simulation8760View.vue` / `LoadSimulationService.java`)**：
-   - **优先级 1（手动录入 `MANUAL`）与优先级 2（实测正常日 `ORIGINAL`）**：100% 原值填入。
-   - **优先级 3（缺失日模拟补全）**：
-     - 优先在 **同月 + 同日类型（`WORKDAY` / `NON_WORKDAY` / `VACATION`）** 的干净实测日中选取相近 $K$ 天；若当月无对应类型样本，自动跨月检索并乘以月度季节度日系数（`ADJACENT_MONTH_FALLBACK`）。
-     - 支持三种算法：`STL_FOURIER_AR`（STL 趋势分解 + 4 阶傅里叶日内谐波 + 高斯距离衰减核 + $\text{AR}(1)$ 跨日零点 `23:00 → 00:00` 连续平滑）、`IDW_WEIGHTED`（反距离加权）、`NEAREST_COPY`（最近日直接替代）。
-   - **年总电量校准**：若填写 `供电局年总电量校准(kWh)`，系统保持已知实测日电量不变，仅对模拟补全天数按比例缩放以精确贴合目标年总电量。
+### 4.1 认证、RBAC 与单子项目级数据权限
 
----
+1. **无状态 JWT + 密码版本号即时失效 (`pwd_ver`)**：登录签发含 `pwd_ver` 的 JWT Token；管理员重置密码或用户主动改密后 `pwd_ver` 自增，所有旧 Token 立即失效。
+2. **RBAC 功能权限**：`@PreAuthorize("@ss.hasPermi(...)")` 控制到按钮级；管理员可管理用户、角色、菜单树及对角色分配权限。
+3. **项目级数据权限 (`data_scope`)**：
+   - `sys_role.data_scope` 与 `sys_user.data_scope` 支持 `0` 继承角色、`1` 全部项目、`2` 指定项目/子项目（通过 `sys_role_project` / `sys_user_project` 绑定到具体子项目或分组）、`3` 仅本人创建；
+   - `ProjectAccessService` 在各业务接口入口统一执行读写权限与叶子节点可执行校验，防止越权跨项目查询或修改。
 
-### 3.4 热泵管理中心 (`5000`)
+### 4.2 安全策略与防篡改审计日志
 
-1. **热泵负荷数据管理 (`HeatPumpDataManageView.vue`)**：
-   - 独立管理当前项目的所有 `HEAT_PUMP_LOAD` 时序数据集（含从光储测算中心 E 列手动上传自动归档的热泵曲线），支持 24 小时典型日热泵负荷曲线预览、默认激活数据集切换与删除。
-2. **热泵 12 时段策略与全年电费测算 (`HeatPumpStrategyView.vue`)**：
-   - **功率计算模型**：配置水泵固定功耗 $P_{\text{pump}}$（`kW`）、单台热泵主机功率 $P_{\text{unit}}$（`kW`）以及全年 12 个季节/日期区间与每日开机时段（`startHour ~ endHour`）的工作日开机台数 $N_{\text{work}}$、非工作日开机台数 $N_{\text{rest}}$：
-     $$P_{\text{hp}}(d, h) = \begin{cases} P_{\text{pump}} + N(d, h) \times P_{\text{unit}}, & N(d, h) > 0 \\ 0, & N(d, h) = 0 \end{cases}$$
-   - **365 天日历与分时电价联动**：自动结合当前项目的工作日历与五段分时电价（TOU）或固定电价，逐时计算全年 8760 小时热泵耗电量（`kWh`）与电费（`元`），输出 12 时段能耗电费对比图表，并与【光储荷情况测算】中的 `hpConfig` 双向同步，同时支持一键将生成的 8760h 策略曲线另存为热泵负荷数据集。
+1. **持久化安全与防爆破策略 (`sys_security_policy`)**：支持配置登录失败锁定开关、连续失败阈值、定时/永久锁定模式、来源 IP 爆破拦截、密码最小长度与复杂度（大小写/数字/特殊字符）、重置密码强制首次改密以及账号有效期截止时间；管理员可在「用户管理」中手动锁定、解锁或强制下线指定账号。
+2. **操作日志 SHA-256 防篡改摘要 (`sys_oper_log`)**：
+   - 每次写入操作日志时对关键审计要素计算 `SHA-256` 存入 `record_hash`，同时记录操作时关联的 `project_id` 与 `project_name` 快照；
+   - 查询接口实时校验 `record_hash` 并返回 `hashVerified` 字段，可识别数据库直接篡改行为；`AuditRequestCachingFilter` 与 `@Log` 切面自动过滤敏感字段；访问被拒（403）亦自动写入审计记录。
+3. **登录审计日志 (`sys_logininfor`)**：记录登录成功/失败、退出事件、IP、浏览器/OS 与锁定原因。
 
----
+### 4.3 商业授权体系（RSA-3072 License）
 
-### 3.5 光伏测算中心 (`4000`)
+- **全链路验签**：Java 后端由 `loadsim-core` 在启动阶段及 `LicenseInterceptor` 路由请求阶段校验 `/etc/loadsim/license.lic`（可通过 `LOADSIM_LICENSE_PATH` 覆盖）；Python `pv-calc-service` 通过 `license_guard.py` 在启动及 `/api/v1/pv/simulate` 请求时进行无第三方依赖 RSA-3072 验签并支持按 `mtime` 热重载。
+- **硬件绑定与防时间回拨**：支持 `HOST`（匹配主板 UUID `fp1` 或 `/etc/machine-id` `fp2` 任一通过）与 `NONE`（弹性云）模式，通过 `license.state` 防止系统时钟回调超过 24 小时。
+- **四个受控商业模块 (`feature`)**：
+  - `loadsim`（`/api/loadsim/simulate/**`）
+  - `pvstorage`（`/api/pv-storage/**`、`/api/loadsim/dataset/heatpump-strategy/**`、`/api/loadsim/project/tree-summary/**`）
+  - `rooftop`（`/api/pv/rooftop-capacity/**`）
+  - `pvestimate`（`/api/pv/estimate/**`、`/api/pv/weather-grids/**` 及 Python `/api/v1/pv/simulate`）
+- **到期预警与防死循环**：授权无效时进程以退出码 `78` 退出；登录后通过 `/api/license/status` 获取状态，提前 30 天展示黄色预警横幅，宽限期内展示红色告警横幅（详见 [LICENSE_DEPLOYMENT_AND_USAGE.md](./LICENSE_DEPLOYMENT_AND_USAGE.md)）。
 
-#### 1. 光伏出力数据管理 (`PvBaselineDataManageView.vue`)
-- 独立管理项目下 `PV_BASELINE` 分类的光伏基准出力曲线及对应的参照装机容量 $P_{\text{ref}}$（默认 `187.0 kWp`）。
-- 自动计算基准曲线的峰值出力（`kW`）、累计发电量（`kWh`）、等效年满发利用小时数（`h`）与峰值出力率（`%`），并提供 **日均逐时出力 (`kW`) vs 单 `kWp` 标幺出力 (`kW/kWp`)** 双轴预览图。
+### 4.4 业主免登录收资外链安全边界
 
-#### 2. 混凝土屋面光伏评估 (`RooftopPvEvaluationView.vue` / `RooftopPvCapacityEvaluatorService.java`)
-- **单栋建筑 6 步几何与消纳推导模型**：
-  1. **参数校核与投影折算**：校核四边女儿墙安全距 $d_{\text{parapet}} \ge 0.8\text{ m}$；若按倾角 $\theta$ 计算，南北水平投影长 $L_{\text{proj}} = L_{\text{mod}} \times \cos(\theta)$。
-  2. **东西向单行可排块数**：
-     $$N_{\text{cols}} = \left\lfloor \frac{L_{\text{ew}} - 2 \times d_{\text{parapet,ew}}}{W_{\text{mod}} + s_{\text{ew}}} \right\rfloor$$
-  3. **南北向可布置排数**：
-     $$N_{\text{rows}} = \left\lfloor \frac{W_{\text{ns}} - 2 \times d_{\text{parapet,ns}} + d_{\text{row}}}{L_{\text{proj}} + d_{\text{row}}} \right\rfloor$$
-  4. **障碍物避让核减**：支持手填核减块数 $N_{\text{manual}}$ 与在 1:1 CAD 图纸上直接点选排风扇/空调外机/透气孔占用坐标 $N_{\text{slot}}$（自动坐标去重与越界过滤）：
-     $$N_{\text{physical}} = \max(0,\ N_{\text{cols}} \times N_{\text{rows}} - (N_{\text{manual}} + N_{\text{slot}}))$$
-  5. **屋面物理最大装机容量**：
-     $$P_{\text{physical,kW}} = N_{\text{physical}} \times P_{\text{mod,kW}}$$
-  6. **消纳负荷约束校核**：
-     - **机关/医院 (`GOV_HOSPITAL`)**：提取全年**工作日** `9:00 ~ 16:00` 平均负荷 $P_{\text{limit,kW}}$（支持叠加 E 列热泵与 F 列扩展负荷）。
-     - **有寒暑假学校 (`SCHOOL_WITH_VACATION`)**：提取全年**所有日（含寒暑假与周末）** `9:00 ~ 16:00` 平均负荷 $P_{\text{limit,kW}}$。
-     - **最终推荐块数与容量**：
-       $$N_{\text{recommend}} = \min\left(N_{\text{physical}},\ \left\lfloor \frac{P_{\text{limit,kW}}}{P_{\text{mod,kW}}} \right\rfloor\right), \quad P_{\text{recommend,kW}} = N_{\text{recommend}} \times P_{\text{mod,kW}}$$
-- **多栋楼屋面分批计算与合并机制 (`buildings` + `multiMergeMode`)**：
-  - 支持在同一项目下添加多栋建筑屋面（如「1号主办公楼」、「2号职工餐厅」、「3号会商中心」），每栋楼独立设置长宽、女儿墙距、组件规格及 CAD 避障点位。
-  - **模式一：`UNIFIED_LOAD`（统一总荷消纳截断，默认）**：
-    1. 先逐栋分批计算各自的理论块数、避障扣减与物理装机上限 $P_{\text{physical},i}$，汇总全项目总物理容量 $P_{\text{physical,total}} = \sum P_{\text{physical},i}$。
-    2. 将 $P_{\text{physical,total}}$ 与项目整体 9~16 点日间消纳均荷 $P_{\text{limit,kW}}$ 比对，得出全项目允许安装的总块数上限 $N_{\text{max,total}}$。
-    3. 按各栋物理可装块数占比 $N_{\text{physical},i} / N_{\text{physical,total}}$ + 最大余数贪心法，将 $N_{\text{max,total}}$ 精确分配回每栋楼，并同步渲染每栋楼的 CAD 消纳削减虚线框。
-  - **模式二：`INDEPENDENT_LOAD`（分楼独立消纳累加）**：
-    - 各栋楼按各自的消纳负荷上限独立截断，再将各栋推荐块数与推荐装机容量直接相加合并。
-
-#### 3. 光储荷 8760 情况测算 (`PvStorageCalculation.vue` / `PvEss8760EngineService.java`)
-- **四路可插拔时序输入 (`HourlySeriesProvider`)**：
-  - **D 列（日常基础负荷）** + **E 列（热泵负荷）** + **F 列（其他扩展负荷）** = **G 列（总用电负荷 $G_t$）**；
-  - **AE 列（光伏基准出力 $J_t$）** 按装机比例缩放得出 **I 列（光伏实际出力 $I_t = J_t \times \frac{P_{\text{installed}}}{P_{\text{baseRef}}}$）**。
-- **逐时能量平衡与储能调度状态机**：
-  - 光伏直供负荷：$K_t = \min(G_t, I_t)$；净剩余负荷：$L_t = G_t - K_t$。
-  - 光伏余电充储：$M_t = \min\left(\max(I_t - K_t, 0),\ P_{\text{ch,max}},\ \frac{E_{\text{max}} - \text{SOC}_{t-1}}{\eta_{\text{ch}}}\right)$；弃光量：$N_t = \max(I_t - K_t - M_t, 0)$。
-  - 储能放电：包含超变压器容量削峰放电 $P_t$ 与 TOU 高峰/尖峰套利放电 $Q_t$，受可用电量 $(\text{SOC}_{t-1} - E_{\text{min}}) \times \eta_{\text{dis}}$ 与最大放电功率 $P_{\text{dis,max}}$ 约束。
-  - 低谷电网充储：在低谷/深谷时段（$H_t \le -1$）且满足套利价差条件 $C_{\text{peak,month}} \times \eta_{\text{ch}} \times \eta_{\text{dis}} > C_t$ 时，从电网充入 $S_t$。
-  - 电网总购电：$V_t = U_t + S_t$，其中负荷网购 $U_t = \min(\max(L_t - P_t - Q_t, 0), P_{\text{transformer}})$。
-- **三种分账计费口径（总账恒等校验）**：
-  - 实省电费总账恒为：$\text{AD}_t = (G_t - V_t) \times C_t \equiv (K_t + P_t + Q_t - S_t) \times C_t$。
-  - `MARGINAL`（推荐默认，零重复计费）：光伏收益 $Z_t = K_t \times C_t$，储能收益 $\text{AA}_t = (P_t + Q_t - S_t) \times C_t$，满足 $Z_t + \text{AA}_t \equiv \text{AD}_t$。
-  - `EXCEL_TRANSFER`（内部转结）：光伏收益 $Z_t = (K_t + M_t) \times C_t$，储能收益 $\text{AA}_t = (P_t + Q_t - S_t - M_t) \times C_t$，满足 $Z_t + \text{AA}_t \equiv \text{AD}_t$。
-  - `EXCEL_8760_GROSS`（历史表格对照）：光伏按 $K_t + M_t$ 计、储能按 $P_t + Q_t - S_t$ 计，页面显式标注重叠项 $\sum M_t \times C_t$。
+- 仅 `/api/auth/login`、`/api/auth/logout` 与 `/api/public/survey-share/**` 放行匿名访问，其余全部 `/api/**` 均受 JWT 强制鉴权保护（`SecurityConfig.java`）。
+- `/api/public/survey-share/**` 通过高熵 `shareToken` 校验启用状态、过期时间及上传权限开关，且仅允许删除业主侧上传的附件，无法越权查看或删除内部踏勘附件及其他项目数据。
 
 ---
 
-## 四、 数据库核心表结构清单
+## 五、 前端工程特性与健壮性设计
 
-| 表名 | 作用说明 | 关键字段 |
-| :--- | :--- | :--- |
-| `load_project` | 项目树形主表 | `project_id`, `parent_id`, `ancestors`, `node_type` (`GROUP`/`PROJECT`), `scene_type`, `default_year`, `del_flag` |
-| `load_calendar` | 工作日历与寒暑假配置表 | `project_id`, `cal_date`, `cal_year`, `day_type` (`WORKDAY`/`NON_WORKDAY`/`VACATION`), `holiday_name` |
-| `load_import_batch` | 24h 原始电力表计导入批次表 | `batch_id`, `project_id`, `meter_code`, `meter_name`, `file_name`, `granularity_min`, `record_count` |
-| `load_raw_data` | 原始表计逐时采样明细表 | `raw_id`, `batch_id`, `project_id`, `data_date`, `hour_index`, `active_power` (`kW`), `reactive_power` (`kW`) |
-| `load_manual_day` | 手工录入单日 24 点负荷表 | `id`, `project_id`, `data_date`, `hourly_values` (`kW`), `remark` |
-| `load_aggregated_data` | 同一时刻多表累加负荷表 | `agg_id`, `project_id`, `data_date`, `hour_index`, `total_active_power` (`kW`), `total_reactive_power` (`kW`) |
-| `load_quality_issue` | 数据质量异常检出与处置表 | `issue_id`, `project_id`, `data_date`, `rule_code`, `severity`, `status` (`PENDING`/`EXCLUDED`/`KEPT`/`FIXED`) |
-| `load_sim_task` | 8760 小时负荷模拟任务主表 | `task_id`, `project_id`, `sim_year`, `algorithm_code`, `total_active_energy` (`kWh`), `peak_active_power` (`kW`) |
-| `load_simulated_8760` | 8760 小时模拟结果逐时明细表 | `sim_id`, `sim_task_id`, `project_id`, `hour_of_year`, `data_date`, `hour_index`, `active_power` (`kW`), `data_source_type` |
-| `load_categorized_dataset` | **分类时序数据集表（电力/热泵/光伏）** | `dataset_id`, `project_id`, `category` (`ELECTRIC_BASE`/`ELECTRIC_EXT`/`HEAT_PUMP_LOAD`/`PV_BASELINE`), `unit` (`kW`), `reference_cap_kw`, `is_default`, `series_json` |
-| `load_project_module_config` | 项目跨模块方案与结果持久化表 | `config_id`, `project_id`, `module_key` (`ROOFTOP_PV`/`PV_STORAGE`/`HEAT_PUMP_CONFIG`/`SCADA_CANVAS`), `config_json`, `result_json` |
-| `sys_user` / `sys_role` / `sys_menu` | RBAC 权限与审计日志表 | 含 `sys_user_role`, `sys_role_menu`, `sys_logininfor`, `sys_oper_log` |
+1. **企业品牌全局开关 ([brand.js](../ruoyi-frontend/src/config/brand.js))**：通过常量 `SHOW_ENTERPRISE_BRAND`（默认 `false`）一键控制页头/登录页企业 Logo 与品牌文字的显示或隐藏，便于通用化与白标交付。
+2. **`localStorage` 5MB 配额自愈 ([storageUtils.js](../ruoyi-frontend/src/utils/storageUtils.js))**：统一封装前端持久化读写；保护认证令牌、用户信息、菜单与当前项目等关键键永不被误删，当组态底图或 8760 快照占满浏览器存储配额时，按「历史遗留键优先、大体积缓存优先」自动淘汰可重建缓存并重试写入。
+3. **全新能源主题与多端响应式适配**：提供侧边栏折叠/移动端抽屉、悬浮窗移动端自动全屏以及 SCADA 画布 2D/3D 独立字号自适应（含 `viewportBreakpoints.test.mjs` 与 `scadaFontConfig.test.mjs` 单元测试保障）。
 
 ---
 
-## 五、 本地构建、测试与运行命令
+## 六、 数据库完整表结构清单（26 张核心表）
 
-### 5.1 后端编译与自动化测试（41 项单元与集成测试）
+数据库 `ry_loadsim` 全量建表脚本见 [ry_loadsim_schema.sql](../sql/ry_loadsim_schema.sql)（25 张表）与 [migrate_202611_menu_and_datasets.sql](../sql/migrate_202611_menu_and_datasets.sql)（`load_categorized_dataset` 表），共计 **26 张核心表**：
+
+| 业务域 | 表名 | 作用说明 | 关键字段 |
+| :--- | :--- | :--- | :--- |
+| **项目与前期收资 (5)** | `load_project` | 多级项目树形主表（含标准地理坐标） | `project_id`, `parent_id`, `ancestors`, `node_type`, `scene_type`, `province_name`, `city_name`, `district_name`, `longitude`, `latitude`, `del_flag`, `del_token` |
+| | `sys_load_calendar` | 工作日历与寒暑假配置表（三级继承） | `id`, `project_id` (`0`=全局, `>0`=分组/项目覆盖), `cal_date`, `cal_year`, `day_type`, `holiday_name`, `del_flag`, `del_token` |
+| | `load_project_survey` | 项目前期能源费用托管调研收资表 | `survey_id`, `project_id`, `template_type` (`SCHOOL`/`HOSPITAL`/`GOV_AGENCY`), `survey_status`, `completeness_pct`, `survey_json` (`LONGTEXT`) |
+| | `load_project_survey_file` | 收资现场照片与文档附件表 | `file_id`, `project_id`, `survey_id`, `section_code`, `original_name`, `storage_path`, `file_size`, `is_image`, `upload_by` |
+| | `load_project_survey_share` | 收资表业主免登录分享链接表 | `share_id`, `project_id`, `share_token`, `enabled`, `expire_time`, `allow_upload`, `last_save_time`, `save_count` |
+| **电力负荷与模拟 (7)** | `load_import_batch` | 24h 原始表计导入批次表 | `batch_id`, `project_id`, `batch_no`, `meter_code`, `granularity_min`, `record_count`, `date_range` |
+| | `load_raw_data` | 原始表计逐时采样明细表 | `id`, `project_id`, `batch_id`, `meter_code`, `data_date`, `hour_index`, `active_power` (`kW`), `reactive_power` (`kW`) |
+| | `manual_day_data` | 手工录入单日 24 点负荷表 | `id`, `project_id`, `data_date`, `hourly_values`, `del_flag`, `del_token` |
+| | `load_aggregated_data` | 同一时刻多表累加总负荷表 | `id`, `project_id`, `data_date`, `hour_index`, `total_active_power`, `total_reactive_power`, `quality_status`, `del_token` |
+| | `load_quality_issue` | 负荷数据质量异常检出与处置表 | `issue_id`, `project_id`, `data_date`, `rule_code`, `severity`, `status`, `handle_action` |
+| | `load_sim_task` | 8760 小时模拟任务主表 | `task_id`, `project_id`, `sim_year`, `algorithm_code`, `total_active_energy` (`kWh`), `peak_active_power` (`kW`) |
+| | `load_simulated_8760` | 8760 小时全年模拟逐时结果表 | `id`, `project_id`, `sim_task_id`, `hour_of_year`, `data_date`, `hour_index`, `active_power`, `data_source_type` |
+| **分类曲线与方案 (2)** | `load_categorized_dataset` | 分类时序负荷与出力数据集表 | `dataset_id`, `project_id`, `category` (`ELECTRIC_BASE`/`ELECTRIC_EXT`/`HEAT_PUMP_LOAD`/`PV_BASELINE`), `reference_cap_kw`, `is_default`, `series_json` |
+| | `load_project_module_config` | 跨模块方案、测算结果与失效标记表 | `id`, `project_id`, `module_key`, `config_json`, `result_json`, `stale_flag`, `stale_reason`, `del_token` |
+| **气象与运维配置 (2)** | `weather_grid_index` | 中国区本地 TMY 气象网格索引表 | `id`, `region_code`, `province`, `city`, `lat`, `lon`, `altitude`, `data_source` (`NSRDB`/`PVGIS`), `file_path`, `checksum_sha256`, `status` |
+| | `sys_map_config` | 运维管理 - 高德地图配置表 | `id`, `provider` (`AMAP`), `enabled`, `amap_key`, `amap_security_code`, `del_token` |
+| **权限与安全审计 (10)** | `sys_user` | 系统用户档案与安全状态表 | `user_id`, `username`, `password`, `data_scope`, `pwd_ver`, `login_fail_count`, `locked_flag`, `lock_until`, `must_change_pwd`, `account_expire_time` |
+| | `sys_role` | 系统角色与数据范围表 | `role_id`, `role_key`, `role_name`, `data_scope`, `permissions`, `del_token` |
+| | `sys_menu` | 多级菜单与按钮权限标识表 | `menu_id`, `menu_name`, `parent_id`, `order_num`, `path`, `component`, `menu_type` (`M`/`C`/`F`), `perms` |
+| | `sys_user_role` | 用户与角色关联表 | `user_id`, `role_id` |
+| | `sys_role_menu` | 角色与菜单权限关联表 | `role_id`, `menu_id` |
+| | `sys_role_project` | 角色与项目数据权限关联表 | `role_id`, `project_id` |
+| | `sys_user_project` | 用户与单子项目数据权限关联表 | `user_id`, `project_id` |
+| | `sys_security_policy` | 全局登录安全与密码复杂度策略表 | `id`, `policy_key`, `login_lock_enabled`, `max_login_attempts`, `lock_mode`, `ip_lock_enabled`, `pwd_min_length`, `pwd_require_*` |
+| | `sys_logininfor` | 系统登录/退出审计日志表 | `info_id`, `user_name`, `ipaddr`, `login_type`, `status`, `msg`, `login_time` |
+| | `sys_oper_log` | 防篡改系统操作审计日志表 | `oper_id`, `title`, `business_type`, `oper_name`, `project_id`, `project_name`, `oper_url`, `status`, `cost_time`, `record_hash` |
+
+---
+
+## 七、 后端 REST API 模块总览（19 个 Controller）
+
+| 控制器 | 基础路径 | 核心接口能力 | License 模块约束 |
+| :--- | :--- | :--- | :--- |
+| `AuthController` | `/api/auth` | 登录、登出、获取用户信息/路由菜单、个人修改密码 | 放行（公开登录） |
+| `LicenseController` | `/api/license` | 查询授权详情、到期预警与已授权模块列表（`GET /status`） | 放行（需 JWT） |
+| `LoadProjectController` | `/api/loadsim/project` | 项目树查询/CRUD/移动、共享上下文、分组共享下发、树级综合汇总与导出 | `tree-summary/**` → `pvstorage` |
+| `ProjectSurveyController` | `/api/loadsim/survey` | 三类模板、收资保存/切换、区域汇总、Excel/CSV 导出导入、附件上传下载、外链分享管理 | JWT + 权限 |
+| `PublicSurveyShareController` | `/api/public/survey-share` | 业主免登录通过 `shareToken` 获取/自动保存收资表、上传/下载/删除本人附件 | 放行（高熵 Token 保护） |
+| `LoadCalendarController` | `/api/loadsim/calendar` | 年度/月度日历查询、单日/区间标记、三级继承还原 | JWT + 权限 |
+| `LoadRawDataController` | `/api/loadsim/raw` | 原始 CSV/Excel/文本导入、批次列表、曲线查看、批次删除 | JWT + 权限 |
+| `ManualDayDataController` | `/api/loadsim/manual-day` | 手工单日 24 点负荷录入、查询与删除 | JWT + 权限 |
+| `LoadAggregationController` | `/api/loadsim/agg` | 同一时刻多表累加计算与对比曲线查询 | JWT + 权限 |
+| `LoadQualityController` | `/api/loadsim/quality` | R0~R7 质量扫描、异常清单查询与保留/剔除/典型日修复 | JWT + 权限 |
+| `LoadSimulationController` | `/api/loadsim/simulate` | 执行 8760 模拟、任务列表、8760 曲线查询与标准 CSV/Excel 导出 | **`loadsim`** |
+| `CategorizedDatasetController` | `/api/loadsim/dataset` | `ELECTRIC_BASE`/`ELECTRIC_EXT`/`HEAT_PUMP_LOAD`/`PV_BASELINE` CRUD 及热泵 12 时段电费测算 | `heatpump-strategy/**` → **`pvstorage`** |
+| `RooftopPvEvaluationController` | `/api/pv/rooftop-capacity` | 屋面单栋/多栋/异形多边形评估、CAD SVG 数据与项目方案保存 | **`rooftop`** |
+| `PvEstimateController` | `/api/pv` | 光伏 8760 物理仿真、方案保存、同步至 `PV_BASELINE` 及最近气象网格匹配 | **`pvestimate`** |
+| `PvStorageSimulationController` | `/api/pv-storage` | 源网荷储 8760 仿真、方案保存、Excel 导出及通用基准曲线配置保存/预览 | **`pvstorage`** |
+| `ScadaCanvasController` | `/api/loadsim/scada` | 2D/3D 组态画布配置与项目方案读写（含防越权删除校验） | JWT + 权限 |
+| `SysMapConfigController` | `/api/ops/map` | 前台地图运行态查询（登录即可）与后台高德 Key 配置/停用/清空 | JWT + 权限 |
+| `SysUserController` | `/api/system` | 用户全生命周期管理、锁定/解锁/强退、角色与项目范围授权、菜单管理与安全策略配置 | JWT + 权限 |
+| `SysAuditLogController` | `/api/system` | 登录日志查询/导出/解锁、操作日志查询/SHA-256 验真/导出/清理 | JWT + 权限 |
+
+---
+
+## 八、 构建编译与自动化测试矩阵
+
+### 8.1 编译打包命令
+
 ```bash
-mvn -f ruoyi-backend/pom.xml test
-```
-涵盖测试套件：
-- [RooftopPvCapacityEvaluatorTest.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/test/java/com/ruoyi/loadsim/rooftoppv/RooftopPvCapacityEvaluatorTest.java)：标准 25m×10m 屋面基准、障碍物扣减、机关/学校 8760 消纳截断、**多栋楼分批计算与合并 (`UNIFIED_LOAD`)**。
-- [ProjectLinkageIntegrationTest.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/test/java/com/ruoyi/loadsim/ProjectLinkageIntegrationTest.java)：跨模块共享上下文、**光储手动上传按电力/热泵/光伏分类自动持久化**、24h 样本循环平铺对齐、过期 `resultJson` 自动清理、级联删除。
-- [ProjectTreeSummaryIntegrationTest.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/test/java/com/ruoyi/loadsim/ProjectTreeSummaryIntegrationTest.java)：项目树自底向上汇总、勾选过滤、自动补算与 Excel 总表导出。
-- [PvEss8760EngineTest.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/test/java/com/ruoyi/loadsim/pvstorage/PvEss8760EngineTest.java)：8760 光储荷能量平衡、SOC 状态机、三种分账计费口径、365 天日历外推。
-- [LoadSimSystemTest.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/test/java/com/ruoyi/loadsim/LoadSimSystemTest.java)：多表同刻累加、数据质量扫描、STL+Fourier+AR(1) 8760 模拟与标准 5 列导出。
-- [RbacPermissionIntegrationTest.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/test/java/com/ruoyi/loadsim/RbacPermissionIntegrationTest.java)、[LogicalDeleteIntegrationTest.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/test/java/com/ruoyi/loadsim/LogicalDeleteIntegrationTest.java)、[AuditLogIntegrationTest.java](file:///d:/zdmk/dlmn/ruoyi-backend/src/test/java/com/ruoyi/loadsim/AuditLogIntegrationTest.java)。
+# 形态 A（含 pom.xml 与 loadsim-core）：根目录聚合编译后端（并同步产出 ruoyi-loadsim-backend.jar）
+mvn clean package -DskipTests -pl ruoyi-backend -am
 
-### 5.2 前端开发与生产打包
-```bash
-cd ruoyi-frontend
-npm install
-npm run dev     # 本地开发服务
-npm run build   # 生产构建输出至 ruoyi-frontend/dist
+# 形态 B（仅有 ruoyi-backend 与 local-repo）：离线编译后端
+mvn -f ruoyi-backend/pom.xml clean package -DskipTests
+
+# 前端生产打包
+npm --prefix ruoyi-frontend install --registry=https://registry.npmmirror.com
+npm --prefix ruoyi-frontend run build
 ```
+
+### 8.2 全栈自动化测试套件
+
+> **测试提示**：当前版本引入了商业授权检查，在运行后端测试套件前须指定有效的测试授权文件路径（`LOADSIM_LICENSE_PATH`）与临时状态文件路径（`LOADSIM_LICENSE_STATE_PATH`）。
+
+1. **后端 Spring Boot 单元与 H2 集成测试（16 个测试类）**：
+   ```bash
+   LOADSIM_LICENSE_PATH=/path/to/license.lic LOADSIM_LICENSE_STATE_PATH=/tmp/loadsim-test.state \
+     mvn -f ruoyi-backend/pom.xml test
+   ```
+   涵盖测试类：`AuditLogIntegrationTest`、`LicenseIntegrationTest`、`LoadSimSystemTest`、`LogicalDeleteIntegrationTest`、`MapConfigIntegrationTest`、`ProjectLinkageIntegrationTest`、`ProjectSurveyAndMenuIntegrationTest`、`ProjectSurveyShareIntegrationTest`、`ProjectTreeSummaryIntegrationTest`、`RbacPermissionIntegrationTest`、`SecurityAuditAndLinkageUpgradeTest`、`UserManagementAndSecurityPolicyTest`、`PvEstimateIntegrationTest`、`PvEss8760EngineTest`、`RooftopPvCapacityEvaluatorTest`、`SurveyTemplateAndExcelCsvUnitTest`。
+
+2. **前端工具与配置单元测试（8 个测试文件，Node 原生测试运行器）**：
+   ```bash
+   node --test ruoyi-frontend/src/utils/__tests__/*.test.mjs ruoyi-frontend/src/views/loadsim/scada/__tests__/*.test.mjs
+   ```
+   涵盖：`amapSearchUtils.test.mjs`、`coordAndPvUtils.test.mjs`、`earthMeasureUtils.test.mjs`、`mapConfigUtils.test.mjs`、`projectLocationUtils.test.mjs`、`storageUtils.test.mjs`、`viewportBreakpoints.test.mjs`、`scadaFontConfig.test.mjs`。
+
+3. **Python 气象脚本与物理计算微服务测试**：
+   ```bash
+   # 气象下载与 UTC+8 标准化测试（8 项）
+   python -m unittest discover -s pv-calc-service/scripts -p "test_*.py" -v
+
+   # FastAPI + pvlib 微服务端到端测试
+   pv-calc-service/.venv/bin/pytest -o cache_dir=pv-calc-service/.pytest_cache pv-calc-service/tests -v
+   ```

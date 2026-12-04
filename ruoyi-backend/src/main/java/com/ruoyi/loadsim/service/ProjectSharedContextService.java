@@ -3,6 +3,10 @@ package com.ruoyi.loadsim.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ruoyi.loadsim.domain.*;
 import com.ruoyi.loadsim.mapper.*;
+import com.ruoyi.loadsim.survey.domain.LoadProjectSurvey;
+import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyFileMapper;
+import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyMapper;
+import com.ruoyi.loadsim.survey.service.SurveyTemplateRegistry;
 import com.ruoyi.security.ProjectAccessService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -33,6 +37,12 @@ public class ProjectSharedContextService {
 
     @Autowired(required = false)
     private ProjectAccessService projectAccessService;
+
+    @Autowired(required = false)
+    private LoadProjectSurveyMapper surveyMapper;
+
+    @Autowired(required = false)
+    private LoadProjectSurveyFileMapper surveyFileMapper;
 
     public ProjectSharedContextService(
             LoadProjectService projectService,
@@ -78,6 +88,7 @@ public class ProjectSharedContextService {
             Map<String, Object> navCtx = new LinkedHashMap<>();
             navCtx.put("projectId", pid);
             navCtx.put("project", project);
+            navCtx.put("location", buildLocationSummary(project));
             navCtx.put("readOnlyNavGroup", true);
             navCtx.put("rawStats", emptyStats);
             navCtx.put("latestSimTask", null);
@@ -91,6 +102,7 @@ public class ProjectSharedContextService {
             navCtx.put("pvEstimate", Collections.singletonMap("exists", false));
             navCtx.put("builtinCurves", Collections.singletonMap("exists", false));
             navCtx.put("scadaCanvas", Collections.singletonMap("exists", false));
+            navCtx.put("survey", Collections.singletonMap("exists", false));
             navCtx.put("categorizedDatasets", Collections.emptyMap());
             return navCtx;
         }
@@ -201,11 +213,13 @@ public class ProjectSharedContextService {
         Map<String, Object> pvEstimateSummary = buildPvEstimateSummary(pid);
         Map<String, Object> builtinCurvesSummary = buildBuiltinCurvesSummary(pid);
         Map<String, Object> scadaSummary = buildScadaSummary(pid);
+        Map<String, Object> surveySummary = buildSurveySummary(pid);
         Map<String, Object> datasetSummary = buildCategorizedDatasetSummary(pid);
 
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("projectId", pid);
         context.put("project", project);
+        context.put("location", buildLocationSummary(project));
         context.put("rawStats", rawStats);
         context.put("latestSimTask", latestSimTask);
         context.put("simTasks", simTasks);
@@ -218,8 +232,48 @@ public class ProjectSharedContextService {
         context.put("pvEstimate", pvEstimateSummary);
         context.put("builtinCurves", builtinCurvesSummary);
         context.put("scadaCanvas", scadaSummary);
+        context.put("survey", surveySummary);
         context.put("categorizedDatasets", datasetSummary);
         return context;
+    }
+
+    private Map<String, Object> buildSurveySummary(Long pid) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (surveyMapper == null) {
+            out.put("exists", false);
+            return out;
+        }
+        LoadProjectSurvey sv = surveyMapper.selectOne(
+                new LambdaQueryWrapper<LoadProjectSurvey>()
+                        .eq(LoadProjectSurvey::getProjectId, pid)
+                        .last("LIMIT 1"));
+        if (sv == null) {
+            out.put("exists", false);
+            return out;
+        }
+        out.put("exists", true);
+        out.put("surveyId", sv.getSurveyId());
+        out.put("templateType", sv.getTemplateType());
+        out.put("templateShortLabel", SurveyTemplateRegistry.getTemplateShortLabel(sv.getTemplateType()));
+        out.put("surveyStatus", sv.getSurveyStatus());
+        out.put("unitName", sv.getUnitName());
+        out.put("buildingAreaM2", sv.getBuildingAreaM2());
+        out.put("roofAreaM2", sv.getRoofAreaM2());
+        out.put("heatingAreaM2", sv.getHeatingAreaM2());
+        out.put("transformerTotalKva", sv.getTransformerTotalKva());
+        out.put("annualElecFeeWan", sv.getAnnualElecFeeWan());
+        out.put("annualWaterFeeWan", sv.getAnnualWaterFeeWan());
+        out.put("annualGasFeeWan", sv.getAnnualGasFeeWan());
+        out.put("annualHeatingFeeWan", sv.getAnnualHeatingFeeWan());
+        out.put("totalEnergyFeeWan", sv.getTotalEnergyFeeWan());
+        out.put("completenessPct", sv.getCompletenessPct());
+        out.put("updateTime", sv.getUpdateTime());
+        long fileCnt = surveyFileMapper != null
+                ? surveyFileMapper.selectCount(new LambdaQueryWrapper<com.ruoyi.loadsim.survey.domain.LoadProjectSurveyFile>()
+                        .eq(com.ruoyi.loadsim.survey.domain.LoadProjectSurveyFile::getProjectId, pid))
+                : 0L;
+        out.put("attachmentCount", fileCnt);
+        return out;
     }
 
     private Map<String, Object> buildCategorizedDatasetSummary(Long pid) {
@@ -400,6 +454,46 @@ public class ProjectSharedContextService {
         List<?> edges = cfg.get("edges") instanceof List ? (List<?>) cfg.get("edges") : Collections.emptyList();
         out.put("nodeCount", nodes.size());
         out.put("edgeCount", edges.size());
+        return out;
+    }
+
+    private Map<String, Object> buildLocationSummary(LoadProject project) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (project == null) {
+            out.put("configured", false);
+            return out;
+        }
+        Double lng = project.getLongitude();
+        Double lat = project.getLatitude();
+        boolean configured = lng != null && lat != null && Double.isFinite(lng) && Double.isFinite(lat);
+        out.put("configured", configured);
+        out.put("provinceName", project.getProvinceName() != null ? project.getProvinceName() : "");
+        out.put("cityName", project.getCityName() != null ? project.getCityName() : "");
+        out.put("districtName", project.getDistrictName() != null ? project.getDistrictName() : "");
+        out.put("locationAddress", project.getLocationAddress() != null ? project.getLocationAddress() : "");
+        out.put("longitude", lng);
+        out.put("latitude", lat);
+
+        List<String> parts = new ArrayList<>();
+        for (String candidate : Arrays.asList(project.getProvinceName(), project.getCityName(), project.getDistrictName())) {
+            if (candidate != null && !candidate.trim().isEmpty()) {
+                String trimmed = candidate.trim();
+                if (!parts.contains(trimmed)) {
+                    parts.add(trimmed);
+                }
+            }
+        }
+        String displayLabel;
+        if (!parts.isEmpty()) {
+            displayLabel = String.join(" ", parts);
+        } else if (project.getLocationAddress() != null && !project.getLocationAddress().trim().isEmpty()) {
+            displayLabel = project.getLocationAddress().trim();
+        } else {
+            displayLabel = project.getRegionName() != null ? project.getRegionName().trim() : "";
+        }
+        out.put("displayLabel", displayLabel);
+        out.put("recommendedTiltDeg",
+                configured ? Math.min(60.0, Math.max(5.0, Math.round(Math.abs(lat) * 0.85 * 10.0) / 10.0)) : null);
         return out;
     }
 

@@ -12,7 +12,7 @@ import java.util.Map;
  * 若依 (RuoYi-Vue) 电力负荷聚合与 8760 小时高级时序模拟系统启动程序
  */
 @SpringBootApplication
-@MapperScan({"com.ruoyi.loadsim.mapper", "com.ruoyi.system.mapper"})
+@MapperScan({"com.ruoyi.loadsim.mapper", "com.ruoyi.loadsim.survey.mapper", "com.ruoyi.system.mapper"})
 public class RuoYiLoadSimApplication {
     public static void main(String[] args) {
         if (hasPrintFingerprintArg(args)) {

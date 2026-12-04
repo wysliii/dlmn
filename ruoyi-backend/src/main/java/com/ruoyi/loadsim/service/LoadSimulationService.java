@@ -1,15 +1,24 @@
 package com.ruoyi.loadsim.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.core.api.CoreRuntime;
+import com.ruoyi.core.api.dto.TimeSeriesValidationResult;
 import com.ruoyi.license.ExcelWatermarkHelper;
+import com.ruoyi.loadsim.algorithm.MonthlyEnergyCalibrator;
 import com.ruoyi.loadsim.algorithm.TimeSeriesSimulationEngine;
 import com.ruoyi.loadsim.domain.*;
 import com.ruoyi.loadsim.mapper.LoadProjectMapper;
 import com.ruoyi.loadsim.mapper.LoadSimTaskMapper;
 import com.ruoyi.loadsim.mapper.LoadSimulated8760Mapper;
+import com.ruoyi.loadsim.survey.domain.LoadProjectSurvey;
+import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyMapper;
+import com.ruoyi.loadsim.survey.service.SurveyTemplateRegistry;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -35,6 +44,9 @@ import java.util.stream.Collectors;
 @Service
 public class LoadSimulationService {
 
+    private static final Logger log = LoggerFactory.getLogger(LoadSimulationService.class);
+    private static final String MODULE_KEY_CALIBRATION = "SIM_CALIBRATION_CONFIG";
+
     private final TimeSeriesSimulationEngine simulationEngine;
     private final LoadAggregationService aggregationService;
     private final CalendarService calendarService;
@@ -43,12 +55,19 @@ public class LoadSimulationService {
     private final LoadSimulated8760Mapper simulated8760Mapper;
     private final ManualDayDataService manualDayDataService;
     private final JdbcTemplate jdbcTemplate;
+    private final MonthlyEnergyCalibrator energyCalibrator = new MonthlyEnergyCalibrator();
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private LoadProjectModuleConfigService moduleConfigService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CoreRuntime coreRuntime;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LoadProjectSurveyMapper surveyMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ObjectMapper objectMapper;
 
     public LoadSimulationService(
             TimeSeriesSimulationEngine simulationEngine,
@@ -148,6 +167,18 @@ public class LoadSimulationService {
      */
     @Transactional(rollbackFor = Exception.class)
     public LoadSimTask generate8760Simulation(SimulationRequestDto request) {
+        return (LoadSimTask) generate8760Internal(request).get("task");
+    }
+
+    /**
+     * 按项目执行全年 8760 小时负荷模拟，并返回任务主记录与校准前后对比摘要
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> generate8760SimulationWithSummary(SimulationRequestDto request) {
+        return generate8760Internal(request);
+    }
+
+    private Map<String, Object> generate8760Internal(SimulationRequestDto request) {
         // existing implementation unchanged
 
         Long projectId = request.getProjectId() != null ? request.getProjectId() : 1L;
@@ -218,9 +249,16 @@ public class LoadSimulationService {
             applyManualDaysToRows(rows, manualDayMap);
         }
 
-        // 若用户指定了供电局目标年总用电量校准值 (targetAnnualEnergy > 0)，对模拟数据进行总量约束校准
-        if (request.getTargetAnnualEnergy() != null && request.getTargetAnnualEnergy() > 0) {
-            calibrateToTargetAnnualEnergy(rows, request.getTargetAnnualEnergy());
+        // 若用户指定了分月目标用电量或年总用电量校准值，执行保留基荷/等比校准并生成前后对比摘要
+        EnergyCalibrationSummaryDto calibrationSummary = null;
+        if (hasAnyCalibrationTarget(request)) {
+            calibrationSummary = energyCalibrator.calibrate(
+                    rows,
+                    request.getMonthlyTargetEnergies(),
+                    request.getTargetAnnualEnergy(),
+                    request.getCalibrationMode(),
+                    request.getFixedBaseloadKw());
+            calibrationSummary.setTaskId(task.getTaskId());
         }
 
         // 使用 JDBC 批处理高速写入 8760 条记录
@@ -251,63 +289,258 @@ public class LoadSimulationService {
         task.setPeakActivePower(peakPower.setScale(4, RoundingMode.HALF_UP));
         simTaskMapper.updateById(task);
 
+        if (calibrationSummary != null && moduleConfigService != null) {
+            Map<String, Object> cfgToSave = buildCalibrationConfigMap(
+                    request.getMonthlyTargetEnergies(),
+                    request.getTargetAnnualEnergy(),
+                    request.getCalibrationMode(),
+                    request.getFixedBaseloadKw());
+            moduleConfigService.savePayload(projectId, MODULE_KEY_CALIBRATION, cfgToSave, calibrationSummary, currentUsername());
+        }
+
         if (moduleConfigService != null) {
             moduleConfigService.markModulesStale(
                     projectId,
                     Arrays.asList("PV_STORAGE", "ROOFTOP_PV"),
                     "8760 全年负荷模拟任务(#" + task.getTaskId() + ")已重新生成，建议重算光储与屋面方案");
         }
-        return task;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("task", task);
+        out.put("calibrationSummary", calibrationSummary);
+        return out;
+    }
+
+    private boolean hasAnyCalibrationTarget(SimulationRequestDto request) {
+        if (request == null) {
+            return false;
+        }
+        if (request.getTargetAnnualEnergy() != null && request.getTargetAnnualEnergy() > 1e-6) {
+            return true;
+        }
+        if (request.getMonthlyTargetEnergies() != null) {
+            for (Double val : request.getMonthlyTargetEnergies().values()) {
+                if (val != null && val > 1e-6) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
-     * 按供电局目标全年总电量校准：始终保持手动录入日(MANUAL)原值不变，优先缩放模拟补全日，
-     * 若模拟部分无法单独承担校准，则对非手动录入日(模拟日+实测日)等比缩放
+     * 获取当前项目的电量校准配置、最近一次校准摘要及收资表逐月电费电量（自动由万kWh换算为kWh）
      */
-    private void calibrateToTargetAnnualEnergy(List<LoadSimulated8760> rows, double targetAnnualEnergy) {
-        double manualSum = 0.0;
-        double origSum = 0.0;
-        double simSum = 0.0;
-        for (LoadSimulated8760 r : rows) {
-            double p = r.getActivePower() != null ? r.getActivePower().doubleValue() : 0.0;
-            if ("MANUAL".equals(r.getDataSourceType())) {
-                manualSum += p;
-            } else if ("ORIGINAL".equals(r.getDataSourceType())) {
-                origSum += p;
-            } else {
-                simSum += p;
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> getCalibrationConfig(Long projectId) {
+        Long pid = projectId != null ? projectId : 1L;
+        Map<String, Object> savedCfg = defaultCalibrationConfigMap();
+        Object savedSummary = null;
+
+        if (moduleConfigService != null) {
+            Map<String, Object> payload = moduleConfigService.getSavedPayload(pid, MODULE_KEY_CALIBRATION);
+            if (Boolean.TRUE.equals(payload.get("exists"))) {
+                Object cfgObj = payload.get("config");
+                if (cfgObj instanceof Map) {
+                    Map<String, Object> rawCfg = (Map<String, Object>) cfgObj;
+                    savedCfg = normalizeCalibrationConfigInput(rawCfg);
+                }
+                savedSummary = payload.get("result");
             }
         }
-        double fixedSum = manualSum + origSum;
-        double totalSum = fixedSum + simSum;
-        if (totalSum <= 1e-9) {
-            return;
+
+        List<Map<String, Object>> surveyMonthlyBills = extractSurveyMonthlyBills(pid);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("projectId", pid);
+        out.put("config", savedCfg);
+        out.put("lastCalibrationSummary", savedSummary);
+        out.put("surveyMonthlyBills", surveyMonthlyBills);
+        return out;
+    }
+
+    /**
+     * 保存项目的月度/基荷保留电量校准配置（保留既有最近校准摘要）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> saveCalibrationConfig(Long projectId, Map<String, Object> payload, String username) {
+        Long pid = projectId != null ? projectId : 1L;
+        Map<String, Object> normalizedCfg = normalizeCalibrationConfigInput(payload);
+        if (moduleConfigService != null) {
+            Map<String, Object> existing = moduleConfigService.getSavedPayload(pid, MODULE_KEY_CALIBRATION);
+            Object existingResult = existing != null ? existing.get("result") : null;
+            moduleConfigService.savePayload(pid, MODULE_KEY_CALIBRATION, normalizedCfg, existingResult, username);
         }
-        // 若模拟部分可单独承担校准且缩放比在合理区间 [0.15, 5.0]，则保持 ORIGINAL/MANUAL 原值不变，仅缩放模拟日
-        if (simSum > 1e-6 && targetAnnualEnergy > fixedSum) {
-            double simScale = (targetAnnualEnergy - fixedSum) / simSum;
-            if (simScale >= 0.15 && simScale <= 5.0) {
-                BigDecimal factor = BigDecimal.valueOf(simScale);
-                for (LoadSimulated8760 r : rows) {
-                    if (!"ORIGINAL".equals(r.getDataSourceType()) && !"MANUAL".equals(r.getDataSourceType())) {
-                        r.setActivePower(r.getActivePower().multiply(factor).setScale(6, RoundingMode.HALF_UP));
-                        r.setReactivePower(r.getReactivePower().multiply(factor).setScale(6, RoundingMode.HALF_UP));
+        return getCalibrationConfig(pid);
+    }
+
+    @SuppressWarnings("unchecked")
+    public Object getLatestCalibrationSummary(Long projectId, Long taskId) {
+        if (moduleConfigService == null || projectId == null || taskId == null) {
+            return null;
+        }
+        Map<String, Object> payload = moduleConfigService.getSavedPayload(projectId, MODULE_KEY_CALIBRATION);
+        Object res = payload != null ? payload.get("result") : null;
+        if (res instanceof Map) {
+            Object savedTaskId = ((Map<String, Object>) res).get("taskId");
+            if (savedTaskId != null && String.valueOf(taskId).equals(String.valueOf(savedTaskId))) {
+                return res;
+            }
+        }
+        return null;
+    }
+
+    private Map<String, Object> defaultCalibrationConfigMap() {
+        return buildCalibrationConfigMap(null, null, "BASELOAD_PRESERVING", null);
+    }
+
+    private Map<String, Object> buildCalibrationConfigMap(
+            Map<Integer, Double> monthlyTargets,
+            Double targetAnnualEnergy,
+            String calibrationMode,
+            Double fixedBaseloadKw) {
+        Map<Integer, Double> cleanMonthly = new TreeMap<>();
+        if (monthlyTargets != null) {
+            for (Map.Entry<Integer, Double> e : monthlyTargets.entrySet()) {
+                if (e.getKey() != null && e.getKey() >= 1 && e.getKey() <= 12
+                        && e.getValue() != null && !Double.isNaN(e.getValue()) && e.getValue() > 1e-6) {
+                    cleanMonthly.put(e.getKey(), BigDecimal.valueOf(e.getValue()).setScale(2, RoundingMode.HALF_UP).doubleValue());
+                }
+            }
+        }
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("monthlyTargetEnergies", cleanMonthly);
+        map.put("targetAnnualEnergy", (targetAnnualEnergy != null && targetAnnualEnergy > 1e-6) ? targetAnnualEnergy : null);
+        map.put("calibrationMode", "PROPORTIONAL".equalsIgnoreCase(calibrationMode) ? "PROPORTIONAL" : "BASELOAD_PRESERVING");
+        map.put("fixedBaseloadKw", (fixedBaseloadKw != null && fixedBaseloadKw >= 0.0) ? fixedBaseloadKw : null);
+        return map;
+    }
+
+    private Map<String, Object> normalizeCalibrationConfigInput(Map<String, Object> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return defaultCalibrationConfigMap();
+        }
+        Map<Integer, Double> monthly = parseMonthlyTargetMap(raw.get("monthlyTargetEnergies"));
+        Double annual = parsePositiveDouble(raw.get("targetAnnualEnergy"));
+        String mode = raw.get("calibrationMode") != null ? raw.get("calibrationMode").toString().trim() : "BASELOAD_PRESERVING";
+        Double fixedBase = parseNonNegativeDouble(raw.get("fixedBaseloadKw"));
+        return buildCalibrationConfigMap(monthly, annual, mode, fixedBase);
+    }
+
+    private Map<Integer, Double> parseMonthlyTargetMap(Object rawObj) {
+        Map<Integer, Double> out = new TreeMap<>();
+        if (!(rawObj instanceof Map)) {
+            return out;
+        }
+        Map<?, ?> rawMap = (Map<?, ?>) rawObj;
+        for (Map.Entry<?, ?> e : rawMap.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null) {
+                continue;
+            }
+            try {
+                int month = Integer.parseInt(e.getKey().toString().trim());
+                double val = Double.parseDouble(e.getValue().toString().trim());
+                if (month >= 1 && month <= 12 && !Double.isNaN(val) && !Double.isInfinite(val) && val > 1e-6) {
+                    out.put(month, val);
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+
+    private Double parsePositiveDouble(Object obj) {
+        Double v = parseNonNegativeDouble(obj);
+        return (v != null && v > 1e-6) ? v : null;
+    }
+
+    private Double parseNonNegativeDouble(Object obj) {
+        if (obj == null) {
+            return null;
+        }
+        String s = obj.toString().trim();
+        if (s.isEmpty()) {
+            return null;
+        }
+        try {
+            double v = Double.parseDouble(s);
+            return (!Double.isNaN(v) && !Double.isInfinite(v) && v >= 0.0) ? v : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> extractSurveyMonthlyBills(Long projectId) {
+        if (surveyMapper == null || objectMapper == null || projectId == null) {
+            return Collections.emptyList();
+        }
+        LoadProjectSurvey survey = surveyMapper.selectOne(new LambdaQueryWrapper<LoadProjectSurvey>()
+                .eq(LoadProjectSurvey::getProjectId, projectId)
+                .last("LIMIT 1"));
+        if (survey == null || survey.getSurveyJson() == null || survey.getSurveyJson().trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            Map<String, Object> root = objectMapper.readValue(survey.getSurveyJson(), new TypeReference<Map<String, Object>>() {});
+            Map<String, Object> elec = SurveyTemplateRegistry.asMap(root.get("electricity"));
+            Map<String, Object> monthlyKwhs = SurveyTemplateRegistry.asMap(elec.get("monthlyKwhs"));
+            Map<String, Object> annualKwhs = SurveyTemplateRegistry.asMap(elec.get("annualKwhs"));
+
+            Set<String> yearKeys = new TreeSet<>(Collections.reverseOrder());
+            yearKeys.addAll(monthlyKwhs.keySet());
+            yearKeys.addAll(annualKwhs.keySet());
+
+            List<Map<String, Object>> bills = new ArrayList<>();
+            for (String yKey : yearKeys) {
+                Object mListObj = monthlyKwhs.get(yKey);
+                Map<Integer, Double> convertedMonthly = new TreeMap<>();
+                double monthlySumKwh = 0.0;
+                if (mListObj instanceof List) {
+                    List<?> rawList = (List<?>) mListObj;
+                    for (int i = 0; i < 12 && i < rawList.size(); i++) {
+                        Double wanKwh = parsePositiveDouble(rawList.get(i));
+                        if (wanKwh != null) {
+                            double kwh = BigDecimal.valueOf(wanKwh * 10000.0).setScale(2, RoundingMode.HALF_UP).doubleValue();
+                            convertedMonthly.put(i + 1, kwh);
+                            monthlySumKwh += kwh;
+                        }
                     }
                 }
-                return;
-            }
-        }
-        // 即使触发极端目标电量缩放，手动录入日(MANUAL)依然保持最高优先级原值豁免缩放，仅缩放非 MANUAL 日
-        double nonManualSum = origSum + simSum;
-        if (nonManualSum > 1e-6 && targetAnnualEnergy > manualSum) {
-            BigDecimal nonManualFactor = BigDecimal.valueOf((targetAnnualEnergy - manualSum) / nonManualSum);
-            for (LoadSimulated8760 r : rows) {
-                if (!"MANUAL".equals(r.getDataSourceType())) {
-                    r.setActivePower(r.getActivePower().multiply(nonManualFactor).setScale(6, RoundingMode.HALF_UP));
-                    r.setReactivePower(r.getReactivePower().multiply(nonManualFactor).setScale(6, RoundingMode.HALF_UP));
+                Double rawAnnualWanKwh = parsePositiveDouble(annualKwhs.get(yKey));
+                Double annualKwh = null;
+                if (rawAnnualWanKwh != null) {
+                    annualKwh = BigDecimal.valueOf(rawAnnualWanKwh * 10000.0).setScale(2, RoundingMode.HALF_UP).doubleValue();
+                } else if (!convertedMonthly.isEmpty()) {
+                    annualKwh = BigDecimal.valueOf(monthlySumKwh).setScale(2, RoundingMode.HALF_UP).doubleValue();
+                }
+
+                if (!convertedMonthly.isEmpty() || annualKwh != null) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("year", yKey);
+                    item.put("filledMonths", convertedMonthly.size());
+                    item.put("annualKwh", annualKwh);
+                    item.put("rawAnnualWanKwh", rawAnnualWanKwh);
+                    item.put("monthlyKwhs", convertedMonthly);
+                    bills.add(item);
                 }
             }
+            return bills;
+        } catch (Exception ex) {
+            log.warn("解析项目[{}]收资表月度电量失败: {}", projectId, ex.getMessage());
+            return Collections.emptyList();
         }
+    }
+
+    private String currentUsername() {
+        try {
+            org.springframework.security.core.Authentication auth =
+                    org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getName() != null && !auth.getName().trim().isEmpty()) {
+                return auth.getName().trim();
+            }
+        } catch (Exception ignored) {
+        }
+        return "admin";
     }
 
     /**
@@ -437,6 +670,81 @@ public class LoadSimulationService {
                 return rows.size();
             }
         });
+    }
+
+    /**
+     * 只读执行当前项目的 8760 模拟精度验证（留出交叉验证与 ASHRAE 14 / IPMVP 指标评估，不落库）
+     */
+    public TimeSeriesValidationResult validate8760Simulation(SimulationValidationRequestDto request) {
+        SimulationValidationRequestDto req = request != null ? request : new SimulationValidationRequestDto();
+        Long projectId = req.getProjectId() != null ? req.getProjectId() : 1L;
+        req.setProjectId(projectId);
+
+        if (req.getTaskId() != null) {
+            LoadSimTask task = simTaskMapper.selectById(req.getTaskId());
+            if (task != null) {
+                if (!projectId.equals(task.getProjectId())) {
+                    throw new IllegalArgumentException("模拟任务不属于指定的项目！");
+                }
+                if (req.getSimYear() == null) {
+                    req.setSimYear(task.getSimYear());
+                }
+                if (req.getAlgorithmCode() == null || req.getAlgorithmCode().trim().isEmpty()) {
+                    req.setAlgorithmCode(task.getAlgorithmCode());
+                }
+                if (req.getNeighborK() == null) {
+                    req.setNeighborK(task.getNeighborK());
+                }
+                if (req.getArRho() == null && task.getArRho() != null) {
+                    req.setArRho(task.getArRho().doubleValue());
+                }
+                if (req.getNoiseSigma() == null && task.getNoiseSigma() != null) {
+                    req.setNoiseSigma(task.getNoiseSigma().doubleValue());
+                }
+            }
+        }
+
+        LoadProject proj = projectMapper.selectById(projectId);
+        if (req.getSimYear() == null) {
+            req.setSimYear(proj != null && proj.getDefaultYear() != null ? proj.getDefaultYear() : 2026);
+        }
+        if (req.getAlgorithmCode() == null || req.getAlgorithmCode().trim().isEmpty()) {
+            req.setAlgorithmCode("STL_FOURIER_AR");
+        }
+        if (req.getNeighborK() == null) {
+            req.setNeighborK(3);
+        }
+        if (req.getArRho() == null) {
+            req.setArRho(0.55);
+        }
+        if (req.getNoiseSigma() == null) {
+            req.setNoiseSigma(0.0);
+        }
+        if (req.getSceneType() == null || req.getSceneType().trim().isEmpty()) {
+            req.setSceneType(proj != null && proj.getSceneType() != null ? proj.getSceneType() : "GENERAL");
+        }
+
+        Map<LocalDate, Map<Integer, LoadAggregatedData>> knownMap = aggregationService.getKnownAggregatedMap(projectId);
+        Map<String, Map<LocalDate, Map<Integer, LoadAggregatedData>>> perMeterMaps = null;
+        if ("PER_METER_INDEPENDENT".equalsIgnoreCase(req.getMultiMeterMode())) {
+            perMeterMaps = aggregationService.getPerMeterKnownMaps(projectId);
+        }
+
+        int simYear = req.getSimYear();
+        Map<LocalDate, String> calendarMap = new HashMap<>(calendarService.ensureAndGetYearCalendarMap(projectId, simYear));
+        Set<Integer> years = new HashSet<>();
+        years.add(simYear);
+        knownMap.keySet().stream().map(LocalDate::getYear).forEach(years::add);
+        if (perMeterMaps != null) {
+            perMeterMaps.values().forEach(m -> m.keySet().stream().map(LocalDate::getYear).forEach(years::add));
+        }
+        for (Integer y : years) {
+            if (y != simYear) {
+                calendarMap.putAll(calendarService.ensureAndGetYearCalendarMap(projectId, y));
+            }
+        }
+
+        return simulationEngine.validateSimulation(req, knownMap, perMeterMaps, calendarMap);
     }
 
     public Long getTaskProjectId(Long taskId) {
@@ -624,6 +932,7 @@ public class LoadSimulationService {
         data.put("focusMonthHourly", monthHourlyRows);
         data.put("focusDate", targetDay != null ? targetDay.toString() : null);
         data.put("focusDayHourly", focusDayRows);
+        data.put("calibrationSummary", getLatestCalibrationSummary(projectId, resolvedId));
         return data;
     }
 

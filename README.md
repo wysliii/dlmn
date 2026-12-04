@@ -1,37 +1,45 @@
 # 基于若依 (RuoYi-Vue3) 的综合能源负荷模拟与光储荷评估系统
 
-本项目基于 **RuoYi-Vue (Spring Boot 2.7 + MyBatis-Plus + Vue 3 + Pinia + Element Plus + ECharts 5 + MySQL 8.0)** 架构扩展构建，提供**多层级项目树形管理、电力负荷同刻累加与 8760 小时高级时序模拟、热泵负荷与 12 时段电费测算、混凝土屋面多栋楼光伏分批评估与合并、光储荷 8760 小时仿真与 365 天收益外推，以及微电网数字孪生组态画布**全链路能力。
-
-> 📖 **完整架构与运行逻辑文档**：请参见 [docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md](docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md)
-> 🚀 **完整生产与本地部署文档**：请参见 [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)
-> ☀️ **纯光伏物理仿真微服务说明**：请参见 [docs/PV_GENERATION_ESTIMATION.md](docs/PV_GENERATION_ESTIMATION.md)
+本项目基于 **RuoYi-Vue (Spring Boot 2.7.18 + `loadsim-core` 1.0.0 + MyBatis-Plus 3.5 + Vue 3.4 + Pinia + Element Plus + ECharts 5 + Three.js + MySQL 8.0+)** 与 **Python FastAPI + `pvlib-python`** 微服务架构构建，提供**多级项目树与能源费用托管调研收资、电力负荷同刻累加与 8760 小时高级时序模拟、热泵/节水/照明专项改造计算、异形屋面光伏排布与卫星测绘、物理级光伏发电量计算、源网荷储 8760 联合测算、2D/3D 数字孪生组态、项目级权限/防篡改审计以及 RSA-3072 商业授权**全链路能力。
 
 ---
 
-## 一、 核心业务中心与功能特性
+## 文档中心导航
 
-系统划分为 **6 大一级业务中心**，全系统功率单位统一为 **`kW`**（无 `W`），电量与储能容量单位统一为 **`kWh`**（无 `Wh`）：
+| 文档 | 内容定位 | 适用读者 |
+| :--- | :--- | :--- |
+| [docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md](docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md) | 系统总体架构、双形态交付、7 大中心菜单映射、核心算法口径、26 张表与 19 个控制器清单 | 架构师、前后端开发、业务核对 |
+| [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) | 生产级 Docker Compose / Linux 原生 / 本地 H2 部署、数据库初始化升级、气象数据底座与运维排查 | 运维工程师、实施交付人员 |
+| [docs/PV_GENERATION_ESTIMATION.md](docs/PV_GENERATION_ESTIMATION.md) | 纯光伏 8760h 物理仿真微服务（`pvlib` + P0 精度纠偏 + Redis 缓存 + 气象网格匹配）专项说明 | 光伏算法与后端联调人员 |
+| [docs/LICENSE_DEPLOYMENT_AND_USAGE.md](docs/LICENSE_DEPLOYMENT_AND_USAGE.md) | 商业软件授权（License）硬件指纹采集、安装挂载、现场续期与错误码排查 | 现场实施、商业交付运维 |
 
-1. **项目管理中心 (`/loadsim/project-manage`)**：
-   - **项目树形管理**：支持园区/集团分组节点（`GROUP`）与子项目节点（`PROJECT`）多级树形管理，支持工业、商业及带寒暑假的学校（`SCHOOL`）场景策略。
-   - **项目树级统计与总表**：自底向上递归汇总全园区或勾选子项目的 8760 基础负荷、屋面光伏推荐容量、光储 8760 仿真 KPI、365 天外推总收益、12 个月序列及 24 小时典型日功率平衡曲线，支持一键导出多 Sheet 汇总 Excel。
-   - **工作日历与节假日**：支持按项目独立维护工作日（`WORKDAY`）、非工作日（`NON_WORKDAY`）与学校寒暑假（`VACATION`）。
-2. **电力负荷中心 (`/loadsim/raw-import`)**：
-   - **电力负荷数据管理**：支持标准 5 列格式（`数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)`）多文件拖拽上传、CSV 文本粘贴、单日 24 点手工录入，以及集中管理从光储测算中心上传归档的 **D列日常基础负荷 (`ELECTRIC_BASE`)** 与 **F列其他扩展负荷 (`ELECTRIC_EXT`)**。
-   - **同一时刻负荷累加**：同表计编码自动去重覆盖、不同表计在同一时刻按 `DECIMAL(16,6)` 高精度相加。
-   - **数据质量检查**：内置 R0~R7 七类异常检测规则（休息日倒挂、缺测、数量级突变、昼夜倒挂、MAD 离群、负值/僵死、疑似寒暑假），支持自动/人工剔除与典型日修复。
-   - **8760 小时时序模拟**：实测日与手工录入日 100% 原值填入；缺失日结合 `STL_FOURIER_AR`（STL 分解 + 4 阶傅里叶日内谐波 + 高斯距离衰减核 + $\text{AR}(1)$ 跨日零点平滑）、`IDW_WEIGHTED`、`NEAREST_COPY` 算法生成完整 8760 小时序列，并支持供电局年总电量（`kWh`）校准。
-3. **热泵管理中心 (`/heatpump/data-manage`)**：
-   - **热泵负荷数据管理**：分类保存和管理项目热泵负荷时序数据集（`HEAT_PUMP_LOAD`，含光储测算中心 E 列上传自动归档数据）。
-   - **热泵策略与电费测算**：独立配置水泵固定功耗（`kW`）、单台热泵主机功率（`kW`）与全年 12 个季节/时段的开机台数策略，结合项目日历与分时/固定电价测算 365 天耗电量（`kWh`）与电费支出（`元`），与光储测算双向同步。
-4. **光伏测算中心 (`/loadsim/rooftop-pv` & `/loadsim/pv-storage`)**：
-   - **光伏出力数据管理**：分类保存和管理项目光伏基准出力时序曲线（`PV_BASELINE`，含光储测算中心 AE 列上传自动归档数据），提供等效满发利用小时数与单 `kWp` 标幺曲线预览。
-   - **混凝土屋面光伏评估**：支持 **单栋评估** 与 **多栋楼分批计算后合并**（支持 `UNIFIED_LOAD` 统一总荷消纳截断与 `INDEPENDENT_LOAD` 分楼独立消纳累加），自动生成 1:1 CAD 矢量排布图纸（`.svg`）与 6 步工程计算公式推导。
-   - **光储荷情况测算**：支持 D/E/F/AE 四路可插拔数据源（手动上传数据自动按电力/热泵/光伏分类落库归档），执行 25 列（A~AD）8760 小时逐时仿真、储能削峰+套利状态机调度、三种分账计费口径（`MARGINAL` / `EXCEL_TRANSFER` / `EXCEL_8760_GROSS`）与 365 天日历外推。
+---
+
+## 一、 核心业务中心与平台能力（7 大一级中心）
+
+系统统一功率单位 **`kW`**、电量与储能容量单位 **`kWh`**、地理坐标系 **`WGS-84`**、光伏方位角罗盘标准（`0°=正北`，`180°=正南`）及 **`UTC+8`** 固定 **8760 小时**时序基准：
+
+1. **项目与前期管理 (`/loadsim/project-manage`、`/project/survey`、`/survey-share/:token`、`/loadsim/calendar-config`)**：
+   - 多级项目树（`GROUP` / `PROJECT`）、标准 WGS-84 地理位置、分组共享参数批量下发及下游过期失效标记（`stale_flag`）；
+   - 学校/医院/机关三类**项目收资情况表**（10 大板块、Excel/CSV 导入导出、区域进度汇总总表、20MB 现场附件存储与**业主免登录高熵链接填报**）；
+   - **全局 → 多级分组 → 子项目** 三级工作日历继承覆盖（`WORKDAY` / `NON_WORKDAY` / `VACATION`）。
+2. **电力负荷分析 (`/loadsim/raw-import`、`/loadsim/aggregation`、`/loadsim/data-quality`、`/loadsim/simulation-8760`、`/pv/builtin-curves`)**：
+   - 多表 15/30/60 分钟采样导入、单日 24 点手工录入、分类电力数据集同步；同表去重异表同刻高精度累加；
+   - R0~R7 数据质量异常检测与处置；`STL_FOURIER_AR` / `IDW_WEIGHTED` / `NEAREST_COPY` 8760 时序模拟及年电量校准；可继承的通用基准曲线配置。
+3. **专项改造计算 (`/retrofit/*`、`/heatpump/*`、`/loadsim/rooftop-pv`、`/pv/generation-estimate`、`/pv/baseline-data`)**：
+   - **热泵改造**：联动收资基线的热泵选型工作台、热泵负荷管理、12 时段分季节策略与电费测算；
+   - **光伏改造**：混凝土屋面标准矩形与**异形多边形 (`roofPolygon`)** 排布、1:1 CAD SVG 生成、**谷歌地球屋顶放大测量悬浮窗**；基于 `pv-calc-service` 的 8760h 光伏发电量物理计算（支持项目绑定与一键同步至 `PV_BASELINE` / 源网荷储）；
+   - **节水 / 照明 / 其他改造**：自动同步收资表摸底指标的专项改造前置工作台。
+4. **综合仿真与汇总 (`/loadsim/pv-storage`、`/loadsim/tree-summary`)**：
+   - D/E/F/AE 四路可插拔源网荷储 8760 联合仿真、储能削峰+TOU 套利状态机、三种分账计费口径与 365 天外推；
+   - 树级自底向上综合汇总与多 Sheet Excel 总表导出。
 5. **组态画布中心 (`/scada-canvas`)**：
-   - 支持 2D / 3D 数字孪生微电网组态画布编辑、拓扑连线与项目仿真数据实时绑定展示。
-6. **系统管理 (`/system/*`)**：
-   - 基于 RBAC 的用户管理、角色权限分配、菜单管理、登录防爆破锁定与操作审计日志。
+   - 2D SVG 与 Three.js 3D 数字孪生微电网组态编辑、背景预设与在线裁剪、母线参数编辑、2D/3D 独立字号及实时数据绑定。
+6. **运维管理 (`/ops/map-manage`)**：
+   - 高德 Web JS API Key 与安全密钥数据库配置化管理与在线启停，未配置时前端默认使用免 Key 离线中国交互图。
+7. **系统管理 (`/system/*`)**：
+   - RBAC 菜单/按钮权限、**单子项目级数据权限 (`data_scope`)**、持久化登录防爆破与密码复杂度策略、密码版本号强制下线（`pwd_ver`）、**SHA-256 防篡改操作审计 (`record_hash`)** 与登录审计日志；
+   - 商业授权（RSA-3072 License）按模块控制（`loadsim` / `pvstorage` / `rooftop` / `pvestimate`），支持到期 30 天预警与宽限期提示。
 
 ---
 
@@ -39,40 +47,51 @@
 
 ```text
 d:\zdmk\dlmn\
-├── docs/
-│   ├── DEPLOYMENT_GUIDE.md                    # 全功能生产部署、容器编排、数据库迁移与运维指南
-│   ├── SYSTEM_ARCHITECTURE_AND_LOGIC.md       # 系统整体实现、菜单架构与核心算法运行逻辑说明书
-│   └── PV_GENERATION_ESTIMATION.md            # 纯光伏物理发电量仿真微服务专项说明
-├── sql/
-│   ├── ry_loadsim_schema.sql                  # MySQL 8.0 全量初始化建表脚本
-│   ├── migrate_202611_menu_and_datasets.sql   # 六大中心菜单重构与分类时序数据集表增量迁移脚本
-│   └── migrate_202611_weather_grid_index.sql  # 中国区气象网格索引表与光伏发电量测算菜单迁移脚本
-├── sample_data/                               # 预置测试负荷表与 187kWp 光伏 8760 基准出力曲线
-├── pv-calc-service/                           # FastAPI + pvlib 纯光伏物理仿真微服务与气象下载脚本
-├── ruoyi-backend/                             # Spring Boot + MyBatis-Plus 后端工程
+├── pom.xml                                    # Maven 多模块聚合配置（形态 A）
+├── loadsim-core/                              # 核心算法与 RSA-3072 License 授权内核（支持 ProGuard 混淆）
+├── ruoyi-backend/                             # Spring Boot 2.7 + MyBatis-Plus 后端接入层（支持形态 B local-repo 离线打包）
 ├── ruoyi-frontend/                            # Vue 3 + Vite + Element Plus + ECharts 5 + Three.js 前端工程
-└── deploy/                                    # Docker Compose 与 Linux 原生部署脚本
+├── pv-calc-service/                           # FastAPI + pvlib-python 光伏物理仿真微服务与气象下载脚本
+├── sql/
+│   ├── ry_loadsim_schema.sql                  # MySQL 8.0+ 全量建表脚本（25 张表）
+│   └── migrate_*.sql                          # 16 个幂等增量升级脚本（含分类数据集、地图、安全、收资与分享）
+├── docs/
+│   ├── SYSTEM_ARCHITECTURE_AND_LOGIC.md       # 系统整体实现、菜单架构与核心算法运行逻辑说明书
+│   ├── DEPLOYMENT_GUIDE.md                    # 全功能生产部署、容器编排、数据库迁移与运维指南
+│   ├── PV_GENERATION_ESTIMATION.md            # 纯光伏物理发电量仿真微服务专项说明
+│   └── LICENSE_DEPLOYMENT_AND_USAGE.md        # 商业授权部署、指纹采集与续期指南
+├── deploy/                                    # Docker Compose、Dockerfile（形态 A/B）、Nginx 与 Linux 原生脚本
+├── sample_data/                               # 预置表计负荷样本与 187kWp 光伏 8760 基准出力曲线
+└── tools/                                     # 厂商授权签发工具与发布打包脚本
 ```
 
 ---
 
-## 三、 快速验证与部署指南
+## 三、 快速验证与部署指引
 
-### 1. 本地测试与打包
+### 1. 本地编译与自动化测试
+
 ```bash
-# 运行后端全量 41 项单元与集成测试
-mvn -f ruoyi-backend/pom.xml test
+# 形态 A 根目录聚合编译后端
+mvn clean package -DskipTests -pl ruoyi-backend -am
 
-# 前端生产打包
+# 运行后端全量单元与集成测试（需指定有效 License 与状态路径）
+LOADSIM_LICENSE_PATH=/path/to/license.lic LOADSIM_LICENSE_STATE_PATH=/tmp/loadsim-test.state \
+  mvn -f ruoyi-backend/pom.xml test
+
+# 前端单元测试与生产打包
+node --test ruoyi-frontend/src/utils/__tests__/*.test.mjs ruoyi-frontend/src/views/loadsim/scada/__tests__/*.test.mjs
 npm --prefix ruoyi-frontend run build
+
+# Python 气象脚本与计算微服务测试
+python -m unittest discover -s pv-calc-service/scripts -p "test_*.py" -v
+pv-calc-service/.venv/bin/pytest -o cache_dir=pv-calc-service/.pytest_cache pv-calc-service/tests -v
 ```
 
-### 2. Docker Compose 一键部署（推荐）
-将项目上传至 Linux 服务器（如 `/opt/dlmn`），执行：
-```bash
-cd /opt/dlmn/deploy
-docker compose up -d --build
-```
-- **前端访问地址**：`http://<服务器IP>:80`
-- **后端 API 地址**：`http://<服务器IP>:8080`
-- **MySQL 端口**：`3306`（后端启动时 `DataSeedInitializer` 也会自动幂等校验并补齐最新表结构与六大中心菜单）
+### 2. 生产容器化与原生部署
+
+1. 采集硬件指纹并放入授权文件（参见 [docs/LICENSE_DEPLOYMENT_AND_USAGE.md](docs/LICENSE_DEPLOYMENT_AND_USAGE.md)）。
+2. 初始化 MySQL 数据库并准备标准 8760h 气象 CSV 与 `weather_grid_index` 索引（参见 [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)）。
+3. 启动服务：
+   - **Docker Compose**：在 `deploy/` 目录配置 `license/`、`license-state/` 与编排文件后执行 `docker compose up -d --build`（全源码形态 A 请使用 `deploy/Dockerfile.backend.source`，完整 5 服务编排含 Redis 与附件持久化卷详见 [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)）。
+   - **Linux 原生**：使用 `deploy/deploy-linux.sh build && sudo -E ./deploy-linux.sh systemd` 配合 `pv-calc-service` 与 Nginx 启动全量服务。

@@ -64,6 +64,33 @@ http.interceptors.response.use(
   }
 )
 
+// 公开免登录页面专用 HTTP 实例（不附带系统 Authorization 头，不在 401 时跳 /login）
+const publicHttp = axios.create({
+  baseURL: '/api',
+  timeout: 60000
+})
+
+publicHttp.interceptors.response.use(
+  (response) => {
+    if (response.config.responseType === 'blob') {
+      return response
+    }
+    const res = response.data
+    if (res && typeof res.code !== 'undefined' && res.code !== 200) {
+      const err = new Error(res.msg || '请求处理失败')
+      err.code = res.code
+      return Promise.reject(err)
+    }
+    return res
+  },
+  (error) => {
+    const data = error.response?.data
+    const err = new Error(data?.msg || error.message || '网络请求异常')
+    err.code = data?.code || error.response?.status || 500
+    return Promise.reject(err)
+  }
+)
+
 export const authApi = {
   login: (data) => http.post('/auth/login', data),
   getInfo: () => http.get('/auth/getInfo'),
@@ -187,6 +214,10 @@ const triggerBlobDownload = (response, fallbackName) => {
 
 export const simApi = {
   generate8760: (data) => http.post('/loadsim/simulate/generate8760', data),
+  validateSimulation: (data, config = {}) => http.post('/loadsim/simulate/validate', data, config),
+  getCalibrationConfig: (projectId, config = {}) =>
+    http.get('/loadsim/simulate/calibration-config', { params: { projectId }, ...config }),
+  saveCalibrationConfig: (data) => http.post('/loadsim/simulate/calibration-config', data),
   simulateDay: (projectIdOrPayload, date, extra = {}) => {
     const payload =
       typeof projectIdOrPayload === 'object' && projectIdOrPayload !== null
@@ -335,13 +366,114 @@ export const pvEstimateApi = {
   listWeatherGrids: (config = {}) => http.get('/pv/weather-grids', config)
 }
 
+export const homeApi = {
+  getOverview: (config = {}) => http.get('/loadsim/home/overview', { silentError: true, ...config })
+}
+
 export const mapConfigApi = {
   getRuntimeConfig: (config = {}) => http.get('/ops/map/runtime-config', config),
   getAdminConfig: (config = {}) => http.get('/ops/map/config', config),
   saveConfig: (data, config = {}) => http.put('/ops/map/config', data, config),
-  clearConfig: (config = {}) => http.delete('/ops/map/config', config)
+  clearConfig: (config = {}) => http.delete('/ops/map/config', config),
+  getTiandituConfig: (config = {}) => http.get('/ops/map/tianditu', config),
+  saveTiandituConfig: (data, config = {}) => http.put('/ops/map/tianditu', data, config),
+  clearTiandituConfig: (config = {}) => http.delete('/ops/map/tianditu', config),
+  testTiandituConnectivity: (data = {}, config = {}) => http.post('/ops/map/tianditu/test', data, config),
+  getTiandituCacheStats: (config = {}) => http.get('/ops/map/tianditu/cache-stats', { silentError: true, ...config }),
+  clearTiandituCache: (config = {}) => http.delete('/ops/map/tianditu/cache', config),
+  getGisHomeConfig: (config = {}) => http.get('/ops/map/gis-home', config),
+  saveGisHomeConfig: (data, config = {}) => http.put('/ops/map/gis-home', data, config),
+  resetGisHomeConfig: (config = {}) => http.delete('/ops/map/gis-home', config)
 }
 
 export const licenseApi = {
   getStatus: () => http.get('/license/status', { silentError: true })
+}
+
+export const surveyApi = {
+  getTemplates: (config = {}) => http.get('/loadsim/survey/templates', config),
+  getDetail: (projectId, config = {}) =>
+    http.get('/loadsim/survey/detail', { params: { projectId }, ...config }),
+  save: (data, config = {}) => http.post('/loadsim/survey/save', data, config),
+  switchTemplate: (projectId, templateType) =>
+    http.post('/loadsim/survey/switch-template', { projectId, templateType }),
+  syncProject: (data) => http.post('/loadsim/survey/sync-project', data),
+  getOverview: (rootProjectId) =>
+    http.get('/loadsim/survey/overview', { params: rootProjectId ? { rootProjectId } : {} }),
+  importFile: (projectId, file, templateType) => {
+    const fd = new FormData()
+    fd.append('projectId', String(projectId))
+    fd.append('file', file)
+    if (templateType) fd.append('templateType', templateType)
+    return http.post('/loadsim/survey/import', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
+  exportExcel: async (projectId, { blank = false, templateType = '', fileName = '项目调研收资表.xlsx' } = {}) => {
+    const res = await http.get('/loadsim/survey/export/excel', {
+      params: { projectId, blank, ...(templateType ? { templateType } : {}) },
+      responseType: 'blob'
+    })
+    triggerBlobDownload(res, fileName)
+  },
+  exportCsv: async (projectId, { blank = false, templateType = '', fileName = '项目调研收资表.csv' } = {}) => {
+    const res = await http.get('/loadsim/survey/export/csv', {
+      params: { projectId, blank, ...(templateType ? { templateType } : {}) },
+      responseType: 'blob'
+    })
+    triggerBlobDownload(res, fileName)
+  },
+  exportRollup: async (rootProjectId) => {
+    const res = await http.get('/loadsim/survey/export/rollup', {
+      params: rootProjectId ? { rootProjectId } : {},
+      responseType: 'blob'
+    })
+    triggerBlobDownload(res, '能源费用托管调研收资进度汇总总表.xlsx')
+  },
+  uploadFile: (projectId, sectionCode, itemLabel, file) => {
+    const fd = new FormData()
+    fd.append('projectId', String(projectId))
+    fd.append('sectionCode', sectionCode || 'OTHER')
+    fd.append('itemLabel', itemLabel || '')
+    fd.append('file', file)
+    return http.post('/loadsim/survey/files/upload', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
+  fetchFileBlob: (fileId, download = false) =>
+    http.get(`/loadsim/survey/files/${fileId}/content`, {
+      params: { download },
+      responseType: 'blob'
+    }),
+  deleteFile: (fileId) => http.delete(`/loadsim/survey/files/${fileId}`),
+  getShareConfig: (projectId) =>
+    http.get('/loadsim/survey/share', { params: { projectId } }),
+  saveShareConfig: (data) =>
+    http.post('/loadsim/survey/share/save', data),
+  resetShareToken: (projectId) =>
+    http.post('/loadsim/survey/share/reset-token', { projectId })
+}
+
+export const publicSurveyShareApi = {
+  getDetail: (shareToken) =>
+    publicHttp.get(`/public/survey-share/${encodeURIComponent(shareToken)}`),
+  save: (shareToken, data) =>
+    publicHttp.post(`/public/survey-share/${encodeURIComponent(shareToken)}/save`, data),
+  uploadFile: (shareToken, sectionCode, itemLabel, file, fillerName = '') => {
+    const fd = new FormData()
+    fd.append('sectionCode', sectionCode || 'OTHER')
+    fd.append('itemLabel', itemLabel || '')
+    if (fillerName) fd.append('fillerName', fillerName)
+    fd.append('file', file)
+    return publicHttp.post(`/public/survey-share/${encodeURIComponent(shareToken)}/files/upload`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
+  fetchFileBlob: (shareToken, fileId, download = false) =>
+    publicHttp.get(`/public/survey-share/${encodeURIComponent(shareToken)}/files/${fileId}/content`, {
+      params: { download },
+      responseType: 'blob'
+    }),
+  deleteFile: (shareToken, fileId) =>
+    publicHttp.delete(`/public/survey-share/${encodeURIComponent(shareToken)}/files/${fileId}`)
 }

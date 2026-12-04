@@ -43,6 +43,12 @@ public class LoadProject implements Serializable {
     private String projectCode;
     private String projectName;
     private String regionName;
+    private String provinceName;
+    private String cityName;
+    private String districtName;
+    private String locationAddress;
+    private Double longitude;
+    private Double latitude;
     private String voltageLevel;
     private Integer defaultYear;
     /** 场景类型: GENERAL / OFFICE / SCHOOL / HOSPITAL_24H / NORTH_HEATING */
@@ -106,6 +112,12 @@ public class LoadProject implements Serializable {
     @TableField(exist = false)
     private Integer staleModuleCount;
     @TableField(exist = false)
+    private String surveyTemplateType;
+    @TableField(exist = false)
+    private String surveyStatus;
+    @TableField(exist = false)
+    private Integer surveyCompletenessPct;
+    @TableField(exist = false)
     private List<LoadProject> children = new ArrayList<>();
 
     public Long getProjectId() { return projectId; }
@@ -124,6 +136,18 @@ public class LoadProject implements Serializable {
     public void setProjectName(String projectName) { this.projectName = projectName; }
     public String getRegionName() { return regionName; }
     public void setRegionName(String regionName) { this.regionName = regionName; }
+    public String getProvinceName() { return provinceName; }
+    public void setProvinceName(String provinceName) { this.provinceName = provinceName; }
+    public String getCityName() { return cityName; }
+    public void setCityName(String cityName) { this.cityName = cityName; }
+    public String getDistrictName() { return districtName; }
+    public void setDistrictName(String districtName) { this.districtName = districtName; }
+    public String getLocationAddress() { return locationAddress; }
+    public void setLocationAddress(String locationAddress) { this.locationAddress = locationAddress; }
+    public Double getLongitude() { return longitude; }
+    public void setLongitude(Double longitude) { this.longitude = longitude; }
+    public Double getLatitude() { return latitude; }
+    public void setLatitude(Double latitude) { this.latitude = latitude; }
     public String getVoltageLevel() { return voltageLevel; }
     public void setVoltageLevel(String voltageLevel) { this.voltageLevel = voltageLevel; }
     public Integer getDefaultYear() { return defaultYear; }
@@ -176,6 +200,12 @@ public class LoadProject implements Serializable {
     public void setHasStaleModules(Boolean hasStaleModules) { this.hasStaleModules = hasStaleModules; }
     public Integer getStaleModuleCount() { return staleModuleCount; }
     public void setStaleModuleCount(Integer staleModuleCount) { this.staleModuleCount = staleModuleCount; }
+    public String getSurveyTemplateType() { return surveyTemplateType; }
+    public void setSurveyTemplateType(String surveyTemplateType) { this.surveyTemplateType = surveyTemplateType; }
+    public String getSurveyStatus() { return surveyStatus; }
+    public void setSurveyStatus(String surveyStatus) { this.surveyStatus = surveyStatus; }
+    public Integer getSurveyCompletenessPct() { return surveyCompletenessPct; }
+    public void setSurveyCompletenessPct(Integer surveyCompletenessPct) { this.surveyCompletenessPct = surveyCompletenessPct; }
     public List<LoadProject> getChildren() { return children; }
     public void setChildren(List<LoadProject> children) { this.children = children; }
 

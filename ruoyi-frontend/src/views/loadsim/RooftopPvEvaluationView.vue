@@ -26,11 +26,14 @@
             <el-button type="success" size="small" plain @click="exportCadSvg">
               <el-icon><Download /></el-icon> 导出 CAD 图纸 (.svg)
             </el-button>
+            <el-button type="primary" size="small" plain @click="openEarthMeasureWindow">
+              <el-icon><Location /></el-icon> 谷歌地球测量
+            </el-button>
             <el-button size="small" plain @click="$router.push('/pv/generation-estimate')">
-              <el-icon><Sunny /></el-icon> 光伏发电量测算
+              <el-icon><Sunny /></el-icon> 光伏发电量计算
             </el-button>
             <el-button type="warning" size="small" plain @click="goToPvStorage">
-              带入光储测算 ({{ fmtKw(evalResult?.recommendedCapacityKw) }} kW) <el-icon><ArrowRight /></el-icon>
+              带入源网荷储 ({{ fmtKw(evalResult?.recommendedCapacityKw) }} kW) <el-icon><ArrowRight /></el-icon>
             </el-button>
           </div>
         </div>
@@ -57,6 +60,16 @@
             <span style="margin: 0 8px; color: #cbd5e1">|</span>
             本次消纳口径：<b>{{ evalResult.loadConsumptionStats.dataSourceUsed }}</b>
           </template>
+          <span style="margin: 0 8px; color: #cbd5e1">|</span>
+          <template v-if="hasValidProjectCoords(projectStore.currentProject)">
+            项目位置：<el-tag size="small" type="success" effect="plain">
+              {{ formatProjectLocationSummary(projectStore.currentProject) || '已定位' }}
+              ({{ Number(projectStore.currentProject?.longitude).toFixed(4) }}°E, {{ Number(projectStore.currentProject?.latitude).toFixed(4) }}°N)
+            </el-tag>
+          </template>
+          <template v-else>
+            项目位置：<el-button link type="primary" size="small" @click="$router.push('/loadsim/project-manage')">未设置坐标，前往项目管理补充 →</el-button>
+          </template>
         </span>
       </div>
 
@@ -64,12 +77,26 @@
       <el-row :gutter="12">
         <el-col :xs="12" :sm="8" :md="4">
           <div class="kpi-tile">
-            <div class="kpi-label">{{ form.buildings.length > 1 ? '当前楼栋排布矩阵' : '阵列排布矩阵' }}</div>
+            <div class="kpi-label">
+              {{
+                evalResult?.polygonMode
+                  ? (form.buildings.length > 1 ? '当前楼栋多边形排布' : '多边形有效排布')
+                  : (form.buildings.length > 1 ? '当前楼栋排布矩阵' : '阵列排布矩阵')
+              }}
+            </div>
             <div class="kpi-val text-blue">
-              {{ evalResult?.rowCount ?? 0 }} 行 × {{ evalResult?.colsPerRow ?? 0 }} 列
+              <template v-if="evalResult?.polygonMode">
+                {{ activeBuildingEval?.theoreticalModuleCount ?? evalResult?.theoreticalModuleCount ?? 0 }} <small>块</small>
+              </template>
+              <template v-else>
+                {{ evalResult?.rowCount ?? 0 }} 行 × {{ evalResult?.colsPerRow ?? 0 }} 列
+              </template>
             </div>
             <div class="kpi-sub">
-              <template v-if="form.buildings.length > 1">
+              <template v-if="evalResult?.polygonMode">
+                有效 {{ evalResult?.rowCount ?? 0 }} 行 · 实测 {{ fmtM(evalResult?.roofAreaM2) }} m²
+              </template>
+              <template v-else-if="form.buildings.length > 1">
                 本栋 {{ activeBuildingEval?.theoreticalModuleCount ?? 0 }} 块 · 多栋共 {{ evalResult?.theoreticalModuleCount ?? 0 }} 块
               </template>
               <template v-else>
@@ -100,11 +127,23 @@
         </el-col>
         <el-col :xs="12" :sm="8" :md="4">
           <div class="kpi-tile">
-            <div class="kpi-label">北 / 东侧剩余边距</div>
+            <div class="kpi-label">{{ evalResult?.polygonMode ? '实测屋面面积 / 周长' : '北 / 东侧剩余边距' }}</div>
             <div class="kpi-val text-teal">
-              {{ fmtM(evalResult?.northRemainDistanceM) }} / {{ fmtM(evalResult?.eastWestRemainDistanceM) }} <small>m</small>
+              <template v-if="evalResult?.polygonMode">
+                {{ fmtM(evalResult?.roofAreaM2) }} <small>m²</small>
+              </template>
+              <template v-else>
+                {{ fmtM(evalResult?.northRemainDistanceM) }} / {{ fmtM(evalResult?.eastWestRemainDistanceM) }} <small>m</small>
+              </template>
             </div>
-            <div class="kpi-sub">女儿墙规范 ≥ {{ fmtM(evalResult?.parapetDistanceNsM ?? form.parapetDistance) }} m</div>
+            <div class="kpi-sub">
+              <template v-if="evalResult?.polygonMode">
+                周长 {{ fmtM(evalResult?.roofPerimeterM) }} m · 女儿墙 ≥ {{ fmtM(evalResult?.parapetDistanceNsM ?? form.parapetDistance) }} m
+              </template>
+              <template v-else>
+                女儿墙规范 ≥ {{ fmtM(evalResult?.parapetDistanceNsM ?? form.parapetDistance) }} m
+              </template>
+            </div>
           </div>
         </el-col>
         <el-col :xs="12" :sm="8" :md="4">
@@ -209,14 +248,25 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="屋面长×宽 (m)" width="125" align="center">
+          <el-table-column label="屋面尺寸 / 面积" width="140" align="center">
             <template #default="{ row }">
-              {{ fmtM(row.roofLengthEwM) }} × {{ fmtM(row.roofWidthNsM) }}
+              <template v-if="row.polygonMode">
+                <el-tag size="small" type="success" effect="plain" style="margin-right: 4px">多边形</el-tag>
+                <b>{{ fmtM(row.roofAreaM2) }}</b> m²
+              </template>
+              <template v-else>
+                {{ fmtM(row.roofLengthEwM) }} × {{ fmtM(row.roofWidthNsM) }} m
+              </template>
             </template>
           </el-table-column>
           <el-table-column label="排布矩阵" width="115" align="center">
             <template #default="{ row }">
-              {{ row.rowCount }}行 × {{ row.colsPerRow }}列
+              <template v-if="row.polygonMode">
+                {{ row.rowCount }}行 / {{ row.theoreticalModuleCount }}块
+              </template>
+              <template v-else>
+                {{ row.rowCount }}行 × {{ row.colsPerRow }}列
+              </template>
             </template>
           </el-table-column>
           <el-table-column label="理论可排(块)" width="100" align="right">
@@ -337,16 +387,39 @@
           <el-form :model="form" label-width="142px" size="small" class="eval-form">
             <el-divider content-position="left">1. 屋面尺寸与女儿墙边距</el-divider>
 
-            <el-form-item label="屋顶东西长度 L (m)">
+            <div class="earth-quick-strip">
+              <span class="earth-quick-tip">支持在谷歌地球卫星图中框选多边形面积直接精准排布，或测出长宽一键回填</span>
+              <el-button type="primary" size="small" plain @click="openEarthMeasureWindow('area')">
+                <el-icon><Location /></el-icon> 谷歌地球放大测量
+              </el-button>
+            </div>
+
+            <div v-if="hasActivePolygon" class="polygon-mode-banner">
+              <div class="poly-banner-text">
+                <strong>真实多边形轮廓排布</strong>（实测面积
+                <b>{{ fmtM(evalResult?.roofAreaM2 ?? form.roofPolygonAreaM2) }} m²</b> ·
+                {{ form.roofPolygon?.length || 0 }} 个顶点）
+              </div>
+              <div class="poly-banner-actions">
+                <el-button size="small" type="primary" plain @click="openEarthMeasureWindow('area')">
+                  修改轮廓
+                </el-button>
+                <el-button size="small" plain @click="clearActivePolygonMode">
+                  切回矩形长×宽
+                </el-button>
+              </div>
+            </div>
+
+            <el-form-item :label="hasActivePolygon ? '外包东西跨度 L (m)' : '屋顶东西长度 L (m)'">
               <div class="input-with-unit">
-                <el-input-number v-model="form.roofLengthEw" :min="1" :max="500" :step="0.5" :precision="2" @change="scheduleEval" />
+                <el-input-number v-model="form.roofLengthEw" :min="1" :max="500" :step="0.5" :precision="2" :disabled="hasActivePolygon" @change="scheduleEval" />
                 <span class="unit-hint">{{ Math.round((form.roofLengthEw || 0) * 1000) }} mm</span>
               </div>
             </el-form-item>
 
-            <el-form-item label="屋顶南北宽度 W (m)">
+            <el-form-item :label="hasActivePolygon ? '外包南北跨度 W (m)' : '屋顶南北宽度 W (m)'">
               <div class="input-with-unit">
-                <el-input-number v-model="form.roofWidthNs" :min="1" :max="500" :step="0.5" :precision="2" @change="scheduleEval" />
+                <el-input-number v-model="form.roofWidthNs" :min="1" :max="500" :step="0.5" :precision="2" :disabled="hasActivePolygon" @change="scheduleEval" />
                 <span class="unit-hint">{{ Math.round((form.roofWidthNs || 0) * 1000) }} mm</span>
               </div>
             </el-form-item>
@@ -670,6 +743,10 @@
                   >
                     <polygon points="10 0.6, 0 3.5, 10 6.4" fill="#DC2626" />
                   </marker>
+
+                  <clipPath id="cad-roof-poly-clip">
+                    <polygon v-if="isCadPolygon" :points="cadPolygonPointsStr" />
+                  </clipPath>
                 </defs>
 
                 <!-- 1. 图纸背景与工程边框 -->
@@ -706,45 +783,97 @@
                 </g>
 
                 <!-- 2. 屋顶女儿墙安全留空区域底纹与屋面净区 -->
-                <rect
-                  x="0"
-                  y="0"
-                  :width="cad.roofLengthMm"
-                  :height="cad.roofWidthMm"
-                  fill="url(#cad-parapet-zone)"
-                />
-                <rect
-                  v-if="cad.roofLengthMm > 2 * cad.parapetEwMm && cad.roofWidthMm > 2 * cad.parapetNsMm"
-                  :x="cad.parapetEwMm"
-                  :y="cad.parapetNsMm"
-                  :width="cad.roofLengthMm - 2 * cad.parapetEwMm"
-                  :height="cad.roofWidthMm - 2 * cad.parapetNsMm"
-                  fill="#FFFFFF"
-                  stroke="#64748B"
-                  :stroke-width="26 * u"
-                  :stroke-dasharray="`${180 * u} ${110 * u}`"
-                />
+                <template v-if="isCadPolygon">
+                  <g clip-path="url(#cad-roof-poly-clip)">
+                    <polygon :points="cadPolygonPointsStr" fill="#FFFFFF" />
+                    <polygon
+                      :points="cadPolygonPointsStr"
+                      fill="none"
+                      stroke="#64748B"
+                      :stroke-width="2 * Math.max(cad.parapetEwMm, cad.parapetNsMm) + 48 * u"
+                      :stroke-dasharray="`${180 * u} ${110 * u}`"
+                      stroke-linejoin="round"
+                    />
+                    <polygon
+                      :points="cadPolygonPointsStr"
+                      fill="none"
+                      stroke="url(#cad-parapet-zone)"
+                      :stroke-width="2 * Math.max(cad.parapetEwMm, cad.parapetNsMm)"
+                      stroke-linejoin="round"
+                    />
+                  </g>
+                  <!-- 真实多边形外轮廓线 -->
+                  <polygon
+                    :points="cadPolygonPointsStr"
+                    fill="none"
+                    stroke="#111827"
+                    :stroke-width="75 * u"
+                    stroke-linejoin="round"
+                  />
+                  <!-- 多边形各边实际长度标注 -->
+                  <g v-for="(edge, idx) in cadPolygonEdgeLabels" :key="`poly-edge-${idx}`" pointer-events="none">
+                    <rect
+                      :x="edge.x - 560 * u"
+                      :y="edge.y - 210 * u"
+                      :width="1120 * u"
+                      :height="420 * u"
+                      :rx="90 * u"
+                      fill="rgba(255, 255, 255, 0.9)"
+                      stroke="#DC2626"
+                      :stroke-width="14 * u"
+                    />
+                    <text
+                      :x="edge.x"
+                      :y="edge.y"
+                      text-anchor="middle"
+                      dominant-baseline="central"
+                      fill="#DC2626"
+                      :font-size="270 * u"
+                      font-weight="700"
+                    >{{ edge.text }}</text>
+                  </g>
+                </template>
+                <template v-else>
+                  <rect
+                    x="0"
+                    y="0"
+                    :width="cad.roofLengthMm"
+                    :height="cad.roofWidthMm"
+                    fill="url(#cad-parapet-zone)"
+                  />
+                  <rect
+                    v-if="cad.roofLengthMm > 2 * cad.parapetEwMm && cad.roofWidthMm > 2 * cad.parapetNsMm"
+                    :x="cad.parapetEwMm"
+                    :y="cad.parapetNsMm"
+                    :width="cad.roofLengthMm - 2 * cad.parapetEwMm"
+                    :height="cad.roofWidthMm - 2 * cad.parapetNsMm"
+                    fill="#FFFFFF"
+                    stroke="#64748B"
+                    :stroke-width="26 * u"
+                    :stroke-dasharray="`${180 * u} ${110 * u}`"
+                  />
 
-                <!-- 屋顶黑色外框（主结构轮廓线） -->
-                <rect
-                  x="0"
-                  y="0"
-                  :width="cad.roofLengthMm"
-                  :height="cad.roofWidthMm"
-                  fill="none"
-                  stroke="#111827"
-                  :stroke-width="75 * u"
-                />
-                <!-- 女儿墙外沿双线装饰 -->
-                <rect
-                  :x="-140 * u"
-                  :y="-140 * u"
-                  :width="cad.roofLengthMm + 280 * u"
-                  :height="cad.roofWidthMm + 280 * u"
-                  fill="none"
-                  stroke="#111827"
-                  :stroke-width="24 * u"
-                />
+                  <!-- 屋顶黑色外框（主结构轮廓线） -->
+                  <rect
+                    x="0"
+                    y="0"
+                    :width="cad.roofLengthMm"
+                    :height="cad.roofWidthMm"
+                    fill="none"
+                    stroke="#111827"
+                    :stroke-width="75 * u"
+                  />
+                  <!-- 女儿墙外沿双线装饰 -->
+                  <rect
+                    :x="-140 * u"
+                    :y="-140 * u"
+                    :width="cad.roofLengthMm + 280 * u"
+                    :height="cad.roofWidthMm + 280 * u"
+                    fill="none"
+                    stroke="#111827"
+                    :stroke-width="24 * u"
+                  />
+                </template>
 
                 <!-- 3. 光伏组件矩阵（可点击交互避障） -->
                 <g v-for="mod in cad.modules" :key="`${mod.rowIndex}-${mod.colIndex}`" class="pv-module-cell" @click="toggleModuleObstacle(mod)">
@@ -915,72 +1044,36 @@
                     :transform="`rotate(-90 ${-1520 * u} ${cad.roofWidthMm / 2})`"
                   >{{ Math.round(cad.roofWidthMm) }}</text>
 
-                  <!-- (3) 左侧内侧：南侧女儿墙边距 (默认 800) -->
-                  <line :x1="-160 * u" :y1="cad.roofWidthMm - cad.parapetNsMm" :x2="-780 * u" :y2="cad.roofWidthMm - cad.parapetNsMm" stroke="#DC2626" :stroke-width="18 * u" />
-                  <line
-                    :x1="-600 * u"
-                    :y1="cad.roofWidthMm - cad.parapetNsMm"
-                    :x2="-600 * u"
-                    :y2="cad.roofWidthMm"
-                    stroke="#DC2626"
-                    :stroke-width="22 * u"
-                    marker-start="url(#cad-arrow-start)"
-                    marker-end="url(#cad-arrow-end)"
-                  />
-                  <text
-                    :x="-690 * u"
-                    :y="cad.roofWidthMm - cad.parapetNsMm / 2"
-                    text-anchor="end"
-                    dominant-baseline="middle"
-                    fill="#DC2626"
-                    :font-size="350 * u"
-                    font-weight="700"
-                  >{{ Math.round(cad.parapetNsMm) }}</text>
-
-                  <!-- (4) 底部左侧：西侧女儿墙边距 (默认 800) -->
-                  <line x1="0" :y1="cad.roofWidthMm + 160 * u" x2="0" :y2="cad.roofWidthMm + 1150 * u" stroke="#DC2626" :stroke-width="18 * u" />
-                  <line :x1="cad.parapetEwMm" :y1="cad.roofWidthMm + 160 * u" :x2="cad.parapetEwMm" :y2="cad.roofWidthMm + 1150 * u" stroke="#DC2626" :stroke-width="18 * u" />
-                  <line
-                    x1="0"
-                    :y1="cad.roofWidthMm + 920 * u"
-                    :x2="cad.parapetEwMm"
-                    :y2="cad.roofWidthMm + 920 * u"
-                    stroke="#DC2626"
-                    :stroke-width="22 * u"
-                    marker-start="url(#cad-arrow-start)"
-                    marker-end="url(#cad-arrow-end)"
-                  />
-                  <text
-                    :x="cad.parapetEwMm / 2"
-                    :y="cad.roofWidthMm + 1360 * u"
-                    text-anchor="middle"
-                    fill="#DC2626"
-                    :font-size="350 * u"
-                    font-weight="700"
-                  >{{ Math.round(cad.parapetEwMm) }}</text>
-
-                  <!-- (5) 底部右侧：东侧剩余边距 (默认 1140) -->
-                  <template v-if="evalResult && evalResult.colsPerRow > 0">
+                  <template v-if="!isCadPolygon">
+                    <!-- (3) 左侧内侧：南侧女儿墙边距 (默认 800) -->
+                    <line :x1="-160 * u" :y1="cad.roofWidthMm - cad.parapetNsMm" :x2="-780 * u" :y2="cad.roofWidthMm - cad.parapetNsMm" stroke="#DC2626" :stroke-width="18 * u" />
                     <line
-                      :x1="cad.roofLengthMm - cad.eastRemainMm"
-                      :y1="cad.roofWidthMm + 160 * u"
-                      :x2="cad.roofLengthMm - cad.eastRemainMm"
-                      :y2="cad.roofWidthMm + 1150 * u"
+                      :x1="-600 * u"
+                      :y1="cad.roofWidthMm - cad.parapetNsMm"
+                      :x2="-600 * u"
+                      :y2="cad.roofWidthMm"
                       stroke="#DC2626"
-                      :stroke-width="18 * u"
+                      :stroke-width="22 * u"
+                      marker-start="url(#cad-arrow-start)"
+                      marker-end="url(#cad-arrow-end)"
                     />
+                    <text
+                      :x="-690 * u"
+                      :y="cad.roofWidthMm - cad.parapetNsMm / 2"
+                      text-anchor="end"
+                      dominant-baseline="middle"
+                      fill="#DC2626"
+                      :font-size="350 * u"
+                      font-weight="700"
+                    >{{ Math.round(cad.parapetNsMm) }}</text>
+
+                    <!-- (4) 底部左侧：西侧女儿墙边距 (默认 800) -->
+                    <line x1="0" :y1="cad.roofWidthMm + 160 * u" x2="0" :y2="cad.roofWidthMm + 1150 * u" stroke="#DC2626" :stroke-width="18 * u" />
+                    <line :x1="cad.parapetEwMm" :y1="cad.roofWidthMm + 160 * u" :x2="cad.parapetEwMm" :y2="cad.roofWidthMm + 1150 * u" stroke="#DC2626" :stroke-width="18 * u" />
                     <line
-                      :x1="cad.roofLengthMm"
-                      :y1="cad.roofWidthMm + 160 * u"
-                      :x2="cad.roofLengthMm"
-                      :y2="cad.roofWidthMm + 1150 * u"
-                      stroke="#DC2626"
-                      :stroke-width="18 * u"
-                    />
-                    <line
-                      :x1="cad.roofLengthMm - cad.eastRemainMm"
+                      x1="0"
                       :y1="cad.roofWidthMm + 920 * u"
-                      :x2="cad.roofLengthMm"
+                      :x2="cad.parapetEwMm"
                       :y2="cad.roofWidthMm + 920 * u"
                       stroke="#DC2626"
                       :stroke-width="22 * u"
@@ -988,72 +1081,110 @@
                       marker-end="url(#cad-arrow-end)"
                     />
                     <text
-                      :x="cad.roofLengthMm - cad.eastRemainMm / 2"
+                      :x="cad.parapetEwMm / 2"
                       :y="cad.roofWidthMm + 1360 * u"
                       text-anchor="middle"
                       fill="#DC2626"
                       :font-size="350 * u"
                       font-weight="700"
-                    >{{ Math.round(cad.eastRemainMm) }}</text>
+                    >{{ Math.round(cad.parapetEwMm) }}</text>
 
-                    <!-- 可选：单块组件宽度与东西间隔标注 -->
-                    <template v-if="showDetailCallouts">
+                    <!-- (5) 底部右侧：东侧剩余边距 (默认 1140) -->
+                    <template v-if="evalResult && evalResult.colsPerRow > 0">
                       <line
-                        :x1="cad.parapetEwMm"
-                        :y1="cad.roofWidthMm + 480 * u"
-                        :x2="cad.parapetEwMm + cad.moduleWidthMm"
-                        :y2="cad.roofWidthMm + 480 * u"
+                        :x1="cad.roofLengthMm - cad.eastRemainMm"
+                        :y1="cad.roofWidthMm + 160 * u"
+                        :x2="cad.roofLengthMm - cad.eastRemainMm"
+                        :y2="cad.roofWidthMm + 1150 * u"
                         stroke="#DC2626"
                         :stroke-width="18 * u"
                       />
+                      <line
+                        :x1="cad.roofLengthMm"
+                        :y1="cad.roofWidthMm + 160 * u"
+                        :x2="cad.roofLengthMm"
+                        :y2="cad.roofWidthMm + 1150 * u"
+                        stroke="#DC2626"
+                        :stroke-width="18 * u"
+                      />
+                      <line
+                        :x1="cad.roofLengthMm - cad.eastRemainMm"
+                        :y1="cad.roofWidthMm + 920 * u"
+                        :x2="cad.roofLengthMm"
+                        :y2="cad.roofWidthMm + 920 * u"
+                        stroke="#DC2626"
+                        :stroke-width="22 * u"
+                        marker-start="url(#cad-arrow-start)"
+                        marker-end="url(#cad-arrow-end)"
+                      />
                       <text
-                        :x="cad.parapetEwMm + cad.moduleWidthMm / 2 + 700 * u"
-                        :y="cad.roofWidthMm + 520 * u"
-                        text-anchor="start"
+                        :x="cad.roofLengthMm - cad.eastRemainMm / 2"
+                        :y="cad.roofWidthMm + 1360 * u"
+                        text-anchor="middle"
                         fill="#DC2626"
-                        :font-size="300 * u"
-                        font-weight="600"
-                      >单块宽 {{ Math.round(cad.moduleWidthMm) }} · 块间距 {{ Math.round(cad.moduleGapEwMm) }}</text>
-                    </template>
-                  </template>
+                        :font-size="350 * u"
+                        font-weight="700"
+                      >{{ Math.round(cad.eastRemainMm) }}</text>
 
-                  <!-- (6) 右侧链式垂直标注：北侧余距(2260) / 组件投影长(2240) / 行间距(2460) / 南侧边距(800) -->
-                  <template v-for="(seg, idx) in rightVerticalSegments" :key="idx">
-                    <line
-                      :x1="cad.roofLengthMm + 160 * u"
-                      :y1="seg.y1"
-                      :x2="cad.roofLengthMm + 1150 * u"
-                      :y2="seg.y1"
-                      stroke="#DC2626"
-                      :stroke-width="18 * u"
-                    />
-                    <line
-                      :x1="cad.roofLengthMm + 160 * u"
-                      :y1="seg.y2"
-                      :x2="cad.roofLengthMm + 1150 * u"
-                      :y2="seg.y2"
-                      stroke="#DC2626"
-                      :stroke-width="18 * u"
-                    />
-                    <line
-                      :x1="cad.roofLengthMm + 880 * u"
-                      :y1="seg.y1"
-                      :x2="cad.roofLengthMm + 880 * u"
-                      :y2="seg.y2"
-                      stroke="#DC2626"
-                      :stroke-width="22 * u"
-                      marker-start="url(#cad-arrow-start)"
-                      marker-end="url(#cad-arrow-end)"
-                    />
-                    <text
-                      :x="cad.roofLengthMm + 1080 * u"
-                      :y="(seg.y1 + seg.y2) / 2"
-                      text-anchor="start"
-                      dominant-baseline="middle"
-                      fill="#DC2626"
-                      :font-size="350 * u"
-                      font-weight="700"
-                    >{{ seg.label }}</text>
+                      <!-- 可选：单块组件宽度与东西间隔标注 -->
+                      <template v-if="showDetailCallouts">
+                        <line
+                          :x1="cad.parapetEwMm"
+                          :y1="cad.roofWidthMm + 480 * u"
+                          :x2="cad.parapetEwMm + cad.moduleWidthMm"
+                          :y2="cad.roofWidthMm + 480 * u"
+                          stroke="#DC2626"
+                          :stroke-width="18 * u"
+                        />
+                        <text
+                          :x="cad.parapetEwMm + cad.moduleWidthMm / 2 + 700 * u"
+                          :y="cad.roofWidthMm + 520 * u"
+                          text-anchor="start"
+                          fill="#DC2626"
+                          :font-size="300 * u"
+                          font-weight="600"
+                        >单块宽 {{ Math.round(cad.moduleWidthMm) }} · 块间距 {{ Math.round(cad.moduleGapEwMm) }}</text>
+                      </template>
+                    </template>
+
+                    <!-- (6) 右侧链式垂直标注：北侧余距(2260) / 组件投影长(2240) / 行间距(2460) / 南侧边距(800) -->
+                    <template v-for="(seg, idx) in rightVerticalSegments" :key="idx">
+                      <line
+                        :x1="cad.roofLengthMm + 160 * u"
+                        :y1="seg.y1"
+                        :x2="cad.roofLengthMm + 1150 * u"
+                        :y2="seg.y1"
+                        stroke="#DC2626"
+                        :stroke-width="18 * u"
+                      />
+                      <line
+                        :x1="cad.roofLengthMm + 160 * u"
+                        :y1="seg.y2"
+                        :x2="cad.roofLengthMm + 1150 * u"
+                        :y2="seg.y2"
+                        stroke="#DC2626"
+                        :stroke-width="18 * u"
+                      />
+                      <line
+                        :x1="cad.roofLengthMm + 880 * u"
+                        :y1="seg.y1"
+                        :x2="cad.roofLengthMm + 880 * u"
+                        :y2="seg.y2"
+                        stroke="#DC2626"
+                        :stroke-width="22 * u"
+                        marker-start="url(#cad-arrow-start)"
+                        marker-end="url(#cad-arrow-end)"
+                      />
+                      <text
+                        :x="cad.roofLengthMm + 1080 * u"
+                        :y="(seg.y1 + seg.y2) / 2"
+                        text-anchor="start"
+                        dominant-baseline="middle"
+                        fill="#DC2626"
+                        :font-size="350 * u"
+                        font-weight="700"
+                      >{{ seg.label }}</text>
+                    </template>
                   </template>
                 </g>
 
@@ -1066,7 +1197,12 @@
                   :font-size="340 * u"
                   font-weight="600"
                 >
-                  {{ form.buildings.length > 1 ? `${evalResult?.activeBuildingName || currentActiveBuildingName}：` : '排布方案：' }}{{ evalResult?.rowCount ?? 0 }}行×{{ evalResult?.colsPerRow ?? 0 }}列 · 本栋实装 {{ cadRecommendedCount }}块（{{ fmtKw(cadRecommendedCapacityKw) }} kW）· 单块 {{ form.moduleRatedPowerW }} kW · {{ cadLimitingFactorLabel }}
+                  <template v-if="isCadPolygon">
+                    {{ form.buildings.length > 1 ? `${evalResult?.activeBuildingName || currentActiveBuildingName}：` : '多边形排布方案：' }}实测面积 {{ fmtM(activeBuildingEval?.roofAreaM2 ?? evalResult?.roofAreaM2) }} m² · 本栋实装 {{ cadRecommendedCount }}块（{{ fmtKw(cadRecommendedCapacityKw) }} kW）· 单块 {{ form.moduleRatedPowerW }} kW · {{ cadLimitingFactorLabel }}
+                  </template>
+                  <template v-else>
+                    {{ form.buildings.length > 1 ? `${evalResult?.activeBuildingName || currentActiveBuildingName}：` : '排布方案：' }}{{ evalResult?.rowCount ?? 0 }}行×{{ evalResult?.colsPerRow ?? 0 }}列 · 本栋实装 {{ cadRecommendedCount }}块（{{ fmtKw(cadRecommendedCapacityKw) }} kW）· 单块 {{ form.moduleRatedPowerW }} kW · {{ cadLimitingFactorLabel }}
+                  </template>
                 </text>
               </svg>
             </div>
@@ -1120,6 +1256,24 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- 谷歌地球内部放大测量窗口 -->
+    <RooftopEarthMeasureWindow
+      v-model:visible="earthWindowVisible"
+      :initial-lat="resolvedEarthInitial.lat"
+      :initial-lon="resolvedEarthInitial.lon"
+      :initial-zoom="resolvedEarthInitial.zoom"
+      :initial-source-id="resolvedEarthInitial.sourceId"
+      :initial-polygon-geo="form.roofPolygonGeo || []"
+      :initial-measure-mode="earthInitialMode"
+      :project-name="projectStore.currentProject?.projectName || ''"
+      :region-name="projectStore.currentProject?.regionName || ''"
+      :active-building-name="currentActiveBuildingName"
+      :can-edit="canEditRooftop"
+      @apply-dimensions="handleApplyEarthDimensions"
+      @add-building-dimensions="handleAddBuildingFromEarth"
+      @view-change="handleEarthViewChange"
+    />
   </div>
 </template>
 
@@ -1127,11 +1281,14 @@
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Grid, Cpu, Delete, Download, FolderChecked, ArrowRight } from '@element-plus/icons-vue'
+import { Grid, Cpu, Delete, Download, FolderChecked, ArrowRight, Location } from '@element-plus/icons-vue'
 import { rooftopPvApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { safeGetStorageItem, safeSetStorageItem } from '@/utils/storageUtils'
+import { matchCityPresetByText } from '@/utils/earthMeasureUtils'
+import { formatProjectLocationSummary, hasValidProjectCoords } from '@/utils/projectLocationUtils'
+import RooftopEarthMeasureWindow from './components/RooftopEarthMeasureWindow.vue'
 
 const authStore = useAuthStore()
 const canEditRooftop = computed(() => authStore.hasPermi(['loadsim:rooftop:edit', 'loadsim:pvstorage:exec']))
@@ -1159,6 +1316,8 @@ interface CadModulePlacement {
 }
 
 interface CadLayoutData {
+  polygonMode?: boolean
+  roofPolygonMm?: Array<{ xMm: number; yMm: number }>
   roofLengthMm: number
   roofWidthMm: number
   parapetEwMm: number
@@ -1175,6 +1334,9 @@ interface CadLayoutData {
 }
 
 interface RooftopPvEvalResponse {
+  polygonMode?: boolean
+  roofAreaM2?: number
+  roofPerimeterM?: number
   roofLengthEwM: number
   roofWidthNsM: number
   parapetDistanceEwM: number
@@ -1240,6 +1402,9 @@ interface BuildingRoofConfig {
   enabled: boolean
   roofLengthEw: number
   roofWidthNs: number
+  roofPolygon?: Array<{ xM: number; yM: number }> | null
+  roofPolygonGeo?: Array<{ lng: number; lat: number }> | null
+  roofPolygonAreaM2?: number | null
   parapetDistance: number
   parapetDistanceEw: number | null
   parapetDistanceNs: number | null
@@ -1261,6 +1426,9 @@ interface BuildingEvalItem {
   buildingId: string
   buildingName: string
   enabled: boolean
+  polygonMode?: boolean
+  roofAreaM2?: number
+  roofPerimeterM?: number
   roofLengthEwM: number
   roofWidthNsM: number
   colsPerRow: number
@@ -1302,6 +1470,69 @@ const activeObstacleBrush = ref('排风扇')
 const cadSvgRef = ref<SVGSVGElement | null>(null)
 const evalResult = ref<RooftopPvEvalResponse | null>(null)
 const loadPreviewData = ref<{ govHospital?: any; schoolWithVacation?: any } | null>(null)
+const earthWindowVisible = ref(false)
+const earthInitialMode = ref<'area' | 'rect'>('area')
+const earthView = ref<{ lat: number | null; lon: number | null; zoom: number; sourceId: string }>({
+  lat: null,
+  lon: null,
+  zoom: 18,
+  sourceId: 'google_sat'
+})
+
+const resolvedEarthInitial = computed(() => {
+  if (
+    earthView.value.lat != null &&
+    earthView.value.lon != null &&
+    Number.isFinite(Number(earthView.value.lat)) &&
+    Number.isFinite(Number(earthView.value.lon))
+  ) {
+    return {
+      lat: Number(earthView.value.lat),
+      lon: Number(earthView.value.lon),
+      zoom: Number(earthView.value.zoom) || 18,
+      sourceId: earthView.value.sourceId || 'google_sat'
+    }
+  }
+  const curProj = projectStore.currentProject
+  if (hasValidProjectCoords(curProj)) {
+    return {
+      lat: Number(curProj.latitude),
+      lon: Number(curProj.longitude),
+      zoom: 18,
+      sourceId: earthView.value.sourceId || 'google_sat'
+    }
+  }
+  const pvEst = projectStore.sharedContext?.pvEstimate
+  if (
+    pvEst &&
+    Number.isFinite(Number(pvEst.wgsLat)) &&
+    Number.isFinite(Number(pvEst.wgsLon))
+  ) {
+    return {
+      lat: Number(pvEst.wgsLat),
+      lon: Number(pvEst.wgsLon),
+      zoom: 18,
+      sourceId: earthView.value.sourceId || 'google_sat'
+    }
+  }
+  const matchedCity = matchCityPresetByText(
+    `${projectStore.currentProject?.regionName || ''} ${projectStore.currentProject?.projectName || ''}`
+  )
+  if (matchedCity) {
+    return {
+      lat: matchedCity.lat,
+      lon: matchedCity.lon,
+      zoom: matchedCity.zoom,
+      sourceId: earthView.value.sourceId || 'google_sat'
+    }
+  }
+  return {
+    lat: 39.9042,
+    lon: 116.4074,
+    zoom: 17,
+    sourceId: earthView.value.sourceId || 'google_sat'
+  }
+})
 
 const normalizeModPowerKw = (val: number | null | undefined) => {
   const n = Number(val)
@@ -1315,6 +1546,9 @@ const createDefaultBuilding = (id = 'B1', name = '1号主楼屋面', len = 25.0,
   enabled: true,
   roofLengthEw: len,
   roofWidthNs: wid,
+  roofPolygon: null,
+  roofPolygonGeo: null,
+  roofPolygonAreaM2: null,
   parapetDistance: 0.8,
   parapetDistanceEw: 0.8,
   parapetDistanceNs: 0.8,
@@ -1336,6 +1570,9 @@ const form = reactive({
   simTaskId: null as number | null,
   roofLengthEw: 25.0,
   roofWidthNs: 10.0,
+  roofPolygon: null as Array<{ xM: number; yM: number }> | null,
+  roofPolygonGeo: null as Array<{ lng: number; lat: number }> | null,
+  roofPolygonAreaM2: null as number | null,
   parapetDistance: 0.8,
   parapetDistanceEw: 0.8 as number | null,
   parapetDistanceNs: 0.8 as number | null,
@@ -1371,6 +1608,9 @@ const ensureBuildingsList = () => {
         enabled: true,
         roofLengthEw: form.roofLengthEw,
         roofWidthNs: form.roofWidthNs,
+        roofPolygon: form.roofPolygon ? JSON.parse(JSON.stringify(form.roofPolygon)) : null,
+        roofPolygonGeo: form.roofPolygonGeo ? JSON.parse(JSON.stringify(form.roofPolygonGeo)) : null,
+        roofPolygonAreaM2: form.roofPolygonAreaM2 ?? null,
         parapetDistance: form.parapetDistance,
         parapetDistanceEw: independentParapet.value ? form.parapetDistanceEw : form.parapetDistance,
         parapetDistanceNs: independentParapet.value ? form.parapetDistanceNs : form.parapetDistance,
@@ -1399,6 +1639,13 @@ const syncFormToActiveBuilding = () => {
   if (!target) return
   target.roofLengthEw = form.roofLengthEw
   target.roofWidthNs = form.roofWidthNs
+  target.roofPolygon = Array.isArray(form.roofPolygon) && form.roofPolygon.length >= 3
+    ? JSON.parse(JSON.stringify(form.roofPolygon))
+    : null
+  target.roofPolygonGeo = Array.isArray(form.roofPolygonGeo) && form.roofPolygonGeo.length >= 3
+    ? JSON.parse(JSON.stringify(form.roofPolygonGeo))
+    : null
+  target.roofPolygonAreaM2 = form.roofPolygonAreaM2 ?? null
   target.parapetDistance = form.parapetDistance
   target.parapetDistanceEw = independentParapet.value ? form.parapetDistanceEw : null
   target.parapetDistanceNs = independentParapet.value ? form.parapetDistanceNs : null
@@ -1420,6 +1667,13 @@ const loadActiveBuildingToForm = () => {
   if (!active) return
   form.roofLengthEw = active.roofLengthEw ?? 25.0
   form.roofWidthNs = active.roofWidthNs ?? 10.0
+  form.roofPolygon = Array.isArray(active.roofPolygon) && active.roofPolygon.length >= 3
+    ? JSON.parse(JSON.stringify(active.roofPolygon))
+    : null
+  form.roofPolygonGeo = Array.isArray(active.roofPolygonGeo) && active.roofPolygonGeo.length >= 3
+    ? JSON.parse(JSON.stringify(active.roofPolygonGeo))
+    : null
+  form.roofPolygonAreaM2 = active.roofPolygonAreaM2 ?? null
   form.parapetDistance = active.parapetDistance ?? 0.8
   form.parapetDistanceEw = active.parapetDistanceEw ?? active.parapetDistance ?? 0.8
   form.parapetDistanceNs = active.parapetDistanceNs ?? active.parapetDistance ?? 0.8
@@ -1435,6 +1689,10 @@ const loadActiveBuildingToForm = () => {
   form.obstacleDeductionCount = active.obstacleDeductionCount ?? 0
   form.disabledSlots = Array.isArray(active.disabledSlots) ? JSON.parse(JSON.stringify(active.disabledSlots)) : []
 }
+
+const hasActivePolygon = computed(
+  () => Array.isArray(form.roofPolygon) && form.roofPolygon.length >= 3
+)
 
 const currentActiveBuildingName = computed(() => {
   const b = (form.buildings || []).find((x) => x.buildingId === form.activeBuildingId)
@@ -1456,6 +1714,8 @@ const buildingTableRows = computed(() => {
       buildingId: b.buildingId,
       buildingName: b.buildingName,
       configRef: b,
+      polygonMode: r?.polygonMode ?? (Array.isArray(b.roofPolygon) && b.roofPolygon.length >= 3),
+      roofAreaM2: r?.roofAreaM2 ?? b.roofPolygonAreaM2 ?? Number(((r?.roofLengthEwM ?? b.roofLengthEw) * (r?.roofWidthNsM ?? b.roofWidthNs)).toFixed(2)),
       roofLengthEwM: r?.roofLengthEwM ?? b.roofLengthEw,
       roofWidthNsM: r?.roofWidthNsM ?? b.roofWidthNs,
       rowCount: r?.rowCount ?? 0,
@@ -1597,6 +1857,16 @@ const scheduleEval = () => {
   }, 180)
 }
 
+const sanitizeBuildingForApi = (b: BuildingRoofConfig) => {
+  const copy: any = JSON.parse(JSON.stringify(b))
+  delete copy.roofPolygonGeo
+  delete copy.roofPolygonAreaM2
+  copy.roofPolygon = Array.isArray(b.roofPolygon) && b.roofPolygon.length >= 3
+    ? b.roofPolygon.map((p) => ({ xM: Number(p.xM), yM: Number(p.yM) }))
+    : null
+  return copy
+}
+
 const buildRequestPayload = (explicitPid?: number) => {
   syncFormToActiveBuilding()
   return {
@@ -1605,6 +1875,9 @@ const buildRequestPayload = (explicitPid?: number) => {
     simTaskId: form.simTaskId || null,
     roofLengthEw: form.roofLengthEw,
     roofWidthNs: form.roofWidthNs,
+    roofPolygon: hasActivePolygon.value
+      ? form.roofPolygon!.map((p) => ({ xM: Number(p.xM), yM: Number(p.yM) }))
+      : null,
     parapetDistance: form.parapetDistance,
     parapetDistanceEw: independentParapet.value ? form.parapetDistanceEw : null,
     parapetDistanceNs: independentParapet.value ? form.parapetDistanceNs : null,
@@ -1626,7 +1899,7 @@ const buildRequestPayload = (explicitPid?: number) => {
     loadScaleFactor: form.loadScaleFactor,
     includeHeatPumpLoad: form.includeHeatPumpLoad,
     includeOtherLoad: form.includeOtherLoad,
-    buildings: form.buildings.length > 1 ? JSON.parse(JSON.stringify(form.buildings)) : undefined,
+    buildings: form.buildings.length > 1 ? form.buildings.map(sanitizeBuildingForApi) : undefined,
     activeBuildingId: form.activeBuildingId,
     multiMergeMode: form.multiMergeMode
   }
@@ -1641,6 +1914,7 @@ const buildSaveSnapshot = () => {
     showDetailCallouts: showDetailCallouts.value,
     activeObstacleBrush: activeObstacleBrush.value,
     cadZoom: cadZoom.value,
+    earthView: earthView.value.lat != null && earthView.value.lon != null ? { ...earthView.value } : undefined,
     form: JSON.parse(JSON.stringify(form))
   }
 }
@@ -1651,11 +1925,19 @@ const applyConfigSnapshot = (cfg: any) => {
   if (typeof cfg.showDetailCallouts === 'boolean') showDetailCallouts.value = cfg.showDetailCallouts
   if (cfg.activeObstacleBrush) activeObstacleBrush.value = cfg.activeObstacleBrush
   if (typeof cfg.cadZoom === 'number') cadZoom.value = cfg.cadZoom
+  if (cfg.earthView && typeof cfg.earthView === 'object') {
+    earthView.value = {
+      lat: Number.isFinite(Number(cfg.earthView.lat)) ? Number(cfg.earthView.lat) : null,
+      lon: Number.isFinite(Number(cfg.earthView.lon)) ? Number(cfg.earthView.lon) : null,
+      zoom: Number.isFinite(Number(cfg.earthView.zoom)) ? Number(cfg.earthView.zoom) : 18,
+      sourceId: cfg.earthView.sourceId || 'google_sat'
+    }
+  }
   const f = cfg.form && typeof cfg.form === 'object' ? cfg.form : cfg
   Object.keys(form).forEach((k) => {
     if (f[k] !== undefined) {
       ;(form as any)[k] =
-        (k === 'disabledSlots' || k === 'buildings') && Array.isArray(f[k])
+        (k === 'disabledSlots' || k === 'buildings' || k === 'roofPolygon' || k === 'roofPolygonGeo') && Array.isArray(f[k])
           ? JSON.parse(JSON.stringify(f[k]))
           : f[k]
     }
@@ -1671,7 +1953,7 @@ const saveToProject = async (
   silent = false,
   explicitPid?: number,
   includeResult = true,
-  successMsg = '混凝土屋面光伏评估方案已保存！'
+  successMsg = '屋面光伏排布评估方案已保存！'
 ): Promise<boolean> => {
   if (!canEditRooftop.value) {
     return false
@@ -1808,6 +2090,9 @@ const resetBuildingDefaults = () => {
   independentParapet.value = false
   form.roofLengthEw = 25.0
   form.roofWidthNs = 10.0
+  form.roofPolygon = null
+  form.roofPolygonGeo = null
+  form.roofPolygonAreaM2 = null
   form.parapetDistance = 0.8
   form.parapetDistanceEw = 0.8
   form.parapetDistanceNs = 0.8
@@ -1852,6 +2137,168 @@ const toggleModuleObstacle = (mod: CadModulePlacement) => {
 const clearObstacles = () => {
   form.disabledSlots = []
   form.obstacleDeductionCount = 0
+  runEvaluation()
+}
+
+const openEarthMeasureWindow = (mode?: 'area' | 'rect' | Event) => {
+  earthInitialMode.value = mode === 'rect' || mode === 'area' ? mode : 'area'
+  earthWindowVisible.value = true
+}
+
+const clearActivePolygonMode = () => {
+  form.roofPolygon = null
+  form.roofPolygonGeo = null
+  form.roofPolygonAreaM2 = null
+  form.disabledSlots = []
+  syncFormToActiveBuilding()
+  ElMessage.info('已切换回标准矩形（L × W）排布模式')
+  runEvaluation()
+}
+
+const handleEarthViewChange = (view: { lat: number; lon: number; zoom: number; sourceId: string }) => {
+  if (!view) return
+  earthView.value = {
+    lat: Number.isFinite(Number(view.lat)) ? Number(view.lat) : earthView.value.lat,
+    lon: Number.isFinite(Number(view.lon)) ? Number(view.lon) : earthView.value.lon,
+    zoom: Number.isFinite(Number(view.zoom)) ? Number(view.zoom) : earthView.value.zoom,
+    sourceId: view.sourceId || earthView.value.sourceId
+  }
+}
+
+const clampRoofDimensionM = (val: number) => {
+  const n = Number(val)
+  if (!Number.isFinite(n)) return { value: 1, clamped: true }
+  const rounded = Number(n.toFixed(2))
+  if (rounded < 1) return { value: 1, clamped: true }
+  if (rounded > 500) return { value: 500, clamped: true }
+  return { value: rounded, clamped: false }
+}
+
+const handleApplyEarthDimensions = (payload: {
+  roofLengthEw?: number | null
+  roofWidthNs?: number | null
+  areaM2?: number | null
+  roofPolygon?: Array<{ xM: number; yM: number }> | null
+  roofPolygonGeo?: Array<{ lng: number; lat: number }> | null
+  mode?: string
+  centerLat?: number
+  centerLon?: number
+  zoom?: number
+  sourceId?: string
+}) => {
+  if (!canEditRooftop.value || !payload) return
+  if (payload.centerLat != null && payload.centerLon != null) {
+    handleEarthViewChange({
+      lat: payload.centerLat,
+      lon: payload.centerLon,
+      zoom: payload.zoom ?? earthView.value.zoom,
+      sourceId: payload.sourceId || earthView.value.sourceId
+    })
+  }
+
+  if (payload.mode === 'polygon' && Array.isArray(payload.roofPolygon) && payload.roofPolygon.length >= 3) {
+    const spanEw = Number(payload.roofLengthEw || 0)
+    const spanNs = Number(payload.roofWidthNs || 0)
+    if (spanEw > 500 || spanNs > 500) {
+      ElMessage.warning('框选多边形跨度超过 500 m 上限，请缩小范围至单栋/分区屋顶后重试')
+      return
+    }
+    form.roofPolygon = JSON.parse(JSON.stringify(payload.roofPolygon))
+    form.roofPolygonGeo = Array.isArray(payload.roofPolygonGeo)
+      ? JSON.parse(JSON.stringify(payload.roofPolygonGeo))
+      : null
+    form.roofPolygonAreaM2 = payload.areaM2 != null ? Number(Number(payload.areaM2).toFixed(2)) : null
+    form.roofLengthEw = clampRoofDimensionM(spanEw).value
+    form.roofWidthNs = clampRoofDimensionM(spanNs).value
+    form.disabledSlots = []
+    syncFormToActiveBuilding()
+    ElMessage.success(
+      `已按框选多边形（实测面积 ${fmtM(form.roofPolygonAreaM2)} m²）更新【${currentActiveBuildingName.value}】精准排布！`
+    )
+    runEvaluation()
+    return
+  }
+
+  if (payload.mode === 'rect') {
+    form.roofPolygon = null
+    form.roofPolygonGeo = null
+    form.roofPolygonAreaM2 = null
+    form.disabledSlots = []
+  }
+
+  let anyClamped = false
+  if (payload.roofLengthEw != null && Number.isFinite(Number(payload.roofLengthEw))) {
+    const resL = clampRoofDimensionM(payload.roofLengthEw)
+    form.roofLengthEw = resL.value
+    if (resL.clamped) anyClamped = true
+  }
+  if (payload.roofWidthNs != null && Number.isFinite(Number(payload.roofWidthNs))) {
+    const resW = clampRoofDimensionM(payload.roofWidthNs)
+    form.roofWidthNs = resW.value
+    if (resW.clamped) anyClamped = true
+  }
+  syncFormToActiveBuilding()
+  ElMessage.success(
+    anyClamped
+      ? `已将测量尺寸回填至【${currentActiveBuildingName.value}】（部分超限值已自动钳位至 1~500 m）`
+      : `已将测量尺寸（${fmtM(form.roofLengthEw)} × ${fmtM(form.roofWidthNs)} m）回填至【${currentActiveBuildingName.value}】`
+  )
+  runEvaluation()
+}
+
+const handleAddBuildingFromEarth = (payload: {
+  roofLengthEw: number
+  roofWidthNs: number
+  areaM2?: number | null
+  roofPolygon?: Array<{ xM: number; yM: number }> | null
+  roofPolygonGeo?: Array<{ lng: number; lat: number }> | null
+  mode?: string
+  centerLat?: number
+  centerLon?: number
+  zoom?: number
+  sourceId?: string
+}) => {
+  if (!canEditRooftop.value || !payload) return
+  if (payload.centerLat != null && payload.centerLon != null) {
+    handleEarthViewChange({
+      lat: payload.centerLat,
+      lon: payload.centerLon,
+      zoom: payload.zoom ?? earthView.value.zoom,
+      sourceId: payload.sourceId || earthView.value.sourceId
+    })
+  }
+  const isPoly = payload.mode === 'polygon' && Array.isArray(payload.roofPolygon) && payload.roofPolygon.length >= 3
+  if (isPoly && (Number(payload.roofLengthEw || 0) > 500 || Number(payload.roofWidthNs || 0) > 500)) {
+    ElMessage.warning('框选多边形跨度超过 500 m 上限，请缩小范围至单栋屋顶后重试')
+    return
+  }
+
+  syncFormToActiveBuilding()
+  const resL = clampRoofDimensionM(payload.roofLengthEw)
+  const resW = clampRoofDimensionM(payload.roofWidthNs)
+  const nextIdx = form.buildings.length + 1
+  const newId = `B${Date.now().toString().slice(-4)}_${nextIdx}`
+  const nb = createDefaultBuilding(newId, `${nextIdx}号楼屋面`, resL.value, resW.value)
+  if (isPoly) {
+    nb.roofPolygon = JSON.parse(JSON.stringify(payload.roofPolygon))
+    nb.roofPolygonGeo = Array.isArray(payload.roofPolygonGeo)
+      ? JSON.parse(JSON.stringify(payload.roofPolygonGeo))
+      : null
+    nb.roofPolygonAreaM2 = payload.areaM2 != null ? Number(Number(payload.areaM2).toFixed(2)) : null
+  }
+  nb.moduleRatedPowerW = normalizeModPowerKw(form.moduleRatedPowerW || 0.65)
+  if (form.multiMergeMode === 'INDEPENDENT_LOAD') {
+    nb.buildingConsumptionType = 'NONE'
+    nb.manualAvgLoadKw = 20.0
+  }
+  form.buildings.push(nb)
+  form.activeBuildingId = newId
+  loadActiveBuildingToForm()
+  ElMessage.success(
+    isPoly
+      ? `已按框选多边形（${fmtM(nb.roofPolygonAreaM2)} m²）新增【${nb.buildingName}】`
+      : `已按测量尺寸（${resL.value.toFixed(2)} × ${resW.value.toFixed(2)} m）新增【${nb.buildingName}】`
+  )
   runEvaluation()
 }
 
@@ -1902,6 +2349,38 @@ const cad = computed<CadLayoutData>(() => {
 const u = computed(() => {
   const maxSpan = Math.max(cad.value.roofLengthMm, cad.value.roofWidthMm, 8000)
   return maxSpan / 25000
+})
+
+const isCadPolygon = computed(() =>
+  Boolean(
+    cad.value.polygonMode &&
+    Array.isArray(cad.value.roofPolygonMm) &&
+    cad.value.roofPolygonMm.length >= 3
+  )
+)
+
+const cadPolygonPointsStr = computed(() => {
+  if (!isCadPolygon.value) return ''
+  return (cad.value.roofPolygonMm || []).map((p) => `${p.xMm},${p.yMm}`).join(' ')
+})
+
+const cadPolygonEdgeLabels = computed(() => {
+  if (!isCadPolygon.value) return []
+  const pts = cad.value.roofPolygonMm || []
+  const unit = u.value
+  const labels: Array<{ x: number; y: number; text: string }> = []
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]
+    const b = pts[(i + 1) % pts.length]
+    const lenMm = Math.hypot(b.xMm - a.xMm, b.yMm - a.yMm)
+    if (lenMm < 2500 * unit) continue
+    labels.push({
+      x: (a.xMm + b.xMm) / 2,
+      y: (a.yMm + b.yMm) / 2,
+      text: `${(lenMm / 1000).toFixed(1)}m`
+    })
+  }
+  return labels
 })
 
 const svgMetrics = computed(() => {
@@ -2027,7 +2506,10 @@ const exportCadSvg = () => {
   const a = document.createElement('a')
   a.href = url
   const namePrefix = form.buildings.length > 1 ? `${evalResult.value?.activeBuildingName || currentActiveBuildingName.value}_` : ''
-  a.download = `${namePrefix}屋面光伏排布CAD_${form.roofLengthEw}x${form.roofWidthNs}m.svg`
+  const sizeTag = isCadPolygon.value
+    ? `多边形_${fmtM(activeBuildingEval.value?.roofAreaM2 ?? evalResult.value?.roofAreaM2)}m2`
+    : `${form.roofLengthEw}x${form.roofWidthNs}m`
+  a.download = `${namePrefix}屋面光伏排布CAD_${sizeTag}.svg`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
@@ -2053,12 +2535,16 @@ const resetToProjectDefaults = (pid: number) => {
   activeObstacleBrush.value = '排风扇'
   cadZoom.value = 1
   loadPreviewData.value = null
+  earthView.value = { lat: null, lon: null, zoom: 18, sourceId: 'google_sat' }
   Object.assign(form, {
     projectId: pid,
     simYear: projectStore.defaultProjectYear || 2026,
     simTaskId: null,
     roofLengthEw: 25.0,
     roofWidthNs: 10.0,
+    roofPolygon: null,
+    roofPolygonGeo: null,
+    roofPolygonAreaM2: null,
     parapetDistance: 0.8,
     parapetDistanceEw: 0.8,
     parapetDistanceNs: 0.8,
@@ -2251,6 +2737,8 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-weight: 600;
   font-size: 14px;
 }
@@ -2423,5 +2911,56 @@ onUnmounted(() => {
   border-radius: 6px;
   font-size: 13px;
   color: #166534;
+}
+.earth-quick-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  background: #eff6ff;
+  border: 1px dashed #93c5fd;
+  border-radius: 6px;
+  flex-wrap: wrap;
+}
+.earth-quick-tip {
+  font-size: 12px;
+  color: #1e40af;
+}
+.polygon-mode-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  border-radius: 6px;
+}
+.poly-banner-text {
+  font-size: 12px;
+  color: #065f46;
+}
+.poly-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .kpi-tile {
+    padding: 10px;
+  }
+  .kpi-val {
+    font-size: 16px;
+  }
+  .cad-viewport {
+    padding: 6px;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 </style>

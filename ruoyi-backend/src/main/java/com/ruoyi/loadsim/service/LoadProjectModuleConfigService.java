@@ -94,7 +94,8 @@ public class LoadProjectModuleConfigService {
 
         boolean configOnly = "PV_BUILTIN_CURVES".equals(cleanKey)
                 || "SCADA_CANVAS".equals(cleanKey)
-                || "GROUP_SHARED_CONFIG".equals(cleanKey);
+                || "GROUP_SHARED_CONFIG".equals(cleanKey)
+                || "SIM_CALIBRATION_CONFIG".equals(cleanKey);
         boolean hasResult = (resStr != null && !resStr.trim().isEmpty());
         int nextStaleFlag = (hasResult || configOnly) ? 0 : 1;
         String nextStaleReason = (nextStaleFlag == 0) ? "" : "参数配置已变更，待重新执行测算";

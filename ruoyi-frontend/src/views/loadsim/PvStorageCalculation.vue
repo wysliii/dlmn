@@ -7,7 +7,7 @@
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
             <el-icon color="#E6A23C" :size="20"><Sunny /></el-icon>
             <span class="header-title">
-              【{{ projectStore.currentProject?.projectName || '当前项目' }}】光伏情况测算（光储荷 8760 仿真与全年节假日收益外推）
+              【{{ projectStore.currentProject?.projectName || '当前项目' }}】源网荷储联合测算（光储荷 8760 仿真与全年节假日收益外推）
             </span>
             <el-button link type="primary" @click="configCollapsed = !configCollapsed">
               {{ configCollapsed ? '展开参数配置' : '收起参数配置' }}
@@ -125,7 +125,7 @@
               </el-tag>
             </div>
             <el-button link type="primary" size="small" @click="$router.push('/loadsim/rooftop-pv')">
-              前往混凝土屋面光伏评估 →
+              前往屋面光伏排布评估 →
             </el-button>
           </div>
 
@@ -441,7 +441,7 @@
                     />
                   </el-select>
                   <div v-else style="font-size: 11px; color: #909399">
-                    暂无已保存光伏基准曲线，可在「光伏发电量测算」一键同步或前往「光伏出力库」上传
+                    暂无已保存光伏基准曲线，可在「光伏发电量计算」一键同步或前往「光伏出力库」上传
                   </div>
                 </div>
                 <div class="source-sub">
@@ -1293,7 +1293,7 @@
             清除
           </el-button>
         </div>
-        <span style="font-size: 12px; color: #909399">应用后同步至「内置曲线参数管理」</span>
+        <span style="font-size: 12px; color: #909399">应用后同步至「通用基准曲线配置」</span>
       </div>
 
       <template #footer>
@@ -1925,13 +1925,13 @@ const syncFromBuiltinCurves = async (forceSwitchMode = true) => {
   const pid = form.projectId || projectStore.currentProjectId || 1
   const res = await pvStorageApi.getBuiltinCurves(pid, { silentError: true })
   if (!res.data?.exists || !res.data?.config) {
-    ElMessage.info('当前项目尚未保存自定义【内置曲线参数管理】配置')
+    ElMessage.info('当前项目尚未保存自定义【通用基准曲线配置】')
     return
   }
   savedBuiltinCurves.value = res.data
   applyBuiltinCurvesConfig(res.data, { forceSwitchMode })
   await runSimulation(true)
-  ElMessage.success('已从【内置曲线参数管理】同步最新参数并完成重算！')
+  ElMessage.success('已从【通用基准曲线配置】同步最新参数并完成重算！')
 }
 
 const syncCurrentBuiltinToBuiltinCurves = async () => {
@@ -2169,10 +2169,10 @@ const openImportDialog = (category, extIndex = -1) => {
       : 'F列 扩展负荷'
   importDialog.targetMenuHint =
     category === 'BASE_LOAD' || category === 'OTHER_LOAD'
-      ? '电力负荷中心 -> 电力负荷数据管理'
+      ? '电力负荷分析 -> 电力负荷数据管理'
       : category === 'HEAT_PUMP_LOAD'
-      ? '热泵管理中心 -> 热泵负荷数据管理'
-      : '光伏测算中心 -> 光伏出力数据管理'
+      ? '专项改造计算 -> 热泵改造 -> 热泵负荷数据管理'
+      : '专项改造计算 -> 光伏改造 -> 光伏出力数据管理'
   importDialog.datasetName =
     category === 'OTHER_LOAD' && extIndex >= 0 && form.otherLoadSources[extIndex]?.name
       ? form.otherLoadSources[extIndex].name
@@ -2463,7 +2463,7 @@ const saveToProject = async (silent = false, explicitPid = undefined, includeRes
       await projectStore.fetchSharedContext(pid)
     }
     if (!silent) {
-      ElMessage.success(shouldIncludeResult ? '光伏情况测算方案与仿真结果已保存！' : '测算参数已保存（待重新执行仿真）！')
+      ElMessage.success(shouldIncludeResult ? '源网荷储联合测算方案与仿真结果已保存！' : '测算参数已保存（待重新执行仿真）！')
     }
   } catch (err) {
     if (!silent) {
@@ -2738,7 +2738,7 @@ const loadSavedForProject = async (pid) => {
       syncPvBaseCapRefFromSelectedDataset()
     }
 
-    // 检查「内置曲线参数管理」是否有更新，自动同步并打破旧结果缓存
+    // 检查「通用基准曲线配置」是否有更新，自动同步并打破旧结果缓存
     const latestBuiltinTs = getBuiltinVersionTs(savedBuiltinCurves.value)
     const shouldSyncBuiltin =
       Boolean(savedBuiltinCurves.value?.config) &&
@@ -2759,7 +2759,7 @@ const loadSavedForProject = async (pid) => {
       await runSimulation(true, false)
       if (autoSyncedBuiltin) {
         await saveToProject(true, pid, true)
-        ElMessage.success('已自动同步【内置曲线参数管理】最新配置并完成重算')
+        ElMessage.success('已自动同步【通用基准曲线配置】最新配置并完成重算')
       }
     }
   } finally {

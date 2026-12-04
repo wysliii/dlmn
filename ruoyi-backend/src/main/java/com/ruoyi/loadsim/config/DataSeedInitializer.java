@@ -76,8 +76,11 @@ public class DataSeedInitializer implements CommandLineRunner {
             ensureCategorizedDatasetTableExists();
             ensureAuditLogTablesExist();
             ensureMapConfigTableExists();
+            ensureDefaultTiandituConfigSeeded();
+            ensureSurveyTablesExist();
             ensureSceneAndCalendarSchemaUpgrades();
             ensureProjectTreeSchemaUpgrades();
+            ensureProjectLocationSchemaUpgrades();
             ensureLogicalDeleteSchemaUpgrades();
             ensureProjectDataScopeAndAuditUpgrade();
             ensureSecurityPolicyAndUserProfileUpgrades();
@@ -91,6 +94,12 @@ public class DataSeedInitializer implements CommandLineRunner {
                 p1.setProjectCode("PROJ-2026-001");
                 p1.setProjectName("默认示范项目 - 1号台区负荷工程");
                 p1.setRegionName("中心城区配网");
+                p1.setProvinceName("内蒙古自治区");
+                p1.setCityName("呼和浩特市");
+                p1.setDistrictName("新城区");
+                p1.setLocationAddress("内蒙古自治区呼和浩特市");
+                p1.setLongitude(111.7492);
+                p1.setLatitude(40.8426);
                 p1.setVoltageLevel("10kV");
                 p1.setDefaultYear(2026);
                 p1.setOrderNum(1);
@@ -101,6 +110,12 @@ public class DataSeedInitializer implements CommandLineRunner {
                 p2.setProjectCode("PROJ-2026-002");
                 p2.setProjectName("东部产业园光储充负荷项目");
                 p2.setRegionName("东部高新园区");
+                p2.setProvinceName("内蒙古自治区");
+                p2.setCityName("巴彦淖尔市");
+                p2.setDistrictName("乌拉特后旗");
+                p2.setLocationAddress("内蒙古自治区巴彦淖尔市乌拉特后旗");
+                p2.setLongitude(107.0714);
+                p2.setLatitude(41.0846);
                 p2.setVoltageLevel("35kV");
                 p2.setDefaultYear(2026);
                 p2.setOrderNum(2);
@@ -315,6 +330,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "  amap_key VARCHAR(256) NOT NULL DEFAULT ''," +
                     "  amap_security_code VARCHAR(256) NOT NULL DEFAULT ''," +
                     "  remark VARCHAR(500) DEFAULT ''," +
+                    "  config_json TEXT," +
                     "  update_by VARCHAR(64) DEFAULT ''," +
                     "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
                     "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
@@ -322,8 +338,120 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "  CONSTRAINT uk_map_provider UNIQUE (provider, del_token)" +
                     ")"
             );
+            try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
+                String product = conn.getMetaData().getDatabaseProductName();
+                if (product != null && product.toLowerCase().contains("mysql")) {
+                    ensureColumnExists("sys_map_config", "config_json", "TEXT COMMENT '扩展配置JSON(如GIS_HOME大屏配置)'");
+                }
+            }
         } catch (Exception e) {
             log.warn("检查或创建 sys_map_config 表时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureDefaultTiandituConfigSeeded() {
+        try {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_map_config WHERE provider = 'TIANDITU'",
+                    Integer.class);
+            if (count == null || count == 0) {
+                jdbcTemplate.update(
+                        "INSERT INTO sys_map_config " +
+                        "(provider, enabled, amap_key, amap_security_code, remark, update_by, del_flag, del_token) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        "TIANDITU",
+                        1,
+                        "080b1c614babc33a2ad079018e6d4ba6",
+                        "",
+                        "默认天地图 Web 瓦片服务密钥（WGS-84 / CGCS2000）",
+                        "system",
+                        "0",
+                        0L
+                );
+                log.info("已初始化默认天地图配置 (provider=TIANDITU)");
+            }
+        } catch (Exception e) {
+            log.warn("初始化默认天地图配置时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureSurveyTablesExist() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS load_project_survey (" +
+                    "  survey_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  template_type VARCHAR(32) NOT NULL DEFAULT 'GOV_AGENCY'," +
+                    "  survey_status VARCHAR(32) NOT NULL DEFAULT 'DRAFT'," +
+                    "  unit_name VARCHAR(200) DEFAULT ''," +
+                    "  contact_name VARCHAR(64) DEFAULT ''," +
+                    "  contact_phone VARCHAR(64) DEFAULT ''," +
+                    "  building_area_m2 DECIMAL(16, 2) DEFAULT NULL," +
+                    "  roof_area_m2 DECIMAL(16, 2) DEFAULT NULL," +
+                    "  heating_area_m2 DECIMAL(16, 2) DEFAULT NULL," +
+                    "  transformer_total_kva DECIMAL(16, 2) DEFAULT NULL," +
+                    "  annual_elec_fee_wan DECIMAL(16, 4) DEFAULT NULL," +
+                    "  annual_water_fee_wan DECIMAL(16, 4) DEFAULT NULL," +
+                    "  annual_gas_fee_wan DECIMAL(16, 4) DEFAULT NULL," +
+                    "  annual_heating_fee_wan DECIMAL(16, 4) DEFAULT NULL," +
+                    "  total_energy_fee_wan DECIMAL(16, 4) DEFAULT NULL," +
+                    "  completeness_pct INT NOT NULL DEFAULT 0," +
+                    "  filled_item_count INT NOT NULL DEFAULT 0," +
+                    "  total_item_count INT NOT NULL DEFAULT 0," +
+                    "  survey_json LONGTEXT NOT NULL," +
+                    "  remark VARCHAR(1000) DEFAULT ''," +
+                    "  survey_date VARCHAR(32) DEFAULT ''," +
+                    "  surveyor_name VARCHAR(64) DEFAULT ''," +
+                    "  update_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_survey_proj UNIQUE (project_id, del_token)" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS load_project_survey_file (" +
+                    "  file_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  survey_id BIGINT DEFAULT NULL," +
+                    "  section_code VARCHAR(64) NOT NULL DEFAULT 'OTHER'," +
+                    "  item_label VARCHAR(128) DEFAULT ''," +
+                    "  original_name VARCHAR(255) NOT NULL," +
+                    "  storage_path VARCHAR(512) NOT NULL," +
+                    "  content_type VARCHAR(128) DEFAULT 'application/octet-stream'," +
+                    "  file_size BIGINT NOT NULL DEFAULT 0," +
+                    "  is_image INT NOT NULL DEFAULT 0," +
+                    "  upload_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS load_project_survey_share (" +
+                    "  share_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  share_token VARCHAR(64) NOT NULL," +
+                    "  enabled INT NOT NULL DEFAULT 1," +
+                    "  expire_time DATETIME DEFAULT NULL," +
+                    "  allow_upload INT NOT NULL DEFAULT 1," +
+                    "  remark VARCHAR(500) DEFAULT ''," +
+                    "  create_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  update_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  last_access_time DATETIME DEFAULT NULL," +
+                    "  last_save_time DATETIME DEFAULT NULL," +
+                    "  last_filler_name VARCHAR(64) DEFAULT ''," +
+                    "  save_count INT NOT NULL DEFAULT 0," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_survey_share_proj UNIQUE (project_id, del_token)," +
+                    "  CONSTRAINT uk_survey_share_token UNIQUE (share_token)" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建项目调研收资表时提示: {}", e.getMessage());
         }
     }
 
@@ -423,6 +551,29 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
+    private void ensureProjectLocationSchemaUpgrades() {
+        try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            if (product == null || !product.toLowerCase().contains("mysql")) {
+                return;
+            }
+            ensureColumnExists("load_project", "province_name",
+                    "VARCHAR(64) DEFAULT '' COMMENT '所在省份/自治区/直辖市'");
+            ensureColumnExists("load_project", "city_name",
+                    "VARCHAR(64) DEFAULT '' COMMENT '所在城市/盟市'");
+            ensureColumnExists("load_project", "district_name",
+                    "VARCHAR(64) DEFAULT '' COMMENT '所在区县/旗'");
+            ensureColumnExists("load_project", "location_address",
+                    "VARCHAR(255) DEFAULT '' COMMENT '详细地址/地标'");
+            ensureColumnExists("load_project", "longitude",
+                    "DECIMAL(10, 6) DEFAULT NULL COMMENT '标准WGS-84经度(°E)'");
+            ensureColumnExists("load_project", "latitude",
+                    "DECIMAL(10, 6) DEFAULT NULL COMMENT '标准WGS-84纬度(°N)'");
+        } catch (Exception e) {
+            log.warn("检查项目地理位置字段升级时提示: {}", e.getMessage());
+        }
+    }
+
     private void ensureLogicalDeleteSchemaUpgrades() {
         try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
             String product = conn.getMetaData().getDatabaseProductName();
@@ -434,7 +585,8 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "load_sim_task", "load_simulated_8760", "sys_load_calendar", "sys_menu",
                     "load_quality_issue", "sys_user", "sys_role", "manual_day_data",
                     "load_project_module_config", "load_categorized_dataset", "sys_logininfor", "sys_oper_log",
-                    "sys_map_config", "sys_security_policy"
+                    "sys_map_config", "sys_security_policy", "load_project_survey", "load_project_survey_file",
+                    "load_project_survey_share"
             );
             for (String table : allTables) {
                 ensureColumnExists(table, "del_flag",
@@ -450,6 +602,8 @@ public class DataSeedInitializer implements CommandLineRunner {
             tokenUniqueSpecs.put("load_project_module_config", new String[]{"uk_proj_module_cfg", "project_id, module_key, del_token"});
             tokenUniqueSpecs.put("sys_map_config", new String[]{"uk_map_provider", "provider, del_token"});
             tokenUniqueSpecs.put("sys_security_policy", new String[]{"uk_sec_policy_key", "policy_key, del_token"});
+            tokenUniqueSpecs.put("load_project_survey", new String[]{"uk_survey_proj", "project_id, del_token"});
+            tokenUniqueSpecs.put("load_project_survey_share", new String[]{"uk_survey_share_proj", "project_id, del_token"});
 
             for (Map.Entry<String, String[]> entry : tokenUniqueSpecs.entrySet()) {
                 String table = entry.getKey();
@@ -609,19 +763,23 @@ public class DataSeedInitializer implements CommandLineRunner {
         // 1. 确保标准菜单树存在 (H2 测试或空库时插入)
         if (isMenuTablePhysicallyEmpty()) {
             List<SysMenu> seeds = new ArrayList<>();
-            // 一级菜单 1：项目管理中心
-            seeds.add(buildMenu(1000L, "项目管理中心", 0L, 1, "/project-center", null, "M", "", "FolderOpened"));
+            // 顶级页面：全域地图首页
+            seeds.add(buildMenu(900L, "全域地图首页", 0L, 0, "/home", "home/HomeView", "C", "loadsim:home:view", "Compass"));
+            // 一级菜单 1：项目与前期管理
+            seeds.add(buildMenu(1000L, "项目与前期管理", 0L, 1, "/project-center", null, "M", "", "FolderOpened"));
             seeds.add(buildMenu(2001L, "项目树形管理", 1000L, 1, "/loadsim/project-manage", "loadsim/ProjectManageView", "C", "loadsim:project:list", "FolderOpened"));
             seeds.add(buildMenu(20011L, "项目新增", 2001L, 1, "", "", "F", "loadsim:project:add", "#"));
             seeds.add(buildMenu(20012L, "项目修改", 2001L, 2, "", "", "F", "loadsim:project:edit", "#"));
             seeds.add(buildMenu(20013L, "项目删除", 2001L, 3, "", "", "F", "loadsim:project:remove", "#"));
-            seeds.add(buildMenu(2009L, "项目树级统计与总表", 1000L, 2, "/loadsim/tree-summary", "loadsim/ProjectTreeSummaryView", "C", "loadsim:project:summary", "DataAnalysis"));
-            seeds.add(buildMenu(20091L, "导出树级统计总表", 2009L, 1, "", "", "F", "loadsim:project:export", "#"));
+            seeds.add(buildMenu(1001L, "项目收资情况表", 1000L, 2, "/project/survey", "loadsim/ProjectSurveyView", "C", "loadsim:survey:view", "DocumentChecked"));
+            seeds.add(buildMenu(10011L, "收资表编辑保存", 1001L, 1, "", "", "F", "loadsim:survey:edit", "#"));
+            seeds.add(buildMenu(10012L, "收资表导入导出", 1001L, 2, "", "", "F", "loadsim:survey:export", "#"));
+            seeds.add(buildMenu(10013L, "收资附件删除", 1001L, 3, "", "", "F", "loadsim:survey:remove", "#"));
             seeds.add(buildMenu(2005L, "工作日历与节假日", 1000L, 3, "/loadsim/calendar-config", "loadsim/CalendarConfigView", "C", "loadsim:calendar:list", "Calendar"));
             seeds.add(buildMenu(20051L, "修改工作日历", 2005L, 1, "", "", "F", "loadsim:calendar:edit", "#"));
 
-            // 一级菜单 2：电力负荷中心
-            seeds.add(buildMenu(2000L, "电力负荷中心", 0L, 2, "/loadsim", null, "M", "", "DataLine"));
+            // 一级菜单 2：电力负荷分析
+            seeds.add(buildMenu(2000L, "电力负荷分析", 0L, 2, "/loadsim", null, "M", "", "DataLine"));
             seeds.add(buildMenu(2002L, "电力负荷数据管理", 2000L, 1, "/loadsim/raw-import", "loadsim/RawImportView", "C", "loadsim:raw:list", "Upload"));
             seeds.add(buildMenu(20021L, "原始负荷导入", 2002L, 1, "", "", "F", "loadsim:raw:import", "#"));
             seeds.add(buildMenu(20022L, "原始批次删除", 2002L, 2, "", "", "F", "loadsim:raw:remove", "#"));
@@ -632,27 +790,42 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(2004L, "8760小时时序模拟", 2000L, 4, "/loadsim/simulation-8760", "loadsim/Simulation8760View", "C", "loadsim:sim:list", "TrendCharts"));
             seeds.add(buildMenu(20041L, "执行8760模拟", 2004L, 1, "", "", "F", "loadsim:sim:exec", "#"));
             seeds.add(buildMenu(20042L, "导出8760负荷表", 2004L, 2, "", "", "F", "loadsim:sim:export", "#"));
+            seeds.add(buildMenu(4002L, "通用基准曲线配置", 2000L, 5, "/pv/builtin-curves", "loadsim/BuiltinCurveConfigView", "C", "loadsim:pvstorage:view", "SetUp"));
 
-            // 一级菜单 3：热泵管理中心
-            seeds.add(buildMenu(5000L, "热泵管理中心", 0L, 3, "/heatpump-center", null, "M", "", "Odometer"));
-            seeds.add(buildMenu(5001L, "热泵负荷数据管理", 5000L, 1, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
+            // 一级菜单 3：专项改造计算（三级分组）
+            seeds.add(buildMenu(7000L, "专项改造计算", 0L, 3, "/retrofit-center", null, "M", "", "Operation"));
+            // 3.1 热泵改造
+            seeds.add(buildMenu(5000L, "热泵改造", 7000L, 1, "/heatpump-center", null, "M", "", "Odometer"));
+            seeds.add(buildMenu(5003L, "热泵选型与改造计算", 5000L, 1, "/retrofit/heatpump-calc", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Cpu"));
+            seeds.add(buildMenu(50031L, "热泵选型保存", 5003L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
+            seeds.add(buildMenu(5001L, "热泵负荷数据管理", 5000L, 2, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
             seeds.add(buildMenu(50011L, "热泵数据导入与维护", 5001L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
             seeds.add(buildMenu(50012L, "热泵数据删除", 5001L, 2, "", "", "F", "loadsim:heatpump:remove", "#"));
-            seeds.add(buildMenu(5002L, "热泵策略与电费测算", 5000L, 2, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
+            seeds.add(buildMenu(5002L, "热泵策略与电费测算", 5000L, 3, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
             seeds.add(buildMenu(50021L, "热泵策略保存与测算", 5002L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
-
-            // 一级菜单 4：光伏测算中心
-            seeds.add(buildMenu(4000L, "光伏测算中心", 0L, 4, "/pv-center", null, "M", "", "Sunny"));
-            seeds.add(buildMenu(4001L, "光伏出力数据管理", 4000L, 1, "/pv/baseline-data", "loadsim/PvBaselineDataManageView", "C", "loadsim:pvdata:view", "Upload"));
+            // 3.2 光伏改造
+            seeds.add(buildMenu(4000L, "光伏改造", 7000L, 2, "/pv-center", null, "M", "", "Sunny"));
+            seeds.add(buildMenu(2008L, "屋面光伏排布评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
+            seeds.add(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
+            seeds.add(buildMenu(4003L, "光伏发电量计算", 4000L, 2, "/pv/generation-estimate", "loadsim/PvGenerationEstimateView", "C", "loadsim:pvestimate:view", "Sunny"));
+            seeds.add(buildMenu(4001L, "光伏出力数据管理", 4000L, 3, "/pv/baseline-data", "loadsim/PvBaselineDataManageView", "C", "loadsim:pvdata:view", "Upload"));
             seeds.add(buildMenu(40011L, "光伏数据导入与维护", 4001L, 1, "", "", "F", "loadsim:pvdata:edit", "#"));
             seeds.add(buildMenu(40012L, "光伏数据删除", 4001L, 2, "", "", "F", "loadsim:pvdata:remove", "#"));
-            seeds.add(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 2, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
-            seeds.add(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
-            seeds.add(buildMenu(2007L, "光储荷情况测算", 4000L, 3, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
+            // 3.3 ~ 3.5 水、照明、其他改造
+            seeds.add(buildMenu(7001L, "节水改造计算", 7000L, 3, "/retrofit/water", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Pouring"));
+            seeds.add(buildMenu(70011L, "节水方案保存", 7001L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
+            seeds.add(buildMenu(7002L, "照明改造计算", 7000L, 4, "/retrofit/lighting", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Opportunity"));
+            seeds.add(buildMenu(70021L, "照明方案保存", 7002L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
+            seeds.add(buildMenu(7003L, "其他改造计算", 7000L, 5, "/retrofit/other", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "MagicStick"));
+            seeds.add(buildMenu(70031L, "其他改造保存", 7003L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
+
+            // 一级菜单 4：综合仿真与汇总
+            seeds.add(buildMenu(8000L, "综合仿真与汇总", 0L, 4, "/comprehensive-center", null, "M", "", "DataAnalysis"));
+            seeds.add(buildMenu(2007L, "源网荷储联合测算", 8000L, 1, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
             seeds.add(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
             seeds.add(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
-            seeds.add(buildMenu(4002L, "内置曲线参数管理", 4000L, 4, "/pv/builtin-curves", "loadsim/BuiltinCurveConfigView", "C", "loadsim:pvstorage:view", "SetUp"));
-            seeds.add(buildMenu(4003L, "光伏发电量测算", 4000L, 5, "/pv/generation-estimate", "loadsim/PvGenerationEstimateView", "C", "loadsim:pvestimate:view", "Sunny"));
+            seeds.add(buildMenu(2009L, "项目综合汇总与总表", 8000L, 2, "/loadsim/tree-summary", "loadsim/ProjectTreeSummaryView", "C", "loadsim:project:summary", "DataAnalysis"));
+            seeds.add(buildMenu(20091L, "导出树级统计总表", 2009L, 1, "", "", "F", "loadsim:project:export", "#"));
 
             // 一级菜单 5：组态画布中心
             seeds.add(buildMenu(3000L, "组态画布中心", 0L, 5, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
@@ -687,19 +860,196 @@ public class DataSeedInitializer implements CommandLineRunner {
                 menuMapper.insert(m);
             }
         } else {
-            // 增量升级：1. 项目管理中心 (1000L) 独立一级菜单，将 2001/2009/2005 迁入
-            if (!menuExistsInDbIncludingDeleted(1000L)) {
-                menuMapper.insert(buildMenu(1000L, "项目管理中心", 0L, 1, "/project-center", null, "M", "", "FolderOpened"));
-                grantMenuIfRoleHasAnyRequired(1000L, "", Arrays.asList(2000L, 2001L, 2009L, 2005L));
+            // 增量升级：全域地图首页 (900L) 与 Plan A 全生命周期一级目录重组与历史命名正名
+            if (!menuExistsInDbIncludingDeleted(900L)) {
+                menuMapper.insert(buildMenu(900L, "全域地图首页", 0L, 0, "/home", "home/HomeView", "C", "loadsim:home:view", "Compass"));
+                grantMenuIfRoleHasAnyRequired(900L, "loadsim:home:view", Arrays.asList(2001L, 1000L, 2000L));
+            } else {
+                updateMenuParentAndOrderIfPresent(900L, 0L, 0, "全域地图首页");
             }
-            updateMenuParentAndOrderIfPresent(2000L, 0L, 2, "电力负荷中心");
+            if (!menuExistsInDbIncludingDeleted(1000L)) {
+                menuMapper.insert(buildMenu(1000L, "项目与前期管理", 0L, 1, "/project-center", null, "M", "", "FolderOpened"));
+                grantMenuIfRoleHasAnyRequired(1000L, "", Arrays.asList(2000L, 2001L, 2009L, 2005L));
+            } else {
+                updateMenuParentAndOrderIfPresent(1000L, 0L, 1, "项目与前期管理");
+            }
             updateMenuParentAndOrderIfPresent(2001L, 1000L, 1, "项目树形管理");
+            if (!menuExistsInDbIncludingDeleted(1001L)) {
+                menuMapper.insert(buildMenu(1001L, "项目收资情况表", 1000L, 2, "/project/survey", "loadsim/ProjectSurveyView", "C", "loadsim:survey:view", "DocumentChecked"));
+                grantMenuIfRoleHasAnyRequired(1001L, "loadsim:survey:view", Arrays.asList(2001L, 1000L));
+            } else {
+                updateMenuParentAndOrderIfPresent(1001L, 1000L, 2, "项目收资情况表");
+            }
+            if (!menuExistsInDbIncludingDeleted(10011L)) {
+                menuMapper.insert(buildMenu(10011L, "收资表编辑保存", 1001L, 1, "", "", "F", "loadsim:survey:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(1001L, 10011L, "loadsim:survey:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(10012L)) {
+                menuMapper.insert(buildMenu(10012L, "收资表导入导出", 1001L, 2, "", "", "F", "loadsim:survey:export", "#"));
+                grantMenuIfRoleHasAnyRequired(10012L, "loadsim:survey:export", Arrays.asList(2001L, 20091L, 20042L));
+            }
+            if (!menuExistsInDbIncludingDeleted(10013L)) {
+                menuMapper.insert(buildMenu(10013L, "收资附件删除", 1001L, 3, "", "", "F", "loadsim:survey:remove", "#"));
+            }
+            updateMenuParentAndOrderIfPresent(2005L, 1000L, 3, null);
+
+            // 2. 电力负荷分析 (2000L)
+            updateMenuParentAndOrderIfPresent(2000L, 0L, 2, "电力负荷分析");
             updateMenuParentAndOrderIfPresent(2002L, 2000L, 1, "电力负荷数据管理");
             updateMenuParentAndOrderIfPresent(2003L, 2000L, 2, null);
             updateMenuParentAndOrderIfPresent(2006L, 2000L, 3, null);
             updateMenuParentAndOrderIfPresent(2004L, 2000L, 4, null);
-            updateMenuParentAndOrderIfPresent(2005L, 1000L, 3, null);
+            if (!menuExistsInDbIncludingDeleted(4002L)) {
+                menuMapper.insert(buildMenu(4002L, "通用基准曲线配置", 2000L, 5, "/pv/builtin-curves", "loadsim/BuiltinCurveConfigView", "C", "loadsim:pvstorage:view", "SetUp"));
+                grantMenuIfRoleHasAnyRequired(4002L, "loadsim:pvstorage:view", Arrays.asList(2007L, 4000L));
+            } else {
+                updateMenuParentAndOrderIfPresent(4002L, 2000L, 5, "通用基准曲线配置");
+            }
 
+            // 3. 专项改造计算 (7000L)
+            if (!menuExistsInDbIncludingDeleted(7000L)) {
+                menuMapper.insert(buildMenu(7000L, "专项改造计算", 0L, 3, "/retrofit-center", null, "M", "", "Operation"));
+                grantMenuIfRoleHasAnyRequired(7000L, "", Arrays.asList(2000L, 4000L, 5000L, 2007L));
+            } else {
+                updateMenuParentAndOrderIfPresent(7000L, 0L, 3, "专项改造计算");
+            }
+            if (!menuExistsInDbIncludingDeleted(5000L)) {
+                menuMapper.insert(buildMenu(5000L, "热泵改造", 7000L, 1, "/heatpump-center", null, "M", "", "Odometer"));
+                grantMenuIfRoleHasAnyRequired(5000L, "", Arrays.asList(2000L, 4000L, 2007L));
+            } else {
+                updateMenuParentAndOrderIfPresent(5000L, 7000L, 1, "热泵改造");
+            }
+            if (!menuExistsInDbIncludingDeleted(5003L)) {
+                menuMapper.insert(buildMenu(5003L, "热泵选型与改造计算", 5000L, 1, "/retrofit/heatpump-calc", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Cpu"));
+                grantMenuIfRoleHasAnyRequired(5003L, "loadsim:retrofit:view", Arrays.asList(5001L, 5002L, 2001L));
+            } else {
+                updateMenuParentAndOrderIfPresent(5003L, 5000L, 1, "热泵选型与改造计算");
+            }
+            if (!menuExistsInDbIncludingDeleted(50031L)) {
+                menuMapper.insert(buildMenu(50031L, "热泵选型保存", 5003L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(5003L, 50031L, "loadsim:retrofit:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(5001L)) {
+                menuMapper.insert(buildMenu(5001L, "热泵负荷数据管理", 5000L, 2, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
+                grantMenuIfRoleHasAnyRequired(5001L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
+            } else {
+                updateMenuParentAndOrderIfPresent(5001L, 5000L, 2, null);
+            }
+            if (!menuExistsInDbIncludingDeleted(50011L)) {
+                menuMapper.insert(buildMenu(50011L, "热泵数据导入与维护", 5001L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(5001L, 50011L, "loadsim:heatpump:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(50012L)) {
+                menuMapper.insert(buildMenu(50012L, "热泵数据删除", 5001L, 2, "", "", "F", "loadsim:heatpump:remove", "#"));
+                grantMenuIfRoleHasAnyRequired(50012L, "loadsim:heatpump:remove", Arrays.asList(20022L, 20013L));
+            }
+            if (!menuExistsInDbIncludingDeleted(5002L)) {
+                menuMapper.insert(buildMenu(5002L, "热泵策略与电费测算", 5000L, 3, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
+                grantMenuIfRoleHasAnyRequired(5002L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
+            } else {
+                updateMenuParentAndOrderIfPresent(5002L, 5000L, 3, null);
+            }
+            if (!menuExistsInDbIncludingDeleted(50021L)) {
+                menuMapper.insert(buildMenu(50021L, "热泵策略保存与测算", 5002L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(5002L, 50021L, "loadsim:heatpump:edit");
+            }
+
+            // 光伏改造 (4000L)
+            if (!menuExistsInDbIncludingDeleted(4000L)) {
+                menuMapper.insert(buildMenu(4000L, "光伏改造", 7000L, 2, "/pv-center", null, "M", "", "Sunny"));
+            } else {
+                updateMenuParentAndOrderIfPresent(4000L, 7000L, 2, "光伏改造");
+            }
+            if (!menuExistsInDbIncludingDeleted(2008L)) {
+                menuMapper.insert(buildMenu(2008L, "屋面光伏排布评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
+                grantRooftopPvMenusToExistingRoles();
+            } else {
+                updateMenuParentAndOrderIfPresent(2008L, 4000L, 1, "屋面光伏排布评估");
+            }
+            if (!menuExistsInDbIncludingDeleted(20081L)) {
+                menuMapper.insert(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(2008L, 20081L, "loadsim:rooftop:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(4003L)) {
+                menuMapper.insert(buildMenu(4003L, "光伏发电量计算", 4000L, 2, "/pv/generation-estimate", "loadsim/PvGenerationEstimateView", "C", "loadsim:pvestimate:view", "Sunny"));
+                grantMenuIfRoleHasAnyRequired(4003L, "loadsim:pvestimate:view", Arrays.asList(2007L, 4000L));
+            } else {
+                updateMenuParentAndOrderIfPresent(4003L, 4000L, 2, "光伏发电量计算");
+            }
+            if (!menuExistsInDbIncludingDeleted(4001L)) {
+                menuMapper.insert(buildMenu(4001L, "光伏出力数据管理", 4000L, 3, "/pv/baseline-data", "loadsim/PvBaselineDataManageView", "C", "loadsim:pvdata:view", "Upload"));
+                grantMenuIfRoleHasAnyRequired(4001L, "loadsim:pvdata:view", Arrays.asList(2007L, 2008L));
+            } else {
+                updateMenuParentAndOrderIfPresent(4001L, 4000L, 3, null);
+            }
+            if (!menuExistsInDbIncludingDeleted(40011L)) {
+                menuMapper.insert(buildMenu(40011L, "光伏数据导入与维护", 4001L, 1, "", "", "F", "loadsim:pvdata:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(4001L, 40011L, "loadsim:pvdata:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(40012L)) {
+                menuMapper.insert(buildMenu(40012L, "光伏数据删除", 4001L, 2, "", "", "F", "loadsim:pvdata:remove", "#"));
+                grantMenuIfRoleHasAnyRequired(40012L, "loadsim:pvdata:remove", Arrays.asList(20022L, 20013L));
+            }
+
+            // 节水、照明、其他改造 (7001/7002/7003)
+            if (!menuExistsInDbIncludingDeleted(7001L)) {
+                menuMapper.insert(buildMenu(7001L, "节水改造计算", 7000L, 3, "/retrofit/water", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Pouring"));
+                grantMenuIfRoleHasAnyRequired(7001L, "loadsim:retrofit:view", Arrays.asList(2001L, 2007L));
+            }
+            if (!menuExistsInDbIncludingDeleted(70011L)) {
+                menuMapper.insert(buildMenu(70011L, "节水方案保存", 7001L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(7001L, 70011L, "loadsim:retrofit:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(7002L)) {
+                menuMapper.insert(buildMenu(7002L, "照明改造计算", 7000L, 4, "/retrofit/lighting", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Opportunity"));
+                grantMenuIfRoleHasAnyRequired(7002L, "loadsim:retrofit:view", Arrays.asList(2001L, 2007L));
+            }
+            if (!menuExistsInDbIncludingDeleted(70021L)) {
+                menuMapper.insert(buildMenu(70021L, "照明方案保存", 7002L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(7002L, 70021L, "loadsim:retrofit:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(7003L)) {
+                menuMapper.insert(buildMenu(7003L, "其他改造计算", 7000L, 5, "/retrofit/other", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "MagicStick"));
+                grantMenuIfRoleHasAnyRequired(7003L, "loadsim:retrofit:view", Arrays.asList(2001L, 2007L));
+            }
+            if (!menuExistsInDbIncludingDeleted(70031L)) {
+                menuMapper.insert(buildMenu(70031L, "其他改造保存", 7003L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(7003L, 70031L, "loadsim:retrofit:edit");
+            }
+
+            // 4. 综合仿真与汇总 (8000L)
+            if (!menuExistsInDbIncludingDeleted(8000L)) {
+                menuMapper.insert(buildMenu(8000L, "综合仿真与汇总", 0L, 4, "/comprehensive-center", null, "M", "", "DataAnalysis"));
+                grantMenuIfRoleHasAnyRequired(8000L, "", Arrays.asList(2007L, 2009L, 2000L));
+            } else {
+                updateMenuParentAndOrderIfPresent(8000L, 0L, 4, "综合仿真与汇总");
+            }
+            SysMenu pvMenu = menuMapper.selectById(2007L);
+            if (pvMenu == null && !menuExistsInDbIncludingDeleted(2007L)) {
+                menuMapper.insert(buildMenu(2007L, "源网荷储联合测算", 8000L, 1, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
+                if (!menuExistsInDbIncludingDeleted(20071L)) {
+                    menuMapper.insert(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
+                }
+                if (!menuExistsInDbIncludingDeleted(20072L)) {
+                    menuMapper.insert(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
+                }
+                grantPvStorageMenusToExistingRoles();
+            } else if (pvMenu != null) {
+                updateMenuParentAndOrderIfPresent(2007L, 8000L, 1, "源网荷储联合测算");
+                grantPvStorageMenusToExistingRoles();
+            }
+            if (!menuExistsInDbIncludingDeleted(2009L)) {
+                menuMapper.insert(buildMenu(2009L, "项目综合汇总与总表", 8000L, 2, "/loadsim/tree-summary", "loadsim/ProjectTreeSummaryView", "C", "loadsim:project:summary", "DataAnalysis"));
+                grantMenuIfRoleHasAnyRequired(2009L, "loadsim:project:summary", Arrays.asList(2001L, 2007L));
+            } else {
+                updateMenuParentAndOrderIfPresent(2009L, 8000L, 2, "项目综合汇总与总表");
+            }
+            if (!menuExistsInDbIncludingDeleted(20091L)) {
+                menuMapper.insert(buildMenu(20091L, "导出树级统计总表", 2009L, 1, "", "", "F", "loadsim:project:export", "#"));
+                grantMenuIfRoleHasAnyRequired(20091L, "loadsim:project:export", Arrays.asList(20042L, 20072L));
+            }
+
+            // 5. 组态画布中心
             if (!menuExistsInDbIncludingDeleted(3000L)) {
                 menuMapper.insert(buildMenu(3000L, "组态画布中心", 0L, 5, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
             } else {
@@ -712,84 +1062,8 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(3002L)) {
                 menuMapper.insert(buildMenu(3002L, "组态画布删除", 3000L, 2, "", "", "F", "loadsim:scada:remove", "#"));
             }
-            // 热泵管理中心 (5000L) 及二级菜单 (5001L, 5002L)
-            if (!menuExistsInDbIncludingDeleted(5000L)) {
-                menuMapper.insert(buildMenu(5000L, "热泵管理中心", 0L, 3, "/heatpump-center", null, "M", "", "Odometer"));
-                grantMenuIfRoleHasAnyRequired(5000L, "", Arrays.asList(2000L, 4000L, 2007L));
-            }
-            if (!menuExistsInDbIncludingDeleted(5001L)) {
-                menuMapper.insert(buildMenu(5001L, "热泵负荷数据管理", 5000L, 1, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
-                grantMenuIfRoleHasAnyRequired(5001L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
-            }
-            if (!menuExistsInDbIncludingDeleted(50011L)) {
-                menuMapper.insert(buildMenu(50011L, "热泵数据导入与维护", 5001L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
-                grantEditMenuToExistingNonViewerRoles(5001L, 50011L, "loadsim:heatpump:edit");
-            }
-            if (!menuExistsInDbIncludingDeleted(50012L)) {
-                menuMapper.insert(buildMenu(50012L, "热泵数据删除", 5001L, 2, "", "", "F", "loadsim:heatpump:remove", "#"));
-                grantMenuIfRoleHasAnyRequired(50012L, "loadsim:heatpump:remove", Arrays.asList(20022L, 20013L));
-            }
-            if (!menuExistsInDbIncludingDeleted(5002L)) {
-                menuMapper.insert(buildMenu(5002L, "热泵策略与电费测算", 5000L, 2, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
-                grantMenuIfRoleHasAnyRequired(5002L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
-            }
-            if (!menuExistsInDbIncludingDeleted(50021L)) {
-                menuMapper.insert(buildMenu(50021L, "热泵策略保存与测算", 5002L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
-                grantEditMenuToExistingNonViewerRoles(5002L, 50021L, "loadsim:heatpump:edit");
-            }
 
-            // 光伏测算中心 (4000L) 及二级菜单 (4001L, 2008L, 2007L)
-            if (!menuExistsInDbIncludingDeleted(4000L)) {
-                menuMapper.insert(buildMenu(4000L, "光伏测算中心", 0L, 4, "/pv-center", null, "M", "", "Sunny"));
-            } else {
-                updateMenuParentAndOrderIfPresent(4000L, 0L, 4, null);
-            }
-            if (!menuExistsInDbIncludingDeleted(4001L)) {
-                menuMapper.insert(buildMenu(4001L, "光伏出力数据管理", 4000L, 1, "/pv/baseline-data", "loadsim/PvBaselineDataManageView", "C", "loadsim:pvdata:view", "Upload"));
-                grantMenuIfRoleHasAnyRequired(4001L, "loadsim:pvdata:view", Arrays.asList(2007L, 2008L));
-            }
-            if (!menuExistsInDbIncludingDeleted(40011L)) {
-                menuMapper.insert(buildMenu(40011L, "光伏数据导入与维护", 4001L, 1, "", "", "F", "loadsim:pvdata:edit", "#"));
-                grantEditMenuToExistingNonViewerRoles(4001L, 40011L, "loadsim:pvdata:edit");
-            }
-            if (!menuExistsInDbIncludingDeleted(40012L)) {
-                menuMapper.insert(buildMenu(40012L, "光伏数据删除", 4001L, 2, "", "", "F", "loadsim:pvdata:remove", "#"));
-                grantMenuIfRoleHasAnyRequired(40012L, "loadsim:pvdata:remove", Arrays.asList(20022L, 20013L));
-            }
-            SysMenu pvMenu = menuMapper.selectById(2007L);
-            if (pvMenu == null && !menuExistsInDbIncludingDeleted(2007L)) {
-                menuMapper.insert(buildMenu(2007L, "光储荷情况测算", 4000L, 3, "/loadsim/pv-storage", "loadsim/PvStorageCalculation", "C", "loadsim:pvstorage:view", "Odometer"));
-                if (!menuExistsInDbIncludingDeleted(20071L)) {
-                    menuMapper.insert(buildMenu(20071L, "执行光储仿真测算", 2007L, 1, "", "", "F", "loadsim:pvstorage:exec", "#"));
-                }
-                if (!menuExistsInDbIncludingDeleted(20072L)) {
-                    menuMapper.insert(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
-                }
-                grantPvStorageMenusToExistingRoles();
-            } else if (pvMenu != null) {
-                pvMenu.setParentId(4000L);
-                pvMenu.setOrderNum(3);
-                menuMapper.updateById(pvMenu);
-                grantPvStorageMenusToExistingRoles();
-            }
-            if (!menuExistsInDbIncludingDeleted(2008L)) {
-                menuMapper.insert(buildMenu(2008L, "混凝土屋面光伏评估", 4000L, 2, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
-                grantRooftopPvMenusToExistingRoles();
-            } else {
-                updateMenuParentAndOrderIfPresent(2008L, 4000L, 2, null);
-            }
-            if (!menuExistsInDbIncludingDeleted(20081L)) {
-                menuMapper.insert(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
-                grantEditMenuToExistingNonViewerRoles(2008L, 20081L, "loadsim:rooftop:edit");
-            }
-            if (!menuExistsInDbIncludingDeleted(4002L)) {
-                menuMapper.insert(buildMenu(4002L, "内置曲线参数管理", 4000L, 4, "/pv/builtin-curves", "loadsim/BuiltinCurveConfigView", "C", "loadsim:pvstorage:view", "SetUp"));
-                grantMenuIfRoleHasAnyRequired(4002L, "loadsim:pvstorage:view", Arrays.asList(2007L, 4000L));
-            }
-            if (!menuExistsInDbIncludingDeleted(4003L)) {
-                menuMapper.insert(buildMenu(4003L, "光伏发电量测算", 4000L, 5, "/pv/generation-estimate", "loadsim/PvGenerationEstimateView", "C", "loadsim:pvestimate:view", "Sunny"));
-                grantMenuIfRoleHasAnyRequired(4003L, "loadsim:pvestimate:view", Arrays.asList(2007L, 4000L));
-            }
+            // 6. 运维管理 & 7. 系统管理
             if (!menuExistsInDbIncludingDeleted(6000L)) {
                 menuMapper.insert(buildMenu(6000L, "运维管理", 0L, 6, "/ops", null, "M", "", "Tools"));
             } else {
@@ -831,16 +1105,6 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(1052L)) {
                 menuMapper.insert(buildMenu(1052L, "操作日志导出", 105L, 2, "", "", "F", "system:operlog:export", "#"));
             }
-            if (!menuExistsInDbIncludingDeleted(2009L)) {
-                menuMapper.insert(buildMenu(2009L, "项目树级统计与总表", 1000L, 2, "/loadsim/tree-summary", "loadsim/ProjectTreeSummaryView", "C", "loadsim:project:summary", "DataAnalysis"));
-                grantMenuIfRoleHasAnyRequired(2009L, "loadsim:project:summary", Arrays.asList(2001L, 2007L));
-            } else {
-                updateMenuParentAndOrderIfPresent(2009L, 1000L, 2, null);
-            }
-            if (!menuExistsInDbIncludingDeleted(20091L)) {
-                menuMapper.insert(buildMenu(20091L, "导出树级统计总表", 2009L, 1, "", "", "F", "loadsim:project:export", "#"));
-                grantMenuIfRoleHasAnyRequired(20091L, "loadsim:project:export", Arrays.asList(20042L, 20072L));
-            }
         }
 
         // 2. 初始化角色并绑定默认菜单权限树
@@ -856,12 +1120,15 @@ public class DataSeedInitializer implements CommandLineRunner {
             operatorRole.setRoleKey("operator");
             operatorRole.setRoleName("负荷分析员");
             operatorRole.setStatus("0");
-            operatorRole.setRemark("拥有项目管理、电力负荷、热泵与光伏测算全部业务权限（不含删除项目及系统管理）");
+            operatorRole.setRemark("拥有项目前期收资、电力负荷、热泵/光伏/水/照明改造及综合仿真全部业务权限（不含删除及系统管理）");
             menuService.saveRoleWithMenus(operatorRole, Arrays.asList(
-                    1000L, 2001L, 20011L, 20012L, 2009L, 20091L, 2005L, 20051L,
-                    2000L, 2002L, 20021L, 2003L, 20031L, 2004L, 20041L, 20042L, 2006L, 20061L,
-                    5000L, 5001L, 50011L, 5002L, 50021L,
-                    4000L, 4001L, 40011L, 4002L, 4003L, 2007L, 20071L, 20072L, 2008L, 20081L,
+                    900L,
+                    1000L, 2001L, 20011L, 20012L, 1001L, 10011L, 10012L, 2005L, 20051L,
+                    2000L, 2002L, 20021L, 2003L, 20031L, 2006L, 20061L, 2004L, 20041L, 20042L, 4002L,
+                    7000L, 5000L, 5003L, 50031L, 5001L, 50011L, 5002L, 50021L,
+                    4000L, 2008L, 20081L, 4003L, 4001L, 40011L,
+                    7001L, 70011L, 7002L, 70021L, 7003L, 70031L,
+                    8000L, 2007L, 20071L, 20072L, 2009L, 20091L,
                     3000L, 3001L
             ));
 
@@ -870,12 +1137,15 @@ public class DataSeedInitializer implements CommandLineRunner {
             viewerRole.setRoleName("只读访客");
             viewerRole.setStatus("0");
             viewerRole.setDataScope("1");
-            viewerRole.setRemark("仅可查看各项目负荷曲线与导出8760结果表");
+            viewerRole.setRemark("仅可查看各项目收资、负荷曲线、改造方案与导出结果表");
             menuService.saveRoleWithMenus(viewerRole, Arrays.asList(
-                    1000L, 2001L, 2009L, 20091L, 2005L,
-                    2000L, 2002L, 2003L, 2004L, 20042L, 2006L,
-                    5000L, 5001L, 5002L,
-                    4000L, 4001L, 4002L, 4003L, 2007L, 20072L, 2008L,
+                    900L,
+                    1000L, 2001L, 1001L, 10012L, 2005L,
+                    2000L, 2002L, 2003L, 2006L, 2004L, 20042L, 4002L,
+                    7000L, 5000L, 5003L, 5001L, 5002L,
+                    4000L, 2008L, 4003L, 4001L,
+                    7001L, 7002L, 7003L,
+                    8000L, 2007L, 20072L, 2009L, 20091L,
                     3000L
             ));
 

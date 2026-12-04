@@ -6,6 +6,7 @@ import com.ruoyi.core.api.kernel.RooftopKernel;
 import com.ruoyi.loadsim.rooftoppv.domain.*;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalRequest.BuildingRoofItem;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalRequest.ModuleSlot;
+import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalRequest.PolygonVertex;
 import com.ruoyi.loadsim.rooftoppv.domain.RooftopPvEvalResponse.*;
 
 import java.math.BigDecimal;
@@ -53,8 +54,30 @@ public final class RooftopKernelImpl implements RooftopKernel {
     private RooftopPvEvalResponse evaluateSingleBuildingInternal(RooftopPvEvalRequest input, RooftopLoadResolver loadResolver) {
         RooftopPvEvalRequest req = (input != null) ? input : new RooftopPvEvalRequest();
 
-        BigDecimal roofLengthEw = requirePositive(req.getRoofLengthEw(), "屋顶东西向长度 roofLengthEw");
-        BigDecimal roofWidthNs = requirePositive(req.getRoofWidthNs(), "屋顶南北向宽度 roofWidthNs");
+        List<PolygonVertex> rawPolygon = req.getRoofPolygon();
+        boolean polygonMode = rawPolygon != null && !rawPolygon.isEmpty();
+        if (polygonMode && rawPolygon.size() < 3) {
+            throw new IllegalArgumentException("屋顶多边形至少需要 3 个有效顶点");
+        }
+
+        NormalizedPolygon normalizedPolygon = null;
+        BigDecimal roofLengthEw;
+        BigDecimal roofWidthNs;
+        BigDecimal roofAreaM2;
+        BigDecimal roofPerimeterM;
+
+        if (polygonMode) {
+            normalizedPolygon = normalizePolygon(rawPolygon);
+            roofLengthEw = BigDecimal.valueOf(normalizedPolygon.spanEwM).setScale(METER_SCALE, RoundingMode.HALF_UP);
+            roofWidthNs = BigDecimal.valueOf(normalizedPolygon.spanNsM).setScale(METER_SCALE, RoundingMode.HALF_UP);
+            roofAreaM2 = BigDecimal.valueOf(normalizedPolygon.areaM2).setScale(METER_SCALE, RoundingMode.HALF_UP);
+            roofPerimeterM = BigDecimal.valueOf(normalizedPolygon.perimeterM).setScale(METER_SCALE, RoundingMode.HALF_UP);
+        } else {
+            roofLengthEw = requirePositive(req.getRoofLengthEw(), "屋顶东西向长度 roofLengthEw");
+            roofWidthNs = requirePositive(req.getRoofWidthNs(), "屋顶南北向宽度 roofWidthNs");
+            roofAreaM2 = roofLengthEw.multiply(roofWidthNs);
+            roofPerimeterM = TWO.multiply(roofLengthEw.add(roofWidthNs));
+        }
 
         BigDecimal baseParapet = requireAtLeast(req.getParapetDistance(), MIN_PARAPET_M, "组件距女儿墙最小边距 parapetDistance");
         BigDecimal parapetEw = req.getParapetDistanceEw() != null
@@ -77,59 +100,112 @@ public final class RooftopKernelImpl implements RooftopKernel {
         BigDecimal moduleProjLengthNs = projResult.projLengthM;
         BigDecimal effectiveTiltDeg = projResult.tiltAngleDeg;
 
-        BigDecimal availEw = roofLengthEw.subtract(TWO.multiply(parapetEw));
-        int colsPerRow;
-        if (availEw.compareTo(moduleWidthEw) < 0) {
-            colsPerRow = 0;
-        } else {
-            BigDecimal pitchEw = moduleWidthEw.add(moduleGapEw);
-            colsPerRow = availEw.divideToIntegralValue(pitchEw).intValueExact();
-        }
-        BigDecimal arrayWidthEw = colsPerRow > 0
-                ? moduleWidthEw.multiply(BigDecimal.valueOf(colsPerRow))
-                        .add(moduleGapEw.multiply(BigDecimal.valueOf(Math.max(0, colsPerRow - 1))))
-                : BigDecimal.ZERO;
-        BigDecimal eastWestRemainDistanceM = roofLengthEw.subtract(parapetEw.add(arrayWidthEw));
-        BigDecimal eastWestSpareBeyondParapetM = eastWestRemainDistanceM.subtract(parapetEw);
-
-        BigDecimal availNs = roofWidthNs.subtract(TWO.multiply(parapetNs));
-        int rowCount;
-        if (availNs.compareTo(moduleProjLengthNs) < 0) {
-            rowCount = 0;
-        } else {
-            BigDecimal pitchNs = moduleProjLengthNs.add(rowSpacingNs);
-            rowCount = availNs.add(rowSpacingNs).divideToIntegralValue(pitchNs).intValueExact();
-        }
-        BigDecimal arrayHeightNs = rowCount > 0
-                ? moduleProjLengthNs.multiply(BigDecimal.valueOf(rowCount))
-                        .add(rowSpacingNs.multiply(BigDecimal.valueOf(Math.max(0, rowCount - 1))))
-                : BigDecimal.ZERO;
-        BigDecimal northRemainDistanceM = roofWidthNs.subtract(parapetNs.add(arrayHeightNs));
-        BigDecimal northSpareBeyondParapetM = northRemainDistanceM.subtract(parapetNs);
-
-        int theoreticalModuleCount = colsPerRow * rowCount;
         int manualDeduction = req.getObstacleDeductionCount() != null ? req.getObstacleDeductionCount() : 0;
         if (manualDeduction < 0) {
             throw new IllegalArgumentException("障碍物直接核减块数 obstacleDeductionCount 不能为负数");
         }
 
+        BigDecimal availEw = roofLengthEw.subtract(TWO.multiply(parapetEw));
+        BigDecimal availNs = roofWidthNs.subtract(TWO.multiply(parapetNs));
+
+        int colsPerRow;
+        int rowCount;
+        int theoreticalModuleCount;
+        BigDecimal arrayWidthEw;
+        BigDecimal arrayHeightNs;
+        BigDecimal eastWestRemainDistanceM;
+        BigDecimal eastWestSpareBeyondParapetM;
+        BigDecimal northRemainDistanceM;
+        BigDecimal northSpareBeyondParapetM;
+        PolygonGridResult polyGridResult = null;
         Map<String, ModuleSlot> uniqueValidSlots = new LinkedHashMap<>();
-        if (req.getDisabledSlots() != null) {
-            for (ModuleSlot slot : req.getDisabledSlots()) {
-                if (slot == null || slot.getRowIndex() == null || slot.getColIndex() == null) {
-                    continue;
-                }
-                int r = slot.getRowIndex();
-                int c = slot.getColIndex();
-                if (r < 0 || c < 0) {
-                    throw new IllegalArgumentException("障碍物坐标索引 (rowIndex, colIndex) 不能为负数");
-                }
-                if (r < rowCount && c < colsPerRow) {
+
+        if (polygonMode) {
+            polyGridResult = evaluatePolygonGridPlacement(
+                    normalizedPolygon,
+                    parapetEw.doubleValue(),
+                    parapetNs.doubleValue(),
+                    moduleWidthEw.doubleValue(),
+                    moduleProjLengthNs.doubleValue(),
+                    moduleGapEw.doubleValue(),
+                    rowSpacingNs.doubleValue()
+            );
+            colsPerRow = polyGridResult.maxColsInRow;
+            rowCount = polyGridResult.activeRowCount;
+            theoreticalModuleCount = polyGridResult.slots.size();
+            arrayWidthEw = BigDecimal.valueOf(polyGridResult.arrayWidthEwM);
+            arrayHeightNs = BigDecimal.valueOf(polyGridResult.arrayHeightNsM);
+            eastWestRemainDistanceM = BigDecimal.valueOf(polyGridResult.eastRemainM);
+            eastWestSpareBeyondParapetM = eastWestRemainDistanceM.subtract(parapetEw);
+            northRemainDistanceM = BigDecimal.valueOf(polyGridResult.northRemainM);
+            northSpareBeyondParapetM = northRemainDistanceM.subtract(parapetNs);
+
+            Set<String> validKeys = new HashSet<>(polyGridResult.slots.size() * 2);
+            for (PolygonPlacementSlot ps : polyGridResult.slots) {
+                validKeys.add(ps.rowIndex + ":" + ps.colIndex);
+            }
+            if (req.getDisabledSlots() != null) {
+                for (ModuleSlot slot : req.getDisabledSlots()) {
+                    if (slot == null || slot.getRowIndex() == null || slot.getColIndex() == null) {
+                        continue;
+                    }
+                    int r = slot.getRowIndex();
+                    int c = slot.getColIndex();
+                    if (r < 0 || c < 0) {
+                        throw new IllegalArgumentException("障碍物坐标索引 (rowIndex, colIndex) 不能为负数");
+                    }
                     String key = r + ":" + c;
-                    uniqueValidSlots.putIfAbsent(key, new ModuleSlot(r, c, slot.getObstacleType()));
+                    if (validKeys.contains(key)) {
+                        uniqueValidSlots.putIfAbsent(key, new ModuleSlot(r, c, slot.getObstacleType()));
+                    }
+                }
+            }
+        } else {
+            if (availEw.compareTo(moduleWidthEw) < 0) {
+                colsPerRow = 0;
+            } else {
+                BigDecimal pitchEw = moduleWidthEw.add(moduleGapEw);
+                colsPerRow = availEw.divideToIntegralValue(pitchEw).intValueExact();
+            }
+            arrayWidthEw = colsPerRow > 0
+                    ? moduleWidthEw.multiply(BigDecimal.valueOf(colsPerRow))
+                            .add(moduleGapEw.multiply(BigDecimal.valueOf(Math.max(0, colsPerRow - 1))))
+                    : BigDecimal.ZERO;
+            eastWestRemainDistanceM = roofLengthEw.subtract(parapetEw.add(arrayWidthEw));
+            eastWestSpareBeyondParapetM = eastWestRemainDistanceM.subtract(parapetEw);
+
+            if (availNs.compareTo(moduleProjLengthNs) < 0) {
+                rowCount = 0;
+            } else {
+                BigDecimal pitchNs = moduleProjLengthNs.add(rowSpacingNs);
+                rowCount = availNs.add(rowSpacingNs).divideToIntegralValue(pitchNs).intValueExact();
+            }
+            arrayHeightNs = rowCount > 0
+                    ? moduleProjLengthNs.multiply(BigDecimal.valueOf(rowCount))
+                            .add(rowSpacingNs.multiply(BigDecimal.valueOf(Math.max(0, rowCount - 1))))
+                    : BigDecimal.ZERO;
+            northRemainDistanceM = roofWidthNs.subtract(parapetNs.add(arrayHeightNs));
+            northSpareBeyondParapetM = northRemainDistanceM.subtract(parapetNs);
+
+            theoreticalModuleCount = colsPerRow * rowCount;
+            if (req.getDisabledSlots() != null) {
+                for (ModuleSlot slot : req.getDisabledSlots()) {
+                    if (slot == null || slot.getRowIndex() == null || slot.getColIndex() == null) {
+                        continue;
+                    }
+                    int r = slot.getRowIndex();
+                    int c = slot.getColIndex();
+                    if (r < 0 || c < 0) {
+                        throw new IllegalArgumentException("障碍物坐标索引 (rowIndex, colIndex) 不能为负数");
+                    }
+                    if (r < rowCount && c < colsPerRow) {
+                        String key = r + ":" + c;
+                        uniqueValidSlots.putIfAbsent(key, new ModuleSlot(r, c, slot.getObstacleType()));
+                    }
                 }
             }
         }
+
         int disabledSlotCount = uniqueValidSlots.size();
         int totalDeduction = manualDeduction + disabledSlotCount;
         int physicalModuleCount = Math.max(0, theoreticalModuleCount - totalDeduction);
@@ -174,6 +250,9 @@ public final class RooftopKernelImpl implements RooftopKernel {
                 .divide(THOUSAND, KW_SCALE, RoundingMode.HALF_UP);
 
         RooftopPvEvalResponse resp = new RooftopPvEvalResponse();
+        resp.setPolygonMode(polygonMode);
+        resp.setRoofAreaM2(scaleMeter(roofAreaM2));
+        resp.setRoofPerimeterM(scaleMeter(roofPerimeterM));
         resp.setRoofLengthEwM(scaleMeter(roofLengthEw));
         resp.setRoofWidthNsM(scaleMeter(roofWidthNs));
         resp.setParapetDistanceEwM(scaleMeter(parapetEw));
@@ -214,8 +293,12 @@ public final class RooftopKernelImpl implements RooftopKernel {
         resp.setLimitingFactorLabel(limitingFactor.getDisplayName());
         resp.setLoadConsumptionStats(loadOutcome.getStats());
 
-        List<CalculationStep> steps = buildCalculationSteps(
-                req, resp, projResult.computedByTilt, availEw, availNs, uniqueValidSlots.size(), manualDeduction);
+        List<CalculationStep> steps = polygonMode
+                ? buildPolygonCalculationSteps(
+                        normalizedPolygon, resp, projResult.computedByTilt,
+                        uniqueValidSlots.size(), manualDeduction)
+                : buildCalculationSteps(
+                        req, resp, projResult.computedByTilt, availEw, availNs, uniqueValidSlots.size(), manualDeduction);
         resp.setCalculationSteps(steps);
         List<String> stepTexts = new ArrayList<>(steps.size());
         for (CalculationStep st : steps) {
@@ -223,12 +306,21 @@ public final class RooftopKernelImpl implements RooftopKernel {
         }
         resp.setCalculationStepTexts(stepTexts);
 
-        resp.setCadLayout(buildCadLayout(
-                roofLengthEw, roofWidthNs, parapetEw, parapetNs,
-                moduleWidthEw, moduleProjLengthNs, moduleGapEw, rowSpacingNs,
-                northRemainDistanceM, eastWestRemainDistanceM, arrayWidthEw, arrayHeightNs,
-                rowCount, colsPerRow, uniqueValidSlots, recommendedModuleCount
-        ));
+        if (polygonMode) {
+            resp.setCadLayout(buildPolygonCadLayout(
+                    normalizedPolygon, roofLengthEw, roofWidthNs, parapetEw, parapetNs,
+                    moduleWidthEw, moduleProjLengthNs, moduleGapEw, rowSpacingNs,
+                    northRemainDistanceM, eastWestRemainDistanceM, arrayWidthEw, arrayHeightNs,
+                    polyGridResult.slots, uniqueValidSlots, recommendedModuleCount
+            ));
+        } else {
+            resp.setCadLayout(buildCadLayout(
+                    roofLengthEw, roofWidthNs, parapetEw, parapetNs,
+                    moduleWidthEw, moduleProjLengthNs, moduleGapEw, rowSpacingNs,
+                    northRemainDistanceM, eastWestRemainDistanceM, arrayWidthEw, arrayHeightNs,
+                    rowCount, colsPerRow, uniqueValidSlots, recommendedModuleCount
+            ));
+        }
 
         return resp;
     }
@@ -462,6 +554,9 @@ public final class RooftopKernelImpl implements RooftopKernel {
         merged.setActiveBuildingName(activeDetail.getBuildingName());
         merged.setBuildingResults(details);
 
+        merged.setPolygonMode(Boolean.TRUE.equals(activeDetail.getPolygonMode()));
+        merged.setRoofAreaM2(activeDetail.getRoofAreaM2());
+        merged.setRoofPerimeterM(activeDetail.getRoofPerimeterM());
         merged.setRoofLengthEwM(activeDetail.getRoofLengthEwM());
         merged.setRoofWidthNsM(activeDetail.getRoofWidthNsM());
         merged.setParapetDistanceEwM(activeDetail.getParapetDistanceEwM());
@@ -754,6 +849,7 @@ public final class RooftopKernelImpl implements RooftopKernel {
         r.setSimTaskId(parent.getSimTaskId());
         r.setRoofLengthEw(b.getRoofLengthEw() != null ? b.getRoofLengthEw() : parent.getRoofLengthEw());
         r.setRoofWidthNs(b.getRoofWidthNs() != null ? b.getRoofWidthNs() : parent.getRoofWidthNs());
+        r.setRoofPolygon(b.getRoofPolygon());
         r.setParapetDistance(b.getParapetDistance() != null ? b.getParapetDistance() : parent.getParapetDistance());
         r.setParapetDistanceEw(b.getParapetDistanceEw());
         r.setParapetDistanceNs(b.getParapetDistanceNs());
@@ -806,11 +902,15 @@ public final class RooftopKernelImpl implements RooftopKernel {
         d.setBuildingId(buildingId);
         d.setBuildingName(buildingName);
         d.setEnabled(enabled);
+        d.setPolygonMode(Boolean.TRUE.equals(res.getPolygonMode()));
         d.setRoofLengthEwM(res.getRoofLengthEwM());
         d.setRoofWidthNsM(res.getRoofWidthNsM());
-        if (res.getRoofLengthEwM() != null && res.getRoofWidthNsM() != null) {
+        if (res.getRoofAreaM2() != null) {
+            d.setRoofAreaM2(res.getRoofAreaM2());
+        } else if (res.getRoofLengthEwM() != null && res.getRoofWidthNsM() != null) {
             d.setRoofAreaM2(scaleMeter(res.getRoofLengthEwM().multiply(res.getRoofWidthNsM())));
         }
+        d.setRoofPerimeterM(res.getRoofPerimeterM());
         d.setModuleRatedPowerW(res.getModuleRatedPowerW());
         d.setColsPerRow(res.getColsPerRow());
         d.setRowCount(res.getRowCount());
@@ -1097,7 +1197,552 @@ public final class RooftopKernelImpl implements RooftopKernel {
             }
         }
         cad.setModules(modules);
+        cad.setPolygonMode(false);
         return cad;
+    }
+
+    private List<CalculationStep> buildPolygonCalculationSteps(
+            NormalizedPolygon poly,
+            RooftopPvEvalResponse resp,
+            boolean projComputedByTilt,
+            int slotDeduct,
+            int manualDeduct) {
+
+        List<CalculationStep> steps = new ArrayList<>(6);
+        BigDecimal modKw = resp.getModuleRatedPowerW() != null
+                ? (resp.getModuleRatedPowerW().compareTo(new BigDecimal("15")) > 0
+                        ? resp.getModuleRatedPowerW().divide(THOUSAND, 4, RoundingMode.HALF_UP)
+                        : resp.getModuleRatedPowerW())
+                : new BigDecimal("0.65");
+
+        String step1Sub = String.format(
+                "多边形 %d 顶点（实测面积 %s m²，周长 %s m，外包 %s m × %s m），女儿墙边距 EW=%s m / NS=%s m，组件 %s m × %s m，%s，东西间距 %s m，行间距 %s m，单块功率 %s kW",
+                poly.vertices.size(), fmt(resp.getRoofAreaM2()), fmt(resp.getRoofPerimeterM()),
+                fmt(resp.getRoofLengthEwM()), fmt(resp.getRoofWidthNsM()),
+                fmt(resp.getParapetDistanceEwM()), fmt(resp.getParapetDistanceNsM()),
+                fmt(resp.getModuleActualLengthM()), fmt(resp.getModuleWidthEwM()),
+                projComputedByTilt
+                        ? String.format("倾角 %s° ⇒ L_proj = %s × cos(%s°) = %s m",
+                                fmt(resp.getEffectiveTiltAngleDeg()), fmt(resp.getModuleActualLengthM()),
+                                fmt(resp.getEffectiveTiltAngleDeg()), fmt(resp.getModuleProjLengthNsM()))
+                        : String.format("水平投影 L_proj = %s m", fmt(resp.getModuleProjLengthNsM())),
+                fmt(resp.getModuleGapEwM()), fmt(resp.getRowSpacingNsM()), fmt(modKw)
+        );
+        steps.add(new CalculationStep(
+                1,
+                "屋面多边形轮廓与组件参数校核",
+                "S_poly = 0.5×|Σ(x_i y_{i+1} - x_{i+1} y_i)|; d_parapet ≥ 0.8 m",
+                step1Sub,
+                "面积 " + fmt(resp.getRoofAreaM2()) + " m²（校核通过）",
+                "已按谷歌地球真实多边形轮廓校核，所有边缘内缩安全距均满足 ≥ 0.8 m。"
+        ));
+
+        String step2Sub = String.format(
+                "在多边形有效区域内按东西节距 (%s + %s) m 与南北节距 (%s + %s) m 进行边界内缩避让排布，单行最多排布 %d 块",
+                fmt(resp.getModuleWidthEwM()), fmt(resp.getModuleGapEwM()),
+                fmt(resp.getModuleProjLengthNsM()), fmt(resp.getRowSpacingNsM()),
+                resp.getColsPerRow()
+        );
+        steps.add(new CalculationStep(
+                2,
+                "多边形内部东西向排布列数判定",
+                "dist(Rect_mod, ∂Poly) ≥ d_parapet; Δx = W_mod + s_ew",
+                step2Sub,
+                "单行最多 " + resp.getColsPerRow() + " 块/行",
+                "每一块组件均确保四角与中心点严格位于多边形内部且距外沿/凹角 ≥ 0.8 m。"
+        ));
+
+        String step3Sub = String.format(
+                "按正南朝向逐行扫描（行间距 %s m），在轮廓内有效分布 %d 行，轮廓内理论可排合计 %d 块",
+                fmt(resp.getRowSpacingNsM()), resp.getRowCount(), resp.getTheoreticalModuleCount()
+        );
+        steps.add(new CalculationStep(
+                3,
+                "多边形内部有效排布行数与理论块数",
+                "N_theory = Σ_r count(Rect_{r,c} ⊂ Poly_safe)",
+                step3Sub,
+                resp.getRowCount() + " 行 / 共 " + resp.getTheoreticalModuleCount() + " 块",
+                "超出不规则边界或靠近凹角/斜边的阵列块已自动剔除。"
+        ));
+
+        String step4Sub = String.format(
+                "max(0, %d - (%d 直接核减 + %d 坐标点选)) = max(0, %d - %d) = %d 块",
+                resp.getTheoreticalModuleCount(), manualDeduct, slotDeduct,
+                resp.getTheoreticalModuleCount(), resp.getObstacleDeductionCount(), resp.getPhysicalModuleCount()
+        );
+        steps.add(new CalculationStep(
+                4,
+                "屋面设备/障碍物避让核减",
+                "N_physical = max(0, N_theory - N_deduct)",
+                step4Sub,
+                resp.getPhysicalModuleCount() + " 块（扣减 " + resp.getObstacleDeductionCount() + " 块）",
+                "支持直接输入扣减块数及在多边形 CAD 图纸上点选障碍物位置。"
+        ));
+
+        String step5Sub = String.format(
+                "%d 块 × %s kW = %s kW",
+                resp.getPhysicalModuleCount(), fmt(modKw), fmt(resp.getPhysicalCapacityKw())
+        );
+        steps.add(new CalculationStep(
+                5,
+                "屋面物理最大装机容量计算",
+                "P_physical_kW = N_physical × P_mod_kW",
+                step5Sub,
+                fmt(resp.getPhysicalCapacityKw()) + " kW",
+                "基于真实多边形轮廓排布的屋面物理最大光伏装机规模。"
+        ));
+
+        String step6Sub;
+        if (resp.getBuildingConsumptionType() == BuildingConsumptionType.NONE) {
+            step6Sub = String.format("未开启消纳约束，按多边形屋面物理容量推荐：%d 块 / %s kW",
+                    resp.getRecommendedModuleCount(), fmt(resp.getRecommendedCapacityKw()));
+        } else {
+            step6Sub = String.format(
+                    "[%s] 消纳上限 = %s kW ⇒ 允许上限 min(%s, %s) = %s kW；折算最大块数 floor(%s/%s) = %d 块 ⇒ 最终推荐 %d 块（%s kW）",
+                    resp.getBuildingConsumptionType().getDisplayName(),
+                    fmt(resp.getConsumptionLimitKw()),
+                    fmt(resp.getPhysicalCapacityKw()), fmt(resp.getConsumptionLimitKw()), fmt(resp.getAllowedCapacityKw()),
+                    fmt(resp.getConsumptionLimitKw()), fmt(modKw), resp.getMaxModulesByConsumption(),
+                    resp.getRecommendedModuleCount(), fmt(resp.getRecommendedCapacityKw())
+            );
+        }
+        steps.add(new CalculationStep(
+                6,
+                "消纳角度约束校核与最终推荐方案",
+                "N_recommend = min(N_physical, floor(P_limit_kW / P_mod_kW))",
+                step6Sub,
+                resp.getRecommendedModuleCount() + " 块 / " + fmt(resp.getRecommendedCapacityKw()) + " kW (" + resp.getLimitingFactorLabel() + ")",
+                "瓶颈约束因素：" + resp.getLimitingFactorLabel() + "。"
+        ));
+
+        return steps;
+    }
+
+    private CadLayoutData buildPolygonCadLayout(
+            NormalizedPolygon poly,
+            BigDecimal roofLengthEw, BigDecimal roofWidthNs,
+            BigDecimal parapetEw, BigDecimal parapetNs,
+            BigDecimal moduleWidthEw, BigDecimal moduleProjLengthNs,
+            BigDecimal moduleGapEw, BigDecimal rowSpacingNs,
+            BigDecimal northRemainM, BigDecimal eastRemainM,
+            BigDecimal arrayWidthEw, BigDecimal arrayHeightNs,
+            List<PolygonPlacementSlot> validSlots,
+            Map<String, ModuleSlot> uniqueValidSlots,
+            int recommendedModuleCount) {
+
+        CadLayoutData cad = new CadLayoutData();
+        cad.setPolygonMode(true);
+
+        List<CadPointMm> polyMm = new ArrayList<>(poly.vertices.size());
+        for (double[] v : poly.vertices) {
+            polyMm.add(new CadPointMm(round2(v[0] * 1000.0), round2(v[1] * 1000.0)));
+        }
+        cad.setRoofPolygonMm(polyMm);
+
+        double roofLMm = toMm(roofLengthEw);
+        double roofWMm = toMm(roofWidthNs);
+        double parEwMm = toMm(parapetEw);
+        double parNsMm = toMm(parapetNs);
+        double modWMm = toMm(moduleWidthEw);
+        double modProjMm = toMm(moduleProjLengthNs);
+        double gapEwMm = toMm(moduleGapEw);
+        double rowSpMm = toMm(rowSpacingNs);
+
+        cad.setRoofLengthMm(roofLMm);
+        cad.setRoofWidthMm(roofWMm);
+        cad.setParapetEwMm(parEwMm);
+        cad.setParapetNsMm(parNsMm);
+        cad.setModuleWidthMm(modWMm);
+        cad.setModuleProjLengthMm(modProjMm);
+        cad.setModuleGapEwMm(gapEwMm);
+        cad.setRowSpacingNsMm(rowSpMm);
+        cad.setNorthRemainMm(toMm(northRemainM));
+        cad.setEastRemainMm(toMm(eastRemainM));
+        cad.setArrayWidthMm(toMm(arrayWidthEw));
+        cad.setArrayHeightMm(toMm(arrayHeightNs));
+
+        List<CadModulePlacement> modules = new ArrayList<>(validSlots.size());
+        int activeSelectedCounter = 0;
+        for (PolygonPlacementSlot slot : validSlots) {
+            ModuleSlot obstacle = uniqueValidSlots.get(slot.rowIndex + ":" + slot.colIndex);
+            boolean disabled = (obstacle != null);
+            boolean selected = false;
+            if (!disabled && activeSelectedCounter < recommendedModuleCount) {
+                selected = true;
+                activeSelectedCounter++;
+            }
+            CadModulePlacement item = new CadModulePlacement();
+            item.setRowIndex(slot.rowIndex);
+            item.setColIndex(slot.colIndex);
+            item.setXMm(round2(slot.xLeftM * 1000.0));
+            item.setYMm(round2(slot.yTopM * 1000.0));
+            item.setWidthMm(modWMm);
+            item.setHeightMm(modProjMm);
+            item.setDisabled(disabled);
+            item.setObstacleType(obstacle != null ? obstacle.getObstacleType() : null);
+            item.setSelectedForInstall(selected);
+            modules.add(item);
+        }
+        cad.setModules(modules);
+        return cad;
+    }
+
+    private NormalizedPolygon normalizePolygon(List<PolygonVertex> rawVertices) {
+        List<double[]> cleaned = new ArrayList<>(rawVertices.size());
+        for (PolygonVertex v : rawVertices) {
+            if (v == null || v.getXM() == null || v.getYM() == null) {
+                continue;
+            }
+            double x = v.getXM();
+            double y = v.getYM();
+            if (!Double.isFinite(x) || !Double.isFinite(y)) {
+                continue;
+            }
+            if (!cleaned.isEmpty()) {
+                double[] prev = cleaned.get(cleaned.size() - 1);
+                if (Math.hypot(x - prev[0], y - prev[1]) < 1e-4) {
+                    continue;
+                }
+            }
+            cleaned.add(new double[]{x, y});
+        }
+        if (cleaned.size() >= 2) {
+            double[] first = cleaned.get(0);
+            double[] last = cleaned.get(cleaned.size() - 1);
+            if (Math.hypot(last[0] - first[0], last[1] - first[1]) < 1e-4) {
+                cleaned.remove(cleaned.size() - 1);
+            }
+        }
+        if (cleaned.size() < 3) {
+            throw new IllegalArgumentException("屋顶多边形至少需要 3 个不重合的有效顶点");
+        }
+
+        double minX = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        for (double[] pt : cleaned) {
+            if (pt[0] < minX) minX = pt[0];
+            if (pt[0] > maxX) maxX = pt[0];
+            if (pt[1] < minY) minY = pt[1];
+            if (pt[1] > maxY) maxY = pt[1];
+        }
+
+        List<double[]> norm = new ArrayList<>(cleaned.size());
+        for (double[] pt : cleaned) {
+            norm.add(new double[]{pt[0] - minX, pt[1] - minY});
+        }
+
+        double area2 = 0.0;
+        double perimeter = 0.0;
+        int n = norm.size();
+        for (int i = 0; i < n; i++) {
+            double[] a = norm.get(i);
+            double[] b = norm.get((i + 1) % n);
+            area2 += a[0] * b[1] - b[0] * a[1];
+            perimeter += Math.hypot(b[0] - a[0], b[1] - a[1]);
+        }
+        double areaM2 = Math.abs(area2) * 0.5;
+        double spanEwM = maxX - minX;
+        double spanNsM = maxY - minY;
+        if (areaM2 < 0.5 || spanEwM < 0.1 || spanNsM < 0.1) {
+            throw new IllegalArgumentException("屋顶多边形有效面积过小（需 ≥ 0.5 m²）或轮廓退化");
+        }
+        return new NormalizedPolygon(norm, spanEwM, spanNsM, areaM2, perimeter);
+    }
+
+    private PolygonGridResult evaluatePolygonGridPlacement(
+            NormalizedPolygon poly,
+            double parapetEw,
+            double parapetNs,
+            double modW,
+            double modProj,
+            double gapEw,
+            double rowSp) {
+
+        double pitchEw = modW + gapEw;
+        double pitchNs = modProj + rowSp;
+
+        if (poly.spanEwM + 1e-7 < 2.0 * parapetEw + modW || poly.spanNsM + 1e-7 < 2.0 * parapetNs + modProj) {
+            return new PolygonGridResult(Collections.<PolygonPlacementSlot>emptyList(), 0, 0, 0, 0, poly.spanNsM, poly.spanEwM);
+        }
+
+        PolygonGridResult best = runSingleOffsetPolygonGrid(
+                poly, parapetEw, parapetNs, modW, modProj, pitchEw, pitchNs, 0.0, 0.0);
+
+        int estCols = (int) Math.ceil(poly.spanEwM / Math.max(0.1, pitchEw));
+        int estRows = (int) Math.ceil(poly.spanNsM / Math.max(0.1, pitchNs));
+        if ((long) estCols * estRows <= 4000L) {
+            for (int ix = 0; ix < 4; ix++) {
+                for (int iy = 0; iy < 4; iy++) {
+                    if (ix == 0 && iy == 0) {
+                        continue;
+                    }
+                    double dx = (ix / 4.0) * pitchEw;
+                    double dy = (iy / 4.0) * pitchNs;
+                    PolygonGridResult candidate = runSingleOffsetPolygonGrid(
+                            poly, parapetEw, parapetNs, modW, modProj, pitchEw, pitchNs, dx, dy);
+                    if (candidate.slots.size() > best.slots.size()) {
+                        best = candidate;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private PolygonGridResult runSingleOffsetPolygonGrid(
+            NormalizedPolygon poly,
+            double parapetEw,
+            double parapetNs,
+            double modW,
+            double modProj,
+            double pitchEw,
+            double pitchNs,
+            double dx,
+            double dy) {
+
+        List<PolygonPlacementSlot> slots = new ArrayList<>();
+        Map<Integer, Integer> rowCounts = new LinkedHashMap<>();
+
+        double minX = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+
+        double maxXAllowed = poly.spanEwM - parapetEw + 1e-7;
+        double minYAllowed = parapetNs - 1e-7;
+
+        int r = 0;
+        while (true) {
+            double yBottom = poly.spanNsM - parapetNs - dy - r * pitchNs;
+            double yTop = yBottom - modProj;
+            if (yTop < minYAllowed) {
+                break;
+            }
+            int c = 0;
+            int validInThisRow = 0;
+            while (true) {
+                double xLeft = parapetEw + dx + c * pitchEw;
+                double xRight = xLeft + modW;
+                if (xRight > maxXAllowed) {
+                    break;
+                }
+                if (isRectSafelyInsidePolygon(xLeft, yTop, xRight, yBottom, poly.vertices, parapetEw, parapetNs)) {
+                    slots.add(new PolygonPlacementSlot(r, c, xLeft, yTop));
+                    validInThisRow++;
+                    if (xLeft < minX) minX = xLeft;
+                    if (xRight > maxX) maxX = xRight;
+                    if (yTop < minY) minY = yTop;
+                    if (yBottom > maxY) maxY = yBottom;
+                }
+                c++;
+            }
+            if (validInThisRow > 0) {
+                rowCounts.put(r, validInThisRow);
+            }
+            r++;
+        }
+
+        int maxCols = 0;
+        for (Integer cnt : rowCounts.values()) {
+            if (cnt > maxCols) {
+                maxCols = cnt;
+            }
+        }
+        int activeRows = rowCounts.size();
+
+        double arrayW = slots.isEmpty() ? 0.0 : Math.max(0.0, maxX - minX);
+        double arrayH = slots.isEmpty() ? 0.0 : Math.max(0.0, maxY - minY);
+        double eastRemain = slots.isEmpty() ? poly.spanEwM : Math.max(0.0, poly.spanEwM - maxX);
+        double northRemain = slots.isEmpty() ? poly.spanNsM : Math.max(0.0, minY);
+
+        return new PolygonGridResult(slots, activeRows, maxCols, arrayW, arrayH, northRemain, eastRemain);
+    }
+
+    private boolean isRectSafelyInsidePolygon(
+            double x1, double y1, double x2, double y2,
+            List<double[]> poly,
+            double parapetEw, double parapetNs) {
+
+        double cx = (x1 + x2) * 0.5;
+        double cy = (y1 + y2) * 0.5;
+        if (!isPointInOrOnPolygon(x1, y1, poly)
+                || !isPointInOrOnPolygon(x2, y1, poly)
+                || !isPointInOrOnPolygon(x2, y2, poly)
+                || !isPointInOrOnPolygon(x1, y2, poly)
+                || !isPointInOrOnPolygon(cx, cy, poly)) {
+            return false;
+        }
+
+        double sx = 1.0 / parapetEw;
+        double sy = 1.0 / parapetNs;
+        double rx1 = x1 * sx;
+        double ry1 = y1 * sy;
+        double rx2 = x2 * sx;
+        double ry2 = y2 * sy;
+
+        int n = poly.size();
+        for (int i = 0; i < n; i++) {
+            double[] a = poly.get(i);
+            double[] b = poly.get((i + 1) % n);
+            double ax = a[0] * sx;
+            double ay = a[1] * sy;
+            double bx = b[0] * sx;
+            double by = b[1] * sy;
+
+            if (segmentIntersectsRect(ax, ay, bx, by, rx1, ry1, rx2, ry2)) {
+                return false;
+            }
+
+            double dMin = Math.min(
+                    distPointToRect(ax, ay, rx1, ry1, rx2, ry2),
+                    distPointToRect(bx, by, rx1, ry1, rx2, ry2)
+            );
+            dMin = Math.min(dMin, distPointToSegment(rx1, ry1, ax, ay, bx, by));
+            dMin = Math.min(dMin, distPointToSegment(rx2, ry1, ax, ay, bx, by));
+            dMin = Math.min(dMin, distPointToSegment(rx2, ry2, ax, ay, bx, by));
+            dMin = Math.min(dMin, distPointToSegment(rx1, ry2, ax, ay, bx, by));
+
+            if (dMin < 1.0 - 1e-6) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isPointInOrOnPolygon(double px, double py, List<double[]> poly) {
+        int n = poly.size();
+        for (int i = 0; i < n; i++) {
+            double[] a = poly.get(i);
+            double[] b = poly.get((i + 1) % n);
+            if (distPointToSegment(px, py, a[0], a[1], b[0], b[1]) <= 1e-7) {
+                return true;
+            }
+        }
+        boolean inside = false;
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            double xi = poly.get(i)[0];
+            double yi = poly.get(i)[1];
+            double xj = poly.get(j)[0];
+            double yj = poly.get(j)[1];
+            boolean intersect = ((yi > py) != (yj > py))
+                    && (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
+            if (intersect) {
+                inside = !inside;
+            }
+        }
+        return inside;
+    }
+
+    private boolean segmentIntersectsRect(
+            double ax, double ay, double bx, double by,
+            double rx1, double ry1, double rx2, double ry2) {
+        double dx = bx - ax;
+        double dy = by - ay;
+        double[] p = {-dx, dx, -dy, dy};
+        double[] q = {ax - rx1, rx2 - ax, ay - ry1, ry2 - ay};
+        double t0 = 0.0;
+        double t1 = 1.0;
+        for (int i = 0; i < 4; i++) {
+            if (Math.abs(p[i]) < 1e-12) {
+                if (q[i] < 0.0) {
+                    return false;
+                }
+            } else {
+                double r = q[i] / p[i];
+                if (p[i] < 0.0) {
+                    if (r > t1) return false;
+                    if (r > t0) t0 = r;
+                } else {
+                    if (r < t0) return false;
+                    if (r < t1) t1 = r;
+                }
+            }
+        }
+        return t0 <= t1;
+    }
+
+    private double distPointToRect(double px, double py, double rx1, double ry1, double rx2, double ry2) {
+        double dx = 0.0;
+        if (px < rx1) dx = rx1 - px;
+        else if (px > rx2) dx = px - rx2;
+        double dy = 0.0;
+        if (py < ry1) dy = ry1 - py;
+        else if (py > ry2) dy = py - ry2;
+        return Math.hypot(dx, dy);
+    }
+
+    private double distPointToSegment(double px, double py, double ax, double ay, double bx, double by) {
+        double abx = bx - ax;
+        double aby = by - ay;
+        double lenSq = abx * abx + aby * aby;
+        if (lenSq < 1e-14) {
+            return Math.hypot(px - ax, py - ay);
+        }
+        double t = ((px - ax) * abx + (py - ay) * aby) / lenSq;
+        if (t < 0.0) t = 0.0;
+        else if (t > 1.0) t = 1.0;
+        double projX = ax + t * abx;
+        double projY = ay + t * aby;
+        return Math.hypot(px - projX, py - projY);
+    }
+
+    private static class NormalizedPolygon {
+        final List<double[]> vertices;
+        final double spanEwM;
+        final double spanNsM;
+        final double areaM2;
+        final double perimeterM;
+
+        NormalizedPolygon(List<double[]> vertices, double spanEwM, double spanNsM, double areaM2, double perimeterM) {
+            this.vertices = vertices;
+            this.spanEwM = spanEwM;
+            this.spanNsM = spanNsM;
+            this.areaM2 = areaM2;
+            this.perimeterM = perimeterM;
+        }
+    }
+
+    private static class PolygonPlacementSlot {
+        final int rowIndex;
+        final int colIndex;
+        final double xLeftM;
+        final double yTopM;
+
+        PolygonPlacementSlot(int rowIndex, int colIndex, double xLeftM, double yTopM) {
+            this.rowIndex = rowIndex;
+            this.colIndex = colIndex;
+            this.xLeftM = xLeftM;
+            this.yTopM = yTopM;
+        }
+    }
+
+    private static class PolygonGridResult {
+        final List<PolygonPlacementSlot> slots;
+        final int activeRowCount;
+        final int maxColsInRow;
+        final double arrayWidthEwM;
+        final double arrayHeightNsM;
+        final double northRemainM;
+        final double eastRemainM;
+
+        PolygonGridResult(
+                List<PolygonPlacementSlot> slots,
+                int activeRowCount,
+                int maxColsInRow,
+                double arrayWidthEwM,
+                double arrayHeightNsM,
+                double northRemainM,
+                double eastRemainM) {
+            this.slots = slots;
+            this.activeRowCount = activeRowCount;
+            this.maxColsInRow = maxColsInRow;
+            this.arrayWidthEwM = arrayWidthEwM;
+            this.arrayHeightNsM = arrayHeightNsM;
+            this.northRemainM = northRemainM;
+            this.eastRemainM = eastRemainM;
+        }
     }
 
     private BigDecimal requirePositive(BigDecimal val, String name) {

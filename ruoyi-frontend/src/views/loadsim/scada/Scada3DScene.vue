@@ -14,13 +14,29 @@
         <div class="hud-header-row">
           <div class="hud-title">3D 数字孪生场景控制</div>
           <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
-            <el-radio-group v-model="sceneTheme" size="small" class="theme-switcher" @change="onManual3DThemeChange">
+            <el-button
+              v-if="isPhone"
+              size="small"
+              type="primary"
+              plain
+              @click="hudCollapsed = !hudCollapsed"
+            >
+              {{ hudCollapsed ? '展开控制' : '收起' }}
+            </el-button>
+            <el-radio-group
+              v-show="!isPhone || !hudCollapsed"
+              v-model="sceneTheme"
+              size="small"
+              class="theme-switcher"
+              @change="onManual3DThemeChange"
+            >
               <el-radio-button value="studio">洁净白底</el-radio-button>
               <el-radio-button value="daylight">晴朗园区</el-radio-button>
               <el-radio-button value="cyber">深蓝夜视</el-radio-button>
             </el-radio-group>
             <el-radio-group
               v-if="hasCustomBgImage"
+              v-show="!isPhone || !hudCollapsed"
               v-model="bg3dOverlayMode"
               size="small"
               title="切换上传背景图在 3D 场景中的叠加方式"
@@ -30,37 +46,39 @@
             </el-radio-group>
           </div>
         </div>
-        <div class="hud-btns">
-          <el-button size="small" type="primary" plain @click="setCameraPreset('iso')">45° 立体全景</el-button>
-          <el-button size="small" plain @click="setCameraPreset('top')">顶视俯瞰</el-button>
-          <el-button size="small" plain @click="setCameraPreset('front')">低视角平视</el-button>
-          <el-button v-if="selectedNodeObj" size="small" type="info" plain @click="focusNodeInCamera(selectedNodeObj)">
-            近距聚焦
-          </el-button>
-          <el-button
-            v-if="selectedNodeHasDoor"
-            size="small"
-            :type="selectedDoorOpen ? 'warning' : 'success'"
-            @click="emit('toggle-door', selectedNodeObj)"
-          >
-            {{ selectedDoorOpen ? '关门' : '开门查电芯' }}
-          </el-button>
-          <el-button v-if="hasAnyDoorDevice" size="small" plain @click="toggleAllDoors">
-            {{ anyDoorClosed ? '全部开门' : '全部关门' }}
-          </el-button>
-          <el-button size="small" :type="autoRotate ? 'success' : 'default'" plain @click="autoRotate = !autoRotate">
-            {{ autoRotate ? '停止巡航' : '自动巡航' }}
-          </el-button>
-        </div>
-        <div class="hud-btns" style="margin-top: 6px">
-          <el-button size="small" type="success" @click="download3DSvg">导出可旋转 3D SVG (.svg)</el-button>
-          <el-button size="small" type="primary" plain @click="exportInteractive3DHtml">导出 WebGL 3D 网页 (.html)</el-button>
-          <el-button size="small" type="warning" plain @click="export3DGlb">导出 3D 模型 (.glb)</el-button>
-          <el-button size="small" plain @click="export3DPng">导出高清图 (.png)</el-button>
-          <el-button size="small" type="info" plain @click="openInteractivePreview('svg')">预览导出旋转效果</el-button>
-        </div>
-        <div class="hud-tip">
-          左键拖拽旋转 · 滚轮拉近查看细节（最近 2m） · 双击设备自动近距聚焦 · 点击储能柜门可开关门并点击内部电池包查电芯
+        <div v-show="!isPhone || !hudCollapsed" class="hud-collapsible-body">
+          <div class="hud-btns">
+            <el-button size="small" type="primary" plain @click="setCameraPreset('iso')">45° 立体全景</el-button>
+            <el-button size="small" plain @click="setCameraPreset('top')">顶视俯瞰</el-button>
+            <el-button size="small" plain @click="setCameraPreset('front')">低视角平视</el-button>
+            <el-button v-if="selectedNodeObj" size="small" type="info" plain @click="focusNodeInCamera(selectedNodeObj)">
+              近距聚焦
+            </el-button>
+            <el-button
+              v-if="selectedNodeHasDoor"
+              size="small"
+              :type="selectedDoorOpen ? 'warning' : 'success'"
+              @click="emit('toggle-door', selectedNodeObj)"
+            >
+              {{ selectedDoorOpen ? '关门' : '开门查电芯' }}
+            </el-button>
+            <el-button v-if="hasAnyDoorDevice" size="small" plain @click="toggleAllDoors">
+              {{ anyDoorClosed ? '全部开门' : '全部关门' }}
+            </el-button>
+            <el-button size="small" :type="autoRotate ? 'success' : 'default'" plain @click="autoRotate = !autoRotate">
+              {{ autoRotate ? '停止巡航' : '自动巡航' }}
+            </el-button>
+          </div>
+          <div class="hud-btns" style="margin-top: 6px">
+            <el-button size="small" type="success" @click="download3DSvg">导出可旋转 3D SVG (.svg)</el-button>
+            <el-button size="small" type="primary" plain @click="exportInteractive3DHtml">导出 WebGL 3D 网页 (.html)</el-button>
+            <el-button size="small" type="warning" plain @click="export3DGlb">导出 3D 模型 (.glb)</el-button>
+            <el-button size="small" plain @click="export3DPng">导出高清图 (.png)</el-button>
+            <el-button size="small" type="info" plain @click="openInteractivePreview('svg')">预览导出旋转效果</el-button>
+          </div>
+          <div class="hud-tip">
+            左键拖拽旋转 · 滚轮拉近查看细节（最近 2m） · 双击设备自动近距聚焦 · 点击储能柜门可开关门并点击内部电池包查电芯
+          </div>
         </div>
       </div>
 
@@ -123,6 +141,7 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import viewerRuntimeCode from './standalone3dRuntime.bundle.txt?raw'
 import { buildInteractiveSvgPayload, attachInteractive3DSvgBehavior } from './scada3dSvgInteractive.js'
+import { useViewport } from '@/composables/useViewport'
 import {
   inferEdgeMedium,
   hasCabinetDoor,
@@ -146,6 +165,12 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['select-node', 'toggle-switch', 'toggle-door', 'toggle-all-doors', 'inspect-pack'])
+
+const { isPhone } = useViewport()
+const hudCollapsed = ref(isPhone.value)
+watch(isPhone, (phone) => {
+  hudCollapsed.value = phone
+})
 
 const isNodeDoorOpen = (n) => {
   if (!n) return false
@@ -8211,6 +8236,47 @@ onBeforeUnmount(() => {
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   display: block;
+}
+
+@media (max-width: 768px) {
+  .scada-3d-top-overlay {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    gap: 6px;
+  }
+  .scada-3d-hud {
+    width: 100%;
+    padding: 8px 10px;
+  }
+  .hud-header-row {
+    margin-bottom: 0;
+  }
+  .hud-collapsible-body {
+    margin-top: 8px;
+  }
+  .hud-tip {
+    display: none;
+  }
+  .scada-3d-kpi-bar {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .scada-3d-kpi-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .kpi-pill {
+    flex-shrink: 0;
+    padding: 5px 10px;
+  }
+  .preview-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }
 </style>
 

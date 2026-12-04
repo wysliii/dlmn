@@ -9,7 +9,7 @@
               <el-icon :size="18"><SetUp /></el-icon>
             </div>
             <span class="header-title">
-              【{{ projectStore.currentProject?.projectName || '当前项目' }}】内置曲线参数管理（含 8760 年电量等比例校准）
+              【{{ projectStore.currentProject?.projectName || '当前项目' }}】通用基准曲线配置（含 8760 年电量等比例校准）
             </span>
           </div>
           <div style="display: flex; gap: 10px; flex-wrap: wrap">

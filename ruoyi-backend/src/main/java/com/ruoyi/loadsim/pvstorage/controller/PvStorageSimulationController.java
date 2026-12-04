@@ -32,7 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 光伏情况测算（光储荷 8760 小时仿真与全年节假日收益外推）控制器
+ * 源网荷储联合测算（光储荷 8760 小时联合仿真与全年节假日收益外推）控制器
  */
 @RestController
 @RequestMapping("/api/pv-storage")
@@ -270,7 +270,7 @@ public class PvStorageSimulationController {
     }
 
     /**
-     * 读取指定项目已保存的光伏情况测算配置与最近仿真结果
+     * 读取指定项目已保存的源网荷储联合测算配置与最近仿真结果
      */
     @GetMapping("/saved")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
@@ -280,11 +280,11 @@ public class PvStorageSimulationController {
     }
 
     /**
-     * 保存指定项目的光伏情况测算配置与仿真结果
+     * 保存指定项目的源网荷储联合测算配置与仿真结果
      */
     @PostMapping("/save")
     @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
-    @Log(title = "光储荷测算", businessType = BusinessType.UPDATE)
+    @Log(title = "源网荷储联合测算", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
         Long rawPid = body != null && body.get("projectId") != null
                 ? Long.valueOf(String.valueOf(body.get("projectId")))
@@ -295,7 +295,7 @@ public class PvStorageSimulationController {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = auth != null ? auth.getName() : "admin";
         moduleConfigService.savePayload(projectId, MODULE_KEY, config, result, username);
-        return AjaxResult.success("光伏情况测算方案已保存");
+        return AjaxResult.success("源网荷储联合测算方案已保存");
     }
 
     /**

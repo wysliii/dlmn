@@ -7,6 +7,8 @@ import com.ruoyi.core.api.dto.RooftopLoadOutcome;
 import com.ruoyi.core.api.dto.RooftopLoadResolver;
 import com.ruoyi.core.api.dto.TimeSeriesInput;
 import com.ruoyi.core.api.dto.TimeSeriesRow;
+import com.ruoyi.core.api.dto.TimeSeriesValidationInput;
+import com.ruoyi.core.api.dto.TimeSeriesValidationResult;
 import com.ruoyi.core.api.kernel.PvEssKernel;
 import com.ruoyi.core.api.kernel.RooftopKernel;
 import com.ruoyi.core.api.kernel.TimeSeriesKernel;
@@ -169,6 +171,11 @@ final class CoreRuntimeImpl implements CoreRuntime {
             @Override
             public double[] computeFourierHarmonicCurve(double[] series24, int maxOrder) {
                 throw new LicenseException("L005", "当前授权未包含「loadsim」模块权限，无法执行傅里叶谐波计算");
+            }
+
+            @Override
+            public TimeSeriesValidationResult validateSimulation(TimeSeriesValidationInput input) {
+                throw new LicenseException("L005", "当前授权未包含「loadsim」模块权限，无法执行 8760 模拟精度验证");
             }
         };
     }

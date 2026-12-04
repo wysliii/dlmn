@@ -571,7 +571,7 @@
     </el-dialog>
 
     <!-- 用户详情抽屉 -->
-    <el-drawer v-model="detailVisible" title="用户档案与安全详情" size="560px">
+    <el-drawer v-model="detailVisible" title="用户档案与安全详情" :size="isPhone ? '94vw' : '560px'">
       <div v-if="detailData.user" v-loading="detailLoading">
         <div class="drawer-header-card">
           <span class="user-avatar-chip is-lg">{{ (detailData.user.nickName || detailData.user.username).charAt(0).toUpperCase() }}</span>
@@ -636,7 +636,7 @@
           </el-button>
         </div>
 
-        <el-descriptions :column="2" border size="small" style="margin-top: 12px">
+        <el-descriptions :column="isPhone ? 1 : 2" border size="small" style="margin-top: 12px">
           <el-descriptions-item label="用户 ID">{{ detailData.user.userId }}</el-descriptions-item>
           <el-descriptions-item label="账号状态">
             <el-tag size="small" :type="detailData.user.status === '0' ? 'success' : 'danger'">
@@ -702,9 +702,11 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { userApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
 import { useProjectStore } from '@/store/projectStore'
+import { useViewport } from '@/composables/useViewport'
 
 const authStore = useAuthStore()
 const projectStore = useProjectStore()
+const { isPhone } = useViewport()
 
 const loading = ref(false)
 const users = ref([])
@@ -1323,5 +1325,10 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
+}
+@media (max-width: 768px) {
+  .pagination-wrap {
+    justify-content: center;
+  }
 }
 </style>

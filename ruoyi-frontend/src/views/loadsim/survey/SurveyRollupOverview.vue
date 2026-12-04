@@ -1,0 +1,201 @@
+<template>
+  <div>
+    <el-card shadow="never" style="margin-bottom: 14px">
+      <div class="rollup-toolbar">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+          <span style="font-weight: 600">统计范围：</span>
+          <el-tree-select
+            v-model="rootProjectId"
+            :data="treeOptions"
+            node-key="projectId"
+            :props="{ label: 'projectName', children: 'children', value: 'projectId' }"
+            check-strictly
+            clearable
+            default-expand-all
+            placeholder="全部可见项目"
+            style="width: 260px"
+            @change="fetchOverview"
+          />
+          <el-button size="small" @click="fetchOverview">刷新总览</el-button>
+        </div>
+        <el-button type="success" size="small" :loading="exporting" @click="handleExportRollup">
+          <el-icon><Download /></el-icon> 导出区域收资进度汇总总表 (.xlsx)
+        </el-button>
+      </div>
+
+      <el-row :gutter="12" style="margin-top: 14px">
+        <el-col :xs="12" :sm="6" :md="4">
+          <div class="stat-pill"><div class="lbl">覆盖项目数</div><div class="val">{{ overview.summary?.projectCount ?? 0 }}</div></div>
+        </el-col>
+        <el-col :xs="12" :sm="6" :md="4">
+          <div class="stat-pill"><div class="lbl">已建档 / 已完备</div><div class="val">{{ overview.summary?.startedCount ?? 0 }} / {{ overview.summary?.completedCount ?? 0 }}</div></div>
+        </el-col>
+        <el-col :xs="12" :sm="6" :md="4">
+          <div class="stat-pill"><div class="lbl">平均完备率</div><div class="val">{{ overview.summary?.avgCompletenessPct ?? 0 }}%</div></div>
+        </el-col>
+        <el-col :xs="12" :sm="6" :md="4">
+          <div class="stat-pill"><div class="lbl">合计建筑面积</div><div class="val">{{ fmtNum(overview.summary?.totalBuildingAreaM2) }} ㎡</div></div>
+        </el-col>
+        <el-col :xs="12" :sm="6" :md="4">
+          <div class="stat-pill"><div class="lbl">合计变压器</div><div class="val">{{ fmtNum(overview.summary?.totalTransformerKva) }} kVA</div></div>
+        </el-col>
+        <el-col :xs="12" :sm="6" :md="4">
+          <div class="stat-pill"><div class="lbl">年能源总费用</div><div class="val">{{ fmtNum(overview.summary?.totalEnergyFeeWan) }} 万元</div></div>
+        </el-col>
+      </el-row>
+    </el-card>
+
+    <el-card shadow="never">
+      <el-table :data="overview.items || []" v-loading="loading" border stripe size="small">
+        <el-table-column prop="projectName" label="项目名称" min-width="180" fixed="left">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="$emit('select-project', row.projectId)">
+              {{ row.projectName }}
+            </el-button>
+          </template>
+        </el-table-column>
+        <el-table-column prop="parentName" label="所属分组" min-width="130" show-overflow-tooltip />
+        <el-table-column prop="templateShortLabel" label="模板类型" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag size="small" effect="plain">{{ row.templateShortLabel }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="收资状态" width="95" align="center">
+          <template #default="{ row }">
+            <el-tag
+              size="small"
+              :type="row.surveyStatus === 'REVIEWED' ? 'success' : (row.surveyStatus === 'COMPLETED' ? 'primary' : (row.surveyStatus === 'DRAFT' ? 'warning' : 'info'))"
+            >
+              {{ statusText(row.surveyStatus) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="完备率" width="145" align="center">
+          <template #default="{ row }">
+            <el-progress :percentage="row.completenessPct || 0" :stroke-width="10" />
+          </template>
+        </el-table-column>
+        <el-table-column label="建筑面积(㎡)" width="110" align="right">
+          <template #default="{ row }">{{ fmtNum(row.buildingAreaM2) }}</template>
+        </el-table-column>
+        <el-table-column label="屋顶面积(㎡)" width="110" align="right">
+          <template #default="{ row }">{{ fmtNum(row.roofAreaM2) }}</template>
+        </el-table-column>
+        <el-table-column label="供暖面积(㎡)" width="110" align="right">
+          <template #default="{ row }">{{ fmtNum(row.heatingAreaM2) }}</template>
+        </el-table-column>
+        <el-table-column label="变压器(kVA)" width="105" align="right">
+          <template #default="{ row }">{{ fmtNum(row.transformerTotalKva) }}</template>
+        </el-table-column>
+        <el-table-column label="年能源费(万元)" width="115" align="right">
+          <template #default="{ row }">{{ fmtNum(row.totalEnergyFeeWan) }}</template>
+        </el-table-column>
+        <el-table-column prop="attachmentCount" label="附件" width="65" align="center" />
+        <el-table-column label="操作" width="135" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click="$emit('select-project', row.projectId)">填报</el-button>
+            <el-button
+              v-if="canEdit"
+              link
+              type="success"
+              size="small"
+              @click="$emit('share-project', { projectId: row.projectId, projectName: row.projectName })"
+            >
+              分享
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { surveyApi } from '@/api/loadsim'
+import { useProjectStore } from '@/store/projectStore'
+
+defineProps({
+  canEdit: { type: Boolean, default: false }
+})
+
+defineEmits(['select-project', 'share-project'])
+
+const projectStore = useProjectStore()
+const rootProjectId = ref(null)
+const loading = ref(false)
+const exporting = ref(false)
+const overview = ref({ summary: {}, items: [] })
+
+const treeOptions = computed(() => projectStore.projectTree || [])
+
+const fetchOverview = async () => {
+  loading.value = true
+  try {
+    const res = await surveyApi.getOverview(rootProjectId.value)
+    overview.value = res.data || { summary: {}, items: [] }
+  } finally {
+    loading.value = false
+  }
+}
+
+const handleExportRollup = async () => {
+  exporting.value = true
+  try {
+    await surveyApi.exportRollup(rootProjectId.value)
+  } finally {
+    exporting.value = false
+  }
+}
+
+const statusText = (s) => {
+  if (s === 'REVIEWED') return '已审核'
+  if (s === 'COMPLETED') return '已完备'
+  if (s === 'DRAFT') return '草稿'
+  return '未填报'
+}
+
+const fmtNum = (v) => {
+  if (v === null || v === undefined || v === '') return '-'
+  const n = Number(v)
+  return Number.isFinite(n) ? n.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '-'
+}
+
+onMounted(() => {
+  fetchOverview()
+})
+</script>
+
+<style scoped>
+.rollup-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.stat-pill {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.stat-pill .lbl {
+  font-size: 12px;
+  color: #64748b;
+}
+.stat-pill .val {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-top: 2px;
+}
+@media (max-width: 768px) {
+  .rollup-toolbar > div {
+    width: 100%;
+  }
+  .rollup-toolbar .el-tree-select {
+    width: 100% !important;
+  }
+}
+</style>

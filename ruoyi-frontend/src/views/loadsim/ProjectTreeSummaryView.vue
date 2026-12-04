@@ -8,7 +8,7 @@
             <div class="es-banner-icon" style="width: 34px; height: 34px; border-radius: 8px">
               <el-icon :size="18"><DataAnalysis /></el-icon>
             </div>
-            <span class="header-title">项目树级统计中心与总表导出</span>
+            <span class="header-title">项目综合汇总与总表导出</span>
             <el-tag v-if="summaryData.rootProjectName" type="success" effect="dark">
               当前统计范围：{{ summaryData.rootProjectName }}
             </el-tag>
@@ -401,8 +401,8 @@
           </el-table>
         </el-tab-pane>
 
-        <!-- Tab 2: 光伏测算平铺合并表 -->
-        <el-tab-pane label="光伏测算合并表（含总计）" name="pvFlat">
+        <!-- Tab 2: 源网荷储测算平铺合并表 -->
+        <el-tab-pane label="源网荷储测算合并表（含总计）" name="pvFlat">
           <el-table
             :data="summaryData.leafProjects || []"
             border

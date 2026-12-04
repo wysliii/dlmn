@@ -3,10 +3,13 @@ package com.ruoyi.loadsim.algorithm;
 import com.ruoyi.core.api.LoadSimCore;
 import com.ruoyi.core.api.dto.TimeSeriesInput;
 import com.ruoyi.core.api.dto.TimeSeriesRow;
+import com.ruoyi.core.api.dto.TimeSeriesValidationInput;
+import com.ruoyi.core.api.dto.TimeSeriesValidationResult;
 import com.ruoyi.core.api.kernel.TimeSeriesKernel;
 import com.ruoyi.loadsim.domain.LoadAggregatedData;
 import com.ruoyi.loadsim.domain.LoadSimulated8760;
 import com.ruoyi.loadsim.domain.SimulationRequestDto;
+import com.ruoyi.loadsim.domain.SimulationValidationRequestDto;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -53,28 +56,7 @@ public class TimeSeriesSimulationEngine {
         input.setStrict8760(req.getStrict8760());
         input.setCalendarMap(calendarMap);
 
-        Map<LocalDate, Map<Integer, TimeSeriesInput.KnownHourSample>> convertedMap = new TreeMap<>();
-        if (knownDayMap != null) {
-            for (Map.Entry<LocalDate, Map<Integer, LoadAggregatedData>> dayEntry : knownDayMap.entrySet()) {
-                Map<Integer, LoadAggregatedData> hourMap = dayEntry.getValue();
-                if (hourMap == null) {
-                    continue;
-                }
-                Map<Integer, TimeSeriesInput.KnownHourSample> convertedHours = new LinkedHashMap<>();
-                for (Map.Entry<Integer, LoadAggregatedData> hEntry : hourMap.entrySet()) {
-                    LoadAggregatedData cell = hEntry.getValue();
-                    if (cell == null) {
-                        continue;
-                    }
-                    Double active = cell.getTotalActivePower() != null ? cell.getTotalActivePower().doubleValue() : null;
-                    Double reactive = cell.getTotalReactivePower() != null ? cell.getTotalReactivePower().doubleValue() : null;
-                    convertedHours.put(hEntry.getKey(),
-                            new TimeSeriesInput.KnownHourSample(active, reactive, cell.getSampleMode(), cell.getQualityStatus()));
-                }
-                convertedMap.put(dayEntry.getKey(), convertedHours);
-            }
-        }
-        input.setKnownDayMap(convertedMap);
+        input.setKnownDayMap(convertKnownMap(knownDayMap));
 
         List<TimeSeriesRow> coreRows = resolveKernel().simulateYear8760(input);
         List<LoadSimulated8760> result = new ArrayList<>(coreRows.size());
@@ -98,6 +80,65 @@ public class TimeSeriesSimulationEngine {
             result.add(row);
         }
         return result;
+    }
+
+    public TimeSeriesValidationResult validateSimulation(
+            SimulationValidationRequestDto request,
+            Map<LocalDate, Map<Integer, LoadAggregatedData>> knownDayMap,
+            Map<String, Map<LocalDate, Map<Integer, LoadAggregatedData>>> perMeterKnownMaps,
+            Map<LocalDate, String> calendarMap) {
+
+        SimulationValidationRequestDto req = request != null ? request : new SimulationValidationRequestDto();
+        TimeSeriesValidationInput input = new TimeSeriesValidationInput();
+        input.setProjectId(req.getProjectId());
+        input.setSimYear(req.getSimYear());
+        input.setAlgorithmCode(req.getAlgorithmCode());
+        input.setSceneType(req.getSceneType());
+        input.setNeighborK(req.getNeighborK());
+        input.setArRho(req.getArRho());
+        input.setNoiseSigma(req.getNoiseSigma());
+        input.setMultiMeterMode(req.getMultiMeterMode());
+        input.setSplitStrategy(req.getSplitStrategy());
+        input.setHoldoutRatio(req.getHoldoutRatio());
+        input.setCompareAlgorithms(req.getCompareAlgorithms());
+        input.setCalendarMap(calendarMap);
+        input.setKnownDayMap(convertKnownMap(knownDayMap));
+
+        if (perMeterKnownMaps != null && !perMeterKnownMaps.isEmpty()) {
+            Map<String, Map<LocalDate, Map<Integer, TimeSeriesInput.KnownHourSample>>> convertedMeters = new LinkedHashMap<>();
+            for (Map.Entry<String, Map<LocalDate, Map<Integer, LoadAggregatedData>>> mEntry : perMeterKnownMaps.entrySet()) {
+                convertedMeters.put(mEntry.getKey(), convertKnownMap(mEntry.getValue()));
+            }
+            input.setPerMeterKnownDayMaps(convertedMeters);
+        }
+
+        return resolveKernel().validateSimulation(input);
+    }
+
+    private Map<LocalDate, Map<Integer, TimeSeriesInput.KnownHourSample>> convertKnownMap(
+            Map<LocalDate, Map<Integer, LoadAggregatedData>> knownDayMap) {
+        Map<LocalDate, Map<Integer, TimeSeriesInput.KnownHourSample>> convertedMap = new TreeMap<>();
+        if (knownDayMap != null) {
+            for (Map.Entry<LocalDate, Map<Integer, LoadAggregatedData>> dayEntry : knownDayMap.entrySet()) {
+                Map<Integer, LoadAggregatedData> hourMap = dayEntry.getValue();
+                if (hourMap == null) {
+                    continue;
+                }
+                Map<Integer, TimeSeriesInput.KnownHourSample> convertedHours = new LinkedHashMap<>();
+                for (Map.Entry<Integer, LoadAggregatedData> hEntry : hourMap.entrySet()) {
+                    LoadAggregatedData cell = hEntry.getValue();
+                    if (cell == null) {
+                        continue;
+                    }
+                    Double active = cell.getTotalActivePower() != null ? cell.getTotalActivePower().doubleValue() : null;
+                    Double reactive = cell.getTotalReactivePower() != null ? cell.getTotalReactivePower().doubleValue() : null;
+                    convertedHours.put(hEntry.getKey(),
+                            new TimeSeriesInput.KnownHourSample(active, reactive, cell.getSampleMode(), cell.getQualityStatus()));
+                }
+                convertedMap.put(dayEntry.getKey(), convertedHours);
+            }
+        }
+        return convertedMap;
     }
 
     public double[] computeFourierHarmonicCurve(double[] series24, int maxOrder) {

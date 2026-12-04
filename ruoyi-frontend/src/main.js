@@ -4,9 +4,9 @@ import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import 'element-plus/dist/index.css'
 import './styles/energy-theme.css'
-import './styles/mobile-responsive.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import App from './App.vue'
+import './styles/mobile-responsive.css'
 import router from './router'
 
 const app = createApp(App)
