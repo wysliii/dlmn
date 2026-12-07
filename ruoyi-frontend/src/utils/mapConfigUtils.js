@@ -102,9 +102,9 @@ export const DEFAULT_GIS_HOME_CONFIG = Object.freeze({
   screenTitle: '全域综合能源数字孪生驾驶舱',
   screenSubtitle: 'GIS · 8760 时序仿真 · 光储协同',
   showLiveClock: true,
-  defaultBasemap: 'satellite',
+  defaultBasemap: 'amap_darkblue',
   defaultMetricMode: 'MARKER',
-  defaultPitchDeg: 34,
+  defaultPitchDeg: 48,
   autoFitProjects: true,
   defaultCenterLng: 105.0,
   defaultCenterLat: 36.2,
@@ -114,6 +114,8 @@ export const DEFAULT_GIS_HOME_CONFIG = Object.freeze({
   defaultLabelsVisible: true,
   defaultFlylinesVisible: true,
   showProvinceBoundaries: true,
+  showBuildings3D: true,
+  showTerrain3D: false,
   showKpiBar: true,
   enabledKpiCards: ['PROJECT_TOTAL', 'PV_CAP', 'ESS_AND_GEN', 'SURVEY_AND_HEALTH'],
   showDimensionBar: true,
@@ -131,7 +133,16 @@ export const DEFAULT_GIS_HOME_CONFIG = Object.freeze({
 })
 
 const ALLOWED_HEADER_DISPLAY_MODES = new Set(GIS_HEADER_DISPLAY_OPTIONS.map((o) => o.value))
-const ALLOWED_BASEMAPS = new Set(['satellite', 'vector', 'darkvec', 'offline'])
+const ALLOWED_BASEMAPS = new Set([
+  'amap_darkblue',
+  'amap_dark',
+  'amap_normal',
+  'amap_satellite',
+  'satellite',
+  'vector',
+  'darkvec',
+  'offline'
+])
 const ALLOWED_METRIC_MODES = new Set(GIS_METRIC_MODE_OPTIONS.map((o) => o.id))
 const ALLOWED_KPI_CARDS = new Set(GIS_KPI_CARD_OPTIONS.map((o) => o.id))
 const ALLOWED_QUICK_LINKS = new Set(GIS_QUICK_LINK_OPTIONS.map((o) => o.id))
@@ -234,11 +245,11 @@ export function normalizeGisHomeConfig(raw) {
     showLiveClock: parseBoolWithFallback(source.showLiveClock, DEFAULT_GIS_HOME_CONFIG.showLiveClock),
     defaultBasemap,
     defaultMetricMode,
-    defaultPitchDeg: Math.round(clampNumber(source.defaultPitchDeg, 5, 65, DEFAULT_GIS_HOME_CONFIG.defaultPitchDeg)),
+    defaultPitchDeg: Math.round(clampNumber(source.defaultPitchDeg, 0, 75, DEFAULT_GIS_HOME_CONFIG.defaultPitchDeg)),
     autoFitProjects: parseBoolWithFallback(source.autoFitProjects, DEFAULT_GIS_HOME_CONFIG.autoFitProjects),
     defaultCenterLng: Math.round(clampNumber(source.defaultCenterLng, -180, 180, DEFAULT_GIS_HOME_CONFIG.defaultCenterLng) * 1e6) / 1e6,
     defaultCenterLat: Math.round(clampNumber(source.defaultCenterLat, -85, 85, DEFAULT_GIS_HOME_CONFIG.defaultCenterLat) * 1e6) / 1e6,
-    defaultDistanceKm: Math.round(clampNumber(source.defaultDistanceKm, 10, 10000, DEFAULT_GIS_HOME_CONFIG.defaultDistanceKm) * 100) / 100,
+    defaultDistanceKm: Math.round(clampNumber(source.defaultDistanceKm, 1, 10000, DEFAULT_GIS_HOME_CONFIG.defaultDistanceKm) * 100) / 100,
     defaultActiveProvince: typeof source.defaultActiveProvince === 'string'
       ? source.defaultActiveProvince.trim().slice(0, 32)
       : DEFAULT_GIS_HOME_CONFIG.defaultActiveProvince,
@@ -246,6 +257,8 @@ export function normalizeGisHomeConfig(raw) {
     defaultLabelsVisible: parseBoolWithFallback(source.defaultLabelsVisible, DEFAULT_GIS_HOME_CONFIG.defaultLabelsVisible),
     defaultFlylinesVisible: parseBoolWithFallback(source.defaultFlylinesVisible, DEFAULT_GIS_HOME_CONFIG.defaultFlylinesVisible),
     showProvinceBoundaries: parseBoolWithFallback(source.showProvinceBoundaries, DEFAULT_GIS_HOME_CONFIG.showProvinceBoundaries),
+    showBuildings3D: parseBoolWithFallback(source.showBuildings3D, DEFAULT_GIS_HOME_CONFIG.showBuildings3D),
+    showTerrain3D: parseBoolWithFallback(source.showTerrain3D, DEFAULT_GIS_HOME_CONFIG.showTerrain3D),
     showKpiBar: parseBoolWithFallback(source.showKpiBar, DEFAULT_GIS_HOME_CONFIG.showKpiBar),
     enabledKpiCards,
     showDimensionBar: parseBoolWithFallback(source.showDimensionBar, DEFAULT_GIS_HOME_CONFIG.showDimensionBar),

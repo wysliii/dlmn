@@ -2,7 +2,7 @@
   <div class="province-glass-panel">
     <div class="panel-head">
       <span class="panel-title">
-        {{ activeProvince ? `📍 ${activeProvince} · 地市分布` : `省域项目分布 Top ${topN}` }}
+        {{ activeProvince ? `${activeProvince} · 地市分布` : `省域项目分布 Top ${topN}` }}
       </span>
       <button
         v-if="activeProvince"

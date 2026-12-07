@@ -77,8 +77,8 @@ export class GeoEngine {
     this.controls.dampingFactor = 0.09
     this.controls.screenSpacePanning = false
     this.controls.minPolarAngle = 0.04
-    this.controls.maxPolarAngle = Math.PI * 0.42
-    this.controls.minDistance = 2.5
+    this.controls.maxPolarAngle = Math.PI * 0.46
+    this.controls.minDistance = 1.0
     this.controls.maxDistance = 12000
     this.controls.mouseButtons = {
       LEFT: THREE.MOUSE.PAN,
@@ -213,7 +213,7 @@ export class GeoEngine {
   jumpTo({ lng = 105.0, lat = 36.2, distance = 4500, pitchDeg = 34, azimuthRad = 0 } = {}) {
     this._flyAnim = null
     const targetWorld = lngLatToWorld(lng, lat, 0, this.origin)
-    const polar = THREE.MathUtils.degToRad(Math.max(3, Math.min(72, Number(pitchDeg))))
+    const polar = THREE.MathUtils.degToRad(Math.max(2, Math.min(75, Number(pitchDeg))))
     const d = Math.max(this.controls.minDistance, Math.min(this.controls.maxDistance, Number(distance)))
     const sph = new THREE.Spherical(d, polar, Number(azimuthRad) || 0)
     const offset = new THREE.Vector3().setFromSpherical(sph)
@@ -238,7 +238,7 @@ export class GeoEngine {
       ? Math.max(this.controls.minDistance, Math.min(this.controls.maxDistance, Number(distance)))
       : currDist
     const endPolar = pitchDeg != null
-      ? THREE.MathUtils.degToRad(Math.max(3, Math.min(72, Number(pitchDeg))))
+      ? THREE.MathUtils.degToRad(Math.max(2, Math.min(75, Number(pitchDeg))))
       : currSph.phi
 
     const startTheta = currSph.theta
@@ -274,8 +274,16 @@ export class GeoEngine {
     this.flyTo({ azimuthRad: 0, durationMs })
   }
 
+  toggle3DView() {
+    if (this.getPitchDeg() >= 20) {
+      this.flyTo({ pitchDeg: 2, azimuthRad: 0, durationMs: 500 })
+    } else {
+      this.flyTo({ pitchDeg: 56, azimuthRad: THREE.MathUtils.degToRad(-18), durationMs: 600 })
+    }
+  }
+
   setPitchDeg(deg) {
-    const clampedDeg = Math.max(3, Math.min(72, Number(deg) || 0))
+    const clampedDeg = Math.max(2, Math.min(75, Number(deg) || 0))
     const polar = THREE.MathUtils.degToRad(clampedDeg)
     const offset = this.camera.position.clone().sub(this.controls.target)
     const sph = new THREE.Spherical().setFromVector3(offset)

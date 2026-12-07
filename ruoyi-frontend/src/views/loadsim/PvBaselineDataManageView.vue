@@ -1,34 +1,39 @@
 <template>
   <div class="pv-baseline-manage-page">
     <!-- 顶部说明与操作区 -->
-    <el-card shadow="never" class="header-card">
-      <div class="header-bar">
-        <div>
-          <h3 class="page-title">
-            ☀️ 光伏基准出力时序数据管理（AE 列 / 标幺化基准库）
-            <el-tag type="warning" effect="dark" size="small" style="margin-left: 8px">
-              当前项目：{{ projectStore.currentProject?.projectName || '默认项目' }}
-            </el-tag>
-          </h3>
-          <p class="page-desc">
-            统一管理当前项目的光伏基准出力时序数据（包含在本页上传或从【源网荷储联合测算 -> AE列光伏基准出力】手动上传自动归档的曲线）。设为默认的数据集将作为光储 8760h 仿真与单 kWp 标幺化扩容的基准源。
-          </p>
+    <el-card shadow="never" class="box-card">
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="18"><Sunny /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              光伏基准出力时序数据管理（AE 列 / 标幺化基准库）
+              <el-tag type="primary" effect="plain" size="small">
+                当前项目：{{ projectStore.currentProject?.projectName || '默认项目' }}
+              </el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              统一管理当前项目的光伏基准出力时序数据（包含在本页上传或从【源网荷储联合测算 -> AE列光伏基准出力】手动上传自动归档的曲线）。设为默认的数据集将作为光储 8760h 仿真与单 kWp 标幺化扩容的基准源。
+            </p>
+          </div>
         </div>
-        <div class="header-actions">
+        <div class="es-banner-actions">
           <el-button size="small" plain @click="$router.push('/pv/generation-estimate')">
-            ☀️ 光伏发电量计算
+            <el-icon><Sunny /></el-icon> 光伏发电量计算
           </el-button>
           <el-button size="small" plain @click="$router.push('/loadsim/rooftop-pv')">
-            🏢 屋面光伏排布评估
+            <el-icon><OfficeBuilding /></el-icon> 屋面光伏排布评估
           </el-button>
           <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
-            ⚡ 前往源网荷储联合测算
+            <el-icon><Odometer /></el-icon> 前往源网荷储联合测算
           </el-button>
           <el-button v-if="canEdit" size="small" type="primary" @click="openUploadDialog('FILE')">
-            📤 上传光伏出力 Excel/CSV
+            <el-icon><Upload /></el-icon> 上传光伏出力 Excel/CSV
           </el-button>
           <el-button v-if="canEdit" size="small" type="success" plain @click="openUploadDialog('TEXT')">
-            📋 粘贴时序文本导入
+            <el-icon><DocumentCopy /></el-icon> 粘贴时序文本导入
           </el-button>
         </div>
       </div>
@@ -72,8 +77,10 @@
         <el-card shadow="never">
           <template #header>
             <div class="card-header">
-              <span>📂 项目光伏出力数据集列表 ({{ datasetList.length }} 条)</span>
-              <el-button size="small" link type="primary" @click="loadList">🔄 刷新列表</el-button>
+              <span class="es-sec-title"><el-icon><FolderOpened /></el-icon>项目光伏出力数据集列表 ({{ datasetList.length }} 条)</span>
+              <el-button size="small" link type="primary" @click="loadList">
+                <el-icon><Refresh /></el-icon> 刷新列表
+              </el-button>
             </div>
           </template>
 
@@ -148,14 +155,14 @@
         <el-card shadow="never">
           <template #header>
             <div class="card-header">
-              <span>📈 24 小时典型日出力与单 kWp 标幺曲线预览</span>
+              <span class="es-sec-title"><el-icon><TrendCharts /></el-icon>24 小时典型日出力与单 kWp 标幺曲线预览</span>
               <el-tag v-if="selectedDetail" size="small" type="warning">
                 {{ selectedDetail.datasetName }}
               </el-tag>
             </div>
           </template>
           <div v-if="!selectedDetail" class="empty-preview">
-            请点击左侧任意光伏数据集查看 24h 曲线与标幺化出力分布
+            请点击列表中的任意光伏数据集查看 24h 曲线与标幺化出力分布
           </div>
           <div v-else>
             <div class="preview-meta">
@@ -172,7 +179,7 @@
     <!-- 上传 / 文本粘贴弹窗 -->
     <el-dialog
       v-model="dialog.visible"
-      :title="dialog.mode === 'FILE' ? '📤 上传光伏基准出力时序文件 (Excel/CSV)' : '📋 粘贴光伏基准出力时序数据'"
+      :title="dialog.mode === 'FILE' ? '上传光伏基准出力时序文件 (Excel/CSV)' : '粘贴光伏基准出力时序数据'"
       width="560px"
     >
       <el-form label-width="150px" size="small">
@@ -227,7 +234,7 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import * as echarts from 'echarts'
+import echarts, { createChartResizeController } from '@/utils/echarts'
 import { datasetApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
@@ -247,6 +254,7 @@ const datasetList = ref([])
 const selectedDetail = ref(null)
 const curveChartRef = ref(null)
 let curveChart = null
+const chartResizer = createChartResizeController(() => curveChart?.resize())
 
 const activeDataset = computed(() =>
   datasetList.value.find(d => d.isDefault === 1) || datasetList.value[0] || null
@@ -328,6 +336,7 @@ const renderCurveChart = () => {
   if (!curveChart) {
     curveChart = echarts.init(curveChartRef.value)
   }
+  chartResizer.observe(curveChartRef.value)
   const series = Array.isArray(selectedDetail.value.series) ? selectedDetail.value.series : []
   const refCap = Number(selectedDetail.value.referenceCapKw || 187) || 187
   // 提取 24 小时典型日（若 >= 24 点，计算所有天的逐时最高出力日或首日曲线与平均逐时曲线）
@@ -474,10 +483,10 @@ watch(
 
 onMounted(() => {
   loadList()
-  window.addEventListener('resize', () => curveChart && curveChart.resize())
 })
 
 onBeforeUnmount(() => {
+  chartResizer.dispose()
   if (curveChart) {
     curveChart.dispose()
     curveChart = null
@@ -516,22 +525,22 @@ onBeforeUnmount(() => {
   margin-top: 14px;
 }
 .kpi-box {
-  padding: 14px 16px;
-  border-radius: 10px;
-  background: #fff;
+  padding: 12px 14px 12px 16px;
+  border-radius: 8px;
+  background: #ffffff;
   border: 1px solid #e2e8f0;
 }
 .kpi-default {
-  border-left: 4px solid #10b981;
+  border-left: 3px solid #059669;
 }
 .kpi-cap {
-  border-left: 4px solid #f59e0b;
+  border-left: 3px solid #d97706;
 }
 .kpi-energy {
-  border-left: 4px solid #3b82f6;
+  border-left: 3px solid var(--es-primary, #1e40af);
 }
 .kpi-hours {
-  border-left: 4px solid #8b5cf6;
+  border-left: 3px solid #475569;
 }
 .kpi-label {
   font-size: 12px;
@@ -539,6 +548,8 @@ onBeforeUnmount(() => {
   margin-bottom: 6px;
 }
 .kpi-val {
+  font-family: var(--es-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
   font-size: 20px;
   font-weight: 700;
   color: #0f172a;

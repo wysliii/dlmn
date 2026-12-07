@@ -73,122 +73,110 @@
         </span>
       </div>
 
-      <!-- 核心评估 KPI 摘要条（6 项指标） -->
-      <el-row :gutter="12">
-        <el-col :xs="12" :sm="8" :md="4">
-          <div class="kpi-tile">
-            <div class="kpi-label">
-              {{
-                evalResult?.polygonMode
-                  ? (form.buildings.length > 1 ? '当前楼栋多边形排布' : '多边形有效排布')
-                  : (form.buildings.length > 1 ? '当前楼栋排布矩阵' : '阵列排布矩阵')
-              }}
-            </div>
-            <div class="kpi-val text-blue">
-              <template v-if="evalResult?.polygonMode">
-                {{ activeBuildingEval?.theoreticalModuleCount ?? evalResult?.theoreticalModuleCount ?? 0 }} <small>块</small>
-              </template>
-              <template v-else>
-                {{ evalResult?.rowCount ?? 0 }} 行 × {{ evalResult?.colsPerRow ?? 0 }} 列
-              </template>
-            </div>
-            <div class="kpi-sub">
-              <template v-if="evalResult?.polygonMode">
-                有效 {{ evalResult?.rowCount ?? 0 }} 行 · 实测 {{ fmtM(evalResult?.roofAreaM2) }} m²
-              </template>
-              <template v-else-if="form.buildings.length > 1">
-                本栋 {{ activeBuildingEval?.theoreticalModuleCount ?? 0 }} 块 · 多栋共 {{ evalResult?.theoreticalModuleCount ?? 0 }} 块
-              </template>
-              <template v-else>
-                理论可排 {{ evalResult?.theoreticalModuleCount ?? 0 }} 块
-              </template>
-            </div>
+      <!-- 核心评估 KPI 摘要条（6 项指标，CSS Grid 6/3/2 列响应式） -->
+      <div class="rooftop-kpi-grid">
+        <div class="kpi-tile">
+          <div class="kpi-label">
+            {{
+              evalResult?.polygonMode
+                ? (form.buildings.length > 1 ? '当前楼栋多边形排布' : '多边形有效排布')
+                : (form.buildings.length > 1 ? '当前楼栋排布矩阵' : '阵列排布矩阵')
+            }}
           </div>
-        </el-col>
-        <el-col :xs="12" :sm="8" :md="4">
-          <div class="kpi-tile">
-            <div class="kpi-label">障碍物避让扣减</div>
-            <div class="kpi-val text-gray">
-              {{ evalResult?.obstacleDeductionCount ?? 0 }} <small>块</small>
-            </div>
-            <div class="kpi-sub">
-              点选 {{ evalResult?.disabledSlotCount ?? 0 }} · 手填 {{ evalResult?.manualObstacleDeductionCount ?? 0 }}
-            </div>
+          <div class="kpi-val text-blue">
+            <template v-if="evalResult?.polygonMode">
+              {{ activeBuildingEval?.theoreticalModuleCount ?? evalResult?.theoreticalModuleCount ?? 0 }} <small>块</small>
+            </template>
+            <template v-else>
+              {{ evalResult?.rowCount ?? 0 }} 行 × {{ evalResult?.colsPerRow ?? 0 }} 列
+            </template>
           </div>
-        </el-col>
-        <el-col :xs="12" :sm="8" :md="4">
-          <div class="kpi-tile">
-            <div class="kpi-label">屋面物理装机上限</div>
-            <div class="kpi-val text-indigo">
-              {{ fmtKw(evalResult?.physicalCapacityKw) }} <small>kW</small>
-            </div>
-            <div class="kpi-sub">物理可装 {{ evalResult?.physicalModuleCount ?? 0 }} 块</div>
+          <div class="kpi-sub">
+            <template v-if="evalResult?.polygonMode">
+              有效 {{ evalResult?.rowCount ?? 0 }} 行 · 实测 {{ fmtM(evalResult?.roofAreaM2) }} m²
+            </template>
+            <template v-else-if="form.buildings.length > 1">
+              本栋 {{ activeBuildingEval?.theoreticalModuleCount ?? 0 }} 块 · 多栋共 {{ evalResult?.theoreticalModuleCount ?? 0 }} 块
+            </template>
+            <template v-else>
+              理论可排 {{ evalResult?.theoreticalModuleCount ?? 0 }} 块
+            </template>
           </div>
-        </el-col>
-        <el-col :xs="12" :sm="8" :md="4">
-          <div class="kpi-tile">
-            <div class="kpi-label">{{ evalResult?.polygonMode ? '实测屋面面积 / 周长' : '北 / 东侧剩余边距' }}</div>
-            <div class="kpi-val text-teal">
-              <template v-if="evalResult?.polygonMode">
-                {{ fmtM(evalResult?.roofAreaM2) }} <small>m²</small>
-              </template>
-              <template v-else>
-                {{ fmtM(evalResult?.northRemainDistanceM) }} / {{ fmtM(evalResult?.eastWestRemainDistanceM) }} <small>m</small>
-              </template>
-            </div>
-            <div class="kpi-sub">
-              <template v-if="evalResult?.polygonMode">
-                周长 {{ fmtM(evalResult?.roofPerimeterM) }} m · 女儿墙 ≥ {{ fmtM(evalResult?.parapetDistanceNsM ?? form.parapetDistance) }} m
-              </template>
-              <template v-else>
-                女儿墙规范 ≥ {{ fmtM(evalResult?.parapetDistanceNsM ?? form.parapetDistance) }} m
-              </template>
-            </div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-label">障碍物避让扣减</div>
+          <div class="kpi-val text-gray">
+            {{ evalResult?.obstacleDeductionCount ?? 0 }} <small>块</small>
           </div>
-        </el-col>
-        <el-col :xs="12" :sm="8" :md="4">
-          <div class="kpi-tile">
-            <div class="kpi-label">消纳负荷上限</div>
-            <div class="kpi-val" :class="evalResult?.consumptionLimitKw != null ? 'text-amber' : 'text-muted'">
-              <template v-if="evalResult?.consumptionLimitKw != null">
-                {{ fmtKw(evalResult.consumptionLimitKw) }} <small>kW</small>
-              </template>
-              <template v-else>未开启限制</template>
-            </div>
-            <div class="kpi-sub">
-              {{
-                evalResult?.maxModulesByConsumption != null
-                  ? `折算上限 ${evalResult.maxModulesByConsumption} 块`
-                  : form.buildings.length > 1 && form.multiMergeMode === 'INDEPENDENT_LOAD' && evalResult?.consumptionLimitKw != null
-                    ? '各栋独立消纳上限之和'
-                    : '按物理容量全额装机'
-              }}
-            </div>
+          <div class="kpi-sub">
+            点选 {{ evalResult?.disabledSlotCount ?? 0 }} · 手填 {{ evalResult?.manualObstacleDeductionCount ?? 0 }}
           </div>
-        </el-col>
-        <el-col :xs="12" :sm="8" :md="4">
-          <div class="kpi-tile kpi-highlight" :class="isLoadLimited ? 'is-load-limited' : 'is-area-limited'">
-            <div class="kpi-label">
-              {{ form.buildings.length > 1 ? `同场所合并推荐总装机 (${enabledBuildingCount}栋)` : '最终推荐装机方案' }}
-            </div>
-            <div class="kpi-val">
-              {{ fmtKw(evalResult?.recommendedCapacityKw) }} <small>kW</small>
-            </div>
-            <div class="kpi-sub" style="display: flex; align-items: center; justify-content: space-between; gap: 4px">
-              <span><b>{{ evalResult?.recommendedModuleCount ?? 0 }}</b> 块组件</span>
-              <el-tag size="small" :type="isLoadLimited ? 'warning' : 'primary'" effect="dark">
-                {{ evalResult?.limitingFactorLabel || '屋面面积受限' }}
-              </el-tag>
-            </div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-label">屋面物理装机上限</div>
+          <div class="kpi-val text-indigo">
+            {{ fmtKw(evalResult?.physicalCapacityKw) }} <small>kW</small>
           </div>
-        </el-col>
-      </el-row>
+          <div class="kpi-sub">物理可装 {{ evalResult?.physicalModuleCount ?? 0 }} 块</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-label">{{ evalResult?.polygonMode ? '实测屋面面积 / 周长' : '北 / 东侧剩余边距' }}</div>
+          <div class="kpi-val text-teal">
+            <template v-if="evalResult?.polygonMode">
+              {{ fmtM(evalResult?.roofAreaM2) }} <small>m²</small>
+            </template>
+            <template v-else>
+              {{ fmtM(evalResult?.northRemainDistanceM) }} / {{ fmtM(evalResult?.eastWestRemainDistanceM) }} <small>m</small>
+            </template>
+          </div>
+          <div class="kpi-sub">
+            <template v-if="evalResult?.polygonMode">
+              周长 {{ fmtM(evalResult?.roofPerimeterM) }} m · 女儿墙 ≥ {{ fmtM(evalResult?.parapetDistanceNsM ?? form.parapetDistance) }} m
+            </template>
+            <template v-else>
+              女儿墙规范 ≥ {{ fmtM(evalResult?.parapetDistanceNsM ?? form.parapetDistance) }} m
+            </template>
+          </div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-label">消纳负荷上限</div>
+          <div class="kpi-val" :class="evalResult?.consumptionLimitKw != null ? 'text-amber' : 'text-muted'">
+            <template v-if="evalResult?.consumptionLimitKw != null">
+              {{ fmtKw(evalResult.consumptionLimitKw) }} <small>kW</small>
+            </template>
+            <template v-else>未开启限制</template>
+          </div>
+          <div class="kpi-sub">
+            {{
+              evalResult?.maxModulesByConsumption != null
+                ? `折算上限 ${evalResult.maxModulesByConsumption} 块`
+                : form.buildings.length > 1 && form.multiMergeMode === 'INDEPENDENT_LOAD' && evalResult?.consumptionLimitKw != null
+                  ? '各栋独立消纳上限之和'
+                  : '按物理容量全额装机'
+            }}
+          </div>
+        </div>
+        <div class="kpi-tile kpi-highlight" :class="isLoadLimited ? 'is-load-limited' : 'is-area-limited'">
+          <div class="kpi-label">
+            {{ form.buildings.length > 1 ? `同场所合并推荐总装机 (${enabledBuildingCount}栋)` : '最终推荐装机方案' }}
+          </div>
+          <div class="kpi-val">
+            {{ fmtKw(evalResult?.recommendedCapacityKw) }} <small>kW</small>
+          </div>
+          <div class="kpi-sub" style="display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap">
+            <span><b>{{ evalResult?.recommendedModuleCount ?? 0 }}</b> 块组件</span>
+            <el-tag size="small" :type="isLoadLimited ? 'warning' : 'primary'" effect="dark">
+              {{ evalResult?.limitingFactorLabel || '屋面面积受限' }}
+            </el-tag>
+          </div>
+        </div>
+      </div>
 
       <!-- 多栋楼分批计算与合并管理面板 -->
       <div class="multi-building-panel">
         <div class="multi-building-bar">
           <div class="mb-left">
-            <span class="mb-title">🏢 多栋楼屋面分批计算与合并总表</span>
+            <span class="mb-title es-sec-title"><el-icon><OfficeBuilding /></el-icon>多栋楼屋面分批计算与合并总表</span>
             <el-tag size="small" type="primary" effect="plain">
               共 {{ form.buildings.length }} 栋楼（已启用 {{ enabledBuildingCount }} 栋）
             </el-tag>
@@ -232,7 +220,7 @@
               />
             </template>
           </el-table-column>
-          <el-table-column label="楼栋屋面名称" min-width="155">
+          <el-table-column label="楼栋屋面名称" min-width="210">
             <template #default="{ row }">
               <div style="display: flex; align-items: center; gap: 6px" @click.stop>
                 <el-tag v-if="row.buildingId === form.activeBuildingId" size="small" type="primary" effect="dark">
@@ -359,8 +347,9 @@
 
         <!-- 多栋合并汇总底栏 -->
         <div v-if="form.buildings.length > 1" class="multi-building-summary-footer">
-          <span>
-            📊 <b>多栋楼合并汇总 ({{ enabledBuildingCount }} 栋)：</b>
+          <span class="es-sec-title" style="font-weight: 400">
+            <el-icon><DataAnalysis /></el-icon>
+            <b>多栋楼合并汇总 ({{ enabledBuildingCount }} 栋)：</b>
             理论总计 <b>{{ evalResult?.theoreticalModuleCount ?? 0 }}</b> 块 ｜
             避障总核减 <b>{{ evalResult?.obstacleDeductionCount ?? 0 }}</b> 块 ｜
             物理总上限 <b>{{ evalResult?.physicalModuleCount ?? 0 }}</b> 块 (<b>{{ fmtKw(evalResult?.physicalCapacityKw) }} kW</b>) ｜
@@ -2690,13 +2679,33 @@ onUnmounted(() => {
   gap: 8px;
   flex-wrap: wrap;
 }
+.rooftop-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
 .kpi-tile {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 6px 18px -8px rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
+  padding: 12px 14px;
+  min-width: 0;
   height: 100%;
   box-sizing: border-box;
+}
+@media (max-width: 1439px) {
+  .rooftop-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 991px) {
+  .rooftop-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .kpi-tile.kpi-highlight.is-area-limited {
   background: var(--es-primary-soft);

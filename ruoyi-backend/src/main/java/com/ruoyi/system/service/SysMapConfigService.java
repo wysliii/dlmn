@@ -58,7 +58,10 @@ public class SysMapConfigService {
             new LinkedHashSet<>(Arrays.asList("ALWAYS", "BIG_SCREEN_ONLY", "NEVER"))
     );
     private static final Set<String> ALLOWED_BASEMAPS = Collections.unmodifiableSet(
-            new LinkedHashSet<>(Arrays.asList("satellite", "vector", "darkvec", "offline"))
+            new LinkedHashSet<>(Arrays.asList(
+                    "amap_darkblue", "amap_dark", "amap_normal", "amap_satellite",
+                    "satellite", "vector", "darkvec", "offline"
+            ))
     );
 
     private final SysMapConfigMapper mapConfigMapper;
@@ -407,14 +410,14 @@ public class SysMapConfigService {
         boolean showLiveClock = parseBool(src.get("showLiveClock"), true);
 
         String defaultBasemap = normalizeEnum(
-                src.get("defaultBasemap"), ALLOWED_BASEMAPS, "satellite");
+                src.get("defaultBasemap"), ALLOWED_BASEMAPS, "amap_darkblue");
         String defaultMetricMode = normalizeEnum(
                 src.get("defaultMetricMode"), ALLOWED_METRIC_MODES, "MARKER");
-        int defaultPitchDeg = clampInt(src.get("defaultPitchDeg"), 5, 65, 34);
+        int defaultPitchDeg = clampInt(src.get("defaultPitchDeg"), 0, 75, 48);
         boolean autoFitProjects = parseBool(src.get("autoFitProjects"), true);
         double defaultCenterLng = clampDouble(src.get("defaultCenterLng"), -180.0, 180.0, 105.0);
         double defaultCenterLat = clampDouble(src.get("defaultCenterLat"), -85.0, 85.0, 36.2);
-        double defaultDistanceKm = clampDouble(src.get("defaultDistanceKm"), 10.0, 10000.0, 4500.0);
+        double defaultDistanceKm = clampDouble(src.get("defaultDistanceKm"), 1.0, 10000.0, 4500.0);
 
         String defaultActiveProvince = src.get("defaultActiveProvince") != null
                 ? trimToEmpty(String.valueOf(src.get("defaultActiveProvince")))
@@ -427,6 +430,8 @@ public class SysMapConfigService {
         boolean defaultLabelsVisible = parseBool(src.get("defaultLabelsVisible"), true);
         boolean defaultFlylinesVisible = parseBool(src.get("defaultFlylinesVisible"), true);
         boolean showProvinceBoundaries = parseBool(src.get("showProvinceBoundaries"), true);
+        boolean showBuildings3D = parseBool(src.get("showBuildings3D"), true);
+        boolean showTerrain3D = parseBool(src.get("showTerrain3D"), false);
 
         boolean showKpiBar = parseBool(src.get("showKpiBar"), true);
         List<String> enabledKpiCards = normalizeStringList(
@@ -471,6 +476,8 @@ public class SysMapConfigService {
         out.put("defaultLabelsVisible", defaultLabelsVisible);
         out.put("defaultFlylinesVisible", defaultFlylinesVisible);
         out.put("showProvinceBoundaries", showProvinceBoundaries);
+        out.put("showBuildings3D", showBuildings3D);
+        out.put("showTerrain3D", showTerrain3D);
         out.put("showKpiBar", showKpiBar);
         out.put("enabledKpiCards", enabledKpiCards);
         out.put("showDimensionBar", showDimensionBar);

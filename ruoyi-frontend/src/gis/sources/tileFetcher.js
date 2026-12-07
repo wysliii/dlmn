@@ -17,6 +17,40 @@ const TRANSPARENT_PNG_1X1 = new Uint8Array([
 ])
 
 const DEFAULT_RETRY_DELAYS_MS = [400, 950, 1900, 3200]
+const CLIENT_TILE_CACHE_MAX = 320
+const CLIENT_TILE_CACHE = new Map()
+
+export function clearClientTileCache() {
+  CLIENT_TILE_CACHE.clear()
+}
+
+export function getClientTileCacheSize() {
+  return CLIENT_TILE_CACHE.size
+}
+
+function getCachedClientTile(cacheKey) {
+  const hit = CLIENT_TILE_CACHE.get(cacheKey)
+  if (!hit) return null
+  CLIENT_TILE_CACHE.delete(cacheKey)
+  CLIENT_TILE_CACHE.set(cacheKey, hit)
+  return hit
+}
+
+function putCachedClientTile(cacheKey, bytes, contentType) {
+  if (!cacheKey || !(bytes instanceof Uint8Array) || bytes.byteLength === 0) return
+  if (CLIENT_TILE_CACHE.has(cacheKey)) {
+    CLIENT_TILE_CACHE.delete(cacheKey)
+  }
+  CLIENT_TILE_CACHE.set(cacheKey, {
+    bytes: new Uint8Array(bytes),
+    contentType: contentType || 'image/png'
+  })
+  while (CLIENT_TILE_CACHE.size > CLIENT_TILE_CACHE_MAX) {
+    const oldestKey = CLIENT_TILE_CACHE.keys().next().value
+    if (oldestKey === undefined) break
+    CLIENT_TILE_CACHE.delete(oldestKey)
+  }
+}
 
 function createAbortError() {
   if (typeof DOMException === 'function') {
@@ -132,6 +166,7 @@ export function createTiandituTileFetcher(options = {}) {
   const {
     maxConcurrency = 3,
     minIntervalMs = 85,
+    enableMemoryCache = true,
     retryDelaysMs = DEFAULT_RETRY_DELAYS_MS,
     fetchImpl = (...args) => globalThis.fetch(...args),
     getAuthToken = null,
@@ -192,12 +227,13 @@ export function createTiandituTileFetcher(options = {}) {
     }
   }
 
-  const enqueue = (run, signal) => {
+  const enqueue = (run, signal, priority = 0) => {
     if (disposed || signal?.aborted) {
       return Promise.reject(createAbortError())
     }
     return new Promise((resolve, reject) => {
       let entry = null
+      const prio = Number.isFinite(Number(priority)) ? Number(priority) : 0
       const onAbort = () => {
         const idx = queue.indexOf(entry)
         if (idx >= 0) {
@@ -206,6 +242,7 @@ export function createTiandituTileFetcher(options = {}) {
         }
       }
       entry = {
+        priority: prio,
         signal,
         run,
         resolve: (val) => {
@@ -218,7 +255,12 @@ export function createTiandituTileFetcher(options = {}) {
         }
       }
       signal?.addEventListener?.('abort', onAbort, { once: true })
-      queue.push(entry)
+      const insertIdx = queue.findIndex((item) => (item.priority ?? 0) > prio)
+      if (insertIdx >= 0) {
+        queue.splice(insertIdx, 0, entry)
+      } else {
+        queue.push(entry)
+      }
       drainQueue()
     })
   }
@@ -226,7 +268,20 @@ export function createTiandituTileFetcher(options = {}) {
   const fetchSingle = async (url, fetchOptions = {}) => {
     const signal = fetchOptions?.signal
     const isProxy = isSameOriginProxyUrl(url)
-    const finalUrl = isProxy ? String(url) : rotateTiandituSubdomain(url)
+    const rawUrlKey = String(url || '')
+    const finalUrl = isProxy ? rawUrlKey : rotateTiandituSubdomain(url)
+    const priority = Number(fetchOptions?.priority ?? (fetchOptions?.optionalOverlay ? 1 : 0))
+
+    if (enableMemoryCache && !signal?.aborted && !disposed) {
+      const cached = getCachedClientTile(rawUrlKey)
+      if (cached) {
+        onTileSuccess?.()
+        return new Response(new Uint8Array(cached.bytes), {
+          status: 200,
+          headers: { 'content-type': cached.contentType }
+        })
+      }
+    }
 
     let attempt = 0
     while (true) {
@@ -239,6 +294,7 @@ export function createTiandituTileFetcher(options = {}) {
           () => {
             const reqOpts = { ...fetchOptions, mode: isProxy ? 'same-origin' : 'cors' }
             delete reqOpts.optionalOverlay
+            delete reqOpts.priority
             if (isProxy) {
               const token = typeof getAuthToken === 'function' ? String(getAuthToken() || '').trim() : ''
               if (token) {
@@ -251,7 +307,8 @@ export function createTiandituTileFetcher(options = {}) {
             }
             return fetchImpl(finalUrl, reqOpts)
           },
-          signal
+          signal,
+          priority
         )
 
         const status = Number(res?.status ?? 0)
@@ -266,8 +323,12 @@ export function createTiandituTileFetcher(options = {}) {
               headers: { 'content-type': 'image/png' }
             })
           }
+          const copy = new Uint8Array(buf)
+          if (enableMemoryCache) {
+            putCachedClientTile(rawUrlKey, copy, contentType)
+          }
           onTileSuccess?.()
-          return new Response(buf, {
+          return new Response(copy, {
             status: 200,
             headers: { 'content-type': contentType }
           })
@@ -344,6 +405,7 @@ export function createTiandituTileFetcher(options = {}) {
 
   return {
     fetch: fetchSingle,
+    isBusy: () => activeCount > 0 || queue.length > 0,
     dispose
   }
 }

@@ -4,6 +4,37 @@
 
 export const DEFAULT_TIANDITU_PROXY_BASE = '/api/ops/map/tiles/tdt'
 
+export const AMAP_BASEMAP_MODES = Object.freeze([
+  {
+    id: 'amap_darkblue',
+    label: '高德 3D 极夜蓝',
+    mapStyle: 'amap://styles/darkblue',
+    isDark: true,
+    isSatellite: false
+  },
+  {
+    id: 'amap_dark',
+    label: '高德 3D 幻影黑',
+    mapStyle: 'amap://styles/dark',
+    isDark: true,
+    isSatellite: false
+  },
+  {
+    id: 'amap_normal',
+    label: '高德 3D 标准城市',
+    mapStyle: 'amap://styles/normal',
+    isDark: false,
+    isSatellite: false
+  },
+  {
+    id: 'amap_satellite',
+    label: '高德 3D 卫星影像',
+    mapStyle: 'amap://styles/darkblue',
+    isDark: true,
+    isSatellite: true
+  }
+])
+
 export const BASEMAP_MODES = Object.freeze([
   { id: 'satellite', label: '天地图影像', requiresTk: true },
   { id: 'vector', label: '天地图矢量', requiresTk: true },
@@ -11,7 +42,16 @@ export const BASEMAP_MODES = Object.freeze([
   { id: 'offline', label: '离线底图', requiresTk: false }
 ])
 
-const ALLOWED_MODES = new Set(BASEMAP_MODES.map((m) => m.id))
+const AMAP_MODE_MAP = new Map(AMAP_BASEMAP_MODES.map((m) => [m.id, m]))
+const TIANDITU_MODES = new Set(BASEMAP_MODES.map((m) => m.id))
+
+export function isAmapBasemap(mode) {
+  return AMAP_MODE_MAP.has(String(mode || '').trim())
+}
+
+export function getAmapBasemapMeta(mode) {
+  return AMAP_MODE_MAP.get(String(mode || '').trim()) || AMAP_BASEMAP_MODES[0]
+}
 
 /**
  * 解析天地图瓦片源参数（兼容字符串 tk 与运行时配置对象）
@@ -82,15 +122,40 @@ export function buildTiandituWmtsUrl(layer, tk, subdomain = '0') {
 }
 
 /**
- * 根据请求的底图模式与天地图配置决定最终生效模式
+ * 根据请求的底图模式、高德配置与天地图配置决定最终生效模式（高德 3D -> 天地图 -> 离线自动降级）
  */
-export function resolveEffectiveBasemap(requestedMode, sourceOrTk) {
-  const source = normalizeTiandituTileSource(sourceOrTk)
-  const mode = ALLOWED_MODES.has(requestedMode) ? requestedMode : 'satellite'
-  if (!source.configured) {
+export function resolveEffectiveBasemap(requestedMode, sourceOrTk, amapSource = null) {
+  const mode = String(requestedMode || '').trim()
+  const amapReady = Boolean(
+    amapSource &&
+    amapSource.configured &&
+    typeof amapSource.amapKey === 'string' &&
+    amapSource.amapKey.trim().length > 0
+  )
+  const tdtSource = normalizeTiandituTileSource(sourceOrTk)
+  const tdtReady = Boolean(tdtSource.configured)
+
+  if (AMAP_MODE_MAP.has(mode)) {
+    if (amapReady) return mode
+    if (tdtReady) {
+      if (mode === 'amap_satellite') return 'satellite'
+      if (mode === 'amap_normal') return 'vector'
+      return 'darkvec'
+    }
     return 'offline'
   }
-  return mode
+
+  if (mode === 'offline') {
+    return 'offline'
+  }
+
+  if (TIANDITU_MODES.has(mode)) {
+    return tdtReady ? mode : 'offline'
+  }
+
+  if (amapReady) return 'amap_darkblue'
+  if (tdtReady) return 'satellite'
+  return 'offline'
 }
 
 /**

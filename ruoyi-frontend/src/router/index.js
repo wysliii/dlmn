@@ -226,6 +226,20 @@ export function resolveFirstPermittedPath(authStore) {
   return null
 }
 
+export function resolveFirstWorkbenchPath(authStore) {
+  for (const r of routes) {
+    if (
+      !r.meta?.public &&
+      !r.meta?.fullBleed &&
+      r.path !== '/' &&
+      (!r.meta?.perm || authStore.hasPermi(r.meta.perm))
+    ) {
+      return r.path
+    }
+  }
+  return null
+}
+
 // 全局路由鉴权守卫：校验登录态与页面菜单权限
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('ry_loadsim_token')

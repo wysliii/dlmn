@@ -64,11 +64,22 @@
               style="width: 100%"
               @update:model-value="(v) => patch('defaultBasemap', v)"
             >
-              <el-option label="天地图影像 (satellite)" value="satellite" />
-              <el-option label="天地图矢量 (vector)" value="vector" />
-              <el-option label="深蓝矢量 (darkvec)" value="darkvec" />
-              <el-option label="离线政区底图 (offline)" value="offline" />
+              <el-option-group label="高德 3D 城市引擎（推荐 · 建筑楼块与科技主题）">
+                <el-option label="高德 3D 极夜蓝 (amap_darkblue)" value="amap_darkblue" />
+                <el-option label="高德 3D 幻影黑 (amap_dark)" value="amap_dark" />
+                <el-option label="高德 3D 标准城市 (amap_normal)" value="amap_normal" />
+                <el-option label="高德 3D 卫星影像 (amap_satellite)" value="amap_satellite" />
+              </el-option-group>
+              <el-option-group label="天地图 / 离线底图引擎">
+                <el-option label="天地图影像 (satellite)" value="satellite" />
+                <el-option label="天地图矢量 (vector)" value="vector" />
+                <el-option label="深蓝矢量 (darkvec)" value="darkvec" />
+                <el-option label="离线政区底图 (offline)" value="offline" />
+              </el-option-group>
             </el-select>
+            <div v-if="isAmapMode && !amapConfigured" class="field-tip is-warn">
+              当前未启用高德地图 Key，首页将自动降级为天地图或离线政区底图（请在「高德地图选点配置」页签开启）。
+            </div>
           </el-form-item>
 
           <el-form-item label="默认指标视图">
@@ -87,12 +98,12 @@
             </el-select>
           </el-form-item>
 
-          <el-form-item label="地图倾斜角 (2.5D)">
+          <el-form-item label="地图 3D 俯仰角">
             <div class="slider-line">
               <el-slider
                 :model-value="draft.defaultPitchDeg"
-                :min="5"
-                :max="65"
+                :min="0"
+                :max="75"
                 style="flex: 1"
                 @update:model-value="(v) => patch('defaultPitchDeg', Number(v))"
               />
@@ -101,12 +112,23 @@
           </el-form-item>
 
           <el-form-item label="初始自动适配项目">
-            <el-switch
-              :model-value="draft.autoFitProjects"
-              active-text="自动框选全部已定位项目"
-              inactive-text="固定中心视角"
-              @update:model-value="(v) => patch('autoFitProjects', v)"
-            />
+            <div class="inline-row">
+              <el-switch
+                :model-value="draft.autoFitProjects"
+                active-text="自动框选全部已定位项目"
+                inactive-text="固定中心视角"
+                @update:model-value="(v) => patch('autoFitProjects', v)"
+              />
+              <el-button
+                v-if="!disabled"
+                type="primary"
+                plain
+                size="small"
+                @click="viewportPickerVisible = true"
+              >
+                📍 地图可视化选定视角
+              </el-button>
+            </div>
           </el-form-item>
 
           <template v-if="!draft.autoFitProjects">
@@ -148,10 +170,10 @@
                 <el-form-item label="视距 (km)">
                   <el-input-number
                     :model-value="draft.defaultDistanceKm"
-                    :min="10"
+                    :min="1"
                     :max="10000"
-                    :precision="0"
-                    :step="100"
+                    :precision="1"
+                    :step="50"
                     controls-position="right"
                     style="width: 100%"
                     @update:model-value="(v) => patch('defaultDistanceKm', v)"
@@ -210,6 +232,23 @@
                   @update:model-value="(v) => patch('showProvinceBoundaries', v)"
                 />
               </label>
+              <label class="switch-cell">
+                <span>3D 城市建筑楼块</span>
+                <el-switch
+                  :model-value="draft.showBuildings3D"
+                  @update:model-value="(v) => patch('showBuildings3D', v)"
+                />
+              </label>
+              <label class="switch-cell">
+                <span>3D 山地地形起伏</span>
+                <el-switch
+                  :model-value="draft.showTerrain3D"
+                  @update:model-value="(v) => patch('showTerrain3D', v)"
+                />
+              </label>
+            </div>
+            <div class="field-tip">
+              默认关闭地形时启用 Loca 2.0 真 3D 省界墙、六棱柱与弧线脉冲飞线；开启 3D 地形后将展示真实高程起伏（自动回退为标准柱标与折线飞线）。
             </div>
           </el-form-item>
         </el-collapse-item>
@@ -379,13 +418,22 @@
         </el-collapse-item>
       </el-collapse>
     </el-form>
+
+    <GisViewportPickerDialog
+      v-model="viewportPickerVisible"
+      :initial-view="viewportPickerInitial"
+      @confirm="handleViewportPickerConfirm"
+    />
   </div>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useMapConfigStore } from '@/store/mapConfigStore'
+import { isAmapBasemap } from '@/gis/sources/tileSources'
 import chinaProvincesGeo from '@/gis/data/chinaProvincesGeo.json'
+import GisViewportPickerDialog from './GisViewportPickerDialog.vue'
 import {
   GIS_HEADER_DISPLAY_OPTIONS,
   GIS_KPI_CARD_OPTIONS,
@@ -417,8 +465,32 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'capture-view'])
 
 const openSections = ref(['header', 'viewport', 'panels', 'popup', 'refresh'])
+const viewportPickerVisible = ref(false)
+const mapConfigStore = useMapConfigStore()
 
 const draft = computed(() => normalizeGisHomeConfig(props.modelValue))
+const isAmapMode = computed(() => isAmapBasemap(draft.value.defaultBasemap))
+const amapConfigured = computed(() => Boolean(mapConfigStore.configured && mapConfigStore.amapKey))
+
+const viewportPickerInitial = computed(() => ({
+  lng: draft.value.defaultCenterLng,
+  lat: draft.value.defaultCenterLat,
+  distanceKm: draft.value.defaultDistanceKm,
+  pitchDeg: draft.value.defaultPitchDeg,
+  basemap: draft.value.defaultBasemap,
+  activeProvince: draft.value.defaultActiveProvince
+}))
+
+function handleViewportPickerConfirm(picked) {
+  emitNext({
+    ...draft.value,
+    autoFitProjects: false,
+    defaultCenterLng: picked.defaultCenterLng,
+    defaultCenterLat: picked.defaultCenterLat,
+    defaultDistanceKm: picked.defaultDistanceKm,
+    defaultPitchDeg: picked.defaultPitchDeg
+  })
+}
 
 const provinceOptions = computed(() =>
   (chinaProvincesGeo.features || [])
@@ -539,6 +611,10 @@ function handleMetricModesChange(nextList) {
   font-size: 12px;
   line-height: 1.45;
   color: var(--es-text-secondary);
+}
+
+.field-tip.is-warn {
+  color: #d97706;
 }
 
 @media (max-width: 768px) {

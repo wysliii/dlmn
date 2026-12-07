@@ -42,9 +42,10 @@ loadsim:
     tile-cache-dir: ${LOADSIM_GIS_TILE_CACHE_DIR:./data/gis-tile-cache}
     tile-offline-dir: ${LOADSIM_GIS_TILE_OFFLINE_DIR:./data/gis-tile-offline}
     tile-cache-ttl-days: ${LOADSIM_GIS_TILE_CACHE_TTL_DAYS:30}
-    tile-memory-max-entries: ${LOADSIM_GIS_TILE_MEMORY_MAX:512}
-    tile-upstream-max-concurrency: ${LOADSIM_GIS_TILE_UPSTREAM_CONCURRENCY:3}
-    tile-upstream-min-interval-ms: ${LOADSIM_GIS_TILE_UPSTREAM_INTERVAL_MS:75}
+    tile-memory-max-entries: ${LOADSIM_GIS_TILE_MEMORY_MAX:2048}
+    tile-disk-max-mb: ${LOADSIM_GIS_TILE_DISK_MAX_MB:512}
+    tile-upstream-max-concurrency: ${LOADSIM_GIS_TILE_UPSTREAM_CONCURRENCY:8}
+    tile-upstream-min-interval-ms: ${LOADSIM_GIS_TILE_UPSTREAM_INTERVAL_MS:15}
     tianditu-referer: ${LOADSIM_GIS_TIANDITU_REFERER:}
   license:
     path: ${LOADSIM_LICENSE_PATH:/etc/loadsim/license.lic}

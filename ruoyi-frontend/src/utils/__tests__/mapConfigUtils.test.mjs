@@ -167,8 +167,10 @@ test('normalizeGisHomeConfig applies defaults, clamps values, and filters invali
     autoFitProjects: 'false',
     defaultCenterLng: 220,
     defaultCenterLat: -95,
-    defaultDistanceKm: 2,
+    defaultDistanceKm: 0.2,
     defaultActiveProvince: '  江苏省  ',
+    showBuildings3D: false,
+    showTerrain3D: true,
     provinceTopN: 40,
     enabledKpiCards: ['ANNUAL_SAVINGS', 'UNKNOWN_CARD', 'PROJECT_TOTAL'],
     enabledMetricModes: ['MARKER', 'PV_CAP', 'BOGUS'],
@@ -179,14 +181,16 @@ test('normalizeGisHomeConfig applies defaults, clamps values, and filters invali
   assert.equal(customized.headerDisplayMode, 'ALWAYS')
   assert.equal(customized.screenTitle, '江苏省源网荷储示范大屏')
   assert.equal(customized.showLiveClock, false)
-  assert.equal(customized.defaultBasemap, 'satellite')
+  assert.equal(customized.defaultBasemap, 'amap_darkblue')
   assert.equal(customized.defaultMetricMode, 'MARKER')
-  assert.equal(customized.defaultPitchDeg, 65)
+  assert.equal(customized.defaultPitchDeg, 75)
   assert.equal(customized.autoFitProjects, false)
   assert.equal(customized.defaultCenterLng, 180)
   assert.equal(customized.defaultCenterLat, -85)
-  assert.equal(customized.defaultDistanceKm, 10)
+  assert.equal(customized.defaultDistanceKm, 1)
   assert.equal(customized.defaultActiveProvince, '江苏省')
+  assert.equal(customized.showBuildings3D, false)
+  assert.equal(customized.showTerrain3D, true)
   assert.equal(customized.provinceTopN, 10)
   assert.deepEqual(customized.enabledKpiCards, ['ANNUAL_SAVINGS', 'PROJECT_TOTAL'])
   assert.deepEqual(customized.enabledMetricModes, ['MARKER', 'PV_CAP'])

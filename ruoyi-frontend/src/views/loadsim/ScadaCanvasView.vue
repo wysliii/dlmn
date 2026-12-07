@@ -2679,7 +2679,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, nextTick, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
+import { defineAsyncComponent, ref, reactive, computed, watch, nextTick, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
@@ -2707,7 +2707,7 @@ import {
   resolveNodeFontSizes
 } from './scada/scadaSymbols'
 import ScadaSymbolNode from './scada/ScadaSymbolNode.vue'
-import Scada3DScene from './scada/Scada3DScene.vue'
+const Scada3DScene = defineAsyncComponent(() => import('./scada/Scada3DScene.vue'))
 import ScadaAlarmDrawer from './scada/ScadaAlarmDrawer.vue'
 import ScadaMinimap from './scada/ScadaMinimap.vue'
 

@@ -1393,8 +1393,8 @@
       <g v-for="(tx, i) in [45, 67, 89, 111]" :key="`rt_${i}`">
         <circle :cx="tx" cy="31" r="6" fill="#475569" stroke="#94a3b8" stroke-width="0.9" />
         <circle :cx="tx" cy="31" r="3.4" fill="#cbd5e1" />
-        <line :x1="tx - 2.2" y1="31" x2="tx + 2.2" y2="31" stroke="#334155" stroke-width="1" />
-        <line :x1="tx" y1="28.8" x2="tx" y2="33.2" stroke="#334155" stroke-width="1" />
+        <line :x1="tx - 2.2" y1="31" :x2="tx + 2.2" y2="31" stroke="#334155" stroke-width="1" />
+        <line :x1="tx" y1="28.8" :x2="tx" y2="33.2" stroke="#334155" stroke-width="1" />
       </g>
 
       <!-- 下部 4 极接线端子台 (N, 2, 4, 6) -->
@@ -1408,8 +1408,8 @@
       <g v-for="(bx, i) in [45, 67, 89, 111]" :key="`rb_${i}`">
         <circle :cx="bx" cy="107" r="6" fill="#475569" stroke="#94a3b8" stroke-width="0.9" />
         <circle :cx="bx" cy="107" r="3.4" fill="#cbd5e1" />
-        <line :x1="bx - 2.2" y1="107" x2="bx + 2.2" y2="107" stroke="#334155" stroke-width="1" />
-        <line :x1="bx" y1="104.8" x2="bx" y2="109.2" stroke="#334155" stroke-width="1" />
+        <line :x1="bx - 2.2" y1="107" :x2="bx + 2.2" y2="107" stroke="#334155" stroke-width="1" />
+        <line :x1="bx" y1="104.8" :x2="bx" y2="109.2" stroke="#334155" stroke-width="1" />
       </g>
 
       <!-- 前凸式机构面板 -->

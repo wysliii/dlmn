@@ -9,8 +9,8 @@
           </div>
           <div>
             <h3 class="page-title">
-              【{{ projectStore.currentProject?.projectName || '当前项目' }}】能源费用托管项目调研收资表
-              <el-tag size="small" :type="statusTagType" effect="dark" style="margin-left: 8px">
+              <span>【{{ projectStore.currentProject?.projectName || '当前项目' }}】能源费用托管项目调研收资表</span>
+              <el-tag size="small" :type="statusTagType" effect="dark">
                 {{ statusLabel }}
               </el-tag>
               <el-tag
@@ -18,9 +18,8 @@
                 size="small"
                 type="success"
                 effect="plain"
-                style="margin-left: 6px"
               >
-                📍 {{ projectLocationBadge }}
+                <el-icon style="margin-right: 3px; vertical-align: -1px"><Location /></el-icon>{{ projectLocationBadge }}
               </el-tag>
             </h3>
             <p class="page-sub">
@@ -76,9 +75,9 @@
         <div class="meta-group">
           <span class="meta-lbl">调研模板类型：</span>
           <el-radio-group :model-value="survey.templateType" :disabled="!canEdit" size="small" @change="handleSwitchTemplate">
-            <el-radio-button label="SCHOOL">🏫 学校</el-radio-button>
-            <el-radio-button label="HOSPITAL">🏥 医院</el-radio-button>
-            <el-radio-button label="GOV_AGENCY">🏛️ 机关单位</el-radio-button>
+            <el-radio-button label="SCHOOL">学校</el-radio-button>
+            <el-radio-button label="HOSPITAL">医院</el-radio-button>
+            <el-radio-button label="GOV_AGENCY">机关单位</el-radio-button>
           </el-radio-group>
         </div>
         <div class="meta-group">
@@ -111,60 +110,48 @@
       </div>
     </el-card>
 
-    <!-- 6 张核心工程 KPI 卡片 -->
-    <el-row v-if="viewMode !== 'OVERVIEW'" :gutter="12" style="margin-bottom: 14px">
-      <el-col :xs="12" :sm="8" :md="4">
-        <div class="kpi-card clickable" @click="missingDrawerVisible = true">
-          <div class="kpi-title">收资完备率 (点击查缺)</div>
-          <div class="kpi-num text-blue">{{ liveCompleteness.pct }}%</div>
-          <div class="kpi-foot">已填 {{ liveCompleteness.filled }} / {{ liveCompleteness.total }} 项 · 缺 {{ liveMissingCount }} 项</div>
+    <!-- 6 张核心工程 KPI 卡片（CSS Grid 响应式 6/3/2 列，避免中间屏宽换行挤压） -->
+    <div v-if="viewMode !== 'OVERVIEW'" class="survey-kpi-grid">
+      <div class="kpi-card clickable" @click="missingDrawerVisible = true">
+        <div class="kpi-title">收资完备率 (点击查缺)</div>
+        <div class="kpi-num text-blue">{{ liveCompleteness.pct }}%</div>
+        <div class="kpi-foot">已填 {{ liveCompleteness.filled }} / {{ liveCompleteness.total }} 项 · 缺 {{ liveMissingCount }} 项</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">建筑 / 屋顶 / 供暖面积</div>
+        <div class="kpi-num">{{ fmtNum(survey.surveyData.general.buildingAreaM2) }} <small>㎡</small></div>
+        <div class="kpi-foot">
+          屋顶 {{ fmtNum(survey.surveyData.general.roofAreaM2) }} · 供暖 {{ fmtNum(survey.surveyData.heating.heatingAreaM2) }} ㎡
         </div>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="4">
-        <div class="kpi-card">
-          <div class="kpi-title">建筑 / 屋顶 / 供暖面积</div>
-          <div class="kpi-num">{{ fmtNum(survey.surveyData.general.buildingAreaM2) }} <small>㎡</small></div>
-          <div class="kpi-foot">
-            屋顶 {{ fmtNum(survey.surveyData.general.roofAreaM2) }} · 供暖 {{ fmtNum(survey.surveyData.heating.heatingAreaM2) }} ㎡
-          </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">变压器总容量 / 电压</div>
+        <div class="kpi-num text-indigo">{{ fmtNum(liveTransformerKva) }} <small>kVA</small></div>
+        <div class="kpi-foot">{{ liveTransformerCount }} 台 · 电压 {{ survey.surveyData.electricity.voltageLevel || '-' }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">年度水电气暖总费用</div>
+        <div class="kpi-num text-amber">{{ fmtNum(survey.metrics?.totalEnergyFeeWan) }} <small>万元</small></div>
+        <div class="kpi-foot">
+          <template v-if="survey.metrics?.ytdElecMonths">
+            今年已产生({{ survey.metrics.ytdElecMonths }}月)：{{ fmtNum(survey.metrics.ytdElecFeeWan) }}万 / {{ fmtNum(survey.metrics.ytdElecKwhWan) }}万kWh
+          </template>
+          <template v-else>
+            单方能耗费：{{ survey.metrics?.feePerM2Yuan != null ? `${survey.metrics.feePerM2Yuan} 元/㎡·年` : '待保存核算' }}
+          </template>
         </div>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="4">
-        <div class="kpi-card">
-          <div class="kpi-title">变压器总容量 / 电压</div>
-          <div class="kpi-num text-indigo">{{ fmtNum(liveTransformerKva) }} <small>kVA</small></div>
-          <div class="kpi-foot">{{ liveTransformerCount }} 台 · 电压 {{ survey.surveyData.electricity.voltageLevel || '-' }}</div>
-        </div>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="4">
-        <div class="kpi-card">
-          <div class="kpi-title">年度水电气暖总费用</div>
-          <div class="kpi-num text-amber">{{ fmtNum(survey.metrics?.totalEnergyFeeWan) }} <small>万元</small></div>
-          <div class="kpi-foot">
-            <template v-if="survey.metrics?.ytdElecMonths">
-              今年已产生({{ survey.metrics.ytdElecMonths }}月)：{{ fmtNum(survey.metrics.ytdElecFeeWan) }}万 / {{ fmtNum(survey.metrics.ytdElecKwhWan) }}万kWh
-            </template>
-            <template v-else>
-              单方能耗费：{{ survey.metrics?.feePerM2Yuan != null ? `${survey.metrics.feePerM2Yuan} 元/㎡·年` : '待保存核算' }}
-            </template>
-          </div>
-        </div>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="4">
-        <div class="kpi-card">
-          <div class="kpi-title">热泵匹数初判建议</div>
-          <div class="kpi-num text-emerald">{{ liveHpAdvice || '待判定' }}</div>
-          <div class="kpi-foot">&lt;6000㎡ 建议30匹，≥6000㎡ 建议60匹</div>
-        </div>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="4">
-        <div class="kpi-card clickable" @click="jumpToSection('attachments')">
-          <div class="kpi-title">现场照片与附件资料</div>
-          <div class="kpi-num">{{ survey.attachments?.length || 0 }} <small>份</small></div>
-          <div class="kpi-foot">点击直达照片铭牌上传区</div>
-        </div>
-      </el-col>
-    </el-row>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">热泵匹数初判建议</div>
+        <div class="kpi-num text-emerald">{{ liveHpAdvice || '待判定' }}</div>
+        <div class="kpi-foot">&lt;6000㎡ 建议30匹，≥6000㎡ 建议60匹</div>
+      </div>
+      <div class="kpi-card clickable" @click="jumpToSection('attachments')">
+        <div class="kpi-title">现场照片与附件资料</div>
+        <div class="kpi-num">{{ survey.attachments?.length || 0 }} <small>份</small></div>
+        <div class="kpi-foot">点击直达照片铭牌上传区</div>
+      </div>
+    </div>
 
     <!-- 视图 1：分模块结构化填写 -->
     <SurveyFormWorkspace
@@ -512,27 +499,46 @@ onMounted(() => {
 
 <style scoped>
 .survey-top-bar {
+  position: relative;
+  padding-left: 14px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
+.survey-top-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--es-primary, #1e40af);
+}
 .title-block {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1 1 420px;
+  min-width: 0;
 }
 .page-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 16.5px;
   font-weight: 700;
-  color: #0f172a;
+  color: #0b1730;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  line-height: 1.4;
 }
 .page-sub {
   margin: 4px 0 0;
   font-size: 12.5px;
-  color: #475569;
+  color: #64748b;
 }
 .action-block {
   display: flex;
@@ -541,9 +547,9 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 .meta-strip {
-  margin-top: 12px;
+  margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px dashed #e2e8f0;
+  border-top: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -559,30 +565,51 @@ onMounted(() => {
   color: #475569;
   font-weight: 600;
 }
+.survey-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
 .kpi-card {
-  background: #ffffff;
-  border: 1px solid #dbe4f0;
-  border-radius: 10px;
-  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 8px 22px -10px rgba(15, 23, 42, 0.08);
+  padding: 13px 15px;
+  min-width: 0;
   height: 100%;
   box-sizing: border-box;
 }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .kpi-card {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(20px) saturate(165%);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+  }
+}
 .kpi-card.clickable {
   cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease;
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
 }
 .kpi-card.clickable:hover {
-  border-color: #3b82f6;
-  transform: translateY(-1px);
+  border-color: rgba(59, 130, 246, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 14px 28px -10px rgba(29, 78, 216, 0.15);
+  transform: translateY(-2px);
 }
 .kpi-title {
   font-size: 12px;
-  color: #64748b;
+  color: #475569;
 }
 .kpi-num {
+  font-family: var(--es-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
   font-size: 20px;
   font-weight: 700;
-  color: #0f172a;
+  color: #0b1730;
   margin: 4px 0;
 }
 .kpi-num small {
@@ -597,117 +624,18 @@ onMounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.text-blue { color: #2563eb; }
-.text-indigo { color: #4f46e5; }
+.text-blue { color: var(--es-primary, #1e40af); }
+.text-indigo { color: #1e3a8a; }
 .text-amber { color: #d97706; }
 .text-emerald { color: #059669; }
-.survey-body {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-}
-.left-nav-col {
-  width: 210px;
-  flex-shrink: 0;
-  position: sticky;
-  top: 12px;
-}
-.right-form-col {
-  flex: 1;
-  min-width: 0;
-}
-.nav-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  margin-bottom: 4px;
-  color: #334155;
-  font-size: 13.5px;
-  font-weight: 500;
-  transition: background-color 0.15s ease;
-}
-.nav-item:hover {
-  background: #f1f5f9;
-}
-.nav-item.active {
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-weight: 700;
-}
-.sub-card {
-  margin-bottom: 14px;
-}
-.sub-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-weight: 600;
-}
-.year-fee-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-}
-.year-fee-cell {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.yr-tag {
-  font-size: 12px;
-  color: #475569;
-  white-space: nowrap;
-}
-.bill-year-row {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 10px 12px;
-  margin-bottom: 10px;
-}
-.bill-year-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-  font-size: 12.5px;
-}
-.yr-badge {
-  font-weight: 700;
-  color: #1e3a8a;
-  background: #dbeafe;
-  padding: 2px 8px;
-  border-radius: 4px;
-}
-.months-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
-}
-.m-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 11px;
-  color: #64748b;
-}
-@media (max-width: 960px) {
-  .survey-body {
-    flex-direction: column;
-  }
-  .left-nav-col {
-    width: 100%;
-    position: static;
-  }
-  .months-grid {
+@media (max-width: 1439px) {
+  .survey-kpi-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 991px) {
+  .survey-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

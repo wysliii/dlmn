@@ -229,9 +229,10 @@
     <el-card class="box-card" shadow="never" style="margin-top: 16px">
       <template #header>
         <div class="card-header">
-          <span>
-            ⚡ 分类归档的电力负荷时序库（含光储测算中心手动上传的 D列日常电力负荷 / F列其他扩展负荷）
-            <el-tag type="primary" size="small" style="margin-left: 8px">共 {{ electricDatasets.length }} 条</el-tag>
+          <span class="es-sec-title">
+            <el-icon><Lightning /></el-icon>
+            <span>分类归档的电力负荷时序库（含光储测算中心手动上传的 D列日常电力负荷 / F列其他扩展负荷）</span>
+            <el-tag type="primary" size="small">共 {{ electricDatasets.length }} 条</el-tag>
           </span>
           <div>
             <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
@@ -316,7 +317,7 @@
 
 <script setup>
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import echarts, { createChartResizeController } from '@/utils/echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { rawApi, datasetApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
@@ -352,7 +353,7 @@ const pasteForm = ref({
 
 const rawChartRef = ref(null)
 let chartInstance = null
-const handleResize = () => chartInstance?.resize()
+const chartResizer = createChartResizeController(() => chartInstance?.resize())
 
 const handleFileChange = (file, files) => {
   fileList.value = files
@@ -390,6 +391,7 @@ const renderChart = (rows) => {
     if (!chartInstance) {
       chartInstance = echarts.init(rawChartRef.value)
     }
+    chartResizer.observe(rawChartRef.value)
     const xData = rows.map((r) => `${r.dataDate} ${r.timePoint}`)
     const pData = rows.map((r) => Number(r.activePower))
     const qData = rows.map((r) => Number(r.reactivePower))
@@ -664,11 +666,10 @@ watch(
 onMounted(() => {
   fetchBatches()
   fetchElectricDatasets()
-  window.addEventListener('resize', handleResize)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
+  chartResizer.dispose()
   if (chartInstance) {
     chartInstance.dispose()
     chartInstance = null

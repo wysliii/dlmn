@@ -179,7 +179,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { gcj02ToWgs84Exact, parseCoordPairText, wgs84ToGcj02 } from '@/utils/coordTransform'
 import { useMapConfigStore } from '@/store/mapConfigStore'
 import { DEFAULT_AMAP_PLUGINS, ensureAmapPlugins, loadAmapSdk } from '@/utils/amapLoader'

@@ -3,19 +3,23 @@
   <router-view v-if="isStandalonePage" />
 
   <!-- 主管理后台布局 -->
-  <el-container v-else class="ruoyi-layout">
-    <!-- 桌面端：深空碳蓝左侧动态菜单栏（根据当前用户角色菜单权限动态渲染） -->
-    <el-aside v-if="!isMobile" :width="isCollapse ? '68px' : '248px'" class="ruoyi-sidebar">
+  <el-container v-else :class="['ruoyi-layout', { 'is-full-bleed-route': Boolean(route.meta?.fullBleed) }]">
+    <!-- Layer 0 · 固定极光氛围基底与微点阵（仅非全屏路由显示，为前景毛玻璃提供真实光影折射） -->
+    <div v-if="!route.meta?.fullBleed" class="es-aurora-backdrop" aria-hidden="true"></div>
+    <!-- 桌面端：深海墨蓝水晶玻璃左侧动态菜单栏（根据当前用户角色菜单权限动态渲染） -->
+    <el-aside v-if="!isMobile && !isImmersiveRoute" :width="isCollapse ? '64px' : '236px'" class="ruoyi-sidebar">
       <div class="sidebar-logo" :class="{ 'is-collapsed': isCollapse }">
         <template v-if="SHOW_ENTERPRISE_BRAND">
-          <EnergyLogo :size="34" glow />
+          <EnergyLogo :size="32" glow />
           <div v-show="!isCollapse" class="logo-text-group">
             <span class="logo-title">蒙科新能源</span>
             <span class="logo-subtitle">MENGKE NEW ENERGY</span>
           </div>
         </template>
         <template v-else>
-          <el-icon :size="20" color="#60a5fa"><Monitor /></el-icon>
+          <span class="sidebar-brand-mark" aria-hidden="true">
+            <el-icon :size="17" color="#93c5fd"><Monitor /></el-icon>
+          </span>
           <div v-show="!isCollapse" class="logo-text-group">
             <span class="logo-title">能碳管理平台</span>
           </div>
@@ -27,8 +31,8 @@
           :default-active="activeMenu"
           class="sidebar-menu"
           background-color="transparent"
-          text-color="#94a3b8"
-          active-text-color="#93c5fd"
+          text-color="#dbe7f6"
+          active-text-color="#ffffff"
           :collapse="isCollapse"
           router
         >
@@ -46,13 +50,14 @@
       </div>
     </el-aside>
 
-    <!-- 移动端 / 平板端：抽屉式动态菜单栏 -->
+    <!-- 移动端 / 平板端及全画幅首页：抽屉式动态菜单栏 -->
     <el-drawer
-      v-if="isMobile"
+      v-if="isMobile || isImmersiveRoute"
       v-model="mobileMenuVisible"
       direction="ltr"
       :with-header="false"
       size="264px"
+      append-to-body
       class="mobile-nav-drawer"
     >
       <div class="mobile-drawer-shell">
@@ -65,12 +70,14 @@
             </div>
           </template>
           <template v-else>
-            <el-icon :size="20" color="#60a5fa"><Monitor /></el-icon>
+            <span class="sidebar-brand-mark" aria-hidden="true">
+              <el-icon :size="17" color="#93c5fd"><Monitor /></el-icon>
+            </span>
             <div class="logo-text-group">
               <span class="logo-title">能碳管理平台</span>
             </div>
           </template>
-          <el-button class="mobile-drawer-close" text @click="mobileMenuVisible = false">
+          <el-button class="mobile-drawer-close" text aria-label="关闭导航菜单" @click="mobileMenuVisible = false">
             <el-icon :size="18"><Close /></el-icon>
           </el-button>
         </div>
@@ -80,8 +87,8 @@
             :default-active="activeMenu"
             class="sidebar-menu"
             background-color="transparent"
-            text-color="#94a3b8"
-            active-text-color="#93c5fd"
+            text-color="#dbe7f6"
+            active-text-color="#ffffff"
             :collapse="false"
             router
             @select="mobileMenuVisible = false"
@@ -94,6 +101,21 @@
           </el-menu>
         </el-scrollbar>
 
+        <div v-if="isImmersiveRoute" class="drawer-user-bar">
+          <div class="drawer-user-meta">
+            <span class="drawer-user-avatar">{{ userInitial }}</span>
+            <div class="drawer-user-info">
+              <span class="drawer-user-name">{{ authStore.user?.nickName || authStore.user?.username || '用户' }}</span>
+              <span class="drawer-user-role">{{ authStore.user?.roleName || authStore.roleKey }}</span>
+            </div>
+          </div>
+          <div class="drawer-user-actions">
+            <button type="button" class="drawer-user-btn" @click="handleDrawerUserCommand('profile')">资料</button>
+            <button type="button" class="drawer-user-btn" @click="handleDrawerUserCommand('pwd')">改密</button>
+            <button type="button" class="drawer-user-btn is-danger" @click="handleDrawerUserCommand('logout')">退出</button>
+          </div>
+        </div>
+
         <div class="sidebar-footer">
           <span class="sidebar-status-dot"></span>
           <span>EMC · 8760 · SCADA</span>
@@ -103,9 +125,14 @@
 
     <!-- 右侧主内容区 -->
     <el-container class="ruoyi-main-container">
-      <el-header class="ruoyi-header" :height="isPhone ? '52px' : '60px'">
+      <el-header v-if="!isImmersiveRoute" class="ruoyi-header" :height="isPhone ? '52px' : '56px'">
         <div class="header-left">
-          <el-button class="collapse-btn" text @click="handleToggleSidebar">
+          <el-button
+            class="collapse-btn"
+            text
+            :aria-label="isMobile ? (mobileMenuVisible ? '关闭导航菜单' : '打开导航菜单') : (isCollapse ? '展开侧边栏' : '收起侧边栏')"
+            @click="handleToggleSidebar"
+          >
             <el-icon :size="18">
               <template v-if="isMobile">
                 <Close v-if="mobileMenuVisible" />
@@ -133,8 +160,8 @@
         <!-- 顶部全局当前项目树形切换器（桌面端内联） + 用户菜单 -->
         <div class="header-right">
           <div v-if="!isMobile && authStore.hasPermi('loadsim:project:list')" class="project-switcher">
-            <el-icon color="#93c5fd"><FolderOpened /></el-icon>
-            <span class="switcher-label">当前项目：</span>
+            <el-icon class="switcher-icon"><FolderOpened /></el-icon>
+            <span class="switcher-label">当前项目</span>
             <el-tree-select
               :model-value="projectStore.currentProjectId"
               :data="headerTreeOptions"
@@ -143,9 +170,10 @@
               default-expand-all
               filterable
               :filter-node-method="filterProjectTreeNode"
-              placeholder="搜索或选择当前工作项目"
-              size="default"
-              style="width: 270px"
+              placeholder="搜索或选择工作项目"
+              size="small"
+              class="header-project-select"
+              style="width: 245px"
               @change="handleProjectChange"
             >
               <template #default="{ data }">
@@ -191,10 +219,15 @@
           </div>
 
           <el-dropdown @command="handleUserCommand">
-            <span class="user-dropdown">
+            <span class="user-dropdown" role="button" tabindex="0" aria-label="用户菜单">
               <span class="user-avatar-badge">{{ userInitial }}</span>
               <span class="user-name-text">{{ authStore.user?.nickName || authStore.user?.username || '用户' }}</span>
-              <el-tag class="user-role-tag" size="small" :type="authStore.roleKey === 'admin' ? 'danger' : 'primary'" effect="dark">
+              <el-tag
+                class="user-role-tag"
+                size="small"
+                :type="authStore.roleKey === 'admin' ? 'danger' : 'primary'"
+                effect="light"
+              >
                 {{ authStore.user?.roleName || authStore.roleKey }}
               </el-tag>
               <el-icon class="user-arrow"><ArrowDown /></el-icon>
@@ -215,7 +248,7 @@
 
       <!-- 移动端专属项目切换子栏（全画幅首页不占用地图空间） -->
       <div v-if="isMobile && !route.meta?.fullBleed && authStore.hasPermi('loadsim:project:list')" class="mobile-project-bar">
-        <el-icon color="#93c5fd" style="flex-shrink: 0"><FolderOpened /></el-icon>
+        <el-icon color="#1e40af" style="flex-shrink: 0"><FolderOpened /></el-icon>
         <el-tree-select
           :model-value="projectStore.currentProjectId"
           :data="headerTreeOptions"
@@ -265,6 +298,7 @@
           v-if="authStore.hasPermi('loadsim:project:add')"
           class="header-create-btn mobile-create-btn"
           size="small"
+          aria-label="新建项目"
           @click="openQuickCreateDialog"
         >
           <el-icon><Plus /></el-icon>
@@ -431,18 +465,19 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { defineAsyncComponent, provide, ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
 import { projectApi, authApi, licenseApi } from '@/api/loadsim'
-import { resolveFirstPermittedPath } from '@/router'
+import { resolveFirstPermittedPath, resolveFirstWorkbenchPath } from '@/router'
 import { SHOW_ENTERPRISE_BRAND } from '@/config/brand'
-import EnergyLogo from '@/components/EnergyLogo.vue'
 import SidebarMenuItem from '@/components/SidebarMenuItem.vue'
 import { useViewport } from '@/composables/useViewport'
+
+const EnergyLogo = defineAsyncComponent(() => import('@/components/EnergyLogo.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -454,6 +489,33 @@ const { isMobile, isPhone } = useViewport()
 const isStandalonePage = computed(
   () => Boolean(route.meta?.standalone) || route.path === '/login' || route.path.startsWith('/survey-share/')
 )
+const isImmersiveRoute = computed(() => Boolean(route.meta?.fullBleed))
+const lastWorkbenchPath = ref('')
+
+const recordWorkbenchRoute = () => {
+  if (!route.meta?.public && !route.meta?.fullBleed && route.path && route.path !== '/') {
+    lastWorkbenchPath.value = route.path
+  }
+}
+
+const resolveWorkbenchTarget = () => {
+  if (lastWorkbenchPath.value) {
+    const resolved = router.resolve(lastWorkbenchPath.value)
+    const matched = resolved?.matched?.[resolved.matched.length - 1]
+    if (
+      matched &&
+      !matched.meta?.public &&
+      !matched.meta?.fullBleed &&
+      (!matched.meta?.perm || authStore.hasPermi(matched.meta.perm))
+    ) {
+      return lastWorkbenchPath.value
+    }
+  }
+  return resolveFirstWorkbenchPath(authStore)
+}
+
+const hasWorkbenchRoute = computed(() => Boolean(resolveWorkbenchTarget()))
+const hasLastWorkbench = computed(() => Boolean(lastWorkbenchPath.value))
 
 const licenseStatus = ref(null)
 const licenseBanner = computed(() => {
@@ -489,6 +551,23 @@ const fetchLicenseStatus = async () => {
 
 const isCollapse = ref(false)
 const mobileMenuVisible = ref(false)
+const openNavDrawer = () => {
+  mobileMenuVisible.value = true
+}
+const enterWorkbench = () => {
+  const target = resolveWorkbenchTarget()
+  if (target) {
+    router.push(target)
+  } else {
+    mobileMenuVisible.value = true
+  }
+}
+provide('appShellNav', {
+  openNavDrawer,
+  enterWorkbench,
+  hasWorkbenchRoute,
+  hasLastWorkbench
+})
 const handleToggleSidebar = () => {
   if (isMobile.value) {
     mobileMenuVisible.value = !mobileMenuVisible.value
@@ -657,6 +736,7 @@ const handleUserCommand = (cmd) => {
         } catch (e) {
           // ignore
         }
+        lastWorkbenchPath.value = ''
         authStore.clearAuth()
         projectStore.resetStore()
         mapConfigStore.reset()
@@ -665,6 +745,11 @@ const handleUserCommand = (cmd) => {
       })
       .catch(() => {})
   }
+}
+
+const handleDrawerUserCommand = (cmd) => {
+  mobileMenuVisible.value = false
+  handleUserCommand(cmd)
 }
 
 const submitUpdateProfile = async () => {
@@ -693,6 +778,7 @@ const performForceLogoutForPwd = async () => {
   }
   pwdDialogVisible.value = false
   forcePwdMode.value = false
+  lastWorkbenchPath.value = ''
   authStore.clearAuth()
   projectStore.resetStore()
   mapConfigStore.reset()
@@ -717,6 +803,7 @@ const submitUpdatePwd = async () => {
     ElMessage.success('密码修改成功，请使用新密码重新登录！')
     pwdDialogVisible.value = false
     forcePwdMode.value = false
+    lastWorkbenchPath.value = ''
     authStore.clearAuth()
     projectStore.resetStore()
     mapConfigStore.reset()
@@ -779,11 +866,13 @@ watch(
   () => route.path,
   () => {
     mobileMenuVisible.value = false
+    recordWorkbenchRoute()
     ensureSessionAndProjects()
   }
 )
 
 onMounted(async () => {
+  recordWorkbenchRoute()
   await ensureSessionAndProjects()
 })
 </script>
@@ -793,35 +882,82 @@ html, body, #app {
   margin: 0;
   padding: 0;
   height: 100%;
-  background-color: var(--es-canvas, #eef3f8);
+  background-color: var(--es-canvas, #eef4fb);
 }
 .ruoyi-layout {
+  position: relative;
   height: 100vh;
+  padding: 12px;
+  gap: 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.ruoyi-layout.is-full-bleed-route {
+  width: 100vw;
+  height: 100vh;
+  padding: 0;
+  gap: 0;
+  background: #040c1f;
+}
+.es-aurora-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.28) 0%, rgba(56, 189, 248, 0) 42%),
+    radial-gradient(circle at 86% 12%, rgba(37, 99, 235, 0.22) 0%, rgba(37, 99, 235, 0) 44%),
+    radial-gradient(circle at 78% 82%, rgba(16, 185, 129, 0.18) 0%, rgba(16, 185, 129, 0) 42%),
+    radial-gradient(circle at 22% 84%, rgba(14, 165, 233, 0.16) 0%, rgba(14, 165, 233, 0) 40%),
+    linear-gradient(145deg, #edf4fc 0%, #e7f0fb 48%, #edf7f5 100%);
+}
+.es-aurora-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+  opacity: 0.55;
 }
 .ruoyi-sidebar {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #06142e 0%, #0a1f47 55%, #071736 100%);
-  border-right: 1px solid rgba(96, 165, 250, 0.16);
-  transition: width 0.24s ease;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0) 46%),
+    linear-gradient(175deg, var(--es-rail-bg, #0b162e) 0%, #0f1f40 55%, var(--es-rail-bg-end, #11264d) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 1px 0 0 rgba(255, 255, 255, 0.08), 0 16px 36px -12px rgba(9, 17, 32, 0.36);
+  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   overflow: hidden;
-  box-shadow: 4px 0 22px rgba(4, 12, 31, 0.28);
 }
 .sidebar-logo {
-  height: 60px;
+  height: 56px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
   padding: 0 16px;
-  gap: 11px;
+  gap: 10px;
   flex-shrink: 0;
-  background: rgba(4, 12, 31, 0.68);
-  border-bottom: 1px solid rgba(96, 165, 250, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   white-space: nowrap;
 }
 .sidebar-logo.is-collapsed {
   justify-content: center;
   padding: 0;
+}
+.sidebar-brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 64, 175, 0.36);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  flex-shrink: 0;
 }
 .logo-text-group {
   display: flex;
@@ -829,10 +965,10 @@ html, body, #app {
   line-height: 1.2;
 }
 .logo-title {
-  color: #f8fafc;
+  color: #ffffff;
   font-weight: 700;
-  font-size: 15px;
-  letter-spacing: 0.6px;
+  font-size: 14.5px;
+  letter-spacing: 0.3px;
 }
 .logo-subtitle {
   color: #60a5fa;
@@ -848,170 +984,235 @@ html, body, #app {
 .sidebar-menu {
   border-right: none !important;
   padding: 10px 8px;
+  --el-menu-level-padding: 14px;
 }
 .sidebar-menu.el-menu--collapse {
   padding: 10px 4px;
 }
 .sidebar-menu .el-menu-item,
 .sidebar-menu .el-sub-menu__title {
-  border-radius: 8px;
-  margin-bottom: 3px;
-  height: 42px;
-  line-height: 42px;
-  transition: background-color 0.18s ease, color 0.18s ease;
+  border-radius: 9px;
+  margin-bottom: 2px;
+  height: 38px;
+  line-height: 38px;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+              color 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sidebar-menu .el-icon {
+  color: #93c5fd;
+  transition: color 0.16s ease;
 }
 .sidebar-menu .el-menu-item:hover,
 .sidebar-menu .el-sub-menu__title:hover {
-  background-color: rgba(59, 130, 246, 0.16) !important;
-  color: #eff6ff !important;
+  background-color: rgba(255, 255, 255, 0.1) !important;
+  color: #ffffff !important;
+}
+.sidebar-menu .el-menu-item:hover .el-icon,
+.sidebar-menu .el-sub-menu__title:hover .el-icon,
+.sidebar-menu .el-menu-item.is-active .el-icon {
+  color: #ffffff;
 }
 .sidebar-menu .el-sub-menu .el-menu {
-  background-color: rgba(4, 12, 31, 0.4) !important;
-  border-radius: 8px;
-  margin: 2px 0 4px;
-  padding: 3px 0;
+  background-color: transparent !important;
+  border-left: 1px solid rgba(148, 163, 184, 0.18);
+  margin: 2px 0 4px 12px;
+  padding: 2px 0 2px 4px;
 }
 .sidebar-menu .el-sub-menu .el-sub-menu .el-menu {
-  background-color: rgba(2, 8, 22, 0.55) !important;
-  margin: 2px 4px 4px;
+  background-color: transparent !important;
+  border-left: 1px solid rgba(148, 163, 184, 0.14);
+  margin: 2px 0 4px 8px;
+  padding-left: 4px;
 }
 .sidebar-menu .el-sub-menu .el-sub-menu > .el-sub-menu__title {
-  height: 38px;
-  line-height: 38px;
+  height: 35px;
+  line-height: 35px;
   font-size: 13px;
 }
 .sidebar-menu .el-sub-menu .el-sub-menu .el-menu-item {
-  height: 36px;
-  line-height: 36px;
+  height: 34px;
+  line-height: 34px;
   font-size: 13px;
+  color: #cbd5e1;
 }
 .sidebar-popper-menu .el-menu {
-  background-color: #081838 !important;
-  border: 1px solid rgba(96, 165, 250, 0.22);
+  background-color: #0e1d3b !important;
+  border: 1px solid rgba(148, 163, 184, 0.22);
 }
 .sidebar-popper-menu .el-menu-item,
 .sidebar-popper-menu .el-sub-menu__title {
-  color: #cbd5e1 !important;
+  color: #e2e8f0 !important;
 }
 .sidebar-popper-menu .el-menu-item:hover,
 .sidebar-popper-menu .el-sub-menu__title:hover {
-  background-color: rgba(59, 130, 246, 0.22) !important;
+  background-color: rgba(255, 255, 255, 0.1) !important;
   color: #ffffff !important;
 }
 .sidebar-popper-menu .el-menu-item.is-active {
-  color: #93c5fd !important;
-  background-color: rgba(29, 78, 216, 0.36) !important;
+  color: #ffffff !important;
+  background: linear-gradient(90deg, rgba(37, 99, 235, 0.88) 0%, rgba(14, 165, 233, 0.72) 100%) !important;
 }
 .sidebar-menu .el-menu-item.is-active {
   position: relative;
-  background: linear-gradient(90deg, rgba(29, 78, 216, 0.36) 0%, rgba(59, 130, 246, 0.18) 100%) !important;
-  color: #93c5fd !important;
+  background: linear-gradient(90deg, rgba(37, 99, 235, 0.88) 0%, rgba(14, 165, 233, 0.72) 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 12px -2px rgba(29, 78, 216, 0.45);
+  color: #ffffff !important;
   font-weight: 600;
 }
 .sidebar-menu .el-menu-item.is-active::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 8px;
-  bottom: 8px;
+  top: 7px;
+  bottom: 7px;
   width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%);
-  box-shadow: 0 0 8px rgba(96, 165, 250, 0.85);
+  border-radius: 3px;
+  background-color: #7dd3fc;
 }
 .sidebar-footer {
-  height: 36px;
+  height: 34px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--es-font-mono, monospace);
   letter-spacing: 0.8px;
-  color: #93c5fd;
-  background: rgba(4, 12, 31, 0.56);
-  border-top: 1px solid rgba(96, 165, 250, 0.14);
+  color: #94a3b8;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 .sidebar-status-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: #60a5fa;
-  box-shadow: 0 0 8px rgba(96, 165, 250, 0.9);
+  background: #10b981;
 }
 .ruoyi-main-container {
+  position: relative;
+  z-index: 1;
   min-width: 0;
-  background-color: var(--es-canvas, #e6edf7);
+  gap: 12px;
+  background: transparent;
 }
+.ruoyi-layout.is-full-bleed-route .ruoyi-main-container {
+  width: 100%;
+  height: 100%;
+  gap: 0;
+}
+/* Layer 1 · 浮岛冰晶毛玻璃顶栏 */
 .ruoyi-header {
-  background: linear-gradient(90deg, #081a3a 0%, #0d2a5c 58%, #103574 100%);
+  --el-header-height: 58px;
+  height: 58px;
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
-  border-bottom: 1px solid rgba(96, 165, 250, 0.24);
-  box-shadow: 0 4px 16px rgba(6, 20, 46, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 10px 28px -10px rgba(15, 23, 42, 0.1);
+  z-index: 10;
 }
-.ruoyi-header :deep(.el-breadcrumb__inner) {
-  color: #93c5fd;
+.ruoyi-header .el-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow: hidden;
+  min-width: 0;
 }
-.ruoyi-header :deep(.el-breadcrumb__separator) {
-  color: #60a5fa;
+.ruoyi-header .el-breadcrumb__item {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.ruoyi-header .el-breadcrumb__inner {
+  color: #64748b;
+  font-size: 13px;
+}
+.ruoyi-header .el-breadcrumb__separator {
+  color: #cbd5e1;
 }
 .header-left {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 .collapse-btn {
   width: 32px;
   height: 32px;
   padding: 0;
-  border-radius: 8px;
-  color: #eff6ff;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(147, 197, 253, 0.24);
+  border-radius: 7px;
+  color: #475569;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
 }
 .collapse-btn:hover {
-  color: #ffffff;
-  background: rgba(59, 130, 246, 0.3);
-  border-color: rgba(147, 197, 253, 0.45);
+  color: #0f172a;
+  background: #f1f5f9;
+  border-color: #cbd5e1;
 }
-.breadcrumb-current :deep(.el-breadcrumb__inner) {
+.breadcrumb-current .el-breadcrumb__inner {
   font-weight: 600;
-  color: #ffffff;
+  color: #0f172a;
 }
 .header-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   font-size: 13px;
-  color: #dbeafe;
+  color: #334155;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
+/* 命令栏式项目切换器 */
 .project-switcher {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(255, 255, 255, 0.09);
-  padding: 4px 10px 4px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(147, 197, 253, 0.24);
+  background: rgba(255, 255, 255, 0.56);
+  padding: 3px 6px 3px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.switcher-icon {
+  color: var(--es-primary, #1e40af);
+  font-size: 15px;
+  flex-shrink: 0;
 }
 .switcher-label {
+  font-size: 12px;
   font-weight: 600;
-  color: #e2e8f0;
+  color: #64748b;
   white-space: nowrap;
 }
+.header-project-select .el-select__wrapper {
+  background: #ffffff;
+  box-shadow: 0 0 0 1px #e2e8f0 inset;
+}
 .header-create-btn {
-  background: rgba(37, 99, 235, 0.35);
-  border: 1px solid rgba(147, 197, 253, 0.42);
-  color: #eff6ff;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+  font-weight: 500;
 }
 .header-create-btn:hover {
-  background: rgba(59, 130, 246, 0.55);
+  background: #eff6ff;
   border-color: #93c5fd;
-  color: #ffffff;
+  color: #1e40af;
 }
 .tree-opt-node {
   display: inline-flex;
@@ -1022,17 +1223,18 @@ html, body, #app {
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  padding: 4px 10px 4px 6px;
+  padding: 3px 10px 3px 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(147, 197, 253, 0.26);
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 6px rgba(15, 23, 42, 0.05);
   font-weight: 500;
-  color: #ffffff;
-  transition: border-color 0.18s ease, background-color 0.18s ease;
+  color: #0b1730;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 }
 .user-dropdown:hover {
-  border-color: rgba(147, 197, 253, 0.55);
-  background: rgba(59, 130, 246, 0.28);
+  border-color: rgba(59, 130, 246, 0.35);
+  background: rgba(255, 255, 255, 0.92);
 }
 .user-avatar-badge {
   width: 26px;
@@ -1044,26 +1246,49 @@ html, body, #app {
   font-size: 12px;
   font-weight: 700;
   color: #ffffff;
-  background: linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%);
-  box-shadow: 0 0 8px rgba(59, 130, 246, 0.45);
+  background-color: var(--es-primary, #1e40af);
+  flex-shrink: 0;
 }
 .user-name-text {
   font-weight: 600;
-  color: #ffffff;
+  font-size: 13px;
+  color: #0f172a;
+  white-space: nowrap;
+}
+.user-role-tag {
+  font-weight: 500;
 }
 .user-arrow {
-  color: #bfdbfe;
+  color: #64748b;
   font-size: 12px;
 }
 .ruoyi-main {
-  padding: 16px;
+  padding: 6px 4px 12px;
   overflow-y: auto;
-  background-color: var(--es-canvas, #e6edf7);
+  background: transparent;
 }
 .ruoyi-main.is-full-bleed {
+  width: 100%;
+  height: 100%;
   padding: 0 !important;
   overflow: hidden;
 }
+.ruoyi-layout.is-full-bleed-route .workspace-loading {
+  height: 100%;
+  background: #040c1f;
+  color: #cbd5e1;
+}
+.ruoyi-layout.is-full-bleed-route .loading-energy-dot {
+  background-color: #38bdf8;
+}
+body.gis-big-screen-mode .ruoyi-layout {
+  padding: 0 !important;
+  gap: 0 !important;
+}
+body.gis-big-screen-mode .ruoyi-main-container {
+  gap: 0 !important;
+}
+body.gis-big-screen-mode .es-aurora-backdrop,
 body.gis-big-screen-mode .ruoyi-sidebar,
 body.gis-big-screen-mode .ruoyi-header,
 body.gis-big-screen-mode .mobile-project-bar {
@@ -1080,22 +1305,98 @@ body.gis-big-screen-mode .ruoyi-main.is-full-bleed {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: var(--es-text-secondary, #52678e);
+  color: var(--es-text-secondary, #64748b);
   font-size: 14px;
 }
 .loading-energy-dot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
-  box-shadow: 0 0 10px rgba(37, 99, 235, 0.65);
+  background-color: var(--es-primary, #1e40af);
 }
 
-/* ==================== 移动端 / 平板端 H5 布局适配 ==================== */
+/* ==================== 移动端 / 平板端与全画幅抽屉导航适配 ==================== */
 .mobile-nav-drawer .el-drawer__body {
   padding: 0 !important;
-  background: linear-gradient(180deg, #06142e 0%, #0a1f47 55%, #071736 100%) !important;
+  background: linear-gradient(175deg, var(--es-rail-bg, #0b162e) 0%, #0f1f40 55%, var(--es-rail-bg-end, #11264d) 100%) !important;
   overflow: hidden;
+}
+.drawer-user-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(6, 15, 34, 0.56);
+  flex-shrink: 0;
+}
+.drawer-user-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.drawer-user-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  background: #1d4ed8;
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  flex-shrink: 0;
+}
+.drawer-user-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.drawer-user-name {
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drawer-user-role {
+  color: #93c5fd;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drawer-user-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.drawer-user-btn {
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(255, 255, 255, 0.06);
+  color: #dbe7f6;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.drawer-user-btn:hover {
+  background: rgba(37, 99, 235, 0.35);
+  border-color: rgba(96, 165, 250, 0.6);
+  color: #ffffff;
+}
+.drawer-user-btn.is-danger:hover {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
 }
 .mobile-drawer-shell {
   height: 100%;
@@ -1110,11 +1411,11 @@ body.gis-big-screen-mode .ruoyi-main.is-full-bleed {
 }
 .mobile-drawer-close {
   margin-left: auto;
-  color: #bfdbfe !important;
+  color: #cbd5e1 !important;
   padding: 4px !important;
 }
 .mobile-header-title {
-  color: #ffffff;
+  color: #0f172a;
   font-size: 15px;
   font-weight: 700;
   white-space: nowrap;
@@ -1127,9 +1428,9 @@ body.gis-big-screen-mode .ruoyi-main.is-full-bleed {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
-  background: linear-gradient(90deg, #0b2452 0%, #10326e 100%);
-  border-bottom: 1px solid rgba(96, 165, 250, 0.22);
+  padding: 8px 12px;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
   flex-shrink: 0;
 }
 .mobile-project-select {
@@ -1141,10 +1442,49 @@ body.gis-big-screen-mode .ruoyi-main.is-full-bleed {
   padding: 5px 10px;
 }
 
+@media (max-width: 1360px) {
+  .switcher-label {
+    display: none;
+  }
+  .header-project-select {
+    width: 185px !important;
+  }
+}
+
+@media (max-width: 1280px) {
+  .ruoyi-header .el-breadcrumb__item:not(:last-child) {
+    display: none;
+  }
+  .ruoyi-header .el-breadcrumb__item:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 1180px) {
+  .user-role-tag {
+    display: none;
+  }
+}
+
 @media (max-width: 992px) {
+  .ruoyi-layout {
+    padding: 0;
+    gap: 0;
+  }
+  .ruoyi-main-container {
+    gap: 0;
+  }
   .ruoyi-header {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-top: none;
     padding: 0 12px;
     padding-top: env(safe-area-inset-top);
+  }
+  .ruoyi-main {
+    padding: 12px;
   }
   .collapse-btn {
     width: 36px;

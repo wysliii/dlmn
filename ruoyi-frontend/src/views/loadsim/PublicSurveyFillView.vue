@@ -251,16 +251,17 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { defineAsyncComponent, ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { publicSurveyShareApi } from '@/api/loadsim'
 import { SHOW_ENTERPRISE_BRAND } from '@/config/brand'
 import { useViewport } from '@/composables/useViewport'
-import EnergyLogo from '@/components/EnergyLogo.vue'
 import SurveyFormWorkspace from './survey/SurveyFormWorkspace.vue'
 import SurveyStandardTablePreview from './survey/SurveyStandardTablePreview.vue'
 import { getDefaultBillYears } from './survey/surveyFieldOptions'
+
+const EnergyLogo = defineAsyncComponent(() => import('@/components/EnergyLogo.vue'))
 
 const route = useRoute()
 const { isPhone } = useViewport()

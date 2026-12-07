@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { TilesRenderer } from '3d-tiles-renderer'
+import { PriorityQueue } from '3d-tiles-renderer/core'
 import {
   GeneratedSurfacePlugin,
   ImageOverlayPlugin,
@@ -56,6 +57,8 @@ export class BaseMapLayer extends BaseLayer {
 
     this.tiles = null
     this._tileFetcher = null
+    this._overlayPlugin = null
+    this._activePairSig = ''
     this._registeredCamera = null
     this._errorNotified = false
     this._consecutiveErrors = 0
@@ -88,7 +91,13 @@ export class BaseMapLayer extends BaseLayer {
   setMode(mode, sourceOrTk = this.tileSource) {
     this.requestedMode = mode || 'satellite'
     this.tileSource = typeof sourceOrTk === 'string' ? sourceOrTk.trim() : (sourceOrTk || '')
-    const nextEffective = resolveEffectiveBasemap(this.requestedMode, this.tileSource)
+    const nextPair = resolveTiandituLayerPair(this.requestedMode, this.tileSource)
+    const nextEffective = nextPair ? nextPair.mode : 'offline'
+    const nextSig = this._pairSignature(nextPair)
+    if ((this.tiles || nextSig === 'offline') && nextSig === this._activePairSig && this.effectiveMode === nextEffective) {
+      this.onModeChange?.(this.effectiveMode)
+      return this.effectiveMode
+    }
     this.effectiveMode = nextEffective
     this._errorNotified = false
     this._consecutiveErrors = 0
@@ -96,6 +105,11 @@ export class BaseMapLayer extends BaseLayer {
     this.engine?.requestRender(4)
     this.onModeChange?.(this.effectiveMode)
     return this.effectiveMode
+  }
+
+  _pairSignature(pair) {
+    if (!pair) return 'offline'
+    return [pair.mode, pair.isProxy ? '1' : '0', pair.baseUrl, pair.labelUrl, pair.darkTint ? '1' : '0'].join('|')
   }
 
   _buildBackdropAndOffline() {
@@ -201,6 +215,7 @@ export class BaseMapLayer extends BaseLayer {
 
     const pair = resolveTiandituLayerPair(this.requestedMode, this.tileSource)
     this.effectiveMode = pair ? pair.mode : 'offline'
+    this._activePairSig = this._pairSignature(pair)
 
     if (this._offlineGroup) {
       this._offlineGroup.visible = !pair
@@ -231,8 +246,8 @@ export class BaseMapLayer extends BaseLayer {
     }
 
     const tileFetcher = createTiandituTileFetcher({
-      maxConcurrency: pair.isProxy ? 6 : 3,
-      minIntervalMs: pair.isProxy ? 15 : 85,
+      maxConcurrency: pair.isProxy ? 12 : 4,
+      minIntervalMs: pair.isProxy ? 0 : 60,
       getAuthToken: this.getAuthToken,
       onTileSuccess: () => {
         this._consecutiveErrors = 0
@@ -261,12 +276,26 @@ export class BaseMapLayer extends BaseLayer {
       projection: 'EPSG:3857'
     })
 
-    // 使用跨图层共享的限流调度队列替代默认 25 并发突发请求，避免触发天地图 429 限流
-    // 注记叠加层 (labelOverlay) 允许在持续限流时优雅降级为透明瓦片，防止 lockTextureSafe 未捕获异常
-    baseOverlay.fetch = (url, opts) => tileFetcher.fetch(url, opts)
-    labelOverlay.fetch = (url, opts) => tileFetcher.fetch(url, { ...opts, optionalOverlay: true })
+    // 使用跨图层共享的优先级限流队列（底图优先于注记），代理模式支持高并发 Keep-Alive 拉取
+    baseOverlay.fetch = (url, opts) => tileFetcher.fetch(url, { ...opts, priority: 0 })
+    labelOverlay.fetch = (url, opts) => tileFetcher.fetch(url, { ...opts, priority: 1, optionalOverlay: true })
 
     const tiles = new TilesRenderer()
+    const parseQueue = new PriorityQueue()
+    parseQueue.maxJobs = 16
+    parseQueue.priorityCallback = tiles.parseQueue.priorityCallback
+    tiles.parseQueue = parseQueue
+    if (tiles.downloadQueue) {
+      tiles.downloadQueue.maxJobsPerOrigin = Math.max(tiles.downloadQueue.maxJobsPerOrigin || 25, 16)
+    }
+
+    const overlayPlugin = new ImageOverlayPlugin({
+      overlays: [labelOverlay],
+      resolution: 256,
+      enableTileSplitting: false
+    })
+    this._overlayPlugin = overlayPlugin
+
     tiles.registerPlugin(
       new GeneratedSurfacePlugin({
         overlay: baseOverlay,
@@ -275,14 +304,8 @@ export class BaseMapLayer extends BaseLayer {
         applyOverlayTexture: true
       })
     )
-    tiles.registerPlugin(
-      new ImageOverlayPlugin({
-        overlays: [labelOverlay],
-        resolution: 256,
-        enableTileSplitting: false
-      })
-    )
-    tiles.errorTarget = 3.5
+    tiles.registerPlugin(overlayPlugin)
+    tiles.errorTarget = 5.5
     tiles.loadAncestors = false
     tiles.loadSiblings = false
 
@@ -316,6 +339,9 @@ export class BaseMapLayer extends BaseLayer {
       this.engine?.requestRender(3)
     })
     tiles.addEventListener('needs-update', () => {
+      this.engine?.requestRender(3)
+    })
+    tiles.addEventListener('needs-render', () => {
       this.engine?.requestRender(3)
     })
 
@@ -365,15 +391,19 @@ export class BaseMapLayer extends BaseLayer {
   isBusy() {
     if (!this.visible || !this.tiles) return false
     const t = this.tiles
+    const op = this._overlayPlugin
     return Boolean(
       t.isLoading ||
+      this._tileFetcher?.isBusy?.() ||
       (t.stats?.queued || 0) > 0 ||
       (t.stats?.downloading || 0) > 0 ||
       (t.stats?.parsing || 0) > 0 ||
       (t.parseQueue?.currJobs || 0) > 0 ||
       (t.parseQueue?.items?.length || 0) > 0 ||
       (t.processNodeQueue?.currJobs || 0) > 0 ||
-      (t.processNodeQueue?.items?.length || 0) > 0
+      (t.processNodeQueue?.items?.length || 0) > 0 ||
+      (op?.processQueue?.currJobs || 0) > 0 ||
+      (op?.processQueue?.items?.length || 0) > 0
     )
   }
 
@@ -390,6 +420,8 @@ export class BaseMapLayer extends BaseLayer {
   }
 
   _disposeTilesRenderer() {
+    this._activePairSig = ''
+    this._overlayPlugin = null
     if (this._tileFetcher) {
       this._tileFetcher.dispose()
       this._tileFetcher = null

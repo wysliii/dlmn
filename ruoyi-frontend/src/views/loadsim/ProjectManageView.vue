@@ -1,55 +1,43 @@
 <template>
-  <div>
-    <!-- 顶部工具栏 -->
-    <el-card class="box-card" shadow="never">
-      <div class="es-page-banner">
-        <div class="es-banner-left">
-          <div class="es-banner-icon">
-            <el-icon :size="20"><FolderOpened /></el-icon>
-          </div>
-          <div>
-            <h3 class="es-banner-title">
-              电力负荷与光伏项目树级管理中心
-              <el-tag size="small" type="primary" effect="plain">{{ projectStore.leafProjects.length }} 个测算项目</el-tag>
-            </h3>
-            <p class="es-banner-desc">
-              支持多级树形组织架构（如 <strong>乌拉特后旗 → 分类分组 → 具体项目</strong>）。每个具体项目的负荷与光伏测算独立隔离，分组目录可向下归集统计并导出总表。
-            </p>
-          </div>
-        </div>
-        <div class="toolbar-actions">
-          <el-button
-            v-if="authStore.hasPermi('loadsim:project:summary')"
-            type="success"
-            @click="goToSummary(projectStore.rootGroupNode?.projectId)"
-          >
-            <el-icon><DataAnalysis /></el-icon> 树级统计与总表导出
-          </el-button>
-          <el-button
-            v-if="authStore.hasPermi('loadsim:project:add')"
-            type="warning"
-            plain
-            @click="openCreateDialog(0, 'GROUP')"
-          >
-            <el-icon><FolderAdd /></el-icon> 新建分组目录
-          </el-button>
-          <el-button
-            v-if="authStore.hasPermi('loadsim:project:add')"
-            type="primary"
-            @click="openCreateDialog(defaultParentId, 'PROJECT')"
-          >
-            <el-icon><Plus /></el-icon> 新建负荷项目
-          </el-button>
-        </div>
-      </div>
-    </el-card>
+  <div class="es-page-shell project-manage-page">
+    <!-- 画布级旗舰页头（一页一主按钮，中性描边辅按钮） -->
+    <PageHeader
+      title="项目树级管理中心"
+      subtitle="多级树形组织架构管理，支持各项目负荷/光伏测算独立隔离与分组目录向下归集统计。"
+    >
+      <template #badge>
+        <span class="es-meta-pill">{{ projectStore.leafProjects.length }} 个测算项目</span>
+      </template>
+      <template #actions>
+        <el-button
+          v-if="authStore.hasPermi('loadsim:project:summary')"
+          @click="goToSummary(projectStore.rootGroupNode?.projectId)"
+        >
+          <el-icon><DataAnalysis /></el-icon> 树级统计与总表
+        </el-button>
+        <el-button
+          v-if="authStore.hasPermi('loadsim:project:add')"
+          @click="openCreateDialog(0, 'GROUP')"
+        >
+          <el-icon><FolderAdd /></el-icon> 新建分组目录
+        </el-button>
+        <el-button
+          v-if="authStore.hasPermi('loadsim:project:add')"
+          type="primary"
+          @click="openCreateDialog(defaultParentId, 'PROJECT')"
+        >
+          <el-icon><Plus /></el-icon> 新建负荷项目
+        </el-button>
+      </template>
+    </PageHeader>
 
     <!-- 树形项目列表 -->
     <el-card class="box-card" shadow="never">
       <template #header>
         <div class="card-header">
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
-            <span>项目层级结构树（共 {{ totalNodeCount }} 个节点 · {{ projectStore.leafProjects.length }} 个具体项目）</span>
+          <div class="tree-toolbar-left">
+            <span class="es-card-title">项目层级结构树</span>
+            <span class="es-meta-pill">{{ totalNodeCount }} 个节点</span>
             <el-input
               v-model="searchKeyword"
               placeholder="按名称 / 编码 / 区域过滤..."
@@ -63,19 +51,17 @@
               {{ isExpandedAll ? '全部折叠' : '全部展开' }}
             </el-button>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+          <div class="tree-toolbar-right">
             <el-button
               v-if="authStore.hasPermi('loadsim:project:edit')"
-              type="primary"
-              plain
               size="small"
               :disabled="selectedRowIds.length === 0"
               @click="openBatchMoveDialog"
             >
-              <el-icon><Rank /></el-icon> 批量调整归属分组 ({{ selectedRowIds.length }})
+              <el-icon><Rank /></el-icon> 批量调整分组 ({{ selectedRowIds.length }})
             </el-button>
             <el-button size="small" @click="projectStore.fetchProjects()">
-              <el-icon><Refresh /></el-icon> 刷新树
+              <el-icon><Refresh /></el-icon> 刷新
             </el-button>
           </div>
         </div>
@@ -89,234 +75,227 @@
         :tree-props="{ children: 'children' }"
         :default-expand-all="isExpandedAll"
         :row-class-name="tableRowClassName"
-        border
         size="default"
         @selection-change="handleSelectionChange"
       >
-        <el-table-column type="selection" width="46" align="center" :selectable="(row) => !row.readOnlyNavGroup" />
+        <el-table-column type="selection" width="44" align="center" :selectable="(row) => !row.readOnlyNavGroup" />
         <el-table-column prop="projectName" label="项目 / 分组层级名称" min-width="260">
           <template #default="{ row }">
             <span class="node-name-cell">
-              <el-icon v-if="row.nodeType === 'GROUP'" color="#f59e0b" style="margin-right: 6px"><Folder /></el-icon>
-              <el-icon v-else color="#1d4ed8" style="margin-right: 6px"><Document /></el-icon>
-              <span :style="{ fontWeight: row.nodeType === 'GROUP' ? 700 : 600, color: 'var(--es-text-primary)' }">
+              <el-icon v-if="row.nodeType === 'GROUP'" color="#d97706" style="margin-right: 7px"><Folder /></el-icon>
+              <el-icon v-else color="var(--es-primary)" style="margin-right: 7px"><Document /></el-icon>
+              <span :class="['node-title-text', { 'is-group': row.nodeType === 'GROUP' }]">
                 {{ row.projectName }}
               </span>
-              <el-tag
-                v-if="row.nodeType === 'GROUP'"
-                size="small"
-                type="warning"
-                effect="plain"
-                style="margin-left: 8px"
-              >
-                分组 · {{ row.descendantProjectCount || 0 }} 项
-              </el-tag>
-              <el-tag
-                v-if="row.readOnlyNavGroup"
-                size="small"
-                type="info"
-                effect="plain"
-                style="margin-left: 6px"
-              >
-                导航目录(只读)
-              </el-tag>
-              <el-tag
-                v-if="row.hasStaleModules"
-                size="small"
-                type="danger"
-                effect="plain"
-                style="margin-left: 6px"
-              >
+              <span v-if="row.nodeType === 'GROUP'" class="node-sub-pill">
+                分组 · {{ row.descendantProjectCount || 0 }}
+              </span>
+              <span v-if="row.readOnlyNavGroup" class="node-sub-pill">
+                只读目录
+              </span>
+              <span v-if="row.hasStaleModules" class="es-dot-badge is-danger" style="margin-left: 6px">
                 待重算({{ row.staleModuleCount || 1 }})
-              </el-tag>
+              </span>
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="工作状态" width="135" align="center">
+        <el-table-column label="工作状态" width="136" align="center">
           <template #default="{ row }">
             <template v-if="row.nodeType === 'GROUP'">
               <el-button
                 v-if="authStore.hasPermi('loadsim:project:summary')"
                 size="small"
-                type="success"
-                plain
                 @click="goToSummary(row.projectId)"
               >
                 查看汇总
               </el-button>
-              <el-tag v-else type="warning" size="small">目录节点</el-tag>
+              <span v-else class="es-dot-badge is-muted">目录节点</span>
             </template>
             <template v-else>
-              <el-tag v-if="row.projectId === projectStore.currentProjectId" type="success" effect="dark">
+              <span v-if="row.projectId === projectStore.currentProjectId" class="es-dot-badge is-success">
                 当前工作项目
-              </el-tag>
+              </span>
               <el-button v-else size="small" plain type="primary" @click="selectProject(row)">
-                切换至此项目
+                切换至此
               </el-button>
             </template>
           </template>
         </el-table-column>
-        <el-table-column prop="projectCode" label="编码" width="135" align="center" />
+        <el-table-column prop="projectCode" label="编码" width="130" align="center">
+          <template #default="{ row }">
+            <span class="mono-code">{{ row.projectCode || '-' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="所在位置 / 台区" min-width="190" show-overflow-tooltip>
           <template #default="{ row }">
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
-              <span>{{ formatProjectLocationSummary(row) || row.regionName || '-' }}</span>
+            <div class="location-cell">
+              <span class="location-text">{{ formatProjectLocationSummary(row) || row.regionName || '-' }}</span>
               <el-tooltip
                 v-if="hasValidProjectCoords(row)"
                 :content="`WGS-84: ${Number(row.longitude).toFixed(4)}°E, ${Number(row.latitude).toFixed(4)}°N${row.locationAddress ? ' | ' + row.locationAddress : ''}`"
                 placement="top"
               >
-                <el-tag size="small" type="success" effect="plain">已定位</el-tag>
+                <span class="es-dot-badge is-success">已定位</span>
               </el-tooltip>
-              <el-tag
+              <span
                 v-else
-                size="small"
-                type="info"
-                effect="plain"
+                class="es-dot-badge is-muted"
                 :style="{ cursor: !row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit') ? 'pointer' : 'default' }"
                 @click="!row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit') && openEditDialog(row)"
               >
                 未定位
-              </el-tag>
+              </span>
             </div>
           </template>
         </el-table-column>
         <el-table-column label="电压 / 场景" width="150" align="center">
           <template #default="{ row }">
-            <el-tag type="info" size="small" style="margin-right: 4px">{{ row.voltageLevel }}</el-tag>
-            <el-tag v-if="row.nodeType !== 'GROUP'" :type="sceneTagType(row.sceneType)" size="small">
-              {{ sceneLabel(row.sceneType) }}
-            </el-tag>
+            <span class="meta-pair">
+              <b>{{ row.voltageLevel || '10kV' }}</b>
+              <template v-if="row.nodeType !== 'GROUP'"> · {{ sceneLabel(row.sceneType) }}</template>
+            </span>
           </template>
         </el-table-column>
-        <el-table-column label="收资进度" width="120" align="center">
+        <el-table-column label="收资进度" width="115" align="center">
           <template #default="{ row }">
-            <span v-if="row.nodeType === 'GROUP'" style="font-size: 12px; color: #94a3b8">目录节点</span>
-            <el-tag
+            <span v-if="row.nodeType === 'GROUP'" class="muted-dash">—</span>
+            <span
               v-else
-              size="small"
-              :type="row.surveyStatus === 'REVIEWED' ? 'success' : (row.surveyStatus === 'COMPLETED' ? 'primary' : (row.surveyStatus === 'DRAFT' ? 'warning' : 'info'))"
-              style="cursor: pointer"
+              class="es-dot-badge clickable-badge"
+              :class="row.surveyStatus === 'REVIEWED' ? 'is-success' : (row.surveyStatus === 'COMPLETED' ? 'is-primary' : (row.surveyStatus === 'DRAFT' ? 'is-warning' : 'is-muted'))"
               @click="goToSurvey(row)"
             >
               {{ row.surveyStatus && row.surveyStatus !== 'NOT_STARTED' ? `收资 ${row.surveyCompletenessPct || 0}%` : '待收资' }}
-            </el-tag>
+            </span>
           </template>
         </el-table-column>
-        <el-table-column label="源网荷储 / 屋面光伏" width="165" align="center">
+        <el-table-column label="源网荷储 / 屋面光伏" width="175" align="center">
           <template #default="{ row }">
-            <template v-if="row.nodeType === 'GROUP'">
-              <el-tag size="small" :type="row.rollupPvStorageCount > 0 ? 'success' : 'info'">
+            <div v-if="row.nodeType === 'GROUP'" class="badge-pair">
+              <span class="es-dot-badge" :class="row.rollupPvStorageCount > 0 ? 'is-success' : 'is-muted'">
                 联合 {{ row.rollupPvStorageCount || 0 }}/{{ row.descendantProjectCount || 0 }}
-              </el-tag>
-              <el-tag size="small" :type="row.rollupRooftopPvCount > 0 ? 'primary' : 'info'" style="margin-left: 4px">
+              </span>
+              <span class="es-dot-badge" :class="row.rollupRooftopPvCount > 0 ? 'is-primary' : 'is-muted'">
                 屋面 {{ row.rollupRooftopPvCount || 0 }}
-              </el-tag>
-            </template>
-            <template v-else>
-              <el-tag size="small" :type="row.hasPvStorage ? 'success' : 'info'">
+              </span>
+            </div>
+            <div v-else class="badge-pair">
+              <span class="es-dot-badge" :class="row.hasPvStorage ? 'is-success' : 'is-muted'">
                 {{ row.hasPvStorage ? '联合已配' : '联合未配' }}
-              </el-tag>
-              <el-tag size="small" :type="row.hasRooftopPv ? 'primary' : 'info'" style="margin-left: 4px">
+              </span>
+              <span class="es-dot-badge" :class="row.hasRooftopPv ? 'is-primary' : 'is-muted'">
                 {{ row.hasRooftopPv ? '屋面已评' : '屋面未评' }}
-              </el-tag>
-            </template>
+              </span>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="负荷表 / 实测 / 8760" width="165" align="center">
           <template #default="{ row }">
-            <span v-if="row.nodeType === 'GROUP'" style="font-size: 12px; color: #606266">
-              汇总 {{ row.rollupBatchCount || 0 }} 表 · {{ row.rollupAggregatedDayCount || 0 }} 天 · {{ row.rollupSimTaskCount || 0 }} 任务
+            <span v-if="row.nodeType === 'GROUP'" class="stat-triple">
+              {{ row.rollupBatchCount || 0 }} 表 · {{ row.rollupAggregatedDayCount || 0 }} 天 · {{ row.rollupSimTaskCount || 0 }} 务
             </span>
-            <span v-else style="font-size: 12px; color: #606266">
-              {{ row.batchCount || 0 }} 表 · {{ row.aggregatedDayCount || 0 }} 天 · {{ row.simTaskCount || 0 }} 任务
+            <span v-else class="stat-triple">
+              {{ row.batchCount || 0 }} 表 · {{ row.aggregatedDayCount || 0 }} 天 · {{ row.simTaskCount || 0 }} 务
             </span>
           </template>
         </el-table-column>
-        <el-table-column prop="orderNum" label="排序" width="65" align="center" />
-        <el-table-column label="操作" width="380" align="center" fixed="right">
+        <el-table-column prop="orderNum" label="排序" width="64" align="center" />
+        <el-table-column label="操作" width="235" align="center" fixed="right">
           <template #default="{ row }">
-            <el-button
-              v-if="row.nodeType !== 'GROUP' && authStore.hasPermi(['loadsim:survey:view', 'loadsim:project:list'])"
-              type="primary"
-              link
-              size="small"
-              @click="goToSurvey(row)"
-            >
-              收资表
-            </el-button>
-            <el-button
-              v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:raw:list')"
-              type="primary"
-              link
-              size="small"
-              @click="goToImport(row)"
-            >
-              导入
-            </el-button>
-            <el-button
-              v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:pvstorage:view')"
-              type="warning"
-              link
-              size="small"
-              @click="goToPvStorage(row)"
-            >
-              源网荷储
-            </el-button>
-            <el-button
-              v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:sim:list')"
-              type="success"
-              link
-              size="small"
-              @click="goToSim8760(row)"
-            >
-              8760
-            </el-button>
-            <el-button
-              v-if="authStore.hasPermi('loadsim:project:summary')"
-              type="success"
-              link
-              size="small"
-              @click="goToSummary(row.projectId)"
-            >
-              统计
-            </el-button>
-            <el-button
-              v-if="row.nodeType === 'GROUP' && !row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:add')"
-              type="primary"
-              link
-              size="small"
-              @click="openCreateDialog(row.projectId, 'PROJECT')"
-            >
-              加子项
-            </el-button>
-            <el-button
-              v-if="row.nodeType === 'GROUP' && !row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit')"
-              type="warning"
-              link
-              size="small"
-              @click="openGroupConfigDialog(row)"
-            >
-              共享配置
-            </el-button>
-            <el-button
-              v-if="!row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit')"
-              type="info"
-              link
-              size="small"
-              @click="openEditDialog(row)"
-            >
-              编辑
-            </el-button>
-            <el-button
-              v-if="!row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:remove')"
-              type="danger"
-              link
-              size="small"
-              @click="handleDelete(row)"
-            >
-              删除
-            </el-button>
+            <div class="row-action-strip">
+              <el-button
+                v-if="row.nodeType !== 'GROUP' && authStore.hasPermi(['loadsim:survey:view', 'loadsim:project:list'])"
+                type="primary"
+                link
+                size="small"
+                @click="goToSurvey(row)"
+              >
+                收资表
+              </el-button>
+              <el-button
+                v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:pvstorage:view')"
+                type="primary"
+                link
+                size="small"
+                @click="goToPvStorage(row)"
+              >
+                源网荷储
+              </el-button>
+              <el-button
+                v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:sim:list')"
+                type="primary"
+                link
+                size="small"
+                @click="goToSim8760(row)"
+              >
+                8760
+              </el-button>
+              <el-button
+                v-if="row.nodeType === 'GROUP' && authStore.hasPermi('loadsim:project:summary')"
+                type="primary"
+                link
+                size="small"
+                @click="goToSummary(row.projectId)"
+              >
+                查看汇总
+              </el-button>
+              <el-button
+                v-if="row.nodeType === 'GROUP' && !row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:add')"
+                type="primary"
+                link
+                size="small"
+                @click="openCreateDialog(row.projectId, 'PROJECT')"
+              >
+                加子项
+              </el-button>
+              <el-button
+                v-if="row.nodeType === 'GROUP' && !row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit')"
+                type="primary"
+                link
+                size="small"
+                @click="openGroupConfigDialog(row)"
+              >
+                共享配置
+              </el-button>
+              <el-dropdown
+                v-if="hasRowMoreActions(row)"
+                trigger="click"
+                @command="(cmd) => handleRowMoreAction(cmd, row)"
+              >
+                <el-button type="info" link size="small">
+                  更多 <el-icon style="margin-left: 2px"><ArrowDown /></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item
+                      v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:raw:list')"
+                      command="import"
+                    >
+                      负荷数据导入
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:project:summary')"
+                      command="summary"
+                    >
+                      节点综合汇总
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="!row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:edit')"
+                      command="edit"
+                    >
+                      编辑节点属性
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="!row.readOnlyNavGroup && authStore.hasPermi('loadsim:project:remove')"
+                      divided
+                      command="delete"
+                    >
+                      <span style="color: var(--es-danger)">删除节点</span>
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -508,6 +487,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { projectApi } from '@/api/loadsim'
+import PageHeader from '@/components/PageHeader.vue'
 import ProjectLocationPicker from '@/components/ProjectLocationPicker.vue'
 import { formatProjectLocationSummary, hasValidProjectCoords } from '@/utils/projectLocationUtils'
 
@@ -759,6 +739,24 @@ const goToSummary = (projectId) => {
     path: '/loadsim/tree-summary',
     query: projectId ? { projectId: String(projectId) } : {}
   })
+}
+
+const hasRowMoreActions = (row) => {
+  if (!row) return false
+  if (row.nodeType !== 'GROUP' && (authStore.hasPermi('loadsim:raw:list') || authStore.hasPermi('loadsim:project:summary'))) {
+    return true
+  }
+  if (!row.readOnlyNavGroup && (authStore.hasPermi('loadsim:project:edit') || authStore.hasPermi('loadsim:project:remove'))) {
+    return true
+  }
+  return false
+}
+
+const handleRowMoreAction = (cmd, row) => {
+  if (cmd === 'import') goToImport(row)
+  else if (cmd === 'summary') goToSummary(row.projectId)
+  else if (cmd === 'edit') openEditDialog(row)
+  else if (cmd === 'delete') handleDelete(row)
 }
 
 const applyInheritedLocationFromParent = (parentId) => {
@@ -1029,19 +1027,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.proj-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .card-header {
   display: flex;
   align-items: center;
@@ -1050,12 +1035,89 @@ onMounted(() => {
   gap: 10px;
   font-weight: 600;
 }
+.tree-toolbar-left,
+.tree-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .node-name-cell {
   display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  max-width: calc(100% - 26px);
+  vertical-align: middle;
+  gap: 2px;
+}
+.node-title-text {
+  font-weight: 600;
+  color: var(--es-text-primary);
+}
+.node-title-text.is-group {
+  font-weight: 700;
+}
+.node-sub-pill {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #475569;
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+}
+.mono-code {
+  font-family: var(--es-font-mono, monospace);
+  font-size: 12px;
+  color: #475569;
+}
+.location-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.location-text {
+  color: #334155;
+}
+.meta-pair {
+  font-size: 12.5px;
+  color: #475569;
+}
+.meta-pair b {
+  color: #0f172a;
+  font-weight: 600;
+}
+.muted-dash {
+  color: #94a3b8;
+  font-size: 12px;
+}
+.clickable-badge {
+  cursor: pointer;
+}
+.badge-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.stat-triple {
+  font-size: 12px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+.row-action-strip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 :deep(.group-tree-row) {
-  background-color: #eff6ff !important;
+  background-color: rgba(241, 246, 252, 0.66) !important;
 }
 
 @media (max-width: 768px) {

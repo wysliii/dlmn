@@ -4,6 +4,9 @@ import { DEFAULT_ORIGIN, lngLatToWorld } from '../core/coords'
 import { normalizeProvinceShortName } from '../../views/home/homeDataUtils'
 import chinaProvincesGeo from '../data/chinaProvincesGeo.json'
 
+const BASE_OFFLINE_NAVY = new THREE.Color(0x102a5c)
+const TMP_METRIC_COLOR = new THREE.Color()
+
 /**
  * 中国省级行政区轮廓高亮、离线政区填色与下钻聚焦图层（WGS-84）
  */
@@ -24,6 +27,7 @@ export class ProvinceBoundaryLayer extends BaseLayer {
     this._fillMeshes = []
     this._provinceEntries = new Map()
     this._projectCounts = {}
+    this._metricAccentHex = 0x2563eb
     this._activeProvince = ''
     this._hoveredProvince = ''
 
@@ -71,7 +75,12 @@ export class ProvinceBoundaryLayer extends BaseLayer {
   }
 
   setProjectCounts(countsObj) {
-    this._projectCounts = countsObj && typeof countsObj === 'object' ? countsObj : {}
+    this.setMetricValues(countsObj, 0x2563eb)
+  }
+
+  setMetricValues(valuesObj, accentHex = 0x2563eb) {
+    this._projectCounts = valuesObj && typeof valuesObj === 'object' ? valuesObj : {}
+    this._metricAccentHex = Number.isFinite(Number(accentHex)) ? Number(accentHex) : 0x2563eb
     this._refreshStyles()
   }
 
@@ -269,8 +278,20 @@ export class ProvinceBoundaryLayer extends BaseLayer {
     this._baseBorderMat.opacity = this.offlineMode ? 0.72 : 0.34
     this._nineDashMat.opacity = this.offlineMode ? 0.85 : 0.48
 
+    const accentHex = this._metricAccentHex || 0x2563eb
+    let maxVal = 0
+    for (const raw of Object.values(this._projectCounts)) {
+      const v = Number(raw)
+      if (Number.isFinite(v) && v > maxVal) {
+        maxVal = v
+      }
+    }
+    const safeMax = Math.max(1e-6, maxVal)
+    TMP_METRIC_COLOR.setHex(accentHex)
+
     for (const [shortName, entry] of this._provinceEntries.entries()) {
-      const count = Number(this._projectCounts[shortName]) || 0
+      const val = Math.max(0, Number(this._projectCounts[shortName]) || 0)
+      const ratio = val > 0 ? Math.min(1, Math.sqrt(val / safeMax)) : 0
       const isActive = this._activeProvince && this._activeProvince === shortName
       const isHovered = this._hoveredProvince && this._hoveredProvince === shortName
 
@@ -286,8 +307,8 @@ export class ProvinceBoundaryLayer extends BaseLayer {
         } else if (this._activeProvince) {
           mat.color.setHex(0x091632)
           mat.opacity = 0.86
-        } else if (count > 0) {
-          mat.color.setHex(0x163975)
+        } else if (val > 0) {
+          mat.color.copy(BASE_OFFLINE_NAVY).lerp(TMP_METRIC_COLOR, 0.22 + ratio * 0.35)
           mat.opacity = 0.93
         } else {
           mat.color.setHex(0x102a5c)
@@ -307,10 +328,10 @@ export class ProvinceBoundaryLayer extends BaseLayer {
           entry.fillMesh.visible = true
           mat.color.setHex(0x38bdf8)
           mat.opacity = 0.2
-        } else if (count > 0) {
+        } else if (val > 0) {
           entry.fillMesh.visible = true
-          mat.color.setHex(0x2563eb)
-          mat.opacity = Math.min(0.2, 0.07 + count * 0.025)
+          mat.color.setHex(accentHex)
+          mat.opacity = 0.08 + ratio * 0.22
         } else {
           mat.opacity = 0.0
           entry.fillMesh.visible = false

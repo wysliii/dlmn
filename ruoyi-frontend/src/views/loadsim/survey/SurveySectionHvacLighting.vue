@@ -4,7 +4,7 @@
     <el-card v-if="mode === 'hotWater'" shadow="never" class="sub-card">
       <template #header>
         <div class="sub-header">
-          <span>🚿 生活热水供应系统摸底</span>
+          <span class="es-sec-title"><el-icon><Sunny /></el-icon>生活热水供应系统摸底</span>
           <el-switch v-model="hotWater.enabled" :disabled="!canEdit" active-text="供应生活热水" inactive-text="无生活热水" />
         </div>
       </template>
@@ -64,7 +64,7 @@
               </el-select>
             </template>
           </el-table-column>
-          <el-table-column label="型号/品牌">
+          <el-table-column label="型号/品牌" min-width="140">
             <template #default="{ row }">
               <el-input v-model="row.model" :disabled="!canEdit" size="small" placeholder="铭牌型号" />
             </template>
@@ -104,7 +104,7 @@
     <el-card v-if="mode === 'lighting'" shadow="never" class="sub-card">
       <template #header>
         <div class="sub-header">
-          <span>💡 照明系统清查（功率统一以 kW 计）</span>
+          <span class="es-sec-title"><el-icon><Opportunity /></el-icon>照明系统清查（功率统一以 kW 计）</span>
           <el-tag type="warning" size="small">
             老旧灯具清查合计：{{ oldLampSum.count }} 盏 · {{ oldLampSum.powerKw.toFixed(2) }} kW
           </el-tag>
@@ -113,16 +113,16 @@
 
       <el-form label-width="150px" size="default" :disabled="!canEdit">
         <el-row :gutter="16">
-          <el-col :xs="24" :md="14">
+          <el-col :xs="24" :lg="12">
             <el-form-item label="节能灯具更换情况">
               <el-input v-model="lighting.ledRetrofitDesc" placeholder="节能灯具更换时间及覆盖范围（定性描述）" />
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="10">
+          <el-col :xs="24" :lg="12">
             <el-form-item label="每日开灯时长 (h)">
-              <div style="display: flex; gap: 8px; width: 100%">
-                <el-input-number v-model="lighting.dailyHours" :min="0" :max="24" :precision="1" style="width: 120px" />
-                <el-input v-model="lighting.dailyHoursRemark" placeholder="分区域时长补充" style="flex: 1" />
+              <div style="display: flex; gap: 8px; width: 100%; flex-wrap: wrap">
+                <el-input-number v-model="lighting.dailyHours" :min="0" :max="24" :precision="1" style="width: 115px" />
+                <el-input v-model="lighting.dailyHoursRemark" placeholder="分区域时长补充" style="flex: 1; min-width: 120px" />
               </div>
             </el-form-item>
           </el-col>
@@ -191,13 +191,13 @@
       <el-divider content-position="left">地下停车场照明情况</el-divider>
       <el-form label-width="150px" size="small" :disabled="!canEdit">
         <el-row :gutter="16">
-          <el-col :xs="24" :md="6">
+          <el-col :xs="24" :lg="12">
             <el-form-item label="是否有地下停车场">
               <el-switch v-model="lighting.hasUndergroundParking" active-text="有" inactive-text="无" />
             </el-form-item>
           </el-col>
           <template v-if="lighting.hasUndergroundParking">
-            <el-col :xs="24" :md="9">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="感应控制/亮度调节">
                 <el-select v-model="lighting.parkingSensorControl" placeholder="请选择" style="width: 100%" clearable>
                   <el-option label="有雷达/红外感应调光" value="有感应调光" />
@@ -206,12 +206,12 @@
                 </el-select>
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="9">
+            <el-col :span="24">
               <el-form-item label="停车场灯管功率/数量">
-                <div style="display: flex; gap: 6px; align-items: center; width: 100%">
-                  <el-input-number v-model="lighting.parkingLampPowerKw" :min="0" :precision="3" :controls="false" placeholder="kW/盏" style="width: 90px" />
+                <div style="display: flex; gap: 6px; align-items: center; width: 100%; flex-wrap: wrap">
+                  <el-input-number v-model="lighting.parkingLampPowerKw" :min="0" :precision="3" :controls="false" placeholder="kW/盏" style="width: 95px" />
                   <span>kW ×</span>
-                  <el-input-number v-model="lighting.parkingLampCount" :min="0" :controls="false" placeholder="盏" style="width: 85px" />
+                  <el-input-number v-model="lighting.parkingLampCount" :min="0" :controls="false" placeholder="盏" style="width: 90px" />
                   <span>盏</span>
                 </div>
               </el-form-item>
@@ -230,13 +230,13 @@
     <el-card v-if="mode === 'hvac'" shadow="never" class="sub-card">
       <template #header>
         <div class="sub-header">
-          <span>❄️ 空调系统清查（分体空调 / 中央空调 / 多联机 / 医院净化机组）</span>
+          <span class="es-sec-title"><el-icon><Operation /></el-icon>空调系统清查（分体空调 / 中央空调 / 多联机 / 医院净化机组）</span>
         </div>
       </template>
 
       <el-form label-width="150px" size="default" :disabled="!canEdit">
         <el-row :gutter="16">
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :lg="12">
             <el-form-item label="空调形式">
               <el-checkbox-group v-model="hvac.hvacTypes">
                 <el-checkbox label="分体空调" />
@@ -246,7 +246,7 @@
               </el-checkbox-group>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :lg="12">
             <el-form-item label="分体空调总台数">
               <el-input-number v-model="hvac.splitAcTotalCount" :min="0" style="width: 160px" />
             </el-form-item>
@@ -279,7 +279,7 @@
         <el-button v-if="canEdit" size="small" type="primary" @click="addSplitAc">+ 新增分体规格</el-button>
       </div>
       <el-table :data="hvac.splitAcList" border size="small" style="margin-bottom: 14px">
-        <el-table-column label="安装区域">
+        <el-table-column label="安装区域" min-width="120">
           <template #default="{ row }"><el-input v-model="row.area" :disabled="!canEdit" size="small" placeholder="办公区/教室" /></template>
         </el-table-column>
         <el-table-column label="匹数/机型(选后自动填功率)" width="175">
@@ -310,7 +310,7 @@
             <b>{{ (Number(row.powerKw || 0) * Number(row.count || 0)).toFixed(2) }}</b>
           </template>
         </el-table-column>
-        <el-table-column label="备注">
+        <el-table-column label="备注" min-width="120">
           <template #default="{ row }"><el-input v-model="row.remark" :disabled="!canEdit" size="small" /></template>
         </el-table-column>
         <el-table-column v-if="canEdit" width="52" align="center">
@@ -332,7 +332,7 @@
       </div>
       <el-table :data="hvac.centralChillers" border size="small" style="margin-bottom: 10px">
         <el-table-column label="台数" width="75"><template #default="{ row }"><el-input-number v-model="row.count" :disabled="!canEdit" :min="1" :precision="0" :controls="false" size="small" style="width: 100%" /></template></el-table-column>
-        <el-table-column label="型号"><template #default="{ row }"><el-input v-model="row.model" :disabled="!canEdit" size="small" /></template></el-table-column>
+        <el-table-column label="型号" min-width="120"><template #default="{ row }"><el-input v-model="row.model" :disabled="!canEdit" size="small" /></template></el-table-column>
         <el-table-column label="制冷量(kW)" width="105"><template #default="{ row }"><el-input-number v-model="row.coolingCapKw" :disabled="!canEdit" :min="0" :controls="false" size="small" style="width: 100%" /></template></el-table-column>
         <el-table-column label="功率(kW/台)" width="105"><template #default="{ row }"><el-input-number v-model="row.powerKw" :disabled="!canEdit" :min="0" :controls="false" size="small" style="width: 100%" /></template></el-table-column>
         <el-table-column label="品牌" width="110"><template #default="{ row }"><el-input v-model="row.brand" :disabled="!canEdit" size="small" /></template></el-table-column>
@@ -341,25 +341,25 @@
       </el-table>
 
       <el-row :gutter="12" style="margin-bottom: 10px">
-        <el-col :xs="24" :md="12">
+        <el-col :xs="24" :xl="12">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
             <span style="font-weight: 600; font-size: 13px">2. 冷却塔</span>
             <el-button v-if="canEdit" size="small" type="primary" link @click="addTower">+ 添加冷却塔</el-button>
           </div>
           <el-table :data="hvac.coolingTowers" border size="small">
             <el-table-column label="台数" width="70"><template #default="{ row }"><el-input-number v-model="row.count" :disabled="!canEdit" :min="1" :controls="false" size="small" style="width: 100%" /></template></el-table-column>
-            <el-table-column label="型号"><template #default="{ row }"><el-input v-model="row.model" :disabled="!canEdit" size="small" /></template></el-table-column>
+            <el-table-column label="型号" min-width="120"><template #default="{ row }"><el-input v-model="row.model" :disabled="!canEdit" size="small" /></template></el-table-column>
             <el-table-column label="水量(t/h)" width="95"><template #default="{ row }"><el-input-number v-model="row.waterFlowTph" :disabled="!canEdit" :min="0" :controls="false" size="small" style="width: 100%" /></template></el-table-column>
             <el-table-column v-if="canEdit" width="50" align="center"><template #default="{ $index }"><el-button link type="danger" size="small" @click="hvac.coolingTowers.splice($index, 1)">删</el-button></template></el-table-column>
           </el-table>
         </el-col>
-        <el-col :xs="24" :md="12">
+        <el-col :xs="24" :xl="12">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
             <span style="font-weight: 600; font-size: 13px">3. 冷冻 / 冷却水泵</span>
             <el-button v-if="canEdit" size="small" type="primary" link @click="addPump">+ 添加水泵</el-button>
           </div>
           <el-table :data="hvac.waterPumps" border size="small">
-            <el-table-column label="用途" width="95">
+            <el-table-column label="用途" width="105">
               <template #default="{ row }">
                 <el-select v-model="row.usageType" :disabled="!canEdit" size="small">
                   <el-option label="冷冻水泵" value="冷冻水泵" />
@@ -370,7 +370,7 @@
             </el-table-column>
             <el-table-column label="台数" width="65"><template #default="{ row }"><el-input-number v-model="row.count" :disabled="!canEdit" :min="1" :controls="false" size="small" style="width: 100%" /></template></el-table-column>
             <el-table-column label="功率(kW/台)" width="95"><template #default="{ row }"><el-input-number v-model="row.powerKw" :disabled="!canEdit" :min="0" :controls="false" size="small" style="width: 100%" /></template></el-table-column>
-            <el-table-column label="变频">
+            <el-table-column label="变频" min-width="110">
               <template #default="{ row }">
                 <el-select v-model="row.hasVfd" :disabled="!canEdit" size="small" clearable>
                   <el-option label="有变频" value="有变频" />
@@ -385,7 +385,7 @@
 
       <el-form label-width="145px" size="small" :disabled="!canEdit">
         <el-row :gutter="12">
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :xl="12">
             <el-form-item label="4. 末端设备台数">
               <div style="display: flex; gap: 6px; align-items: center; width: 100%; flex-wrap: wrap">
                 <span>风盘</span><el-input-number v-model="hvac.terminals.fcuCount" :min="0" :controls="false" style="width: 72px" />
@@ -394,7 +394,7 @@
               </div>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :xl="12">
             <el-form-item label="5. 多联机 (VRF)">
               <div style="display: flex; gap: 6px; align-items: center; width: 100%; flex-wrap: wrap">
                 <el-switch v-model="hvac.vrf.hasVrf" active-text="有" inactive-text="无" />
@@ -406,15 +406,15 @@
               </div>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :xl="12">
             <el-form-item label="6. 群控系统">
-              <div style="display: flex; gap: 6px; align-items: center; width: 100%">
+              <div style="display: flex; gap: 6px; align-items: center; width: 100%; flex-wrap: wrap">
                 <el-switch v-model="hvac.groupControl.hasGroupControl" active-text="有" inactive-text="无" />
-                <el-input v-if="hvac.groupControl.hasGroupControl" v-model="hvac.groupControl.brand" placeholder="群控品牌" style="flex: 1" />
+                <el-input v-if="hvac.groupControl.hasGroupControl" v-model="hvac.groupControl.brand" placeholder="群控品牌" style="flex: 1; min-width: 120px" />
               </div>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :xl="12">
             <el-form-item label="7. 服务范围及月份">
               <div style="display: flex; gap: 6px; align-items: center; width: 100%; flex-wrap: wrap">
                 <el-input v-model="hvac.serviceScope.buildingsDesc" placeholder="服务楼宇" style="flex: 1; min-width: 120px" />
@@ -457,8 +457,8 @@
               </el-select>
             </template>
           </el-table-column>
-          <el-table-column label="过滤器级别"><template #default="{ row }"><el-input v-model="row.filterLevel" :disabled="!canEdit" size="small" placeholder="初/中/高效过滤器级别" /></template></el-table-column>
-          <el-table-column label="服务区域"><template #default="{ row }"><el-input v-model="row.area" :disabled="!canEdit" size="small" placeholder="手术部/ICU" /></template></el-table-column>
+          <el-table-column label="过滤器级别" min-width="150"><template #default="{ row }"><el-input v-model="row.filterLevel" :disabled="!canEdit" size="small" placeholder="初/中/高效过滤器级别" /></template></el-table-column>
+          <el-table-column label="服务区域" min-width="120"><template #default="{ row }"><el-input v-model="row.area" :disabled="!canEdit" size="small" placeholder="手术部/ICU" /></template></el-table-column>
           <el-table-column v-if="canEdit" width="52" align="center"><template #default="{ $index }"><el-button link type="danger" size="small" @click="hvac.purificationUnits.splice($index, 1)">删</el-button></template></el-table-column>
         </el-table>
       </template>

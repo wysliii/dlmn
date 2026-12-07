@@ -143,7 +143,7 @@
 
 <script setup>
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import echarts, { createChartResizeController } from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import { qualityApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
@@ -160,7 +160,7 @@ const autoExcludeHigh = ref(true)
 const scanning = ref(false)
 const curveChartRef = ref(null)
 let chartInstance = null
-const handleResize = () => chartInstance?.resize()
+const chartResizer = createChartResizeController(() => chartInstance?.resize())
 
 const ruleLabels = {
   R0_REST_HIGHER_WORKDAY: '休息日>工作日',
@@ -280,6 +280,7 @@ const renderCurve = (points) => {
     if (!chartInstance) {
       chartInstance = echarts.init(curveChartRef.value)
     }
+    chartResizer.observe(curveChartRef.value)
     chartInstance.setOption({
       tooltip: { trigger: 'axis' },
       legend: { data: ['当日实测曲线(kW)', '同月同类型典型日(kW)'] },
@@ -313,11 +314,10 @@ watch(() => projectStore.currentProjectId, () => {
 
 onMounted(() => {
   fetchOverview()
-  window.addEventListener('resize', handleResize)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
+  chartResizer.dispose()
   if (chartInstance) {
     chartInstance.dispose()
     chartInstance = null

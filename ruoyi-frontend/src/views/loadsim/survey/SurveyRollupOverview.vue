@@ -23,26 +23,14 @@
         </el-button>
       </div>
 
-      <el-row :gutter="12" style="margin-top: 14px">
-        <el-col :xs="12" :sm="6" :md="4">
-          <div class="stat-pill"><div class="lbl">覆盖项目数</div><div class="val">{{ overview.summary?.projectCount ?? 0 }}</div></div>
-        </el-col>
-        <el-col :xs="12" :sm="6" :md="4">
-          <div class="stat-pill"><div class="lbl">已建档 / 已完备</div><div class="val">{{ overview.summary?.startedCount ?? 0 }} / {{ overview.summary?.completedCount ?? 0 }}</div></div>
-        </el-col>
-        <el-col :xs="12" :sm="6" :md="4">
-          <div class="stat-pill"><div class="lbl">平均完备率</div><div class="val">{{ overview.summary?.avgCompletenessPct ?? 0 }}%</div></div>
-        </el-col>
-        <el-col :xs="12" :sm="6" :md="4">
-          <div class="stat-pill"><div class="lbl">合计建筑面积</div><div class="val">{{ fmtNum(overview.summary?.totalBuildingAreaM2) }} ㎡</div></div>
-        </el-col>
-        <el-col :xs="12" :sm="6" :md="4">
-          <div class="stat-pill"><div class="lbl">合计变压器</div><div class="val">{{ fmtNum(overview.summary?.totalTransformerKva) }} kVA</div></div>
-        </el-col>
-        <el-col :xs="12" :sm="6" :md="4">
-          <div class="stat-pill"><div class="lbl">年能源总费用</div><div class="val">{{ fmtNum(overview.summary?.totalEnergyFeeWan) }} 万元</div></div>
-        </el-col>
-      </el-row>
+      <div class="rollup-stat-grid">
+        <div class="stat-pill"><div class="lbl">覆盖项目数</div><div class="val">{{ overview.summary?.projectCount ?? 0 }}</div></div>
+        <div class="stat-pill"><div class="lbl">已建档 / 已完备</div><div class="val">{{ overview.summary?.startedCount ?? 0 }} / {{ overview.summary?.completedCount ?? 0 }}</div></div>
+        <div class="stat-pill"><div class="lbl">平均完备率</div><div class="val">{{ overview.summary?.avgCompletenessPct ?? 0 }}%</div></div>
+        <div class="stat-pill"><div class="lbl">合计建筑面积</div><div class="val">{{ fmtNum(overview.summary?.totalBuildingAreaM2) }} ㎡</div></div>
+        <div class="stat-pill"><div class="lbl">合计变压器</div><div class="val">{{ fmtNum(overview.summary?.totalTransformerKva) }} kVA</div></div>
+        <div class="stat-pill"><div class="lbl">年能源总费用</div><div class="val">{{ fmtNum(overview.summary?.totalEnergyFeeWan) }} 万元</div></div>
+      </div>
     </el-card>
 
     <el-card shadow="never">
@@ -174,11 +162,29 @@ onMounted(() => {
   gap: 10px;
   flex-wrap: wrap;
 }
+.rollup-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
 .stat-pill {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 12px -4px rgba(15, 23, 42, 0.05);
+  border-radius: 12px;
   padding: 10px 12px;
+  min-width: 0;
+}
+@media (max-width: 1439px) {
+  .rollup-stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 768px) {
+  .rollup-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .stat-pill .lbl {
   font-size: 12px;

@@ -9,9 +9,19 @@ export const DEFAULT_AMAP_PLUGINS = [
 let loadedSignature = ''
 let inFlightSignature = ''
 let inFlightPromise = null
+let loadedLocaKey = ''
+let inFlightLocaKey = ''
+let inFlightLocaPromise = null
 
 function removeExistingAmapScripts() {
   const scripts = document.querySelectorAll('script[data-amap-sdk="true"]')
+  scripts.forEach((node) => {
+    node.parentNode?.removeChild(node)
+  })
+}
+
+function removeExistingLocaScripts() {
+  const scripts = document.querySelectorAll('script[data-amap-loca="true"]')
   scripts.forEach((node) => {
     node.parentNode?.removeChild(node)
   })
@@ -126,4 +136,86 @@ export function ensureAmapPlugins(AMap, plugins = DEFAULT_AMAP_PLUGINS) {
       }
     }
   })
+}
+
+/**
+ * 加载高德 Loca 2.0 真 3D 数据可视化 SDK（加载失败时平稳返回 null，不阻断高德主底图渲染）
+ */
+export async function loadAmapLocaSdk(amapKey, securityJsCode = '') {
+  const key = typeof amapKey === 'string' ? amapKey.trim() : ''
+  if (!key) {
+    return null
+  }
+
+  try {
+    if (!window.AMap || typeof window.AMap.Map !== 'function') {
+      await loadAmapSdk(key, securityJsCode, DEFAULT_AMAP_PLUGINS)
+    }
+  } catch {
+    return null
+  }
+
+  if (
+    window.Loca &&
+    typeof window.Loca.Container === 'function' &&
+    loadedLocaKey === key
+  ) {
+    return window.Loca
+  }
+
+  if (inFlightLocaPromise && inFlightLocaKey === key) {
+    return inFlightLocaPromise
+  }
+
+  removeExistingLocaScripts()
+  if (loadedLocaKey !== key) {
+    loadedLocaKey = ''
+    try {
+      delete window.Loca
+    } catch {
+      window.Loca = undefined
+    }
+  }
+
+  inFlightLocaKey = key
+  inFlightLocaPromise = new Promise((resolve) => {
+    let settled = false
+    const finish = (locaObj) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      inFlightLocaPromise = null
+      inFlightLocaKey = ''
+      resolve(locaObj)
+    }
+
+    const timer = setTimeout(() => {
+      removeExistingLocaScripts()
+      loadedLocaKey = ''
+      finish(null)
+    }, 6000)
+
+    const script = document.createElement('script')
+    script.src = `https://webapi.amap.com/loca?v=2.0.0&key=${encodeURIComponent(key)}`
+    script.async = true
+    script.setAttribute('data-amap-loca', 'true')
+    script.onload = () => {
+      if (window.Loca && typeof window.Loca.Container === 'function') {
+        loadedLocaKey = key
+        finish(window.Loca)
+      } else {
+        removeExistingLocaScripts()
+        loadedLocaKey = ''
+        finish(null)
+      }
+    }
+    script.onerror = () => {
+      removeExistingLocaScripts()
+      loadedLocaKey = ''
+      finish(null)
+    }
+    document.head.appendChild(script)
+  })
+
+  return inFlightLocaPromise
 }

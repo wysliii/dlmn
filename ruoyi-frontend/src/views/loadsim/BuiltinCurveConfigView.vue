@@ -27,56 +27,48 @@
         </div>
       </template>
 
-      <el-row :gutter="16" align="middle">
-        <el-col :xs="24" :sm="8" :md="6">
-          <div class="calib-item">
-            <span class="calib-label">当前分组：</span>
-            <el-tag effect="dark">{{ activeTabLabel }}</el-tag>
-          </div>
-        </el-col>
-        <el-col :xs="24" :sm="16" :md="6">
-          <div class="calib-item">
-            <span class="calib-label">测算年份：</span>
-            <el-input-number v-model="simYear" :min="2020" :max="2035" size="small" style="width: 110px" @change="runPreview" />
-          </div>
-        </el-col>
-        <el-col :xs="24" :sm="12" :md="6">
-          <div class="calib-item">
-            <span class="calib-label">目标年总电量校准(kWh)：</span>
-            <el-input-number
-              v-model="currentCalibration.targetAnnualKwh"
-              :min="0"
-              :precision="2"
-              :controls="false"
-              placeholder="选填，如 790992.60"
-              size="small"
-              style="width: 160px"
-              @change="runPreview"
-            />
-          </div>
-        </el-col>
-        <el-col :xs="24" :sm="12" :md="6">
-          <div class="calib-item" style="flex-wrap: wrap">
-            <span class="calib-label">或直接缩放系数：</span>
-            <el-input-number
-              v-model="currentCalibration.scaleFactor"
-              :min="0"
-              :step="0.05"
-              :precision="6"
-              :disabled="Boolean(currentCalibration.targetAnnualKwh && currentCalibration.targetAnnualKwh > 0)"
-              size="small"
-              style="width: 130px"
-              @change="runPreview"
-            />
-            <span
-              v-if="currentCalibration.targetAnnualKwh && currentCalibration.targetAnnualKwh > 0"
-              style="font-size: 11px; color: #E6A23C"
-            >
-              已按目标年总电量等比例校准
-            </span>
-          </div>
-        </el-col>
-      </el-row>
+      <div class="calib-bar">
+        <div class="calib-item">
+          <span class="calib-label">当前分组：</span>
+          <el-tag type="primary" effect="dark">{{ activeTabLabel }}</el-tag>
+        </div>
+        <div class="calib-item">
+          <span class="calib-label">测算年份：</span>
+          <el-input-number v-model="simYear" :min="2020" :max="2035" size="small" style="width: 110px" @change="runPreview" />
+        </div>
+        <div class="calib-item">
+          <span class="calib-label">目标年总电量校准(kWh)：</span>
+          <el-input-number
+            v-model="currentCalibration.targetAnnualKwh"
+            :min="0"
+            :precision="2"
+            :controls="false"
+            placeholder="选填，如 790992.60"
+            size="small"
+            style="width: 160px"
+            @change="runPreview"
+          />
+        </div>
+        <div class="calib-item">
+          <span class="calib-label">或直接缩放系数：</span>
+          <el-input-number
+            v-model="currentCalibration.scaleFactor"
+            :min="0"
+            :step="0.05"
+            :precision="6"
+            :disabled="Boolean(currentCalibration.targetAnnualKwh && currentCalibration.targetAnnualKwh > 0)"
+            size="small"
+            style="width: 130px"
+            @change="runPreview"
+          />
+          <span
+            v-if="currentCalibration.targetAnnualKwh && currentCalibration.targetAnnualKwh > 0"
+            style="font-size: 11px; color: #d97706"
+          >
+            已按目标年总电量等比例校准
+          </span>
+        </div>
+      </div>
     </el-card>
 
     <!-- 主体：左侧 4 分组参数编辑，右侧 8760 预览图表 -->
@@ -283,7 +275,7 @@
             </el-col>
           </el-row>
           <div v-if="activeTab === 'PV_BASELINE'" class="pv-ref-tip">
-            <span>💡 <b>等效利用小时数校验参考：</b>我国中东部地区通常为 <b>1000 ~ 1300 h/年</b>，内蒙古/西北高辐照地区约 <b>1300 ~ 1750 h/年</b>。通过等效时长可快速确认 8760 曲线数据的准确度与合理性。</span>
+            <span class="es-sec-title" style="font-weight: 400; color: inherit"><el-icon style="color: var(--es-warning)"><InfoFilled /></el-icon><span><b>等效利用小时数校验参考：</b>我国中东部地区通常为 <b>1000 ~ 1300 h/年</b>，内蒙古/西北高辐照地区约 <b>1300 ~ 1750 h/年</b>。通过等效时长可快速确认 8760 曲线数据的准确度与合理性。</span></span>
           </div>
         </el-card>
 
@@ -304,7 +296,7 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import echarts, { canInitChart, createChartResizeController } from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import { SetUp, TrendCharts, FolderChecked, Sunny } from '@element-plus/icons-vue'
 import { pvStorageApi } from '@/api/loadsim'
@@ -602,35 +594,45 @@ const loadProjectBuiltinCurves = async (pid) => {
 const renderCharts = () => {
   if (!previewData.value) return
   if (dayChartRef.value) {
-    if (!dayChart) dayChart = echarts.init(dayChartRef.value)
-    const d = previewData.value.typical24h || []
-    dayChart.setOption({
-      tooltip: { trigger: 'axis' },
-      grid: { left: 50, right: 20, top: 20, bottom: 28 },
-      xAxis: { type: 'category', data: d.map((_, i) => `${String(i).padStart(2, '0')}:00`) },
-      yAxis: { type: 'value', name: 'kW' },
-      series: [{ type: 'line', smooth: true, areaStyle: { opacity: 0.2 }, data: d.map((v) => Number(v).toFixed(2)), itemStyle: { color: '#409EFF' } }]
-    }, true)
+    chartResizer.observe(dayChartRef.value)
+    if (canInitChart(dayChartRef.value)) {
+      if (!dayChart) dayChart = echarts.init(dayChartRef.value)
+      const d = previewData.value.typical24h || []
+      dayChart.setOption({
+        tooltip: { trigger: 'axis' },
+        grid: { left: 50, right: 20, top: 20, bottom: 28 },
+        xAxis: { type: 'category', data: d.map((_, i) => `${String(i).padStart(2, '0')}:00`) },
+        yAxis: { type: 'value', name: 'kW' },
+        series: [{ type: 'line', smooth: true, areaStyle: { opacity: 0.2 }, data: d.map((v) => Number(v).toFixed(2)), itemStyle: { color: '#409EFF' } }]
+      }, true)
+    }
   }
   if (monthChartRef.value) {
-    if (!monthChart) monthChart = echarts.init(monthChartRef.value)
-    const m = previewData.value.monthlyKwh || []
-    monthChart.setOption({
-      tooltip: { trigger: 'axis' },
-      grid: { left: 60, right: 20, top: 20, bottom: 28 },
-      xAxis: { type: 'category', data: m.map((_, i) => `${i + 1}月`) },
-      yAxis: { type: 'value', name: 'kWh' },
-      series: [{ type: 'bar', data: m.map((v) => Number(v).toFixed(0)), itemStyle: { color: '#67C23A' } }]
-    }, true)
+    chartResizer.observe(monthChartRef.value)
+    if (canInitChart(monthChartRef.value)) {
+      if (!monthChart) monthChart = echarts.init(monthChartRef.value)
+      const m = previewData.value.monthlyKwh || []
+      monthChart.setOption({
+        tooltip: { trigger: 'axis' },
+        grid: { left: 60, right: 20, top: 20, bottom: 28 },
+        xAxis: { type: 'category', data: m.map((_, i) => `${i + 1}月`) },
+        yAxis: { type: 'value', name: 'kWh' },
+        series: [{ type: 'bar', data: m.map((v) => Number(v).toFixed(0)), itemStyle: { color: '#67C23A' } }]
+      }, true)
+    }
   }
 }
 
 const fmtNum = (v) => (v != null && !isNaN(v) ? Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00')
 
 const handleResize = () => {
+  if (previewData.value && ((dayChartRef.value && !dayChart && canInitChart(dayChartRef.value)) || (monthChartRef.value && !monthChart && canInitChart(monthChartRef.value)))) {
+    renderCharts()
+  }
   dayChart?.resize()
   monthChart?.resize()
 }
+const chartResizer = createChartResizeController(handleResize)
 
 watch(
   () => projectStore.currentProjectId,
@@ -640,12 +642,11 @@ watch(
 )
 
 onMounted(async () => {
-  window.addEventListener('resize', handleResize)
   await loadProjectBuiltinCurves(projectStore.currentProjectId || 1)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('resize', handleResize)
+  chartResizer.dispose()
   dayChart?.dispose()
   monthChart?.dispose()
 })
@@ -664,11 +665,18 @@ onUnmounted(() => {
   font-weight: 700;
   color: #303133;
 }
-.calib-item {
+.calib-bar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.calib-item {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
+  flex-shrink: 0;
 }
 .calib-label {
   color: #606266;

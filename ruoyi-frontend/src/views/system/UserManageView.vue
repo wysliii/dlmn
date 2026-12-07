@@ -259,60 +259,62 @@
         </el-table-column>
         <el-table-column label="操作" width="215" align="center" fixed="right">
           <template #default="{ row }">
-            <el-button type="primary" link size="small" @click="openDetailDrawer(row)">详情</el-button>
-            <el-button
-              v-if="authStore.hasPermi('system:user:edit') && canModifyAdminRow(row)"
-              type="primary"
-              link
-              size="small"
-              @click="openEditDialog(row)"
-            >
-              编辑
-            </el-button>
-            <el-button
-              v-if="(row.locked || (row.loginFailCount || 0) > 0) && authStore.hasPermi(['system:user:edit', 'system:loginlog:unlock'])"
-              type="success"
-              link
-              size="small"
-              @click="handleUnlock(row)"
-            >
-              解锁
-            </el-button>
-            <el-dropdown
-              v-if="authStore.hasPermi(['system:user:edit', 'system:user:remove']) && canModifyAdminRow(row)"
-              trigger="click"
-              @command="(cmd) => handleRowCommand(cmd, row)"
-            >
-              <el-button type="info" link size="small" style="margin-left: 6px">
-                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+            <div class="row-actions-inline">
+              <el-button type="primary" link size="small" @click="openDetailDrawer(row)">详情</el-button>
+              <el-button
+                v-if="authStore.hasPermi('system:user:edit') && canModifyAdminRow(row)"
+                type="primary"
+                link
+                size="small"
+                @click="openEditDialog(row)"
+              >
+                编辑
               </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item v-if="authStore.hasPermi('system:user:edit')" command="resetPwd">
-                    重置密码
-                  </el-dropdown-item>
-                  <el-dropdown-item
-                    v-if="!row.locked && row.username !== 'admin' && !isSelf(row) && authStore.hasPermi('system:user:edit')"
-                    command="lock"
-                  >
-                    手动锁定
-                  </el-dropdown-item>
-                  <el-dropdown-item
-                    v-if="!isSelf(row) && authStore.hasPermi('system:user:edit')"
-                    command="forceLogout"
-                  >
-                    强制下线
-                  </el-dropdown-item>
-                  <el-dropdown-item
-                    v-if="row.username !== 'admin' && !isSelf(row) && authStore.hasPermi('system:user:remove')"
-                    divided
-                    command="delete"
-                  >
-                    <span style="color: #f56c6c">删除用户</span>
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+              <el-button
+                v-if="(row.locked || (row.loginFailCount || 0) > 0) && authStore.hasPermi(['system:user:edit', 'system:loginlog:unlock'])"
+                type="success"
+                link
+                size="small"
+                @click="handleUnlock(row)"
+              >
+                解锁
+              </el-button>
+              <el-dropdown
+                v-if="authStore.hasPermi(['system:user:edit', 'system:user:remove']) && canModifyAdminRow(row)"
+                trigger="click"
+                @command="(cmd) => handleRowCommand(cmd, row)"
+              >
+                <el-button type="info" link size="small">
+                  更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-if="authStore.hasPermi('system:user:edit')" command="resetPwd">
+                      重置密码
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="!row.locked && row.username !== 'admin' && !isSelf(row) && authStore.hasPermi('system:user:edit')"
+                      command="lock"
+                    >
+                      手动锁定
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="!isSelf(row) && authStore.hasPermi('system:user:edit')"
+                      command="forceLogout"
+                    >
+                      强制下线
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="row.username !== 'admin' && !isSelf(row) && authStore.hasPermi('system:user:remove')"
+                      divided
+                      command="delete"
+                    >
+                      <span style="color: #f56c6c">删除用户</span>
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -1319,6 +1321,13 @@ onMounted(() => {
   border-radius: 10px;
   background: var(--es-surface-sub);
   border: 1px solid var(--es-border);
+}
+.row-actions-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: nowrap;
 }
 .drawer-quick-actions {
   display: flex;

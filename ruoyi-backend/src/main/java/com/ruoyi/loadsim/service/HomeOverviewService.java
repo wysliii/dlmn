@@ -1,8 +1,9 @@
 package com.ruoyi.loadsim.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.domain.LoadProjectModuleConfig;
 import com.ruoyi.loadsim.domain.LoadQualityIssue;
@@ -18,10 +19,12 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 全域 GIS 地图首页业务总览聚合服务：
@@ -29,8 +32,6 @@ import java.util.Map;
  */
 @Service
 public class HomeOverviewService {
-
-    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<Map<String, Object>>() {};
 
     private final LoadProjectService projectService;
     private final LoadProjectModuleConfigMapper moduleConfigMapper;
@@ -68,6 +69,7 @@ public class HomeOverviewService {
         }
 
         Map<Long, Map<String, LoadProjectModuleConfig>> moduleByProj = new HashMap<>();
+        Set<Long> scadaProjectIds = new HashSet<>();
         Map<Long, Long> pendingQualityByProj = new HashMap<>();
         Map<Long, LoadSimTask> latestSimByProj = new HashMap<>();
 
@@ -76,7 +78,7 @@ public class HomeOverviewService {
                     new LambdaQueryWrapper<LoadProjectModuleConfig>()
                             .in(LoadProjectModuleConfig::getProjectId, leafIds)
                             .in(LoadProjectModuleConfig::getModuleKey,
-                                    Arrays.asList("PV_STORAGE", "ROOFTOP_PV", "SCADA_CANVAS")));
+                                    Arrays.asList("PV_STORAGE", "ROOFTOP_PV")));
             if (configs != null) {
                 for (LoadProjectModuleConfig mc : configs) {
                     if (mc.getProjectId() == null || mc.getModuleKey() == null) {
@@ -84,6 +86,19 @@ public class HomeOverviewService {
                     }
                     moduleByProj.computeIfAbsent(mc.getProjectId(), k -> new HashMap<>())
                             .put(mc.getModuleKey().trim().toUpperCase(Locale.ROOT), mc);
+                }
+            }
+
+            List<LoadProjectModuleConfig> scadaConfigs = moduleConfigMapper.selectList(
+                    new LambdaQueryWrapper<LoadProjectModuleConfig>()
+                            .select(LoadProjectModuleConfig::getProjectId)
+                            .in(LoadProjectModuleConfig::getProjectId, leafIds)
+                            .eq(LoadProjectModuleConfig::getModuleKey, "SCADA_CANVAS"));
+            if (scadaConfigs != null) {
+                for (LoadProjectModuleConfig sc : scadaConfigs) {
+                    if (sc != null && sc.getProjectId() != null) {
+                        scadaProjectIds.add(sc.getProjectId());
+                    }
                 }
             }
 
@@ -142,13 +157,12 @@ public class HomeOverviewService {
             Map<String, LoadProjectModuleConfig> mods = moduleByProj.getOrDefault(pid, Collections.emptyMap());
             LoadProjectModuleConfig pvCfg = mods.get("PV_STORAGE");
             LoadProjectModuleConfig roofCfg = mods.get("ROOFTOP_PV");
-            LoadProjectModuleConfig scadaCfg = mods.get("SCADA_CANVAS");
             LoadSimTask simTask = latestSimByProj.get(pid);
             long pendingQuality = pendingQualityByProj.getOrDefault(pid, 0L);
 
             boolean hasPvStorage = Boolean.TRUE.equals(proj.getHasPvStorage()) || pvCfg != null;
             boolean hasRooftop = Boolean.TRUE.equals(proj.getHasRooftopPv()) || roofCfg != null;
-            boolean hasScada = scadaCfg != null;
+            boolean hasScada = scadaProjectIds.contains(pid);
             boolean isStale = Boolean.TRUE.equals(proj.getHasStaleModules())
                     || (pvCfg != null && Integer.valueOf(1).equals(pvCfg.getStaleFlag()))
                     || (roofCfg != null && Integer.valueOf(1).equals(roofCfg.getStaleFlag()));
@@ -175,20 +189,20 @@ public class HomeOverviewService {
             boolean hasPvStorageCalc = false;
 
             if (pvCfg != null) {
-                Map<String, Object> cfg = parseJsonMap(pvCfg.getConfigJson());
-                Map<String, Object> form = cfg.get("form") instanceof Map ? asMap(cfg.get("form")) : cfg;
-                pvInstalledCapKw = Math.max(0.0, asDouble(form.get("pvInstalledCap"), 0.0));
-                essMaxCapacityKwh = Math.max(0.0, asDouble(form.get("essMaxCapacity"), 0.0));
+                JsonNode cfg = parseJsonNode(pvCfg.getConfigJson());
+                JsonNode form = cfg.path("form").isObject() ? cfg.path("form") : cfg;
+                pvInstalledCapKw = Math.max(0.0, asDouble(form.path("pvInstalledCap"), 0.0));
+                essMaxCapacityKwh = Math.max(0.0, asDouble(form.path("essMaxCapacity"), 0.0));
 
-                Map<String, Object> res = parseJsonMap(pvCfg.getResultJson());
-                if (!res.isEmpty()) {
+                JsonNode res = parseJsonNode(pvCfg.getResultJson());
+                if (res.isObject() && res.size() > 0) {
                     hasPvStorageCalc = true;
-                    Map<String, Object> kpi = asMap(res.get("kpi"));
-                    annualPvGenKwh = Math.max(0.0, asDouble(kpi.get("totalPvGenKwh"), 0.0));
-                    annualLoadKwh = Math.max(0.0, asDouble(kpi.get("totalLoadKwh"), 0.0));
-                    double pvRev = asDouble(kpi.get("totalPvRevenueYuan"), 0.0);
-                    double essRev = asDouble(kpi.get("totalEssRevenueYuan"), 0.0);
-                    annualSavingsYuan = asDouble(kpi.get("actualTotalSavingsYuan"), pvRev + essRev);
+                    JsonNode kpi = res.path("kpi");
+                    annualPvGenKwh = Math.max(0.0, asDouble(kpi.path("totalPvGenKwh"), 0.0));
+                    annualLoadKwh = Math.max(0.0, asDouble(kpi.path("totalLoadKwh"), 0.0));
+                    double pvRev = asDouble(kpi.path("totalPvRevenueYuan"), 0.0);
+                    double essRev = asDouble(kpi.path("totalEssRevenueYuan"), 0.0);
+                    annualSavingsYuan = asDouble(kpi.path("actualTotalSavingsYuan"), pvRev + essRev);
                 }
             }
 
@@ -196,11 +210,11 @@ public class HomeOverviewService {
             double rooftopPhysicalCapKw = 0.0;
             boolean hasRooftopCalc = false;
             if (roofCfg != null) {
-                Map<String, Object> roofRes = parseJsonMap(roofCfg.getResultJson());
-                if (!roofRes.isEmpty()) {
+                JsonNode roofRes = parseJsonNode(roofCfg.getResultJson());
+                if (roofRes.isObject() && roofRes.size() > 0) {
                     hasRooftopCalc = true;
-                    rooftopRecommendedCapKw = Math.max(0.0, asDouble(roofRes.get("recommendedCapacityKw"), 0.0));
-                    rooftopPhysicalCapKw = Math.max(0.0, asDouble(roofRes.get("physicalCapacityKw"), 0.0));
+                    rooftopRecommendedCapKw = Math.max(0.0, asDouble(roofRes.path("recommendedCapacityKw"), 0.0));
+                    rooftopPhysicalCapKw = Math.max(0.0, asDouble(roofRes.path("physicalCapacityKw"), 0.0));
                 }
             }
 
@@ -267,40 +281,35 @@ public class HomeOverviewService {
                 && !(Math.abs(lng) < 1e-6 && Math.abs(lat) < 1e-6);
     }
 
-    private Map<String, Object> parseJsonMap(String json) {
+    private JsonNode parseJsonNode(String json) {
         if (json == null || json.trim().isEmpty()) {
-            return Collections.emptyMap();
+            return MissingNode.getInstance();
         }
         try {
-            Map<String, Object> parsed = objectMapper.readValue(json, MAP_TYPE);
-            return parsed != null ? parsed : Collections.emptyMap();
+            JsonNode parsed = objectMapper.readTree(json);
+            return parsed != null ? parsed : MissingNode.getInstance();
         } catch (Exception ex) {
-            return Collections.emptyMap();
+            return MissingNode.getInstance();
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> asMap(Object raw) {
-        if (raw instanceof Map) {
-            return (Map<String, Object>) raw;
-        }
-        return Collections.emptyMap();
-    }
-
-    private double asDouble(Object val, double def) {
-        if (val == null) {
+    private double asDouble(JsonNode node, double def) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
             return def;
         }
-        if (val instanceof Number) {
-            double d = ((Number) val).doubleValue();
+        if (node.isNumber()) {
+            double d = node.asDouble();
             return Double.isFinite(d) ? d : def;
         }
-        try {
-            double d = Double.parseDouble(String.valueOf(val).trim());
-            return Double.isFinite(d) ? d : def;
-        } catch (Exception ex) {
-            return def;
+        if (node.isTextual()) {
+            try {
+                double d = Double.parseDouble(node.asText().trim());
+                return Double.isFinite(d) ? d : def;
+            } catch (Exception ex) {
+                return def;
+            }
         }
+        return def;
     }
 
     private double round2(double v) {

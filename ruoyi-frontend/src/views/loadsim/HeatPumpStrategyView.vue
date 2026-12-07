@@ -1,31 +1,36 @@
 <template>
   <div class="hp-strategy-page">
     <!-- 顶部横幅与操作栏 -->
-    <el-card shadow="never" class="header-card">
-      <div class="header-bar">
-        <div>
-          <h3 class="page-title">
-            🔥 热泵 12 时段运行策略与全年电费测算
-            <el-tag type="danger" effect="dark" size="small" style="margin-left: 8px">
-              当前项目：{{ projectStore.currentProject?.projectName || '默认项目' }}
-            </el-tag>
-            <el-tag v-if="lastSaveTime" type="success" effect="plain" size="small" style="margin-left: 6px">
-              已保存方案 ({{ lastSaveTime }})
-            </el-tag>
-          </h3>
-          <p class="page-desc">
-            独立配置热泵主机功率、水泵基础功耗及全年 12 个季节/时段的开机台数策略，结合项目工作日历与分时电价自动测算全年 365 天（8760h）热泵耗电量与电费，并与【源网荷储联合测算】双向同步。
-          </p>
+    <el-card shadow="never" class="box-card">
+      <div class="es-page-banner">
+        <div class="es-banner-left">
+          <div class="es-banner-icon">
+            <el-icon :size="18"><Odometer /></el-icon>
+          </div>
+          <div>
+            <h3 class="es-banner-title">
+              热泵 12 时段运行策略与全年电费测算
+              <el-tag type="primary" effect="plain" size="small">
+                当前项目：{{ projectStore.currentProject?.projectName || '默认项目' }}
+              </el-tag>
+              <el-tag v-if="lastSaveTime" type="success" effect="plain" size="small">
+                已保存方案 ({{ lastSaveTime }})
+              </el-tag>
+            </h3>
+            <p class="es-banner-desc">
+              独立配置热泵主机功率、水泵基础功耗及全年 12 个季节/时段的开机台数策略，结合项目工作日历与分时电价自动测算全年 365 天（8760h）热泵耗电量与电费，并与【源网荷储联合测算】双向同步。
+            </p>
+          </div>
         </div>
-        <div class="header-actions">
+        <div class="es-banner-actions">
           <el-button size="small" plain @click="$router.push('/heatpump/data-manage')">
-            📂 热泵负荷数据管理
+            <el-icon><FolderOpened /></el-icon> 热泵负荷数据管理
           </el-button>
           <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
-            ⚡ 前往源网荷储联合测算
+            <el-icon><Odometer /></el-icon> 前往源网荷储联合测算
           </el-button>
           <el-button size="small" type="primary" :loading="calculating" @click="runCalculate">
-            🧮 立即测算 365 天能耗与电费
+            <el-icon><Cpu /></el-icon> 立即测算 365 天能耗与电费
           </el-button>
           <el-button
             v-if="canEdit"
@@ -34,53 +39,45 @@
             :loading="saving"
             @click="saveStrategy"
           >
-            💾 保存当前策略方案
+            <el-icon><FolderChecked /></el-icon> 保存当前策略方案
           </el-button>
         </div>
       </div>
     </el-card>
 
-    <!-- KPI 汇总卡片 -->
-    <el-row :gutter="14" class="kpi-row" v-if="calcResult">
-      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
-        <div class="kpi-box kpi-energy">
-          <div class="kpi-label">全年热泵总耗电量 (365天)</div>
-          <div class="kpi-val">{{ formatNum(calcResult.totalEnergyKwh, 1) }} <small>kWh</small></div>
-          <div class="kpi-sub">折合 {{ formatNum((calcResult.totalEnergyKwh || 0) / 10000, 2) }} 万kWh</div>
+    <!-- KPI 汇总卡片（玻璃态响应式网格） -->
+    <div v-if="calcResult" class="hp-kpi-grid">
+      <div class="kpi-box kpi-energy">
+        <div class="kpi-label">全年热泵总耗电量 (365天)</div>
+        <div class="kpi-val">{{ formatNum(calcResult.annualTotalKwh, 1) }} <small>kWh</small></div>
+        <div class="kpi-sub">折合 {{ formatNum((calcResult.annualTotalKwh || 0) / 10000, 2) }} 万kWh</div>
+      </div>
+      <div class="kpi-box kpi-cost">
+        <div class="kpi-label">全年热泵总电费支出</div>
+        <div class="kpi-val">{{ formatNum(calcResult.annualTotalCostYuan, 2) }} <small>元</small></div>
+        <div class="kpi-sub">折合 {{ formatNum((calcResult.annualTotalCostYuan || 0) / 10000, 4) }} 万元</div>
+      </div>
+      <div class="kpi-box kpi-price">
+        <div class="kpi-label">热泵综合平均度电成本</div>
+        <div class="kpi-val">{{ avgUnitPrice }} <small>元/kWh</small></div>
+        <div class="kpi-sub">电价模式：{{ tariffConfig.pricingMode === 'FIXED' ? '固定电价' : '分时电价 (TOU)' }}</div>
+      </div>
+      <div class="kpi-box kpi-power">
+        <div class="kpi-label">全年最大运行负荷峰值</div>
+        <div class="kpi-val">{{ maxOperatingPowerKw }} <small>kW</small></div>
+        <div class="kpi-sub">
+          水泵 {{ hpConfig.pumpBasePower }}kW + 单机 {{ hpConfig.unitPower }}kW
         </div>
-      </el-col>
-      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
-        <div class="kpi-box kpi-cost">
-          <div class="kpi-label">全年热泵总电费支出</div>
-          <div class="kpi-val">{{ formatNum(calcResult.totalCostYuan, 2) }} <small>元</small></div>
-          <div class="kpi-sub">折合 {{ formatNum(calcResult.totalCostWanYuan, 4) }} 万元</div>
-        </div>
-      </el-col>
-      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
-        <div class="kpi-box kpi-price">
-          <div class="kpi-label">热泵综合平均度电成本</div>
-          <div class="kpi-val">{{ avgUnitPrice }} <small>元/kWh</small></div>
-          <div class="kpi-sub">电价模式：{{ tariffConfig.tariffMode === 'FIXED' ? '固定电价' : '五段分时电价 (TOU)' }}</div>
-        </div>
-      </el-col>
-      <el-col :xs="12" :sm="12" :md="6" style="margin-bottom: 10px">
-        <div class="kpi-box kpi-power">
-          <div class="kpi-label">全年最大运行负荷峰值</div>
-          <div class="kpi-val">{{ maxOperatingPowerKw }} <small>kW</small></div>
-          <div class="kpi-sub">
-            水泵 {{ hpConfig.pumpBasePower }}kW + 单机 {{ hpConfig.unitPower }}kW
-          </div>
-        </div>
-      </el-col>
-    </el-row>
+      </div>
+    </div>
 
     <!-- 基础参数与电价设置 -->
     <el-row :gutter="14" style="margin-top: 14px">
-      <el-col :xs="24" :lg="10">
-        <el-card shadow="never" class="config-card">
+      <el-col :xs="24" :xl="10">
+        <el-card shadow="never" class="config-card" style="margin-bottom: 14px">
           <template #header>
             <div class="card-header">
-              <span>⚙️ 热泵设备与电价基准参数</span>
+              <span class="es-sec-title"><el-icon><Setting /></el-icon>热泵设备与电价基准参数</span>
               <el-button
                 v-if="canEdit && calcResult"
                 size="small"
@@ -89,49 +86,55 @@
                 :loading="exportingDataset"
                 @click="saveGeneratedCurveAsDataset"
               >
-                📥 将当前策略 8760h 曲线存入热泵数据库
+                <el-icon><Download /></el-icon> 将当前策略 8760h 曲线存入热泵数据库
               </el-button>
             </div>
           </template>
           <el-form label-width="155px" size="small">
             <el-form-item label="测算年份 (绑定日历)">
-              <el-input-number v-model="simYear" :min="2020" :max="2035" style="width: 160px" @change="runCalculate" />
-              <el-button size="small" link type="primary" style="margin-left: 8px" @click="$router.push('/loadsim/calendar-config')">
-                查看项目日历
-              </el-button>
+              <div class="hp-inline-pair">
+                <el-input-number v-model="simYear" :min="2020" :max="2035" style="width: 140px" @change="runCalculate" />
+                <el-button size="small" link type="primary" @click="$router.push('/loadsim/calendar-config')">
+                  查看项目日历
+                </el-button>
+              </div>
             </el-form-item>
             <el-form-item label="水泵基础固定功耗 (kW)">
-              <el-input-number
-                v-model="hpConfig.pumpBasePower"
-                :min="0"
-                :max="2000"
-                :step="5"
-                :precision="2"
-                :disabled="!canEdit"
-                style="width: 160px"
-              />
-              <span class="unit-hint">开机时段叠加水泵功率</span>
+              <div class="hp-inline-pair">
+                <el-input-number
+                  v-model="hpConfig.pumpBasePower"
+                  :min="0"
+                  :max="2000"
+                  :step="5"
+                  :precision="2"
+                  :disabled="!canEdit"
+                  style="width: 140px"
+                />
+                <span class="unit-hint">开机时段叠加水泵功率</span>
+              </div>
             </el-form-item>
             <el-form-item label="单台热泵主机功率 (kW)">
-              <el-input-number
-                v-model="hpConfig.unitPower"
-                :min="0"
-                :max="2000"
-                :step="5"
-                :precision="2"
-                :disabled="!canEdit"
-                style="width: 160px"
-              />
-              <span class="unit-hint">总功率 = 水泵 + 台数×单机</span>
+              <div class="hp-inline-pair">
+                <el-input-number
+                  v-model="hpConfig.unitPower"
+                  :min="0"
+                  :max="2000"
+                  :step="5"
+                  :precision="2"
+                  :disabled="!canEdit"
+                  style="width: 140px"
+                />
+                <span class="unit-hint">总功率 = 水泵 + 台数×单机</span>
+              </div>
             </el-form-item>
             <el-divider content-position="left">电价测算规则</el-divider>
             <el-form-item label="电价计费模式">
-              <el-radio-group v-model="tariffConfig.tariffMode" :disabled="!canEdit" @change="runCalculate">
-                <el-radio-button label="TOU">五段分时电价 (TOU)</el-radio-button>
+              <el-radio-group v-model="tariffConfig.pricingMode" :disabled="!canEdit" @change="runCalculate">
+                <el-radio-button label="TOU">分时电价 (TOU)</el-radio-button>
                 <el-radio-button label="FIXED">单一固定电价</el-radio-button>
               </el-radio-group>
             </el-form-item>
-            <el-form-item v-if="tariffConfig.tariffMode === 'FIXED'" label="固定综合电价 (元/kWh)">
+            <el-form-item v-if="tariffConfig.pricingMode === 'FIXED'" label="固定综合电价 (元/kWh)">
               <el-input-number
                 v-model="tariffConfig.fixedPrice"
                 :min="0"
@@ -146,11 +149,11 @@
         </el-card>
       </el-col>
 
-      <el-col :xs="24" :lg="14">
+      <el-col :xs="24" :xl="14">
         <el-card shadow="never" class="chart-card">
           <template #header>
             <div class="card-header">
-              <span>📊 12 时段热泵全年耗电量 (kWh) 与电费支出 (元) 对比图</span>
+              <span class="es-sec-title"><el-icon><TrendCharts /></el-icon>12 时段热泵全年耗电量 (kWh) 与电费支出 (元) 对比图</span>
               <el-tag size="small" type="info">关联项目工作日历自动区分工作日/非工作日</el-tag>
             </div>
           </template>
@@ -163,8 +166,8 @@
     <el-card shadow="never" style="margin-top: 14px">
       <template #header>
         <div class="card-header">
-          <span>📅 热泵全年 12 时段开机台数策略与分时段能耗电费明细表</span>
-          <div>
+          <span class="es-sec-title"><el-icon><Calendar /></el-icon>热泵全年 12 时段开机台数策略与分时段能耗电费明细表</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">
             <el-button v-if="canEdit" size="small" plain @click="resetDefaultStrategy">
               恢复默认 12 时段参数
             </el-button>
@@ -176,94 +179,77 @@
       </template>
 
       <el-table :data="mergedPeriodRows" border stripe size="small" style="width: 100%">
-        <el-table-column prop="periodIndex" label="时段序号" width="75" align="center" />
-        <el-table-column label="季节/时段名称" min-width="145">
+        <el-table-column prop="seq" label="序号" width="56" align="center" />
+        <el-table-column label="季节/时段工况名称" min-width="140">
           <template #default="{ row }">
-            <el-input v-if="canEdit" v-model="row.periodName" size="small" />
-            <span v-else>{{ row.periodName }}</span>
+            <el-input v-if="canEdit && row.raw" v-model="row.raw.conditionName" size="small" />
+            <span v-else>{{ row.conditionName || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="起始日期 (MM-DD)" width="125" align="center">
+        <el-table-column label="日期区间 (MM-DD)" min-width="195" align="center">
           <template #default="{ row }">
-            <el-input v-if="canEdit" v-model="row.startMonthDay" size="small" placeholder="01-01" />
-            <span v-else>{{ row.startMonthDay }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="结束日期 (MM-DD)" width="125" align="center">
-          <template #default="{ row }">
-            <el-input v-if="canEdit" v-model="row.endMonthDay" size="small" placeholder="03-15" />
-            <span v-else>{{ row.endMonthDay }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="每日运行时段 (时)" width="160" align="center">
-          <template #default="{ row }">
-            <div style="display: flex; align-items: center; justify-content: center; gap: 4px">
-              <el-input-number
-                v-model="row.startHour"
-                :min="0"
-                :max="23"
-                size="small"
-                controls-position="right"
-                :disabled="!canEdit"
-                style="width: 65px"
-              />
+            <div v-if="canEdit && row.raw" class="hp-date-range-cell">
+              <el-input v-model="row.raw.startMmDd" size="small" placeholder="01-01" style="width: 74px" />
               <span>~</span>
-              <el-input-number
-                v-model="row.endHour"
-                :min="1"
-                :max="24"
-                size="small"
-                controls-position="right"
-                :disabled="!canEdit"
-                style="width: 65px"
-              />
+              <el-input v-model="row.raw.endMmDd" size="small" placeholder="02-28" style="width: 74px" />
             </div>
+            <span v-else>{{ row.dateRange || `${row.startMmDd || ''} ~ ${row.endMmDd || ''}` }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="工作日开机(台)" width="130" align="center">
+        <el-table-column label="工作日峰值(台)" width="128" align="center">
           <template #default="{ row }">
             <el-input-number
-              v-model="row.workdayUnits"
+              :model-value="row.workdayPeakUnits"
               :min="0"
               :max="50"
               :step="1"
+              :precision="0"
               size="small"
               :disabled="!canEdit"
-              style="width: 105px"
+              style="width: 102px"
+              @change="(val) => scalePeriodUnits(row.raw, 'workdayUnits', val)"
             />
           </template>
         </el-table-column>
-        <el-table-column label="非工作日开机(台)" width="135" align="center">
+        <el-table-column label="非工作日峰值(台)" width="132" align="center">
           <template #default="{ row }">
             <el-input-number
-              v-model="row.nonWorkdayUnits"
+              :model-value="row.nonWorkdayPeakUnits"
               :min="0"
               :max="50"
               :step="1"
+              :precision="0"
               size="small"
               :disabled="!canEdit"
-              style="width: 105px"
+              style="width: 102px"
+              @change="(val) => scalePeriodUnits(row.raw, 'nonWorkdayUnits', val)"
             />
           </template>
         </el-table-column>
-        <el-table-column label="工作日功率(kW)" width="115" align="right">
+        <el-table-column label="峰值功率(kW)" width="108" align="right">
           <template #default="{ row }">
-            <span class="power-cell">{{ formatNum(calcRowPower(row.workdayUnits), 1) }}</span>
+            <span class="power-cell">{{ formatNum(calcRowPower(row.workdayPeakUnits), 1) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="非工作日功率(kW)" width="125" align="right">
+        <el-table-column label="工作日日耗(kWh)" width="120" align="right">
           <template #default="{ row }">
-            <span class="power-cell">{{ formatNum(calcRowPower(row.nonWorkdayUnits), 1) }}</span>
+            <span>{{ formatNum(row.workdayDailyKwh, 1) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="时段累计耗电(kWh)" width="140" align="right">
+        <el-table-column label="非工作日日耗(kWh)" width="128" align="right">
           <template #default="{ row }">
-            <b>{{ formatNum(row.energyKwh, 1) }}</b>
+            <span>{{ formatNum(row.nonWorkdayDailyKwh, 1) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="时段累计电费(元)" width="140" align="right">
+        <el-table-column prop="daysCount" label="天数" width="62" align="center" />
+        <el-table-column label="时段累计耗电(kWh)" width="132" align="right">
           <template #default="{ row }">
-            <b style="color: #d97706">{{ formatNum(row.costYuan, 2) }}</b>
+            <b>{{ formatNum(row.totalKwh, 1) }}</b>
+          </template>
+        </el-table-column>
+        <el-table-column label="时段累计电费(元)" width="130" align="right">
+          <template #default="{ row }">
+            <b style="color: #d97706">{{ formatNum(row.totalCostYuan, 2) }}</b>
           </template>
         </el-table-column>
       </el-table>
@@ -274,7 +260,7 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import * as echarts from 'echarts'
+import echarts, { createChartResizeController } from '@/utils/echarts'
 import { datasetApi, pvStorageApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
@@ -299,32 +285,72 @@ const hpConfig = reactive({
 })
 
 const tariffConfig = reactive({
-  tariffMode: 'TOU',
+  pricingMode: 'TOU',
   fixedPrice: 0.72,
+  monthlyPrices: [],
   monthlyRules: []
 })
 
 const calcResult = ref(null)
 const periodChartRef = ref(null)
 let periodChart = null
+const chartResizer = createChartResizeController(() => periodChart?.resize())
+
+const peakUnitsOf = (arr) => {
+  if (!Array.isArray(arr) || arr.length === 0) return 0
+  let mx = 0
+  for (const v of arr) {
+    const n = Number(v || 0)
+    if (Number.isFinite(n) && n > mx) mx = n
+  }
+  return mx
+}
+
+const scalePeriodUnits = (rawPeriod, field, targetPeak) => {
+  if (!rawPeriod) return
+  const nextVal = Math.max(0, Math.round(Number(targetPeak || 0)))
+  const arr = Array.isArray(rawPeriod[field]) && rawPeriod[field].length === 24
+    ? rawPeriod[field]
+    : new Array(24).fill(0)
+  const oldPeak = peakUnitsOf(arr)
+  if (nextVal === 0) {
+    rawPeriod[field] = new Array(24).fill(0)
+    return
+  }
+  if (oldPeak <= 0) {
+    rawPeriod[field] = Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 18 ? nextVal : 0))
+    return
+  }
+  const ratio = nextVal / oldPeak
+  rawPeriod[field] = arr.map((u) => {
+    const n = Number(u || 0)
+    return n > 0 ? Math.max(1, Math.round(n * ratio)) : 0
+  })
+}
 
 const calcRowPower = (units) => {
   const u = Number(units || 0)
-  if (u <= 0) return 0
+  if (!Number.isFinite(u) || u <= 0) return 0
   return Number(hpConfig.pumpBasePower || 0) + u * Number(hpConfig.unitPower || 0)
 }
 
 const avgUnitPrice = computed(() => {
-  if (!calcResult.value || !calcResult.value.totalEnergyKwh || calcResult.value.totalEnergyKwh <= 0) {
-    return '0.0000'
+  const direct = Number(calcResult.value?.avgPriceYuanPerKwh)
+  if (Number.isFinite(direct) && direct > 0) {
+    return direct.toFixed(4)
   }
-  return (calcResult.value.totalCostYuan / calcResult.value.totalEnergyKwh).toFixed(4)
+  const kwh = Number(calcResult.value?.annualTotalKwh || 0)
+  const cost = Number(calcResult.value?.annualTotalCostYuan || 0)
+  if (kwh <= 0) return '0.0000'
+  return (cost / kwh).toFixed(4)
 })
 
 const maxOperatingPowerKw = computed(() => {
   let maxP = 0
   for (const p of hpConfig.periods || []) {
-    maxP = Math.max(maxP, calcRowPower(p.workdayUnits), calcRowPower(p.nonWorkdayUnits))
+    const wdPeak = peakUnitsOf(p.workdayUnits)
+    const nwdPeak = peakUnitsOf(p.nonWorkdayUnits)
+    maxP = Math.max(maxP, calcRowPower(wdPeak), calcRowPower(nwdPeak))
   }
   return maxP.toFixed(1)
 })
@@ -332,11 +358,22 @@ const maxOperatingPowerKw = computed(() => {
 const mergedPeriodRows = computed(() => {
   const summaries = calcResult.value?.periodSummaries || []
   return (hpConfig.periods || []).map((p, idx) => {
-    const matched = summaries.find(s => s.periodIndex === p.periodIndex) || summaries[idx] || {}
+    const seq = p.seq ?? idx + 1
+    const matched = summaries.find((s) => s.seq === seq) || summaries[idx] || {}
     return {
-      ...p,
-      energyKwh: matched.energyKwh ?? 0,
-      costYuan: matched.costYuan ?? 0
+      raw: p,
+      seq,
+      conditionName: p.conditionName ?? matched.conditionName ?? `时段${seq}`,
+      startMmDd: p.startMmDd ?? '',
+      endMmDd: p.endMmDd ?? '',
+      dateRange: matched.dateRange || `${p.startMmDd || ''} ~ ${p.endMmDd || ''}`,
+      workdayPeakUnits: peakUnitsOf(p.workdayUnits),
+      nonWorkdayPeakUnits: peakUnitsOf(p.nonWorkdayUnits),
+      workdayDailyKwh: Number(matched.workdayDailyKwh ?? 0),
+      nonWorkdayDailyKwh: Number(matched.nonWorkdayDailyKwh ?? 0),
+      daysCount: matched.daysCount ?? '-',
+      totalKwh: Number(matched.totalKwh ?? 0),
+      totalCostYuan: Number(matched.totalCostYuan ?? 0)
     }
   })
 })
@@ -349,13 +386,16 @@ const formatNum = (val, digits = 2) => {
 
 const applyConfigPayload = (hp, tariff) => {
   if (hp) {
-    hpConfig.pumpBasePower = hp.pumpBasePower ?? 20
-    hpConfig.unitPower = hp.unitPower ?? 39
+    hpConfig.pumpBasePower = hp.pumpBasePower ?? 54
+    hpConfig.unitPower = hp.unitPower ?? 50
     hpConfig.periods = Array.isArray(hp.periods) ? JSON.parse(JSON.stringify(hp.periods)) : []
   }
   if (tariff) {
-    tariffConfig.tariffMode = tariff.tariffMode || 'TOU'
-    tariffConfig.fixedPrice = tariff.fixedPrice ?? 0.72
+    tariffConfig.pricingMode = tariff.pricingMode || tariff.tariffMode || 'TOU'
+    tariffConfig.fixedPrice = tariff.fixedPrice ?? 0.55
+    if (Array.isArray(tariff.monthlyPrices)) {
+      tariffConfig.monthlyPrices = JSON.parse(JSON.stringify(tariff.monthlyPrices))
+    }
     if (Array.isArray(tariff.monthlyRules)) {
       tariffConfig.monthlyRules = JSON.parse(JSON.stringify(tariff.monthlyRules))
     }
@@ -466,19 +506,20 @@ const renderPeriodChart = () => {
   if (!periodChart) {
     periodChart = echarts.init(periodChartRef.value)
   }
+  chartResizer.observe(periodChartRef.value)
   const rows = mergedPeriodRows.value
-  const labels = rows.map(r => `时段${r.periodIndex}\n${r.periodName || ''}`)
-  const energies = rows.map(r => Number((r.energyKwh || 0).toFixed(1)))
-  const costs = rows.map(r => Number((r.costYuan || 0).toFixed(2)))
+  const labels = rows.map(r => `时段${r.seq}\n${r.conditionName || r.dateRange || ''}`)
+  const energies = rows.map(r => Number((r.totalKwh || 0).toFixed(1)))
+  const costs = rows.map(r => Number((r.totalCostYuan || 0).toFixed(2)))
 
   periodChart.setOption({
     tooltip: { trigger: 'axis' },
     legend: { data: ['时段耗电量 (kWh)', '时段电费 (元)'], top: 4 },
-    grid: { left: 60, right: 65, top: 38, bottom: 45 },
+    grid: { left: 62, right: 65, top: 38, bottom: 58 },
     xAxis: {
       type: 'category',
       data: labels,
-      axisLabel: { interval: 0, fontSize: 11 }
+      axisLabel: { interval: 0, fontSize: 10.5, rotate: 24 }
     },
     yAxis: [
       { type: 'value', name: '耗电量 (kWh)' },
@@ -515,10 +556,10 @@ watch(
 
 onMounted(() => {
   loadProjectStrategy()
-  window.addEventListener('resize', () => periodChart && periodChart.resize())
 })
 
 onBeforeUnmount(() => {
+  chartResizer.dispose()
   if (periodChart) {
     periodChart.dispose()
     periodChart = null
@@ -553,27 +594,52 @@ onBeforeUnmount(() => {
   gap: 8px;
   flex-wrap: wrap;
 }
-.kpi-row {
-  margin-top: 14px;
+.hp-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 2px;
 }
 .kpi-box {
-  padding: 14px 16px;
-  border-radius: 10px;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  padding: 13px 15px 13px 17px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 8px 22px -10px rgba(15, 23, 42, 0.08);
+}
+@media (max-width: 1200px) {
+  .hp-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .hp-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.hp-inline-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hp-date-range-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }
 .kpi-energy {
-  border-left: 4px solid #ef4444;
+  border-left: 3px solid #dc2626;
 }
 .kpi-cost {
-  border-left: 4px solid #f59e0b;
+  border-left: 3px solid #d97706;
 }
 .kpi-price {
-  border-left: 4px solid #3b82f6;
+  border-left: 3px solid var(--es-primary, #1e40af);
 }
 .kpi-power {
-  border-left: 4px solid #10b981;
+  border-left: 3px solid #059669;
 }
 .kpi-label {
   font-size: 12px;
@@ -581,6 +647,8 @@ onBeforeUnmount(() => {
   margin-bottom: 6px;
 }
 .kpi-val {
+  font-family: var(--es-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
   font-size: 22px;
   font-weight: 700;
   color: #0f172a;
@@ -599,12 +667,14 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   font-weight: 600;
 }
 .unit-hint {
-  margin-left: 10px;
   font-size: 12px;
   color: #64748b;
+  white-space: nowrap;
 }
 .period-chart {
   width: 100%;

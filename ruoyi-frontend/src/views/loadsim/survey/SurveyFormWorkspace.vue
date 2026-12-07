@@ -32,34 +32,39 @@
       <el-card v-show="activeSection === 'general'" shadow="never" class="sub-card">
         <template #header>
           <div class="sub-header">
-            <span>📋 总体情况（{{ currentTemplateShort }}版）</span>
+            <span class="es-sec-title"><el-icon><Document /></el-icon>总体情况（{{ currentTemplateShort }}版）</span>
             <el-tag size="small" type="info">{{ survey.templateTitle }}</el-tag>
           </div>
         </template>
-        <el-form label-width="155px" size="default" :disabled="!canEdit">
+        <el-form label-width="140px" size="default" :disabled="!canEdit">
           <el-row :gutter="16">
-            <el-col :xs="24" :md="12">
+            <el-col :span="24">
               <el-form-item label="单位名称（全称）" required>
                 <el-input v-model="survey.surveyData.general.unitName" placeholder="请输入完整单位/学校/医院名称" />
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="6">
-              <el-form-item label="联系人" label-width="95px">
+            <el-col :xs="24" :lg="12">
+              <el-form-item label="联系人">
                 <el-input v-model="survey.surveyData.general.contactName" placeholder="负责人姓名" />
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="6">
-              <el-form-item label="联系方式" label-width="95px">
+            <el-col :xs="24" :lg="12">
+              <el-form-item label="联系方式">
                 <el-input v-model="survey.surveyData.general.contactPhone" placeholder="手机/座机" />
               </el-form-item>
             </el-col>
 
-            <el-col :xs="24" :md="8">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="建筑面积 (m²)">
                 <el-input-number v-model="survey.surveyData.general.buildingAreaM2" :min="0" :precision="2" controls-position="right" style="width: 100%" />
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="8">
+            <el-col :xs="24" :lg="12">
+              <el-form-item label="屋顶面积 (m²)">
+                <el-input-number v-model="survey.surveyData.general.roofAreaM2" :min="0" :precision="2" controls-position="right" style="width: 100%" />
+              </el-form-item>
+            </el-col>
+            <el-col :xs="24" :lg="12">
               <el-form-item label="投运时间">
                 <el-date-picker
                   v-model="survey.surveyData.general.commissionDate"
@@ -72,7 +77,7 @@
                 />
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="8">
+            <el-col :span="24">
               <el-form-item label="楼层数">
                 <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%">
                   <span class="inline-lbl">地上</span>
@@ -83,7 +88,7 @@
                     :precision="0"
                     :controls="false"
                     placeholder="层"
-                    style="width: 68px"
+                    style="width: 78px"
                     @change="syncFloorCountText"
                   />
                   <span class="inline-lbl">地下</span>
@@ -94,33 +99,28 @@
                     :precision="0"
                     :controls="false"
                     placeholder="层"
-                    style="width: 68px"
+                    style="width: 78px"
                     @change="syncFloorCountText"
                   />
                   <el-input
                     v-model="survey.surveyData.general.floorCount"
                     placeholder="或补充说明"
-                    style="flex: 1; min-width: 110px"
+                    style="flex: 1; min-width: 140px"
                   />
                 </div>
               </el-form-item>
             </el-col>
 
-            <el-col :xs="24" :md="12">
+            <el-col :span="24">
               <el-form-item label="房屋产权资料">
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; width: 100%">
-                  <el-select v-model="survey.surveyData.general.propertyRightsStatus" placeholder="是否齐全" style="width: 125px" clearable>
+                  <el-select v-model="survey.surveyData.general.propertyRightsStatus" placeholder="是否齐全" style="width: 135px" clearable>
                     <el-option label="齐全" value="齐全" />
                     <el-option label="部分齐全" value="部分齐全" />
                     <el-option label="待补办/缺失" value="缺失" />
                   </el-select>
-                  <el-input v-model="survey.surveyData.general.propertyRightsDesc" placeholder="土地证、房产证等说明" style="flex: 1; min-width: 160px" />
+                  <el-input v-model="survey.surveyData.general.propertyRightsDesc" placeholder="土地证、房产证等说明" style="flex: 1; min-width: 180px" />
                 </div>
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :md="12">
-              <el-form-item label="屋顶面积 (m²)">
-                <el-input-number v-model="survey.surveyData.general.roofAreaM2" :min="0" :precision="2" controls-position="right" style="width: 100%" />
               </el-form-item>
             </el-col>
 
@@ -158,22 +158,22 @@
 
             <!-- 学校专属 -->
             <template v-if="survey.templateType === 'SCHOOL'">
-              <el-col :xs="24" :md="8">
+              <el-col :xs="24" :md="12" :xl="8">
                 <el-form-item label="教职工人数 (人)">
                   <el-input-number v-model="survey.surveyData.general.staffCount" :min="0" controls-position="right" style="width: 100%" />
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :md="8">
+              <el-col :xs="24" :md="12" :xl="8">
                 <el-form-item label="在校学生人数 (人)">
                   <el-input-number v-model="survey.surveyData.general.studentCount" :min="0" controls-position="right" style="width: 100%" />
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :md="8">
+              <el-col :xs="24" :md="12" :xl="8">
                 <el-form-item label="住校生人数 (人)">
                   <el-input-number v-model="survey.surveyData.general.boardingStudentCount" :min="0" controls-position="right" style="width: 100%" />
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :md="12">
+              <el-col :xs="24" :xl="12">
                 <el-form-item label="寒假时间">
                   <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%">
                     <el-date-picker
@@ -183,7 +183,7 @@
                       format="YYYY-MM-DD"
                       placeholder="开始日期"
                       clearable
-                      style="flex: 1; min-width: 120px"
+                      style="flex: 1; min-width: 130px"
                     />
                     <span>至</span>
                     <el-date-picker
@@ -193,12 +193,12 @@
                       format="YYYY-MM-DD"
                       placeholder="结束日期"
                       clearable
-                      style="flex: 1; min-width: 120px"
+                      style="flex: 1; min-width: 130px"
                     />
                   </div>
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :md="12">
+              <el-col :xs="24" :xl="12">
                 <el-form-item label="暑假时间">
                   <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%">
                     <el-date-picker
@@ -208,7 +208,7 @@
                       format="YYYY-MM-DD"
                       placeholder="开始日期"
                       clearable
-                      style="flex: 1; min-width: 120px"
+                      style="flex: 1; min-width: 130px"
                     />
                     <span>至</span>
                     <el-date-picker
@@ -218,7 +218,7 @@
                       format="YYYY-MM-DD"
                       placeholder="结束日期"
                       clearable
-                      style="flex: 1; min-width: 120px"
+                      style="flex: 1; min-width: 130px"
                     />
                   </div>
                 </el-form-item>
@@ -232,17 +232,17 @@
 
             <!-- 医院专属 -->
             <template v-else-if="survey.templateType === 'HOSPITAL'">
-              <el-col :xs="24" :md="8">
+              <el-col :xs="24" :md="12" :xl="8">
                 <el-form-item label="职工人数 (人)">
                   <el-input-number v-model="survey.surveyData.general.hospitalStaffCount" :min="0" controls-position="right" style="width: 100%" />
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :md="8">
+              <el-col :xs="24" :md="12" :xl="8">
                 <el-form-item label="床位数 (张)">
                   <el-input-number v-model="survey.surveyData.general.bedCount" :min="0" controls-position="right" style="width: 100%" />
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :md="8">
+              <el-col :xs="24" :md="12" :xl="8">
                 <el-form-item label="上年住院人数 (人)">
                   <el-input-number v-model="survey.surveyData.general.lastYearInpatients" :min="0" controls-position="right" style="width: 100%" />
                 </el-form-item>
@@ -251,7 +251,7 @@
 
             <!-- 机关单位专属 -->
             <template v-else>
-              <el-col :xs="24" :md="8">
+              <el-col :xs="24" :lg="12">
                 <el-form-item label="单位人数 (人)">
                   <el-input-number v-model="survey.surveyData.general.agencyStaffCount" :min="0" controls-position="right" style="width: 100%" />
                 </el-form-item>
@@ -271,7 +271,7 @@
       <el-card v-show="activeSection === 'electricity'" shadow="never" class="sub-card">
         <template #header>
           <div class="sub-header">
-            <span>⚡ 电力供应与电费账单</span>
+            <span class="es-sec-title"><el-icon><Lightning /></el-icon>电力供应与电费账单</span>
             <div v-if="!isPublic" style="display: flex; gap: 8px; align-items: center">
               <el-tag size="small" type="info">
                 项目 8760 模拟任务：{{ survey.projectLinkage?.simTaskCount || 0 }} 个 · 表计批次：{{ survey.projectLinkage?.batchCount || 0 }} 批
@@ -369,9 +369,9 @@
           </el-table-column>
         </el-table>
 
-        <el-form label-width="155px" size="default" :disabled="!canEdit">
+        <el-form label-width="145px" size="default" :disabled="!canEdit">
           <el-row :gutter="16">
-            <el-col :xs="24" :md="8">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="电压等级 (kV)">
                 <el-select v-model="survey.surveyData.electricity.voltageLevel" allow-create filterable style="width: 100%">
                   <el-option label="0.4kV" value="0.4kV" />
@@ -381,13 +381,13 @@
                 </el-select>
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="8">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="电户号">
                 <el-input v-model="survey.surveyData.electricity.accountNo" placeholder="国网/蒙电户号" />
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="8">
-              <el-form-item label="8760h 逐时负荷曲线">
+            <el-col :xs="24" :lg="12">
+              <el-form-item label="8760h 负荷曲线">
                 <el-select v-model="survey.surveyData.electricity.load8760Status" style="width: 100%">
                   <el-option label="已调取并入库" value="已调取" />
                   <el-option label="业主配合调取中" value="协调中" />
@@ -395,7 +395,7 @@
                 </el-select>
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="8">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="电价及结算方式">
                 <el-select v-model="survey.surveyData.electricity.tariffSettlementMode" placeholder="选择结算方式" style="width: 100%" clearable>
                   <el-option label="单一制固定电价" value="单一制固定电价" />
@@ -404,7 +404,7 @@
                 </el-select>
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="16">
+            <el-col :span="24">
               <el-form-item label="电价明细 (元/kWh)">
                 <div class="tariff-grid">
                   <div v-if="isFixedTariffMode" class="tariff-cell">
@@ -433,10 +433,10 @@
               </el-form-item>
             </el-col>
 
-            <el-col v-if="survey.surveyData.electricity.tariffSettlementMode === '两部制分时电价'" :xs="24" :md="12">
+            <el-col v-if="survey.surveyData.electricity.tariffSettlementMode === '两部制分时电价'" :span="24">
               <el-form-item label="基本电费计费方式">
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; width: 100%">
-                  <el-select v-model="survey.surveyData.electricity.basicDemandMode" placeholder="容量/需量" clearable style="width: 150px">
+                  <el-select v-model="survey.surveyData.electricity.basicDemandMode" placeholder="容量/需量" clearable style="width: 160px">
                     <el-option label="按变压器容量" value="按变压器容量" />
                     <el-option label="按最大需量" value="按最大需量" />
                   </el-select>
@@ -446,17 +446,17 @@
                     :precision="2"
                     :controls="false"
                     placeholder="基本电价(元/kVA或kW·月)"
-                    style="flex: 1; min-width: 150px"
+                    style="flex: 1; min-width: 180px"
                   />
                 </div>
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="12">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="电价补充说明">
                 <el-input v-model="survey.surveyData.electricity.priceSummaryText" placeholder="如：单一制0.58元/kWh 或 基本电费补充说明" />
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="12">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="8760h曲线调取备注">
                 <el-input v-model="survey.surveyData.electricity.load8760Remark" placeholder="调取渠道、时间范围或联系人备注" />
               </el-form-item>
@@ -490,27 +490,31 @@
 
         <div class="bill-year-row" :class="{ 'is-current-year': yr === currentYear }" v-for="yr in sortedElecYears" :key="'e-' + yr">
           <div class="bill-year-head">
-            <span class="yr-badge">{{ yr }} 年</span>
-            <el-tag v-if="yr === currentYear" size="small" type="warning" effect="dark">今年·已产生</el-tag>
-            <el-tag v-if="filledElecMonthCount(yr) > 0" size="small" :type="yr === currentYear && filledElecMonthCount(yr) < 12 ? 'primary' : 'success'" effect="plain">
-              {{ yr === currentYear && filledElecMonthCount(yr) < 12 ? `已产生 ${filledElecMonthCount(yr)} 个月` : `已填 ${filledElecMonthCount(yr)}/12 月` }}
-            </el-tag>
-
-            <span class="lbl-sm">{{ yr === currentYear ? '已产生电费(万元)：' : '年度电费(万元)：' }}</span>
-            <el-input-number v-model="survey.surveyData.electricity.annualFees[String(yr)]" :disabled="!canEdit" :min="0" :precision="4" :controls="false" size="small" style="width: 110px" />
-
-            <span class="lbl-sm">{{ yr === currentYear ? '已产生电量(万kWh)：' : '年用电量(万kWh)：' }}</span>
-            <el-input-number v-model="survey.surveyData.electricity.annualKwhs[String(yr)]" :disabled="!canEdit" :min="0" :precision="2" :controls="false" size="small" style="width: 110px" />
-
-            <el-tag v-if="calcAvgPrice(survey.surveyData.electricity.annualFees[String(yr)], survey.surveyData.electricity.annualKwhs[String(yr)])" size="small" type="info" effect="plain">
-              均价 {{ calcAvgPrice(survey.surveyData.electricity.annualFees[String(yr)], survey.surveyData.electricity.annualKwhs[String(yr)]) }} 元/kWh
-            </el-tag>
-
-            <div style="margin-left: auto; display: flex; gap: 6px; align-items: center">
-              <el-button v-if="canEdit" link type="primary" size="small" @click="sumElecMonthsToYear(yr, true)">按逐月重新汇总</el-button>
-              <el-button link type="primary" size="small" @click="toggleMonthExpand('electricity', yr)">
-                {{ isMonthExpanded('electricity', yr) ? '收起逐月' : '展开逐月明细' }}
-              </el-button>
+            <div class="bill-year-top">
+              <span class="yr-badge">{{ yr }} 年</span>
+              <el-tag v-if="yr === currentYear" size="small" type="warning" effect="dark">今年·已产生</el-tag>
+              <el-tag v-if="filledElecMonthCount(yr) > 0" size="small" :type="yr === currentYear && filledElecMonthCount(yr) < 12 ? 'primary' : 'success'" effect="plain">
+                {{ yr === currentYear && filledElecMonthCount(yr) < 12 ? `已产生 ${filledElecMonthCount(yr)} 个月` : `已填 ${filledElecMonthCount(yr)}/12 月` }}
+              </el-tag>
+              <el-tag v-if="calcAvgPrice(survey.surveyData.electricity.annualFees[String(yr)], survey.surveyData.electricity.annualKwhs[String(yr)])" size="small" type="info" effect="plain">
+                均价 {{ calcAvgPrice(survey.surveyData.electricity.annualFees[String(yr)], survey.surveyData.electricity.annualKwhs[String(yr)]) }} 元/kWh
+              </el-tag>
+              <div style="margin-left: auto; display: flex; gap: 8px; align-items: center">
+                <el-button v-if="canEdit" link type="primary" size="small" @click="sumElecMonthsToYear(yr, true)">按逐月重新汇总</el-button>
+                <el-button link type="primary" size="small" @click="toggleMonthExpand('electricity', yr)">
+                  {{ isMonthExpanded('electricity', yr) ? '收起逐月' : '展开逐月明细' }}
+                </el-button>
+              </div>
+            </div>
+            <div class="bill-year-inputs">
+              <div class="bill-field-pair">
+                <span class="lbl-sm">{{ yr === currentYear ? '已产生电费(万元)：' : '年度电费(万元)：' }}</span>
+                <el-input-number v-model="survey.surveyData.electricity.annualFees[String(yr)]" :disabled="!canEdit" :min="0" :precision="4" :controls="false" size="small" style="width: 120px" />
+              </div>
+              <div class="bill-field-pair">
+                <span class="lbl-sm">{{ yr === currentYear ? '已产生电量(万kWh)：' : '年用电量(万kWh)：' }}</span>
+                <el-input-number v-model="survey.surveyData.electricity.annualKwhs[String(yr)]" :disabled="!canEdit" :min="0" :precision="2" :controls="false" size="small" style="width: 120px" />
+              </div>
             </div>
           </div>
 
@@ -548,31 +552,31 @@
       <el-card v-show="activeSection === 'gas'" shadow="never" class="sub-card">
         <template #header>
           <div class="sub-header">
-            <span>🔥 燃气使用与费用情况</span>
+            <span class="es-sec-title"><el-icon><Odometer /></el-icon>燃气使用与费用情况</span>
             <el-switch v-model="survey.surveyData.gas.hasGas" :disabled="!canEdit" active-text="有燃气" inactive-text="无燃气" />
           </div>
         </template>
-        <el-form label-width="160px" size="default" :disabled="!canEdit || !survey.surveyData.gas.hasGas">
+        <el-form label-width="150px" size="default" :disabled="!canEdit || !survey.surveyData.gas.hasGas">
           <el-row :gutter="16">
             <template v-if="survey.templateType === 'SCHOOL'">
-              <el-col :xs="24" :md="12">
-                <el-form-item label="供暖季燃气单价(元/m³)">
+              <el-col :xs="24" :lg="12">
+                <el-form-item label="供暖季气价(元/m³)">
                   <el-input-number v-model="survey.surveyData.gas.heatingSeasonPrice" :min="0" :precision="3" controls-position="right" style="width: 100%" />
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :md="12">
-                <el-form-item label="非供暖季燃气单价(元/m³)">
+              <el-col :xs="24" :lg="12">
+                <el-form-item label="非供暖季气价(元/m³)">
                   <el-input-number v-model="survey.surveyData.gas.nonHeatingSeasonPrice" :min="0" :precision="3" controls-position="right" style="width: 100%" />
                 </el-form-item>
               </el-col>
             </template>
             <template v-else>
-              <el-col :xs="24" :md="12">
+              <el-col :xs="24" :lg="12">
                 <el-form-item label="燃气单价 (元/m³)">
                   <el-input-number v-model="survey.surveyData.gas.unitPrice" :min="0" :precision="3" controls-position="right" style="width: 100%" />
                 </el-form-item>
               </el-col>
-              <el-col :xs="24" :md="12">
+              <el-col :xs="24" :lg="12">
                 <el-form-item label="收费形式">
                   <el-select v-model="survey.surveyData.gas.pricingMode" placeholder="选择收费形式" style="width: 100%" clearable>
                     <el-option label="单一制固定气价" value="单一制固定气价" />
@@ -598,13 +602,17 @@
 
         <div class="gas-year-list">
           <div class="bill-year-row" :class="{ 'is-current-year': yr === currentYear }" v-for="yr in sortedGasYears" :key="'g-' + yr">
-            <div class="bill-year-head">
+            <div class="bill-year-inputs">
               <span class="yr-badge">{{ yr }} 年</span>
               <el-tag v-if="yr === currentYear" size="small" type="warning" effect="dark">今年·已产生</el-tag>
-              <span class="lbl-sm">燃气费(万元)：</span>
-              <el-input-number v-model="survey.surveyData.gas.annualFees[String(yr)]" :disabled="!canEdit || !survey.surveyData.gas.hasGas" :min="0" :precision="4" :controls="false" size="small" style="width: 115px" />
-              <span class="lbl-sm">用气量(万m³)：</span>
-              <el-input-number v-model="ensureAnnualVolumesMap()[String(yr)]" :disabled="!canEdit || !survey.surveyData.gas.hasGas" :min="0" :precision="3" :controls="false" size="small" style="width: 115px" />
+              <div class="bill-field-pair">
+                <span class="lbl-sm">燃气费(万元)：</span>
+                <el-input-number v-model="survey.surveyData.gas.annualFees[String(yr)]" :disabled="!canEdit || !survey.surveyData.gas.hasGas" :min="0" :precision="4" :controls="false" size="small" style="width: 120px" />
+              </div>
+              <div class="bill-field-pair">
+                <span class="lbl-sm">用气量(万m³)：</span>
+                <el-input-number v-model="ensureAnnualVolumesMap()[String(yr)]" :disabled="!canEdit || !survey.surveyData.gas.hasGas" :min="0" :precision="3" :controls="false" size="small" style="width: 120px" />
+              </div>
               <el-tag v-if="calcAvgPrice(survey.surveyData.gas.annualFees[String(yr)], ensureAnnualVolumesMap()[String(yr)])" size="small" type="info" effect="plain">
                 均价 {{ calcAvgPrice(survey.surveyData.gas.annualFees[String(yr)], ensureAnnualVolumesMap()[String(yr)]) }} 元/m³
               </el-tag>
@@ -621,15 +629,15 @@
 
       <!-- 4. 用水情况 -->
       <el-card v-show="activeSection === 'water'" shadow="never" class="sub-card">
-        <template #header><span>💧 用水供应、账单、水龙头与中水情况</span></template>
+        <template #header><span class="es-sec-title"><el-icon><Pouring /></el-icon>用水供应、账单、水龙头与中水情况</span></template>
         <el-form label-width="150px" size="default" :disabled="!canEdit">
           <el-row :gutter="16">
-            <el-col :xs="24" :md="12">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="供水单位">
                 <el-input v-model="survey.surveyData.water.supplier" placeholder="如：市政自来水公司" />
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="12">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="供水单价 (元/t)">
                 <el-input-number v-model="survey.surveyData.water.unitPrice" :min="0" :precision="3" controls-position="right" style="width: 100%" />
               </el-form-item>
@@ -678,7 +686,7 @@
           <el-button v-if="canEdit" size="small" type="primary" @click="addFaucet">+ 新增水龙头区域</el-button>
         </div>
         <el-table :data="survey.surveyData.water.faucets" border size="small" style="margin-bottom: 10px">
-          <el-table-column label="区域(教学楼/卫生间等)"><template #default="{ row }"><el-input v-model="row.area" :disabled="!canEdit" size="small" /></template></el-table-column>
+          <el-table-column label="区域(教学楼/卫生间等)" min-width="150"><template #default="{ row }"><el-input v-model="row.area" :disabled="!canEdit" size="small" /></template></el-table-column>
           <el-table-column label="水龙头形式" width="160">
             <template #default="{ row }">
               <el-select v-model="row.type" :disabled="!canEdit" size="small" allow-create filterable style="width: 100%">
@@ -689,7 +697,7 @@
             </template>
           </el-table-column>
           <el-table-column label="数量(个)" width="100"><template #default="{ row }"><el-input-number v-model="row.count" :disabled="!canEdit" :min="0" :precision="0" :controls="false" size="small" style="width: 100%" /></template></el-table-column>
-          <el-table-column label="备注"><template #default="{ row }"><el-input v-model="row.remark" :disabled="!canEdit" size="small" /></template></el-table-column>
+          <el-table-column label="备注" min-width="130"><template #default="{ row }"><el-input v-model="row.remark" :disabled="!canEdit" size="small" /></template></el-table-column>
           <el-table-column v-if="canEdit" width="52" align="center"><template #default="{ $index }"><el-button link type="danger" size="small" @click="survey.surveyData.water.faucets.splice($index, 1)">删</el-button></template></el-table-column>
         </el-table>
         <el-input
@@ -714,20 +722,28 @@
 
         <div class="bill-year-row" :class="{ 'is-current-year': yr === currentYear }" v-for="yr in sortedWaterYears" :key="'w-' + yr">
           <div class="bill-year-head">
-            <span class="yr-badge">{{ yr }} 年</span>
-            <el-tag v-if="yr === currentYear" size="small" type="warning" effect="dark">今年·已产生</el-tag>
-            <span class="lbl-sm">{{ yr === currentYear ? '已产生水费(万元)：' : '年度水费(万元)：' }}</span>
-            <el-input-number v-model="survey.surveyData.water.annualFees[String(yr)]" :disabled="!canEdit" :min="0" :precision="4" :controls="false" size="small" style="width: 110px" />
-            <span class="lbl-sm">用水量(万t)：</span>
-            <el-input-number v-model="ensureAnnualTonsMap()[String(yr)]" :disabled="!canEdit" :min="0" :precision="3" :controls="false" size="small" style="width: 105px" />
-            <el-tag v-if="calcAvgPrice(survey.surveyData.water.annualFees[String(yr)], ensureAnnualTonsMap()[String(yr)])" size="small" type="info" effect="plain">
-              均价 {{ calcAvgPrice(survey.surveyData.water.annualFees[String(yr)], ensureAnnualTonsMap()[String(yr)]) }} 元/t
-            </el-tag>
-            <div style="margin-left: auto; display: flex; gap: 6px; align-items: center">
-              <el-button v-if="canEdit" link type="primary" size="small" @click="sumWaterMonthsToYear(yr, true)">按逐月重新汇总</el-button>
-              <el-button link type="primary" size="small" @click="toggleMonthExpand('water', yr)">
-                {{ isMonthExpanded('water', yr) ? '收起逐月' : '展开逐月明细' }}
-              </el-button>
+            <div class="bill-year-top">
+              <span class="yr-badge">{{ yr }} 年</span>
+              <el-tag v-if="yr === currentYear" size="small" type="warning" effect="dark">今年·已产生</el-tag>
+              <el-tag v-if="calcAvgPrice(survey.surveyData.water.annualFees[String(yr)], ensureAnnualTonsMap()[String(yr)])" size="small" type="info" effect="plain">
+                均价 {{ calcAvgPrice(survey.surveyData.water.annualFees[String(yr)], ensureAnnualTonsMap()[String(yr)]) }} 元/t
+              </el-tag>
+              <div style="margin-left: auto; display: flex; gap: 8px; align-items: center">
+                <el-button v-if="canEdit" link type="primary" size="small" @click="sumWaterMonthsToYear(yr, true)">按逐月重新汇总</el-button>
+                <el-button link type="primary" size="small" @click="toggleMonthExpand('water', yr)">
+                  {{ isMonthExpanded('water', yr) ? '收起逐月' : '展开逐月明细' }}
+                </el-button>
+              </div>
+            </div>
+            <div class="bill-year-inputs">
+              <div class="bill-field-pair">
+                <span class="lbl-sm">{{ yr === currentYear ? '已产生水费(万元)：' : '年度水费(万元)：' }}</span>
+                <el-input-number v-model="survey.surveyData.water.annualFees[String(yr)]" :disabled="!canEdit" :min="0" :precision="4" :controls="false" size="small" style="width: 120px" />
+              </div>
+              <div class="bill-field-pair">
+                <span class="lbl-sm">用水量(万t)：</span>
+                <el-input-number v-model="ensureAnnualTonsMap()[String(yr)]" :disabled="!canEdit" :min="0" :precision="3" :controls="false" size="small" style="width: 120px" />
+              </div>
             </div>
           </div>
           <div v-show="isMonthExpanded('water', yr)" class="months-grid">
@@ -783,15 +799,15 @@
 
       <!-- 9. 运维管理 -->
       <el-card v-show="activeSection === 'operation'" shadow="never" class="sub-card">
-        <template #header><span>🛠️ 物业运维与备品备件界面</span></template>
+        <template #header><span class="es-sec-title"><el-icon><Tools /></el-icon>物业运维与备品备件界面</span></template>
         <el-form label-width="155px" size="default" :disabled="!canEdit">
           <el-row :gutter="16">
-            <el-col :xs="24" :md="12">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="物业服务公司">
                 <el-input v-model="survey.surveyData.operation.propertyCompany" placeholder="如无不填" />
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="12">
+            <el-col :xs="24" :lg="12">
               <el-form-item label="物业费 (万元/年)">
                 <el-input-number v-model="survey.surveyData.operation.propertyFeeWan" :min="0" :precision="2" controls-position="right" style="width: 100%" />
               </el-form-item>
@@ -823,7 +839,7 @@
                 </div>
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="8">
+            <el-col :xs="24" :md="12" :xl="8">
               <el-form-item label="单件分界金额(元)">
                 <el-input-number
                   v-model="survey.surveyData.operation.sparePartsLimitYuan"
@@ -835,7 +851,7 @@
                 />
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="8">
+            <el-col :xs="24" :md="12" :xl="8">
               <el-form-item label="备品备件价格分界线">
                 <el-select
                   v-model="survey.surveyData.operation.sparePartsBoundary"
@@ -849,7 +865,7 @@
                 </el-select>
               </el-form-item>
             </el-col>
-            <el-col :xs="24" :md="8">
+            <el-col :xs="24" :md="12" :xl="8">
               <el-form-item label="备品备件供应方">
                 <el-select
                   v-model="survey.surveyData.operation.sparePartsSupplier"
@@ -1244,7 +1260,7 @@ const fmtNum = (v) => {
   align-items: flex-start;
 }
 .left-nav-col {
-  width: 210px;
+  width: 184px;
   flex-shrink: 0;
   position: sticky;
   top: 12px;
@@ -1252,27 +1268,34 @@ const fmtNum = (v) => {
 .right-form-col {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
+}
+.right-form-col :deep(.survey-section),
+.right-form-col :deep(.sub-card) {
+  min-width: 0;
+  max-width: 100%;
 }
 .nav-item {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   cursor: pointer;
   margin-bottom: 4px;
   color: #334155;
   font-size: 13.5px;
   font-weight: 500;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .nav-item:hover {
-  background: #f1f5f9;
+  background: rgba(255, 255, 255, 0.7);
 }
 .nav-item.active {
-  background: #eff6ff;
+  background: rgba(219, 234, 254, 0.72);
   color: #1d4ed8;
   font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 .sub-card {
   margin-bottom: 14px;
@@ -1300,7 +1323,7 @@ const fmtNum = (v) => {
 }
 .tariff-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
   gap: 8px;
   width: 100%;
 }
@@ -1330,41 +1353,59 @@ const fmtNum = (v) => {
   color: #1e293b;
 }
 .bill-year-row {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  border-radius: 12px;
+  padding: 12px 14px;
   margin-bottom: 10px;
 }
 .bill-year-row.is-current-year {
-  background: #fffbeb;
-  border-color: #fcd34d;
+  background: rgba(255, 251, 235, 0.78);
+  border-color: rgba(252, 211, 77, 0.8);
 }
 .bill-year-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.bill-year-top {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 12.5px;
+}
+.bill-year-inputs {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+.bill-field-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .lbl-sm {
   color: #475569;
   font-size: 12px;
+  white-space: nowrap;
 }
 .yr-badge {
   font-weight: 700;
   color: #1e3a8a;
-  background: #dbeafe;
+  background: rgba(219, 234, 254, 0.85);
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 .months-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
   gap: 8px;
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px dashed #cbd5e1;
+  border-top: 1px dashed rgba(148, 163, 184, 0.38);
 }
 .m-cell {
   display: flex;
@@ -1374,19 +1415,23 @@ const fmtNum = (v) => {
   color: #64748b;
 }
 .m-cell.dual {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  padding: 6px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 10px;
+  padding: 7px;
 }
 .m-title {
   font-weight: 600;
   color: #334155;
   margin-bottom: 2px;
 }
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   .survey-body {
     flex-direction: column;
+    align-items: stretch;
+  }
+  .right-form-col {
+    width: 100%;
   }
   .left-nav-col {
     width: 100%;
@@ -1421,7 +1466,7 @@ const fmtNum = (v) => {
     border-color: #3b82f6;
   }
   .months-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
   }
 }
 

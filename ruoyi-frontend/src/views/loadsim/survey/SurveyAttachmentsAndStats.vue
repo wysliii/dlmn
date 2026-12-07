@@ -4,13 +4,13 @@
     <el-row :gutter="16">
       <el-col v-if="showChart" :xs="24" :lg="15">
         <el-card shadow="never" class="sub-card">
-          <template #header><span>📊 近三年水电气暖费用趋势对比 (万元)</span></template>
+          <template #header><span class="es-sec-title"><el-icon><TrendCharts /></el-icon>近三年水电气暖费用趋势对比 (万元)</span></template>
           <div ref="trendChartRef" style="width: 100%; height: 270px"></div>
         </el-card>
       </el-col>
       <el-col :xs="24" :lg="showChart ? 9 : 24">
         <el-card shadow="never" class="sub-card">
-          <template #header><span>🧩 分项调研完备率核查</span></template>
+          <template #header><span class="es-sec-title"><el-icon><DataAnalysis /></el-icon>分项调研完备率核查</span></template>
           <div style="max-height: 270px; overflow-y: auto; padding-right: 4px">
             <div
               v-for="sec in sections"
@@ -36,7 +36,7 @@
     <el-card shadow="never" class="sub-card">
       <template #header>
         <div class="sub-header">
-          <span>📷 现场踏勘照片、设备铭牌、账单与产权资料附件库 ({{ attachments.length }} 份)</span>
+          <span class="es-sec-title"><el-icon><Picture /></el-icon>现场踏勘照片、设备铭牌、账单与产权资料附件库 ({{ attachments.length }} 份)</span>
           <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
             <el-select v-model="uploadForm.sectionCode" size="small" style="width: 155px">
               <el-option v-for="c in sectionOptions" :key="c.value" :label="c.label" :value="c.value" />
@@ -97,7 +97,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { surveyApi, publicSurveyShareApi } from '@/api/loadsim'
 
@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .sec-progress-row:hover {
-  background: #f1f5f9;
+  background: rgba(255, 255, 255, 0.68);
 }
 .sec-name {
   width: 96px;
@@ -364,14 +364,15 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 .att-card {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  border-radius: 12px;
   overflow: hidden;
-  background: #fff;
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
 }
 .att-thumb {
   height: 130px;
-  background: #f8fafc;
+  background: rgba(241, 245, 249, 0.65);
   display: flex;
   align-items: center;
   justify-content: center;

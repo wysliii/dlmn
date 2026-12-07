@@ -11,6 +11,20 @@
     <!-- 可配置大屏顶部标题栏 -->
     <header v-if="headerVisible" class="gis-screen-header">
       <div class="screen-header-left">
+        <button
+          type="button"
+          class="header-menu-btn"
+          title="打开系统导航菜单"
+          aria-label="打开系统导航菜单"
+          @click="handleOpenNavMenu"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+          <span class="header-menu-label">菜单</span>
+        </button>
         <span class="header-pulse-dot"></span>
         <div class="header-title-group">
           <h1 class="header-main-title">{{ gisConfig.screenTitle || '全域综合能源数字孪生驾驶舱' }}</h1>
@@ -25,72 +39,104 @@
           {{ liveClockText }}
         </span>
         <button
-          v-if="isBigScreen"
           type="button"
-          class="header-exit-btn"
+          class="header-ghost-btn header-fullscreen-btn"
           @click="handleToggleBigScreen"
         >
-          退出大屏
+          {{ isBigScreen ? '退出全屏' : '全屏' }}
+        </button>
+        <button
+          v-if="hasWorkbenchRoute"
+          type="button"
+          class="header-workbench-btn"
+          @click="handleEnterWorkbench"
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>{{ hasLastWorkbench ? '返回工作台' : '进入工作台' }}</span>
         </button>
       </div>
     </header>
 
-    <!-- 直接地图落点拾取提示条 -->
-    <div v-if="pickModeProject" class="gis-pick-banner">
-      <span>请在 3D 地图上点击「{{ pickModeProject.projectName }}」的实际位置（按 ESC 取消）</span>
-      <button type="button" class="notice-action-btn" @click="cancelMapPickMode(true)">
-        返回弹窗
-      </button>
-    </div>
-
-    <!-- 天地图密钥未配置或网络异常提示横幅 -->
-    <div v-else-if="bannerNotice" class="gis-notice-banner">
-      <span>{{ bannerNotice }}</span>
-      <button
-        v-if="effectiveBasemap !== 'offline'"
-        type="button"
-        class="notice-action-btn"
-        @click="handleBasemapChange('offline')"
-      >
-        切换离线底图
-      </button>
-      <button type="button" class="notice-close-btn" @click="bannerNotice = ''">×</button>
-    </div>
-
-    <!-- 左上：核心 KPI -->
-    <HomeKpiBar
-      v-if="kpiVisible"
-      :overview="overview"
-      :cards="gisConfig.enabledKpiCards"
-      @filter-unlocated="handleFilterUnlocated"
-    />
-
-    <!-- KPI 下方：三维指标切换胶囊 + 省域下钻面包屑 -->
-    <div v-if="dimBarVisible || activeProvince" class="home-dimension-bar">
-      <div v-if="dimBarVisible" class="metric-pill-group">
-        <button
-          v-for="m in visibleMetricModes"
-          :key="m.id"
-          type="button"
-          :class="['metric-pill-btn', { active: metricMode === m.id }]"
-          :style="metricMode === m.id ? { borderColor: m.color, background: 'rgba(29, 78, 216, 0.72)' } : undefined"
-          @click="handleMetricModeChange(m.id)"
-        >
-          <span class="metric-dot" :style="{ background: m.color }"></span>
-          <span>{{ m.label }}</span>
+    <!-- 左上角流式叠放：兜底导航 + 核心 KPI + 三维指标切换胶囊 + 提示横幅（绝不互相遮挡） -->
+    <div
+      v-if="!headerVisible || kpiVisible || dimBarVisible || activeProvince || pickModeProject || bannerNotice"
+      class="home-top-left-stack"
+    >
+      <div v-if="!headerVisible" class="home-floating-nav">
+        <button type="button" class="header-menu-btn" title="打开系统导航菜单" @click="handleOpenNavMenu">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+          <span>菜单</span>
+        </button>
+        <button v-if="hasWorkbenchRoute" type="button" class="header-workbench-btn" @click="handleEnterWorkbench">
+          <span>{{ hasLastWorkbench ? '返回工作台' : '进入工作台' }}</span>
         </button>
       </div>
 
-      <button
-        v-if="activeProvince"
-        type="button"
-        class="province-breadcrumb-pill"
-        title="点击返回全国视角"
-        @click="handleExitProvince"
-      >
-        <span>全国 / {{ activeProvince }}</span>
-        <span class="crumb-close">×</span>
-      </button>
+      <HomeKpiBar
+        v-if="kpiVisible"
+        :overview="overview"
+        :cards="gisConfig.enabledKpiCards"
+        @filter-unlocated="handleFilterUnlocated"
+      />
+
+      <!-- KPI 下方：三维指标切换胶囊 + 省域下钻面包屑 -->
+      <div v-if="dimBarVisible || activeProvince" class="home-dimension-bar">
+        <div v-if="dimBarVisible" class="metric-pill-group">
+          <button
+            v-for="m in visibleMetricModes"
+            :key="m.id"
+            type="button"
+            :class="['metric-pill-btn', { active: metricMode === m.id }]"
+            :style="metricMode === m.id ? { borderColor: m.color, background: 'rgba(29, 78, 216, 0.72)' } : undefined"
+            @click="handleMetricModeChange(m.id)"
+          >
+            <span class="metric-dot" :style="{ background: m.color }"></span>
+            <span>{{ m.label }}</span>
+          </button>
+        </div>
+
+        <button
+          v-if="activeProvince"
+          type="button"
+          class="province-breadcrumb-pill"
+          title="点击返回全国视角"
+          @click="handleExitProvince"
+        >
+          <span>全国 / {{ activeProvince }}</span>
+          <span class="crumb-close">×</span>
+        </button>
+      </div>
+
+      <!-- 直接地图落点拾取提示条 -->
+      <div v-if="pickModeProject" class="gis-pick-banner">
+        <span>请在 3D 地图上点击「{{ pickModeProject.projectName }}」的实际位置（按 ESC 取消）</span>
+        <button type="button" class="notice-action-btn" @click="cancelMapPickMode(true)">
+          返回弹窗
+        </button>
+      </div>
+
+      <!-- 底图密钥或网络异常提示横幅 -->
+      <div v-else-if="bannerNotice" class="gis-notice-banner">
+        <span>{{ bannerNotice }}</span>
+        <button
+          v-if="effectiveBasemap !== 'offline'"
+          type="button"
+          class="notice-action-btn"
+          @click="handleBasemapChange('offline')"
+        >
+          切换离线底图
+        </button>
+        <button type="button" class="notice-close-btn" @click="bannerNotice = ''">×</button>
+      </div>
     </div>
 
     <!-- 左下：省域 / 省内地市分布 Top N 与图例 -->
@@ -161,6 +207,14 @@
       </button>
       <button
         type="button"
+        :class="['nav-tool-btn nav-tool-text', { active: pitchDeg >= 20 }]"
+        :title="pitchDeg >= 20 ? '切换为正射 2D 俯视视角' : '切换为真 3D 立体俯仰视角'"
+        @click="handleToggle3DView"
+      >
+        {{ pitchDeg >= 20 ? '3D' : '2D' }}
+      </button>
+      <button
+        type="button"
         class="nav-tool-btn"
         title="放大地图"
         @click="handleZoomStep(0.68)"
@@ -199,7 +253,7 @@
       <button
         type="button"
         :class="['nav-tool-btn', { active: isBigScreen }]"
-        :title="isBigScreen ? '退出全屏大屏 (ESC)' : '切换全屏大屏模式'"
+        :title="isBigScreen ? '退出浏览器全屏 (ESC)' : '浏览器全屏展示'"
         @click="handleToggleBigScreen"
       >
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
@@ -209,11 +263,12 @@
       </button>
     </div>
 
-    <!-- 右下角 WGS-84 实时坐标与缩放读数 -->
+    <!-- 右下角 WGS-84 实时坐标、缩放与 3D 俯仰角读数 -->
     <div v-if="gisConfig.showCoordReadout && !isMobile" class="coord-status-pill tabular-nums">
       <span>WGS-84</span>
       <span>{{ centerReadout.lng.toFixed(2) }}°E, {{ centerReadout.lat.toFixed(2) }}°N</span>
       <span>Z {{ zoomReadout.toFixed(1) }}</span>
+      <span>P {{ pitchDeg }}°</span>
     </div>
 
     <!-- 项目经纬度与位置快捷补录弹窗 -->
@@ -243,9 +298,10 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { resolveFirstWorkbenchPath } from '@/router'
 import { useAuthStore } from '@/store/authStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
@@ -258,6 +314,7 @@ import {
   normalizeGisHomeConfig
 } from '@/utils/mapConfigUtils'
 import ProjectLocationPicker from '@/components/ProjectLocationPicker.vue'
+import { Amap3DEngine } from '@/gis/amap/Amap3DEngine'
 import { GeoEngine } from '@/gis/core/GeoEngine'
 import { computeBoundsView } from '@/gis/core/coords'
 import { BaseMapLayer } from '@/gis/layers/BaseMapLayer'
@@ -267,7 +324,7 @@ import { StatBarLayer } from '@/gis/layers/StatBarLayer'
 import { TreeFlylineLayer } from '@/gis/layers/TreeFlylineLayer'
 import { ModelLayer } from '@/gis/layers/ModelLayer'
 import { Tiles3DLayer } from '@/gis/layers/Tiles3DLayer'
-import { resolveEffectiveBasemap } from '@/gis/sources/tileSources'
+import { isAmapBasemap, resolveEffectiveBasemap } from '@/gis/sources/tileSources'
 import {
   STAT_METRIC_LIST,
   STAT_METRIC_MODES,
@@ -292,9 +349,10 @@ const { isMobile, isPhone } = useViewport()
 
 const metricModes = STAT_METRIC_LIST
 const viewportRef = ref(null)
-const requestedBasemap = ref('satellite')
+const requestedBasemap = ref('amap_darkblue')
 const effectiveBasemap = ref('offline')
-const pitchDeg = ref(34)
+const activeEngineType = ref('')
+const pitchDeg = ref(48)
 const bearingDeg = ref(0)
 const clusterEnabled = ref(true)
 const labelsVisible = ref(true)
@@ -327,6 +385,8 @@ const locationDraft = ref({
 })
 
 let engine = null
+let amapEngine = null
+let engineMountToken = 0
 let baseMapLayer = null
 let provinceLayer = null
 let flylineLayer = null
@@ -341,13 +401,34 @@ let autoRefreshTimer = null
 let isAutoRefreshing = false
 
 const gisConfig = computed(() => mapConfigStore.gisHomeConfig || DEFAULT_GIS_HOME_CONFIG)
+const appShellNav = inject('appShellNav', null)
+const hasWorkbenchRoute = computed(() =>
+  appShellNav ? Boolean(appShellNav.hasWorkbenchRoute.value) : Boolean(resolveFirstWorkbenchPath(authStore))
+)
+const hasLastWorkbench = computed(() =>
+  appShellNav ? Boolean(appShellNav.hasLastWorkbench.value) : false
+)
 
-const headerVisible = computed(() => {
-  const mode = gisConfig.value.headerDisplayMode
-  if (mode === 'ALWAYS') return true
-  if (mode === 'BIG_SCREEN_ONLY') return isBigScreen.value
-  return false
-})
+function handleOpenNavMenu() {
+  appShellNav?.openNavDrawer?.()
+}
+
+function handleEnterWorkbench() {
+  if (appShellNav?.enterWorkbench) {
+    appShellNav.enterWorkbench()
+    return
+  }
+  const target = resolveFirstWorkbenchPath(authStore)
+  if (target) router.push(target)
+}
+
+const amapSource = computed(() => ({
+  configured: Boolean(mapConfigStore.configured && mapConfigStore.amapKey),
+  amapKey: mapConfigStore.amapKey,
+  securityJsCode: mapConfigStore.amapSecurityCode
+}))
+
+const headerVisible = computed(() => gisConfig.value.headerDisplayMode !== 'NEVER')
 
 const visibleMetricModes = computed(() => {
   const enabled = Array.isArray(gisConfig.value.enabledMetricModes)
@@ -366,13 +447,18 @@ const dimBarVisible = computed(
 )
 
 const layoutCssVars = computed(() => {
-  const topOffset = headerVisible.value ? (isMobile.value ? 54 : 58) : 12
-  const kpiGap = kpiVisible.value ? (isPhone.value ? 66 : (isMobile.value ? 74 : 70)) : 0
-  const dimGap = dimBarVisible.value || activeProvince.value ? (isPhone.value ? 42 : 44) : 0
+  const topOffset = headerVisible.value ? (isMobile.value ? 56 : 58) : 12
+  let stackRightGap = '302px'
+  if (isMobile.value) {
+    stackRightGap = '20px'
+  } else if (!gisConfig.value.showProjectDrawer) {
+    stackRightGap = '24px'
+  } else if (drawerCollapsed.value) {
+    stackRightGap = '164px'
+  }
   return {
     '--gis-top-offset': `${topOffset}px`,
-    '--gis-dim-top': `${topOffset + kpiGap}px`,
-    '--gis-banner-top': `${topOffset + kpiGap + dimGap}px`
+    '--gis-stack-right-gap': stackRightGap
   }
 })
 
@@ -430,7 +516,8 @@ async function refreshServerOverview() {
 }
 
 function syncPopupPosition() {
-  if (!engine || !selectedProject.value || !viewportRef.value) {
+  const activeEng = amapEngine || engine
+  if (!activeEng || !selectedProject.value || !viewportRef.value) {
     if (popupScreenPos.value !== null) {
       popupScreenPos.value = null
     }
@@ -442,15 +529,20 @@ function syncPopupPosition() {
     }
     return
   }
-  const activeLayer = metricMode.value === 'MARKER' ? markerLayer : statBarLayer
-  const worldPos = activeLayer?.getWorldPositionForProject(selectedProject.value.projectId)
-  if (!worldPos) {
-    if (popupScreenPos.value !== null) {
-      popupScreenPos.value = null
+
+  let screen = null
+  if (amapEngine) {
+    screen = amapEngine.lngLatToScreen(
+      selectedProject.value.longitude,
+      selectedProject.value.latitude
+    )
+  } else if (engine) {
+    const activeLayer = metricMode.value === 'MARKER' ? markerLayer : statBarLayer
+    const worldPos = activeLayer?.getWorldPositionForProject(selectedProject.value.projectId)
+    if (worldPos) {
+      screen = engine.worldToScreen(worldPos)
     }
-    return
   }
-  const screen = engine.worldToScreen(worldPos)
   if (!screen) {
     if (popupScreenPos.value !== null) {
       popupScreenPos.value = null
@@ -487,12 +579,34 @@ function getFallbackViewBounds() {
   return computeBoundsView(overview.value.locatedProjects, fallback)
 }
 
+function getActiveProvinceBounds(shortName) {
+  if (!shortName) return null
+  if (amapEngine) return amapEngine.getProvinceBounds(shortName)
+  return provinceLayer?.getProvinceBounds(shortName) || null
+}
+
+function getActiveMetricRenderData() {
+  const located = overview.value.locatedProjects
+  const statItems = buildStatBarItems(located, overview.value.projectMetricsById, metricMode.value)
+  const metricMeta = STAT_METRIC_MODES[metricMode.value] || STAT_METRIC_MODES.PV_CAP
+  const flyData = buildProjectTreeFlylines(projectStore.projects, {
+    provinceFilter: activeProvince.value
+  })
+  const activeProvValues =
+    overview.value.provinceMetricMaps?.[metricMode.value] || overview.value.provinceProjectCounts
+  const accentColorHex =
+    metricMode.value === 'MARKER' || !metricMeta?.color
+      ? 0x2563eb
+      : parseInt(String(metricMeta.color).replace('#', ''), 16)
+  return { located, statItems, metricMeta, flyData, activeProvValues, accentColorHex }
+}
+
 function applyGisHomeConfigToState(rawCfg, { applyCamera = false } = {}) {
   const cfg = normalizeGisHomeConfig(rawCfg)
   requestedBasemap.value = cfg.defaultBasemap
   const src = mapConfigStore.tiandituTileSource
-  effectiveBasemap.value = resolveEffectiveBasemap(cfg.defaultBasemap, src)
-  baseMapLayer?.setMode(cfg.defaultBasemap, src)
+  const nextEffective = resolveEffectiveBasemap(cfg.defaultBasemap, src, amapSource.value)
+  effectiveBasemap.value = nextEffective
 
   const allowedModes = cfg.enabledMetricModes || ['MARKER']
   metricMode.value = allowedModes.includes(cfg.defaultMetricMode)
@@ -507,22 +621,34 @@ function applyGisHomeConfigToState(rawCfg, { applyCamera = false } = {}) {
   const normalizedProv = normalizeProvinceShortName(cfg.defaultActiveProvince || '')
   activeProvince.value = normalizedProv && normalizedProv !== '未分省' ? normalizedProv : ''
 
-  markerLayer?.setClusterEnabled(clusterEnabled.value)
-  markerLayer?.setLabelsVisible(labelsVisible.value)
-  statBarLayer?.setLabelsVisible(labelsVisible.value)
-  flylineLayer?.setLabelsVisible(labelsVisible.value)
-  flylineLayer?.setVisible(flylinesVisible.value)
-  provinceLayer?.setVisible(cfg.showProvinceBoundaries)
-  provinceLayer?.setOfflineMode(effectiveBasemap.value === 'offline')
-  provinceLayer?.setActiveProvince(activeProvince.value)
+  if (amapEngine) {
+    amapEngine.setBasemapStyle(nextEffective)
+    amapEngine.setBuildingsVisible(cfg.showBuildings3D)
+    amapEngine.setClusterEnabled(clusterEnabled.value)
+    amapEngine.setLabelsVisible(labelsVisible.value)
+    amapEngine.setFlylinesVisible(flylinesVisible.value)
+    amapEngine.setProvinceVisible(cfg.showProvinceBoundaries)
+    amapEngine.setActiveProvince(activeProvince.value)
+  } else if (engine) {
+    baseMapLayer?.setMode(nextEffective, src)
+    markerLayer?.setClusterEnabled(clusterEnabled.value)
+    markerLayer?.setLabelsVisible(labelsVisible.value)
+    statBarLayer?.setLabelsVisible(labelsVisible.value)
+    flylineLayer?.setLabelsVisible(labelsVisible.value)
+    flylineLayer?.setVisible(flylinesVisible.value)
+    provinceLayer?.setVisible(cfg.showProvinceBoundaries)
+    provinceLayer?.setOfflineMode(effectiveBasemap.value === 'offline')
+    provinceLayer?.setActiveProvince(activeProvince.value)
+  }
 
   syncSceneLayers()
 
-  if (applyCamera && engine) {
+  const activeEng = amapEngine || engine
+  if (applyCamera && activeEng) {
     if (activeProvince.value) {
-      const provBounds = provinceLayer?.getProvinceBounds(activeProvince.value)
+      const provBounds = getActiveProvinceBounds(activeProvince.value)
       if (provBounds) {
-        engine.flyTo({
+        activeEng.flyTo({
           lng: provBounds.lng,
           lat: provBounds.lat,
           distance: provBounds.distance,
@@ -533,7 +659,7 @@ function applyGisHomeConfigToState(rawCfg, { applyCamera = false } = {}) {
       }
     }
     const targetBounds = getFallbackViewBounds()
-    engine.flyTo({
+    activeEng.flyTo({
       lng: targetBounds.lng,
       lat: targetBounds.lat,
       distance: targetBounds.distance,
@@ -545,34 +671,43 @@ function applyGisHomeConfigToState(rawCfg, { applyCamera = false } = {}) {
 }
 
 function syncSceneLayers() {
-  const located = overview.value.locatedProjects
-  markerLayer?.setData(located)
-  markerLayer?.setVisible(metricMode.value === 'MARKER')
+  const { located, statItems, metricMeta, flyData, activeProvValues, accentColorHex } =
+    getActiveMetricRenderData()
 
-  const statItems = buildStatBarItems(located, overview.value.projectMetricsById, metricMode.value)
-  statBarLayer?.setData(statItems, STAT_METRIC_MODES[metricMode.value] || STAT_METRIC_MODES.PV_CAP)
-  statBarLayer?.setVisible(metricMode.value !== 'MARKER')
+  if (amapEngine) {
+    amapEngine.setProjects(located)
+    amapEngine.setMetricMode(metricMode.value)
+    amapEngine.setStatBars(statItems, metricMeta)
+    amapEngine.setFlylineData(flyData)
+    amapEngine.setFlylinesVisible(flylinesVisible.value)
+    amapEngine.setProvinceMetricValues(activeProvValues, accentColorHex)
+    amapEngine.setActiveProvince(activeProvince.value)
+  } else if (engine) {
+    markerLayer?.setData(located)
+    markerLayer?.setVisible(metricMode.value === 'MARKER')
 
-  const flyData = buildProjectTreeFlylines(projectStore.projects, {
-    provinceFilter: activeProvince.value
-  })
-  flylineLayer?.setFlylineData(flyData)
-  flylineLayer?.setVisible(flylinesVisible.value)
+    statBarLayer?.setData(statItems, metricMeta)
+    statBarLayer?.setVisible(metricMode.value !== 'MARKER')
 
-  provinceLayer?.setProjectCounts(overview.value.provinceProjectCounts)
-  provinceLayer?.setActiveProvince(activeProvince.value)
-  provinceLayer?.setOfflineMode(effectiveBasemap.value === 'offline')
+    flylineLayer?.setFlylineData(flyData)
+    flylineLayer?.setVisible(flylinesVisible.value)
 
+    provinceLayer?.setMetricValues(activeProvValues, accentColorHex)
+    provinceLayer?.setActiveProvince(activeProvince.value)
+    provinceLayer?.setOfflineMode(effectiveBasemap.value === 'offline')
+  }
+
+  const activeEng = amapEngine || engine
   if (
     !hasInitializedView &&
     located.length > 0 &&
-    engine &&
+    activeEng &&
     !activeProvince.value &&
     gisConfig.value.autoFitProjects
   ) {
     hasInitializedView = true
     const bounds = getFallbackViewBounds()
-    engine.jumpTo({
+    activeEng.jumpTo({
       lng: bounds.lng,
       lat: bounds.lat,
       distance: bounds.distance,
@@ -585,10 +720,19 @@ function syncSceneLayers() {
 function handleBasemapChange(mode) {
   requestedBasemap.value = mode
   const src = mapConfigStore.tiandituTileSource
-  effectiveBasemap.value = resolveEffectiveBasemap(mode, src)
+  const nextEff = resolveEffectiveBasemap(mode, src, amapSource.value)
+  effectiveBasemap.value = nextEff
   bannerNotice.value = ''
-  baseMapLayer?.setMode(mode, src)
-  provinceLayer?.setOfflineMode(effectiveBasemap.value === 'offline')
+  if (isAmapBasemap(nextEff) && amapEngine) {
+    amapEngine.setBasemapStyle(nextEff)
+    return
+  }
+  if (!isAmapBasemap(nextEff) && engine) {
+    baseMapLayer?.setMode(nextEff, src)
+    provinceLayer?.setOfflineMode(nextEff === 'offline')
+    return
+  }
+  mountActiveEngine({ preserveCamera: true })
 }
 
 function handleMetricModeChange(modeId) {
@@ -598,11 +742,15 @@ function handleMetricModeChange(modeId) {
 
 function handleResetView() {
   activeProvince.value = ''
-  provinceLayer?.setActiveProvince('')
+  if (amapEngine) {
+    amapEngine.setActiveProvince('')
+  } else {
+    provinceLayer?.setActiveProvince('')
+  }
   const bounds = getFallbackViewBounds()
-  const resetPitch = gisConfig.value.defaultPitchDeg ?? 34
+  const resetPitch = gisConfig.value.defaultPitchDeg ?? 48
   pitchDeg.value = resetPitch
-  engine?.flyTo({
+  ;(amapEngine || engine)?.flyTo({
     lng: bounds.lng,
     lat: bounds.lat,
     distance: bounds.distance,
@@ -623,7 +771,7 @@ function handleFitFilteredProjects() {
     lat: gisConfig.value.defaultCenterLat,
     distance: gisConfig.value.defaultDistanceKm
   })
-  engine?.flyTo({
+  ;(amapEngine || engine)?.flyTo({
     lng: bounds.lng,
     lat: bounds.lat,
     distance: bounds.distance,
@@ -633,11 +781,15 @@ function handleFitFilteredProjects() {
 }
 
 function handleZoomStep(factor) {
-  engine?.zoomBy(factor, 240)
+  ;(amapEngine || engine)?.zoomBy(factor, 240)
 }
 
 function handleResetNorth() {
-  engine?.resetNorth(360)
+  ;(amapEngine || engine)?.resetNorth(360)
+}
+
+function handleToggle3DView() {
+  ;(amapEngine || engine)?.toggle3DView?.()
 }
 
 function handleFilterUnlocated() {
@@ -650,12 +802,17 @@ function handleDrillDownProvince(item) {
   if (!short || short === '未分省') return
   clearSelection()
   activeProvince.value = short
-  provinceLayer?.setHoveredProvince('')
-  provinceLayer?.setActiveProvince(short)
+  if (amapEngine) {
+    amapEngine.setActiveProvince(short)
+  } else {
+    provinceLayer?.setHoveredProvince('')
+    provinceLayer?.setActiveProvince(short)
+  }
 
-  const bounds = provinceLayer?.getProvinceBounds(short)
+  const bounds = getActiveProvinceBounds(short)
+  const targetEng = amapEngine || engine
   if (bounds) {
-    engine?.flyTo({
+    targetEng?.flyTo({
       lng: bounds.lng,
       lat: bounds.lat,
       distance: bounds.distance,
@@ -663,7 +820,7 @@ function handleDrillDownProvince(item) {
       durationMs: 720
     })
   } else if (item?.lng != null && item?.lat != null) {
-    engine?.flyTo({
+    targetEng?.flyTo({
       lng: item.lng,
       lat: item.lat,
       distance: 760,
@@ -677,9 +834,13 @@ function handleExitProvince() {
   if (!activeProvince.value) return
   clearSelection()
   activeProvince.value = ''
-  provinceLayer?.setActiveProvince('')
+  if (amapEngine) {
+    amapEngine.setActiveProvince('')
+  } else {
+    provinceLayer?.setActiveProvince('')
+  }
   const bounds = getFallbackViewBounds()
-  engine?.flyTo({
+  ;(amapEngine || engine)?.flyTo({
     lng: bounds.lng,
     lat: bounds.lat,
     distance: bounds.distance,
@@ -690,17 +851,17 @@ function handleExitProvince() {
 
 function handleFocusCity(cityItem) {
   if (cityItem?.lng == null || cityItem?.lat == null) return
-  engine?.flyTo({
+  ;(amapEngine || engine)?.flyTo({
     lng: cityItem.lng,
     lat: cityItem.lat,
-    distance: 240,
-    pitchDeg: Math.max(pitchDeg.value, 40),
+    distance: amapEngine ? 28 : 240,
+    pitchDeg: Math.max(pitchDeg.value, 45),
     durationMs: 680
   })
 }
 
 function handleViewportPointerMove(e) {
-  if (!engine || !provinceLayer || activeProvince.value || pickModeProject.value) return
+  if (!engine || amapEngine || !provinceLayer || activeProvince.value || pickModeProject.value) return
   const now = performance.now()
   if (now - lastProvinceHoverAt < 90) return
   lastProvinceHoverAt = now
@@ -709,7 +870,7 @@ function handleViewportPointerMove(e) {
 }
 
 function handleViewportDblClick(e) {
-  if (!engine || !provinceLayer || pickModeProject.value) return
+  if (!engine || amapEngine || !provinceLayer || pickModeProject.value) return
   const hitProj = engine.pickAtClientPoint(e.clientX, e.clientY)
   if (hitProj) return
   const hitProv = engine.pickWith(e.clientX, e.clientY, (rc) => provinceLayer.pickProvinceAtRay(rc))
@@ -721,14 +882,18 @@ function handleViewportDblClick(e) {
 function selectAndFlyToProject(project, distance = 120) {
   if (!project) return
   selectedProjectId.value = project.projectId
-  markerLayer?.setSelectedId(project.projectId)
-  statBarLayer?.setSelectedId(project.projectId)
+  if (amapEngine) {
+    amapEngine.setSelectedId(project.projectId)
+  } else {
+    markerLayer?.setSelectedId(project.projectId)
+    statBarLayer?.setSelectedId(project.projectId)
+  }
   projectStore.setCurrentProjectId(project.projectId)
-  engine?.flyTo({
+  ;(amapEngine || engine)?.flyTo({
     lng: Number(project.longitude),
     lat: Number(project.latitude),
     distance,
-    pitchDeg: Math.max(pitchDeg.value, 38),
+    pitchDeg: Math.max(pitchDeg.value, amapEngine ? 48 : 38),
     durationMs: 680
   })
   syncPopupPosition()
@@ -748,12 +913,17 @@ function handleSelectProjectFromList(project) {
     }
     return
   }
-  selectAndFlyToProject(project, 180)
+  selectAndFlyToProject(project, amapEngine ? 12 : 180)
 }
 
 function handleZoomToProject(project) {
   if (!hasValidProjectCoords(project)) return
-  selectAndFlyToProject(project, 26)
+  if (amapEngine) {
+    pitchDeg.value = Math.max(pitchDeg.value, 58)
+    selectAndFlyToProject(project, 0.65)
+  } else {
+    selectAndFlyToProject(project, 26)
+  }
 }
 
 function handleEnterProject(project) {
@@ -773,14 +943,19 @@ function handleNavigateModule(path, project) {
 function clearSelection() {
   selectedProjectId.value = null
   popupScreenPos.value = null
-  markerLayer?.setSelectedId(null)
-  statBarLayer?.setSelectedId(null)
+  if (amapEngine) {
+    amapEngine.setSelectedId(null)
+  } else {
+    markerLayer?.setSelectedId(null)
+    statBarLayer?.setSelectedId(null)
+  }
 }
 
 function openLocationEditor(project) {
   if (!project) return
   pickModeProject.value = null
   engine?.setCursorOverride(null)
+  amapEngine?.setPickGroundMode(false)
   editingLocationProject.value = project
   locationDraft.value = {
     provinceName: project.provinceName || '',
@@ -798,12 +973,14 @@ function startMapPickMode() {
   pickModeProject.value = editingLocationProject.value
   locationDialogVisible.value = false
   engine?.setCursorOverride('crosshair')
+  amapEngine?.setPickGroundMode(true)
   ElMessage.info('请直接在 3D 地图上左键点击目标位置完成落点')
 }
 
 function cancelMapPickMode(reopenDialog = true) {
   pickModeProject.value = null
   engine?.setCursorOverride(null)
+  amapEngine?.setPickGroundMode(false)
   if (reopenDialog && editingLocationProject.value) {
     locationDialogVisible.value = true
   }
@@ -849,40 +1026,33 @@ async function saveEditedLocation() {
   }
 }
 
-function applyBigScreenBodyClass(active) {
-  if (typeof document === 'undefined') return
-  document.body.classList.toggle('gis-big-screen-mode', Boolean(active))
-}
-
 async function handleToggleBigScreen() {
-  const next = !isBigScreen.value
-  isBigScreen.value = next
-  applyBigScreenBodyClass(next)
-  if (typeof document !== 'undefined') {
-    if (next) {
-      if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
-        try {
-          await document.documentElement.requestFullscreen()
-        } catch {
-          // 浏览器拒绝原生全屏时保留页面级沉浸大屏态
-        }
-      }
-    } else if (document.fullscreenElement && document.exitFullscreen) {
-      try {
-        await document.exitFullscreen()
-      } catch {
-        // ignore
-      }
+  if (typeof document === 'undefined') return
+  if (document.fullscreenElement) {
+    try {
+      await document.exitFullscreen?.()
+    } catch {
+      // ignore
+    }
+    isBigScreen.value = Boolean(document.fullscreenElement)
+    return
+  }
+  if (document.documentElement?.requestFullscreen) {
+    try {
+      await document.documentElement.requestFullscreen()
+      isBigScreen.value = Boolean(document.fullscreenElement)
+      return
+    } catch {
+      // 浏览器拒绝原生全屏
     }
   }
+  isBigScreen.value = false
+  ElMessage.info('当前浏览器不支持原生全屏，已处于全屏驾驶舱视图')
 }
 
 function onFullscreenChange() {
   if (typeof document === 'undefined') return
-  if (!document.fullscreenElement && isBigScreen.value) {
-    isBigScreen.value = false
-    applyBigScreenBodyClass(false)
-  }
+  isBigScreen.value = Boolean(document.fullscreenElement)
 }
 
 function onGlobalKeyDown(e) {
@@ -891,8 +1061,8 @@ function onGlobalKeyDown(e) {
     cancelMapPickMode(true)
     return
   }
-  if (isBigScreen.value) {
-    handleToggleBigScreen()
+  if (typeof document !== 'undefined' && document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {})
   }
 }
 
@@ -936,50 +1106,112 @@ function syncAutoRefreshTimer() {
   }, sec * 1000)
 }
 
-onMounted(async () => {
-  if (typeof document !== 'undefined') {
-    document.addEventListener('fullscreenchange', onFullscreenChange)
-    window.addEventListener('keydown', onGlobalKeyDown)
+function disposeCurrentEngines() {
+  engineMountToken += 1
+  if (amapEngine) {
+    amapEngine.dispose()
+    amapEngine = null
   }
+  if (engine) {
+    engine.dispose()
+    engine = null
+  }
+  baseMapLayer = null
+  provinceLayer = null
+  flylineLayer = null
+  statBarLayer = null
+  markerLayer = null
+  modelLayer = null
+  tiles3DLayer = null
+  activeEngineType.value = ''
+}
 
-  await Promise.all([mapConfigStore.fetchRuntimeConfig(), refreshServerOverview()])
-  applyGisHomeConfigToState(gisConfig.value, { applyCamera: false })
-  syncClockTimer()
-  syncAutoRefreshTimer()
+function handleCameraStateUpdate({ center, zoom, pitchDeg: curPitch, bearingDeg: curBearing }) {
+  if (
+    Math.abs(centerReadout.value.lng - center.lng) > 0.005 ||
+    Math.abs(centerReadout.value.lat - center.lat) > 0.005
+  ) {
+    centerReadout.value = center
+  }
+  if (Math.abs(zoomReadout.value - zoom) > 0.04) {
+    zoomReadout.value = zoom
+  }
+  if (Math.abs(pitchDeg.value - curPitch) >= 1) {
+    pitchDeg.value = curPitch
+  }
+  if (curBearing != null && Math.abs(bearingDeg.value - curBearing) >= 1) {
+    bearingDeg.value = curBearing
+  }
+  syncPopupPosition()
+}
 
+function handleMapGroundPick(picked) {
+  if (!picked) {
+    ElMessage.warning('未能解析有效地理坐标，请点击地图区域或按 ESC 返回')
+    return
+  }
+  locationDraft.value = {
+    ...(locationDraft.value || {}),
+    longitude: picked.lng,
+    latitude: picked.lat
+  }
+  cancelMapPickMode(true)
+  ElMessage.success(`已拾取坐标：${picked.lng.toFixed(4)}°E, ${picked.lat.toFixed(4)}°N，请确认后保存`)
+}
+
+function resolveCurrentCameraFallback() {
+  if (amapEngine) {
+    const c = amapEngine.getCenterLngLat()
+    return {
+      bounds: { lng: c.lng, lat: c.lat, distance: amapEngine.getDistanceKm() },
+      pitch: amapEngine.getPitchDeg()
+    }
+  }
+  if (engine) {
+    const c = engine.getCenterLngLat()
+    const dist =
+      engine.camera && engine.controls
+        ? engine.camera.position.distanceTo(engine.controls.target)
+        : gisConfig.value.defaultDistanceKm
+    return {
+      bounds: { lng: c.lng, lat: c.lat, distance: dist },
+      pitch: engine.getPitchDeg()
+    }
+  }
+  return null
+}
+
+function mountThreeEngine(targetBasemap, initialBounds, initialPitch) {
   const tileSource = mapConfigStore.tiandituTileSource
-  effectiveBasemap.value = resolveEffectiveBasemap(requestedBasemap.value, tileSource)
-  if (!tileSource.configured) {
-    bannerNotice.value = '当前未配置或已停用天地图密钥，已自动切换为离线经纬底图（可在“运维管理 → 地图管理”配置）'
+  effectiveBasemap.value = targetBasemap
+  if (targetBasemap === 'offline' && !tileSource.configured && !amapSource.value.configured) {
+    bannerNotice.value =
+      '当前未配置高德或天地图密钥，已自动切换为离线经纬底图（可在“运维管理 → 地图管理”配置）'
   }
 
-  const initialBounds = getFallbackViewBounds()
+  provinceLayer = new ProvinceBoundaryLayer({
+    offlineMode: targetBasemap === 'offline'
+  })
+  provinceLayer.setVisible(gisConfig.value.showProvinceBoundaries)
+
+  let startBounds = initialBounds
+  let startPitch = initialPitch
+  if (activeProvince.value && !hasInitializedView) {
+    const provBounds = provinceLayer.getProvinceBounds(activeProvince.value)
+    if (provBounds) {
+      startBounds = provBounds
+      startPitch = Math.max(pitchDeg.value, 36)
+    }
+  }
 
   engine = new GeoEngine(viewportRef.value, {
     initialCenter: {
-      lng: initialBounds.lng,
-      lat: initialBounds.lat,
-      distance: initialBounds.distance,
-      pitchDeg: pitchDeg.value
+      lng: startBounds.lng,
+      lat: startBounds.lat,
+      distance: startBounds.distance,
+      pitchDeg: startPitch
     },
-    onCameraMove: ({ center, zoom, pitchDeg: curPitch, bearingDeg: curBearing }) => {
-      if (
-        Math.abs(centerReadout.value.lng - center.lng) > 0.005 ||
-        Math.abs(centerReadout.value.lat - center.lat) > 0.005
-      ) {
-        centerReadout.value = center
-      }
-      if (Math.abs(zoomReadout.value - zoom) > 0.04) {
-        zoomReadout.value = zoom
-      }
-      if (Math.abs(pitchDeg.value - curPitch) >= 1) {
-        pitchDeg.value = curPitch
-      }
-      if (curBearing != null && Math.abs(bearingDeg.value - curBearing) >= 1) {
-        bearingDeg.value = curBearing
-      }
-      syncPopupPosition()
-    },
+    onCameraMove: handleCameraStateUpdate,
     onHover: (hit) => {
       if (pickModeProject.value) return
       const pid = hit?.type === 'project' ? hit.project.projectId : null
@@ -989,17 +1221,7 @@ onMounted(async () => {
     onPick: (hit, pointer) => {
       if (pickModeProject.value && pointer) {
         const picked = engine?.pickGroundLngLatAtClientPoint(pointer.clientX, pointer.clientY)
-        if (!picked) {
-          ElMessage.warning('未能解析有效地理坐标，请点击地图区域或按 ESC 返回')
-          return
-        }
-        locationDraft.value = {
-          ...(locationDraft.value || {}),
-          longitude: picked.lng,
-          latitude: picked.lat
-        }
-        cancelMapPickMode(true)
-        ElMessage.success(`已拾取坐标：${picked.lng.toFixed(4)}°E, ${picked.lat.toFixed(4)}°N，请确认后保存`)
+        handleMapGroundPick(picked)
         return
       }
       if (hit?.type === 'project') {
@@ -1011,7 +1233,7 @@ onMounted(async () => {
   })
 
   baseMapLayer = new BaseMapLayer({
-    mode: requestedBasemap.value,
+    mode: targetBasemap,
     tileSource,
     getAuthToken,
     useExternalProvinceOffline: true,
@@ -1034,11 +1256,6 @@ onMounted(async () => {
       }
     }
   })
-
-  provinceLayer = new ProvinceBoundaryLayer({
-    offlineMode: effectiveBasemap.value === 'offline'
-  })
-  provinceLayer.setVisible(gisConfig.value.showProvinceBoundaries)
 
   flylineLayer = new TreeFlylineLayer({
     labelsVisible: labelsVisible.value
@@ -1069,21 +1286,119 @@ onMounted(async () => {
   engine.addLayer(statBarLayer)
   engine.addLayer(markerLayer)
 
+  activeEngineType.value = 'three'
   if (activeProvince.value) {
-    const provBounds = provinceLayer.getProvinceBounds(activeProvince.value)
-    if (provBounds) {
-      engine.jumpTo({
-        lng: provBounds.lng,
-        lat: provBounds.lat,
-        distance: provBounds.distance,
-        pitchDeg: Math.max(pitchDeg.value, 36)
-      })
-    }
     hasInitializedView = true
   } else {
     hasInitializedView = !gisConfig.value.autoFitProjects || overview.value.locatedProjects.length > 0
   }
   syncSceneLayers()
+}
+
+async function mountActiveEngine({ preserveCamera = false } = {}) {
+  if (!viewportRef.value) return
+  const savedCamera = preserveCamera ? resolveCurrentCameraFallback() : null
+  disposeCurrentEngines()
+  const token = engineMountToken
+
+  const tileSource = mapConfigStore.tiandituTileSource
+  const nextEff = resolveEffectiveBasemap(requestedBasemap.value, tileSource, amapSource.value)
+  effectiveBasemap.value = nextEff
+
+  const initialBounds = savedCamera ? savedCamera.bounds : getFallbackViewBounds()
+  const initialPitch = savedCamera ? savedCamera.pitch : pitchDeg.value
+
+  if (isAmapBasemap(nextEff)) {
+    try {
+      const inst = new Amap3DEngine(viewportRef.value, {
+        amapKey: amapSource.value.amapKey,
+        securityJsCode: amapSource.value.securityJsCode,
+        basemap: nextEff,
+        showBuildings3D: gisConfig.value.showBuildings3D,
+        showTerrain3D: gisConfig.value.showTerrain3D,
+        showProvinceBoundaries: gisConfig.value.showProvinceBoundaries,
+        clusterEnabled: clusterEnabled.value,
+        labelsVisible: labelsVisible.value,
+        flylinesVisible: flylinesVisible.value,
+        metricMode: metricMode.value,
+        initialCenter: {
+          lng: initialBounds.lng,
+          lat: initialBounds.lat,
+          distance: initialBounds.distance,
+          pitchDeg: initialPitch
+        },
+        onCameraMove: handleCameraStateUpdate,
+        onPickProject: (proj) => {
+          selectAndFlyToProject(proj, 12)
+        },
+        onPickGround: (picked) => {
+          if (pickModeProject.value) {
+            handleMapGroundPick(picked)
+          }
+        },
+        onDrillDownProvince: (item) => {
+          handleDrillDownProvince(item)
+        },
+        onSelectClear: () => {
+          clearSelection()
+        }
+      })
+      await inst.init()
+      if (token !== engineMountToken || !viewportRef.value) {
+        inst.dispose()
+        return
+      }
+      amapEngine = inst
+      activeEngineType.value = 'amap'
+      bannerNotice.value = ''
+
+      if (activeProvince.value && !savedCamera) {
+        const pb = inst.getProvinceBounds(activeProvince.value)
+        if (pb) {
+          inst.jumpTo({
+            lng: pb.lng,
+            lat: pb.lat,
+            distance: pb.distance,
+            pitchDeg: Math.max(pitchDeg.value, 36)
+          })
+        }
+        hasInitializedView = true
+      } else {
+        hasInitializedView = !gisConfig.value.autoFitProjects || overview.value.locatedProjects.length > 0
+      }
+
+      if (pickModeProject.value) {
+        inst.setPickGroundMode(true)
+      }
+      syncSceneLayers()
+      return
+    } catch (err) {
+      console.warn('[HomeView] AMap 3D init failed, falling back:', err)
+      if (token !== engineMountToken || !viewportRef.value) return
+      const fallbackEff = resolveEffectiveBasemap(requestedBasemap.value, tileSource, null)
+      bannerNotice.value =
+        '高德 3D 地图 SDK 加载失败（请检查网络、Key 或安全密钥白名单），已自动降级为备用地图引擎'
+      mountThreeEngine(fallbackEff, initialBounds, initialPitch)
+      return
+    }
+  }
+
+  mountThreeEngine(nextEff, initialBounds, initialPitch)
+}
+
+onMounted(async () => {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    window.addEventListener('keydown', onGlobalKeyDown)
+  }
+
+  await mapConfigStore.fetchRuntimeConfig()
+  refreshServerOverview()
+  applyGisHomeConfigToState(gisConfig.value, { applyCamera: false })
+  syncClockTimer()
+  syncAutoRefreshTimer()
+
+  await mountActiveEngine({ preserveCamera: false })
 })
 
 watch(
@@ -1118,24 +1433,51 @@ watch(
 watch(
   () => mapConfigStore.gisHomeConfig,
   (nextCfg) => {
-    if (!engine) return
-    applyGisHomeConfigToState(nextCfg, { applyCamera: false })
+    if (!viewportRef.value || !activeEngineType.value) return
+    const normalized = normalizeGisHomeConfig(nextCfg)
+    const nextEff = resolveEffectiveBasemap(
+      normalized.defaultBasemap,
+      mapConfigStore.tiandituTileSource,
+      amapSource.value
+    )
+    const wantEngine = isAmapBasemap(nextEff) ? 'amap' : 'three'
+    applyGisHomeConfigToState(normalized, { applyCamera: false })
+    if (
+      wantEngine !== activeEngineType.value ||
+      (wantEngine === 'amap' && amapEngine && normalized.showTerrain3D !== Boolean(amapEngine.showTerrain3D))
+    ) {
+      mountActiveEngine({ preserveCamera: false })
+    }
   },
   { deep: true }
 )
 
 watch(
   () => [
+    mapConfigStore.configured,
+    mapConfigStore.amapKey,
+    mapConfigStore.amapSecurityCode,
     mapConfigStore.tiandituConfigured,
     mapConfigStore.tiandituProxyEnabled,
     mapConfigStore.tiandituTileProxyBase,
     mapConfigStore.tiandituTk
   ],
   () => {
+    if (!viewportRef.value || !activeEngineType.value) return
     const src = mapConfigStore.tiandituTileSource
-    effectiveBasemap.value = resolveEffectiveBasemap(requestedBasemap.value, src)
-    baseMapLayer?.setMode(requestedBasemap.value, src)
-    provinceLayer?.setOfflineMode(effectiveBasemap.value === 'offline')
+    const nextEff = resolveEffectiveBasemap(requestedBasemap.value, src, amapSource.value)
+    effectiveBasemap.value = nextEff
+    const wantEngine = isAmapBasemap(nextEff) ? 'amap' : 'three'
+    if (wantEngine !== activeEngineType.value) {
+      mountActiveEngine({ preserveCamera: true })
+      return
+    }
+    if (amapEngine) {
+      amapEngine.setBasemapStyle(nextEff)
+    } else if (engine) {
+      baseMapLayer?.setMode(nextEff, src)
+      provinceLayer?.setOfflineMode(nextEff === 'offline')
+    }
   }
 )
 
@@ -1155,16 +1497,7 @@ onBeforeUnmount(() => {
       document.exitFullscreen().catch(() => {})
     }
   }
-  applyBigScreenBodyClass(false)
-  engine?.dispose()
-  engine = null
-  baseMapLayer = null
-  provinceLayer = null
-  flylineLayer = null
-  statBarLayer = null
-  markerLayer = null
-  modelLayer = null
-  tiles3DLayer = null
+  disposeCurrentEngines()
 })
 </script>
 
@@ -1213,6 +1546,64 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+.header-menu-btn,
+.header-ghost-btn,
+.header-workbench-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.header-menu-btn,
+.header-ghost-btn {
+  border: 1px solid rgba(96, 165, 250, 0.34);
+  background: rgba(12, 34, 76, 0.68);
+  color: #e0f2fe;
+}
+
+.header-menu-btn:hover,
+.header-ghost-btn:hover {
+  border-color: rgba(125, 211, 252, 0.72);
+  background: rgba(29, 78, 216, 0.56);
+  color: #ffffff;
+}
+
+.header-workbench-btn {
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background: linear-gradient(135deg, rgba(29, 78, 216, 0.88) 0%, rgba(14, 165, 233, 0.78) 100%);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 12px rgba(2, 132, 199, 0.34);
+}
+
+.header-workbench-btn:hover {
+  border-color: rgba(186, 230, 253, 0.9);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.96) 0%, rgba(14, 165, 233, 0.92) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 16px rgba(14, 165, 233, 0.45);
+}
+
+.home-floating-nav {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 11px;
+  background: rgba(4, 14, 36, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  box-shadow: 0 8px 22px rgba(2, 8, 22, 0.48);
 }
 
 .header-pulse-dot {
@@ -1288,12 +1679,22 @@ onBeforeUnmount(() => {
   color: #ffffff;
 }
 
-.home-dimension-bar {
+.home-top-left-stack {
   position: absolute;
-  top: var(--gis-dim-top, 82px);
+  top: var(--gis-top-offset, 12px);
   left: 12px;
   z-index: 12;
-  max-width: calc(100% - 300px);
+  max-width: calc(100% - var(--gis-stack-right-gap, 302px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.home-dimension-bar {
+  position: relative;
+  max-width: 100%;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1374,17 +1775,15 @@ onBeforeUnmount(() => {
 
 .gis-notice-banner,
 .gis-pick-banner {
-  position: absolute;
-  top: var(--gis-banner-top, 124px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 16;
-  max-width: min(560px, calc(100% - 316px));
+  position: relative;
+  pointer-events: auto;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: 12px;
   background: rgba(15, 37, 84, 0.9);
   border: 1px solid rgba(251, 191, 36, 0.45);
   color: #fde68a;
@@ -1401,18 +1800,34 @@ onBeforeUnmount(() => {
 @media (max-width: 768px) {
   .gis-screen-header {
     padding: 0 10px;
+    gap: 8px;
   }
+  .header-menu-label,
   .header-sub-title,
-  .header-refresh-badge {
+  .header-refresh-badge,
+  .header-clock,
+  .header-fullscreen-btn {
     display: none;
+  }
+  .header-menu-btn {
+    padding: 0 8px;
+  }
+  .header-workbench-btn {
+    padding: 0 9px;
+    font-size: 12px;
   }
   .header-main-title {
     font-size: 14px;
   }
-  .home-dimension-bar {
-    top: var(--gis-dim-top, 120px);
+  .home-top-left-stack {
+    top: var(--gis-top-offset, 10px);
     left: 10px;
     right: 10px;
+    max-width: none;
+    gap: 6px;
+  }
+  .home-dimension-bar {
+    width: 100%;
     max-width: none;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -1436,12 +1851,9 @@ onBeforeUnmount(() => {
   }
   .gis-notice-banner,
   .gis-pick-banner {
-    top: var(--gis-banner-top, 162px);
-    max-width: calc(100% - 20px);
-    border-radius: 12px;
-    flex-wrap: wrap;
-    justify-content: center;
-    text-align: center;
+    border-radius: 10px;
+    justify-content: flex-start;
+    text-align: left;
   }
   .map-nav-toolbar {
     bottom: calc(14px + env(safe-area-inset-bottom));
@@ -1512,6 +1924,12 @@ onBeforeUnmount(() => {
   color: #ffffff;
 }
 
+.nav-tool-text {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
 .compass-svg {
   transition: transform 0.1s linear;
 }
@@ -1533,7 +1951,7 @@ onBeforeUnmount(() => {
   color: rgba(191, 219, 254, 0.85);
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 900px) {
   .coord-status-pill {
     display: none;
   }

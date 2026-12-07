@@ -134,15 +134,12 @@ const thirdCardSub = computed(() => {
 
 <style scoped>
 .home-kpi-bar {
-  position: absolute;
-  top: var(--gis-top-offset, 12px);
-  left: 12px;
-  z-index: 12;
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   pointer-events: none;
-  max-width: calc(100% - 300px);
+  max-width: 100%;
 }
 
 .kpi-glass-card {
@@ -222,8 +219,7 @@ const thirdCardSub = computed(() => {
 
 @media (max-width: 768px) {
   .home-kpi-bar {
-    left: 10px;
-    right: 10px;
+    width: 100%;
     max-width: none;
     display: flex;
     flex-wrap: nowrap;

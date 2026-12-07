@@ -199,7 +199,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import echarts, { createChartResizeController } from '@/utils/echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { datasetApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
@@ -234,6 +234,7 @@ const uploadForm = reactive({
 
 const chartRef = ref(null)
 let chartInstance = null
+const chartResizer = createChartResizeController(() => chartInstance?.resize())
 
 const fmtNum = (v) => {
   const n = Number(v)
@@ -280,6 +281,7 @@ const renderChart = (preview24h) => {
     if (!chartInstance) {
       chartInstance = echarts.init(chartRef.value)
     }
+    chartResizer.observe(chartRef.value)
     const hours = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`)
     const vals = hours.map((_, i) => Number(preview24h[i] || 0))
     chartInstance.setOption({
@@ -391,8 +393,6 @@ const handleDelete = (row) => {
     .catch(() => {})
 }
 
-const handleResize = () => chartInstance?.resize()
-
 watch(
   () => projectStore.currentProjectId,
   () => {
@@ -401,13 +401,13 @@ watch(
 )
 
 onMounted(() => {
-  window.addEventListener('resize', handleResize)
   fetchDatasets()
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
+  chartResizer.dispose()
   chartInstance?.dispose()
+  chartInstance = null
 })
 </script>
 

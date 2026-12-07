@@ -12,7 +12,7 @@
               【{{ projectStore.currentProject?.projectName || '当前项目' }}】{{ metaConfig.title }}
               <el-tag size="small" type="primary" effect="plain">{{ metaConfig.badge }}</el-tag>
               <el-tag v-if="projectLocationBadge" size="small" type="success" effect="plain" style="margin-left: 6px">
-                📍 {{ projectLocationBadge }}
+                <el-icon style="margin-right: 3px; vertical-align: -1px"><Location /></el-icon>{{ projectLocationBadge }}
               </el-tag>
             </h3>
             <p class="es-banner-desc">{{ metaConfig.desc }}</p>
@@ -36,7 +36,7 @@
     <el-card v-loading="loading" shadow="never" class="box-card">
       <template #header>
         <div class="card-header">
-          <span>📋 已从【项目收资情况表】自动同步的专业摸底基线</span>
+          <span class="es-sec-title"><el-icon><Document /></el-icon>已从【项目收资情况表】自动同步的专业摸底基线</span>
           <el-tag v-if="surveyDetail.exists" type="success" size="small">
             收资模板：{{ surveyDetail.templateShortLabel }} · 完备率 {{ surveyDetail.completeness?.pct ?? 0 }}%
           </el-tag>
@@ -253,12 +253,14 @@ onMounted(() => {
   color: #64748b;
 }
 .k-val {
+  font-family: var(--es-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
   font-size: 16px;
   font-weight: 700;
   color: #0f172a;
   margin-top: 4px;
 }
-.text-blue { color: #2563eb; }
+.text-blue { color: var(--es-primary, #1e40af); }
 .text-amber { color: #d97706; }
 .text-emerald { color: #059669; }
 @media (max-width: 640px) {

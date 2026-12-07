@@ -26,26 +26,22 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('vite/preload-helper') || id.includes('commonjsHelpers')) {
+            return 'vendor-vue-core'
+          }
           if (!id.includes('node_modules')) {
             return undefined
           }
-          if (id.includes('three') || id.includes('3d-tiles-renderer') || id.includes('supercluster')) {
+          if (/[\\/]node_modules[\\/](three|3d-tiles-renderer|supercluster)[\\/]/.test(id)) {
             return 'vendor-gis-three'
           }
-          if (id.includes('echarts') || id.includes('zrender')) {
+          if (/[\\/]node_modules[\\/](echarts|zrender)[\\/]/.test(id)) {
             return 'vendor-echarts'
           }
-          if (id.includes('element-plus') || id.includes('@element-plus')) {
+          if (/[\\/]node_modules[\\/](element-plus|@element-plus)[\\/]/.test(id)) {
             return 'vendor-element-plus'
           }
-          if (
-            id.includes('/vue/') ||
-            id.includes('\\vue\\') ||
-            id.includes('@vue') ||
-            id.includes('pinia') ||
-            id.includes('vue-router') ||
-            id.includes('axios')
-          ) {
+          if (/[\\/]node_modules[\\/](vue|@vue|pinia|vue-router|axios)[\\/]/.test(id)) {
             return 'vendor-vue-core'
           }
           return undefined

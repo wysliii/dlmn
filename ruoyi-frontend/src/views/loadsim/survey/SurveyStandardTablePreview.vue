@@ -3,7 +3,7 @@
     <template #header>
       <div class="preview-header">
         <div>
-          <span style="font-weight: 700; font-size: 15px">＿＿＿＿＿＿＿＿＿＿＿{{ templateTitle }}</span>
+          <span style="font-weight: 700; font-size: 15px">{{ templateTitle }}</span>
           <el-tag size="small" type="info" style="margin-left: 10px">1:1 官方 4 列标准对照视图</el-tag>
         </div>
         <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">

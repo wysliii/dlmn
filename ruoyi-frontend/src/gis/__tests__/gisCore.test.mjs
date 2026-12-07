@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {
   DEFAULT_ORIGIN,
+  amapZoomToDistanceKm,
   computeBoundsView,
+  distanceKmToAmapZoom,
   getEnuTransform,
   lngLatToEcef,
   lngLatToMercator,
@@ -16,12 +18,15 @@ import {
 import {
   buildProxyTileUrl,
   buildTiandituWmtsUrl,
+  isAmapBasemap,
   resolveEffectiveBasemap,
   resolveTiandituLayerPair
 } from '../sources/tileSources.js'
 import {
   classifyTileResponse,
+  clearClientTileCache,
   createTiandituTileFetcher,
+  getClientTileCacheSize,
   isSameOriginProxyUrl,
   rotateTiandituSubdomain
 } from '../sources/tileFetcher.js'
@@ -126,6 +131,20 @@ test('tileSources: 天地图 WMTS 模板拼接与无 tk 自动降级 offline', (
   assert.equal(proxyPair.isProxy, true)
   assert.equal(proxyPair.baseUrl, '/api/ops/map/tiles/tdt/img/{z}/{x}/{y}')
   assert.equal(proxyPair.labelUrl, '/api/ops/map/tiles/tdt/cia/{z}/{x}/{y}')
+
+  // 高德 3D 双引擎自适应判定与视距-缩放互转
+  assert.equal(isAmapBasemap('amap_darkblue'), true)
+  assert.equal(isAmapBasemap('satellite'), false)
+  const amapReady = { configured: true, amapKey: 'fake_amap_key' }
+  assert.equal(resolveEffectiveBasemap('amap_darkblue', 'tk_ok', amapReady), 'amap_darkblue')
+  assert.equal(resolveEffectiveBasemap('amap_darkblue', 'tk_ok', null), 'darkvec')
+  assert.equal(resolveEffectiveBasemap('amap_satellite', 'tk_ok', null), 'satellite')
+  assert.equal(resolveEffectiveBasemap('amap_normal', 'tk_ok', null), 'vector')
+  assert.equal(resolveEffectiveBasemap('amap_darkblue', '', null), 'offline')
+
+  const zCity = distanceKmToAmapZoom(4)
+  assert.ok(zCity > 13 && zCity < 16)
+  assert.ok(Math.abs(amapZoomToDistanceKm(zCity) - 4) < 0.2)
 })
 
 test('homeDataUtils: KPI 汇总、省域 Top 5、坐标过滤与关键字筛选', () => {
@@ -247,6 +266,7 @@ test('homeDataUtils: 仅填 regionName 未填 provinceName 的项目不误算作
 })
 
 test('tileFetcher: 子域轮询分流、响应分类、429 自动退避重试与 Abort 中断', async () => {
+  clearClientTileCache()
   const u1 = rotateTiandituSubdomain(
     'https://t0.tianditu.gov.cn/img_w/wmts?TILEMATRIX=4&TILEROW=6&TILECOL=13&tk=abc'
   )
@@ -322,6 +342,70 @@ test('tileFetcher: 子域轮询分流、响应分类、429 自动退避重试与
   assert.equal(capturedHeaders[1].mode, 'cors')
   assert.equal(capturedHeaders[1].auth, null)
   authFetcher.dispose()
+  clearClientTileCache()
+})
+
+test('tileFetcher: 优先级调度 (底图优先于注记) 与客户端瓦片内存 LRU 缓存', async () => {
+  clearClientTileCache()
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])
+
+  // 1. 客户端 LRU 缓存命中跳过网络回源
+  let netCalls = 0
+  const cacheFetcher = createTiandituTileFetcher({
+    maxConcurrency: 4,
+    minIntervalMs: 0,
+    fetchImpl: async () => {
+      netCalls += 1
+      return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } })
+    }
+  })
+  await cacheFetcher.fetch('/api/ops/map/tiles/tdt/img/5/25/12')
+  assert.equal(netCalls, 1)
+  assert.equal(getClientTileCacheSize(), 1)
+  const hitRes = await cacheFetcher.fetch('/api/ops/map/tiles/tdt/img/5/25/12')
+  assert.equal(hitRes.status, 200)
+  assert.equal(netCalls, 1)
+  clearClientTileCache()
+  assert.equal(getClientTileCacheSize(), 0)
+  cacheFetcher.dispose()
+
+  // 2. 优先级队列：后入队的 priority=0 底图瓦片应插队在排队中的 priority=1 注记瓦片之前
+  const executedOrder = []
+  let releaseFirst = null
+  const firstBarrier = new Promise((resolve) => {
+    releaseFirst = resolve
+  })
+  let fetchSeq = 0
+  const prioFetcher = createTiandituTileFetcher({
+    maxConcurrency: 1,
+    minIntervalMs: 0,
+    enableMemoryCache: false,
+    fetchImpl: async (url) => {
+      fetchSeq += 1
+      const seq = fetchSeq
+      if (seq === 1) {
+        executedOrder.push('blocker')
+        await firstBarrier
+      } else {
+        executedOrder.push(String(url))
+      }
+      return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } })
+    }
+  })
+
+  const pBlocker = prioFetcher.fetch('/api/ops/map/tiles/tdt/img/1/0/0', { priority: 0 })
+  const pLabel = prioFetcher.fetch('/api/ops/map/tiles/tdt/cia/2/0/0', { priority: 1, optionalOverlay: true })
+  const pBaseHighPrio = prioFetcher.fetch('/api/ops/map/tiles/tdt/img/2/0/1', { priority: 0 })
+  assert.equal(prioFetcher.isBusy(), true)
+  releaseFirst()
+  await Promise.all([pBlocker, pLabel, pBaseHighPrio])
+  assert.deepEqual(executedOrder, [
+    'blocker',
+    '/api/ops/map/tiles/tdt/img/2/0/1',
+    '/api/ops/map/tiles/tdt/cia/2/0/0'
+  ])
+  assert.equal(prioFetcher.isBusy(), false)
+  prioFetcher.dispose()
 })
 
 test('P2: chinaProvincesGeo.json 与省名短称归一化', () => {
@@ -418,6 +502,11 @@ test('P2: 省域下钻重算 KPI / 地市 Top 5 / 3D 柱高度归一化 / 项目
   assert.equal(nmOv.totalPvCapKw, 1000)
   assert.equal(nmOv.totalEssCapKwh, 2000)
   assert.equal(nmOv.pendingQualityIssues, 3)
+  assert.equal(nmOv.provinceMetricMaps.PV_CAP['内蒙古'], 1000)
+  assert.equal(nmOv.provinceMetricMaps.ESS_CAP['内蒙古'], 2000)
+  assert.equal(nmOv.provinceMetricMaps.ANNUAL_LOAD['内蒙古'], 350000)
+  assert.equal(nmOv.provinceMetricMaps.ANNUAL_SAVINGS['内蒙古'], 600000)
+  assert.equal(nmOv.provinceMetricMaps.PV_CAP['浙江'], 500)
   assert.equal(nmOv.cityTop5.length, 2)
   assert.equal(filterHomeProjects(treeProjects, { provinceFilter: '内蒙古' }).length, 2)
 

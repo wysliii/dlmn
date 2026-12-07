@@ -159,77 +159,67 @@
       </div>
     </el-card>
 
-    <!-- 核心汇总 KPI 卡片 -->
-    <el-row :gutter="12" style="margin-bottom: 12px" v-loading="loading">
-      <el-col :xs="12" :sm="8" :md="4">
-        <div class="kpi-tile">
-          <div class="kpi-label">统计覆盖项目数</div>
-          <div class="kpi-val text-blue">
-            {{ rootRollup.pvCalculatedCount || 0 }} <small>/ {{ rootRollup.projectCount || 0 }} 项</small>
-          </div>
-          <div class="kpi-sub">
-            屋面评估 {{ rootRollup.rooftopCalculatedCount || 0 }} · 8760负荷 {{ rootRollup.simTaskProjectCount || 0 }}
-          </div>
+    <!-- 核心汇总 KPI 卡片（CSS Grid 5/3/2 列响应式） -->
+    <div class="summary-kpi-grid" v-loading="loading">
+      <div class="kpi-tile">
+        <div class="kpi-label">统计覆盖项目数</div>
+        <div class="kpi-val text-blue">
+          {{ rootRollup.pvCalculatedCount || 0 }} <small>/ {{ rootRollup.projectCount || 0 }} 项</small>
         </div>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="5">
-        <div class="kpi-tile">
-          <div class="kpi-label">合并装机与设备容量</div>
-          <div class="kpi-val text-indigo">
-            {{ fmtNum(rootRollup.pvInstalledCapKw) }} <small>kWp</small>
-          </div>
-          <div class="kpi-sub">
-            储能 {{ fmtNum(rootRollup.essMaxCapacityKwh) }} kWh · 变压器 {{ fmtNum(rootRollup.transformerPowerKw) }} kW
-          </div>
+        <div class="kpi-sub">
+          屋面评估 {{ rootRollup.rooftopCalculatedCount || 0 }} · 8760负荷 {{ rootRollup.simTaskProjectCount || 0 }}
         </div>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="5">
-        <div class="kpi-tile">
-          <div class="kpi-label">合并全年总负荷 / 网供</div>
-          <div class="kpi-val text-teal">
-            {{ fmtKwh(rootRollup.totalLoadKwh) }}
-          </div>
-          <div class="kpi-sub">
-            电网供电 {{ fmtKwh(rootRollup.totalGridSupplyKwh) }} · 热泵 {{ fmtKwh(rootRollup.totalHeatPumpKwh) }}
-          </div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">合并装机与设备容量</div>
+        <div class="kpi-val text-indigo">
+          {{ fmtNum(rootRollup.pvInstalledCapKw) }} <small>kWp</small>
         </div>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="5">
-        <div class="kpi-tile">
-          <div class="kpi-label">合并光伏发电与消纳</div>
-          <div class="kpi-val text-green">
-            {{ fmtKwh(rootRollup.totalPvGenKwh) }}
-          </div>
-          <div class="kpi-sub">
-            直供 {{ fmtKwh(rootRollup.totalPvDirectKwh) }} · 自用率 <b>{{ fmtPct(rootRollup.pvSelfUseRate) }}</b> · 弃光率 {{ fmtPct(rootRollup.pvCurtailmentRate) }}
-          </div>
+        <div class="kpi-sub">
+          储能 {{ fmtNum(rootRollup.essMaxCapacityKwh) }} kWh · 变压器 {{ fmtNum(rootRollup.transformerPowerKw) }} kW
         </div>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="5">
-        <div class="kpi-tile kpi-highlight">
-          <div class="kpi-label">合并光储全年总收益</div>
-          <div class="kpi-val text-amber">
-            ¥{{ fmtNum(rootRollup.totalCombinedRevenueYuan) }}
-          </div>
-          <div class="kpi-sub">
-            光伏 ¥{{ fmtNum(rootRollup.totalPvRevenueYuan) }} + 储能 ¥{{ fmtNum(rootRollup.totalEssRevenueYuan) }}
-          </div>
-          <div class="kpi-sub">
-            <el-tooltip placement="bottom">
-              <template #content>
-                <div style="line-height: 1.65">
-                  <div>按总发电单价 = ¥{{ fmtNum(rootRollup.totalPvRevenueYuan) }} ÷ {{ fmtNum(rootRollup.totalPvGenKwh) }} kWh = {{ fmtPrice4(rootRollup.pvAvgPriceByGen, rootRollup.totalPvRevenueYuan, rootRollup.totalPvGenKwh) }} 元/kWh</div>
-                  <div>按实际消纳单价 = ¥{{ fmtNum(rootRollup.totalPvRevenueYuan) }} ÷ {{ fmtNum(pvConsumedOf(rootRollup)) }} kWh = {{ fmtPrice4(rootRollup.pvAvgPriceByConsumed, rootRollup.totalPvRevenueYuan, pvConsumedOf(rootRollup)) }} 元/kWh</div>
-                </div>
-              </template>
-              <span class="kpi-price-tip">
-                光伏计算单价：发电 <b>{{ fmtPrice4(rootRollup.pvAvgPriceByGen, rootRollup.totalPvRevenueYuan, rootRollup.totalPvGenKwh) }}</b> / 消纳 <b>{{ fmtPrice4(rootRollup.pvAvgPriceByConsumed, rootRollup.totalPvRevenueYuan, pvConsumedOf(rootRollup)) }}</b> 元/kWh
-              </span>
-            </el-tooltip>
-          </div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">合并全年总负荷 / 网供</div>
+        <div class="kpi-val text-teal">
+          {{ fmtKwh(rootRollup.totalLoadKwh) }}
         </div>
-      </el-col>
-    </el-row>
+        <div class="kpi-sub">
+          电网供电 {{ fmtKwh(rootRollup.totalGridSupplyKwh) }} · 热泵 {{ fmtKwh(rootRollup.totalHeatPumpKwh) }}
+        </div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">合并光伏发电与消纳</div>
+        <div class="kpi-val text-green">
+          {{ fmtKwh(rootRollup.totalPvGenKwh) }}
+        </div>
+        <div class="kpi-sub">
+          直供 {{ fmtKwh(rootRollup.totalPvDirectKwh) }} · 自用率 <b>{{ fmtPct(rootRollup.pvSelfUseRate) }}</b> · 弃光率 {{ fmtPct(rootRollup.pvCurtailmentRate) }}
+        </div>
+      </div>
+      <div class="kpi-tile kpi-highlight">
+        <div class="kpi-label">合并光储全年总收益</div>
+        <div class="kpi-val text-amber">
+          ¥{{ fmtNum(rootRollup.totalCombinedRevenueYuan) }}
+        </div>
+        <div class="kpi-sub">
+          光伏 ¥{{ fmtNum(rootRollup.totalPvRevenueYuan) }} + 储能 ¥{{ fmtNum(rootRollup.totalEssRevenueYuan) }}
+        </div>
+        <div class="kpi-sub">
+          <el-tooltip placement="bottom">
+            <template #content>
+              <div style="line-height: 1.65">
+                <div>按总发电单价 = ¥{{ fmtNum(rootRollup.totalPvRevenueYuan) }} ÷ {{ fmtNum(rootRollup.totalPvGenKwh) }} kWh = {{ fmtPrice4(rootRollup.pvAvgPriceByGen, rootRollup.totalPvRevenueYuan, rootRollup.totalPvGenKwh) }} 元/kWh</div>
+                <div>按实际消纳单价 = ¥{{ fmtNum(rootRollup.totalPvRevenueYuan) }} ÷ {{ fmtNum(pvConsumedOf(rootRollup)) }} kWh = {{ fmtPrice4(rootRollup.pvAvgPriceByConsumed, rootRollup.totalPvRevenueYuan, pvConsumedOf(rootRollup)) }} 元/kWh</div>
+              </div>
+            </template>
+            <span class="kpi-price-tip">
+              光伏计算单价：发电 <b>{{ fmtPrice4(rootRollup.pvAvgPriceByGen, rootRollup.totalPvRevenueYuan, rootRollup.totalPvGenKwh) }}</b> / 消纳 <b>{{ fmtPrice4(rootRollup.pvAvgPriceByConsumed, rootRollup.totalPvRevenueYuan, pvConsumedOf(rootRollup)) }}</b> 元/kWh
+            </span>
+          </el-tooltip>
+        </div>
+      </div>
+    </div>
 
     <!-- 第二排摘要条（屋面评估 + 365外推 + 8760基础负荷） -->
     <el-card class="box-card summary-strip-card" shadow="never">
@@ -300,7 +290,7 @@
               <template #default="{ row }">
                 <span style="display: inline-flex; align-items: center; gap: 5px">
                   <el-icon v-if="row.nodeType === 'GROUP'" color="#f59e0b"><Folder /></el-icon>
-                  <el-icon v-else color="#1d4ed8"><Document /></el-icon>
+                  <el-icon v-else color="var(--es-primary)"><Document /></el-icon>
                   <span :style="{ fontWeight: row.nodeType === 'GROUP' ? 700 : 500 }">{{ row.projectName }}</span>
                 </span>
               </template>
@@ -562,7 +552,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import echarts, { canInitChart, createChartResizeController } from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import { projectApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
@@ -769,6 +759,8 @@ const renderCharts = () => {
 
 const renderCompareChart = () => {
   if (!compareChartRef.value) return
+  chartResizer.observe(compareChartRef.value)
+  if (!canInitChart(compareChartRef.value)) return
   if (!compareChart) compareChart = echarts.init(compareChartRef.value)
   const leaves = [...(summaryData.value.leafProjects || [])]
     .sort((a, b) => Number(b.metrics?.totalPvRevenueYuan || 0) - Number(a.metrics?.totalPvRevenueYuan || 0))
@@ -806,6 +798,8 @@ const renderCompareChart = () => {
 
 const renderMonthlyChart = () => {
   if (!monthlyChartRef.value) return
+  chartResizer.observe(monthlyChartRef.value)
+  if (!canInitChart(monthlyChartRef.value)) return
   if (!monthlyChart) monthlyChart = echarts.init(monthlyChartRef.value)
   const ms = summaryData.value.monthlyMerged || []
   monthlyChart.setOption({
@@ -844,6 +838,8 @@ const renderMonthlyChart = () => {
 
 const renderTypicalChart = () => {
   if (!typicalChartRef.value) return
+  chartResizer.observe(typicalChartRef.value)
+  if (!canInitChart(typicalChartRef.value)) return
   if (!typicalChart) typicalChart = echarts.init(typicalChartRef.value)
   const pts = summaryData.value.typicalDay24hMerged || []
   typicalChart.setOption({
@@ -862,13 +858,25 @@ const renderTypicalChart = () => {
 }
 
 const handleResize = () => {
-  compareChart?.resize()
-  monthlyChart?.resize()
-  typicalChart?.resize()
+  if (compareChartRef.value && !compareChart && canInitChart(compareChartRef.value)) {
+    renderCompareChart()
+  } else {
+    compareChart?.resize()
+  }
+  if (monthlyChartRef.value && !monthlyChart && canInitChart(monthlyChartRef.value)) {
+    renderMonthlyChart()
+  } else {
+    monthlyChart?.resize()
+  }
+  if (typicalChartRef.value && !typicalChart && canInitChart(typicalChartRef.value)) {
+    renderTypicalChart()
+  } else {
+    typicalChart?.resize()
+  }
 }
+const chartResizer = createChartResizeController(handleResize)
 
 onMounted(async () => {
-  window.addEventListener('resize', handleResize)
   if (!projectStore.projectTree.length) {
     await projectStore.fetchProjects()
   }
@@ -878,7 +886,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
+  chartResizer.dispose()
   compareChart?.dispose()
   monthlyChart?.dispose()
   typicalChart?.dispose()
@@ -925,17 +933,28 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: #303133;
 }
+.summary-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
 .kpi-tile {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 6px 18px -8px rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
   padding: 12px 14px;
+  min-width: 0;
   height: 100%;
   box-sizing: border-box;
 }
 .kpi-tile.kpi-highlight {
-  background: #fffbeb;
-  border-color: #fcd34d;
+  background: rgba(255, 251, 235, 0.84);
+  border-color: rgba(252, 211, 77, 0.8);
 }
 .kpi-label {
   font-size: 12px;
@@ -943,9 +962,20 @@ onBeforeUnmount(() => {
   margin-bottom: 4px;
 }
 .kpi-val {
-  font-size: 19px;
+  font-size: clamp(16px, 1.3vw, 19px);
   font-weight: 700;
   line-height: 1.25;
+  word-break: break-all;
+}
+@media (max-width: 1439px) {
+  .summary-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 991px) {
+  .summary-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .kpi-val small {
   font-size: 12px;

@@ -665,7 +665,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import { projectApi, pvEstimateApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'

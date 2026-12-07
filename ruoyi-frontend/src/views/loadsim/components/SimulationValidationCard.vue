@@ -296,7 +296,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import echarts, { canInitChart, createChartResizeController } from '@/utils/echarts'
 import { simApi } from '@/api/loadsim'
 import {
   SPLIT_STRATEGY_OPTIONS,
@@ -365,6 +365,8 @@ const disposeCharts = () => {
 const renderLdcChart = () => {
   nextTick(() => {
     if (!ldcChartRef.value || activeTab.value !== 'ldc') return
+    chartResizer.observe(ldcChartRef.value)
+    if (!canInitChart(ldcChartRef.value)) return
     const pts = validationResult.value?.ldcCurve || []
     if (!pts.length) return
     if (!ldcChart) {
@@ -425,6 +427,8 @@ const renderLdcChart = () => {
 const renderDayCompareChart = () => {
   nextTick(() => {
     if (!dayCompareChartRef.value || activeTab.value !== 'details') return
+    chartResizer.observe(dayCompareChartRef.value)
+    if (!canInitChart(dayCompareChartRef.value)) return
     const detail = selectedDayDetail.value
     if (!detail) return
     if (!dayCompareChart) {
@@ -479,9 +483,22 @@ const handleTabChange = (tabName) => {
 }
 
 const handleResize = () => {
-  ldcChart?.resize()
-  dayCompareChart?.resize()
+  if (activeTab.value === 'ldc' && canInitChart(ldcChartRef.value)) {
+    if (!ldcChart && validationResult.value?.ldcCurve?.length) {
+      renderLdcChart()
+    } else {
+      ldcChart?.resize()
+    }
+  }
+  if (activeTab.value === 'details' && canInitChart(dayCompareChartRef.value)) {
+    if (!dayCompareChart && selectedDayDetail.value) {
+      renderDayCompareChart()
+    } else {
+      dayCompareChart?.resize()
+    }
+  }
 }
+const chartResizer = createChartResizeController(handleResize)
 
 let requestSeq = 0
 
@@ -546,14 +563,13 @@ watch(expanded, (val) => {
 })
 
 onMounted(() => {
-  window.addEventListener('resize', handleResize)
   if (props.projectId) {
     runValidation()
   }
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
+  chartResizer.dispose()
   disposeCharts()
 })
 

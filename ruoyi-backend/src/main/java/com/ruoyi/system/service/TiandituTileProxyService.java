@@ -3,6 +3,7 @@ package com.ruoyi.system.service;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import javax.annotation.PreDestroy;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,18 +15,26 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
@@ -62,15 +71,32 @@ public class TiandituTileProxyService {
     private final Path cacheBaseDir;
     private final Path offlineBaseDir;
     private final long cacheTtlMs;
+    private final long diskMaxBytes;
     private final int memoryMaxEntries;
+    private final int upstreamMaxConcurrency;
     private final long upstreamMinIntervalMs;
     private final String tiandituReferer;
     private final Semaphore upstreamSemaphore;
     private final Object throttleLock = new Object();
     private long lastUpstreamAtMs = 0L;
+    private volatile long rateLimitCooldownUntilMs = 0L;
 
     private final Map<String, CachedTile> memoryCache;
     private final ConcurrentHashMap<String, CompletableFuture<TileResult>> inFlight = new ConcurrentHashMap<>();
+    private final Set<CompletableFuture<?>> pendingDiskWrites =
+            Collections.newSetFromMap(new ConcurrentHashMap<CompletableFuture<?>, Boolean>());
+    private final AtomicInteger diskWriteCounter = new AtomicInteger(0);
+    private final AtomicBoolean pruningDisk = new AtomicBoolean(false);
+    private final ExecutorService diskWriteExecutor = Executors.newFixedThreadPool(2, new ThreadFactory() {
+        private final AtomicInteger seq = new AtomicInteger(1);
+
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "tdt-tile-disk-" + seq.getAndIncrement());
+            t.setDaemon(true);
+            return t;
+        }
+    });
 
     private final AtomicLong memoryHitCount = new AtomicLong(0L);
     private final AtomicLong diskHitCount = new AtomicLong(0L);
@@ -85,28 +111,51 @@ public class TiandituTileProxyService {
             @Value("${loadsim.gis.tile-cache-dir:./data/gis-tile-cache}") String tileCacheDir,
             @Value("${loadsim.gis.tile-offline-dir:./data/gis-tile-offline}") String tileOfflineDir,
             @Value("${loadsim.gis.tile-cache-ttl-days:30}") int tileCacheTtlDays,
-            @Value("${loadsim.gis.tile-memory-max-entries:512}") int tileMemoryMaxEntries,
-            @Value("${loadsim.gis.tile-upstream-max-concurrency:3}") int upstreamMaxConcurrency,
-            @Value("${loadsim.gis.tile-upstream-min-interval-ms:75}") long upstreamMinIntervalMs,
+            @Value("${loadsim.gis.tile-disk-max-mb:512}") long tileDiskMaxMb,
+            @Value("${loadsim.gis.tile-memory-max-entries:2048}") int tileMemoryMaxEntries,
+            @Value("${loadsim.gis.tile-upstream-max-concurrency:8}") int upstreamMaxConcurrency,
+            @Value("${loadsim.gis.tile-upstream-min-interval-ms:15}") long upstreamMinIntervalMs,
             @Value("${loadsim.gis.tianditu-referer:}") String tiandituReferer) {
         this.mapConfigService = mapConfigService;
         this.cacheBaseDir = Paths.get(tileCacheDir).toAbsolutePath().normalize();
         this.offlineBaseDir = Paths.get(tileOfflineDir).toAbsolutePath().normalize();
         this.cacheTtlMs = TimeUnit.DAYS.toMillis(Math.max(1, tileCacheTtlDays));
+        this.diskMaxBytes = Math.max(0L, tileDiskMaxMb) * 1024L * 1024L;
         this.memoryMaxEntries = Math.max(32, tileMemoryMaxEntries);
+        this.upstreamMaxConcurrency = Math.max(1, upstreamMaxConcurrency);
         this.upstreamMinIntervalMs = Math.max(0L, upstreamMinIntervalMs);
         this.tiandituReferer = tiandituReferer != null ? tiandituReferer.trim() : "";
-        this.upstreamSemaphore = new Semaphore(Math.max(1, upstreamMaxConcurrency));
+        this.upstreamSemaphore = new Semaphore(this.upstreamMaxConcurrency);
 
         final int maxCap = this.memoryMaxEntries;
         this.memoryCache = Collections.synchronizedMap(
-                new LinkedHashMap<String, CachedTile>(128, 0.75f, true) {
+                new LinkedHashMap<String, CachedTile>(256, 0.75f, true) {
                     @Override
                     protected boolean removeEldestEntry(Map.Entry<String, CachedTile> eldest) {
                         return size() > maxCap;
                     }
                 }
         );
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        awaitPendingDiskWrites();
+        diskWriteExecutor.shutdown();
+    }
+
+    public void awaitPendingDiskWrites() {
+        if (pendingDiskWrites.isEmpty()) {
+            return;
+        }
+        CompletableFuture<?>[] tasks = pendingDiskWrites.toArray(new CompletableFuture<?>[0]);
+        if (tasks.length == 0) {
+            return;
+        }
+        try {
+            CompletableFuture.allOf(tasks).get(5L, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        }
     }
 
     public void setUpstreamTileFetcher(UpstreamTileFetcher upstreamTileFetcher) {
@@ -116,6 +165,7 @@ public class TiandituTileProxyService {
     }
 
     public void clearMemoryCache() {
+        awaitPendingDiskWrites();
         memoryCache.clear();
     }
 
@@ -125,11 +175,13 @@ public class TiandituTileProxyService {
         String key = buildTileKey(layer, z, x, y);
         long now = System.currentTimeMillis();
 
-        // 1. 离线底图目录优先
-        CachedTile offlineTile = readFromOfflineDir(layer, z, x, y);
-        if (offlineTile != null) {
-            offlineHitCount.incrementAndGet();
-            return TileResult.ok(offlineTile.bytes, offlineTile.contentType, "HIT-OFFLINE");
+        // 1. 仅当离线底图目录真实存在时优先检查离线目录（避免无目录时多次磁盘 stat）
+        if (Files.isDirectory(offlineBaseDir)) {
+            CachedTile offlineTile = readFromOfflineDir(layer, z, x, y);
+            if (offlineTile != null) {
+                offlineHitCount.incrementAndGet();
+                return TileResult.ok(offlineTile.bytes, offlineTile.contentType, "HIT-OFFLINE");
+            }
         }
 
         // 2. L1 内存 LRU
@@ -233,6 +285,7 @@ public class TiandituTileProxyService {
     }
 
     public Map<String, Object> getCacheStats() {
+        awaitPendingDiskWrites();
         long diskFiles = 0L;
         long diskBytes = 0L;
         Path tdtDir = cacheBaseDir.resolve("tdt");
@@ -256,6 +309,8 @@ public class TiandituTileProxyService {
         stats.put("memoryMaxEntries", memoryMaxEntries);
         stats.put("diskFileCount", diskFiles);
         stats.put("diskBytes", diskBytes);
+        stats.put("diskMaxBytes", diskMaxBytes);
+        stats.put("upstreamMaxConcurrency", upstreamMaxConcurrency);
         stats.put("memoryHits", memoryHitCount.get());
         stats.put("diskHits", diskHitCount.get());
         stats.put("offlineHits", offlineHitCount.get());
@@ -267,6 +322,7 @@ public class TiandituTileProxyService {
     }
 
     public Map<String, Object> clearCache() {
+        awaitPendingDiskWrites();
         int clearedMem = memoryCache.size();
         memoryCache.clear();
 
@@ -332,7 +388,7 @@ public class TiandituTileProxyService {
                     }
                     long now = System.currentTimeMillis();
                     memoryCache.put(key, new CachedTile(body, ct, now));
-                    writeToDiskCache(layer, z, x, y, body, ct);
+                    scheduleDiskCacheWrite(layer, z, x, y, body, ct);
                     return TileResult.ok(body, ct, "MISS");
                 }
 
@@ -346,6 +402,10 @@ public class TiandituTileProxyService {
                 }
                 if (lastStatus == 429 || bodyMsg.contains("302010")) {
                     lastStatus = 429;
+                    rateLimitCooldownUntilMs = Math.max(
+                            rateLimitCooldownUntilMs,
+                            System.currentTimeMillis() + 350L
+                    );
                     lastMessage = "天地图上游请求频率受限 (HTTP 429)";
                 } else {
                     lastMessage = "天地图返回非图片响应 (HTTP " + lastStatus + ")";
@@ -377,20 +437,113 @@ public class TiandituTileProxyService {
     }
 
     private void waitUpstreamMinInterval() {
-        if (upstreamMinIntervalMs <= 0L) {
+        long now = System.currentTimeMillis();
+        long waitMs = Math.max(0L, rateLimitCooldownUntilMs - now);
+        if (upstreamMinIntervalMs > 0L) {
+            synchronized (throttleLock) {
+                now = System.currentTimeMillis();
+                long intervalWait = (lastUpstreamAtMs + upstreamMinIntervalMs) - now;
+                if (intervalWait > waitMs) {
+                    waitMs = intervalWait;
+                }
+                if (waitMs > 0L) {
+                    try {
+                        Thread.sleep(waitMs);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                lastUpstreamAtMs = System.currentTimeMillis();
+            }
+        } else if (waitMs > 0L) {
+            try {
+                Thread.sleep(waitMs);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private void scheduleDiskCacheWrite(
+            final String layer,
+            final int z,
+            final int x,
+            final int y,
+            final byte[] body,
+            final String contentType) {
+        if (body == null || body.length == 0) {
             return;
         }
-        synchronized (throttleLock) {
-            long now = System.currentTimeMillis();
-            long elapsed = now - lastUpstreamAtMs;
-            if (elapsed < upstreamMinIntervalMs) {
+        try {
+            final CompletableFuture<?>[] holder = new CompletableFuture<?>[1];
+            CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
                 try {
-                    Thread.sleep(upstreamMinIntervalMs - elapsed);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
+                    writeToDiskCache(layer, z, x, y, body, contentType);
+                    if (diskMaxBytes > 0L && (diskWriteCounter.incrementAndGet() % 128) == 0) {
+                        pruneDiskCacheIfNeeded();
+                    }
+                } finally {
+                    if (holder[0] != null) {
+                        pendingDiskWrites.remove(holder[0]);
+                    }
+                }
+            }, diskWriteExecutor);
+            holder[0] = future;
+            pendingDiskWrites.add(future);
+        } catch (Exception ignored) {
+            writeToDiskCache(layer, z, x, y, body, contentType);
+        }
+    }
+
+    private void pruneDiskCacheIfNeeded() {
+        if (diskMaxBytes <= 0L || !pruningDisk.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            Path tdtDir = cacheBaseDir.resolve("tdt");
+            if (!Files.isDirectory(tdtDir)) {
+                return;
+            }
+            final List<DiskFileEntry> entries = new ArrayList<>();
+            long totalBytes = 0L;
+            try (Stream<Path> walk = Files.walk(tdtDir)) {
+                for (Path p : (Iterable<Path>) walk::iterator) {
+                    if (Files.isRegularFile(p) && !p.getFileName().toString().endsWith(".tmp")) {
+                        try {
+                            long sz = Files.size(p);
+                            long mtime = Files.getLastModifiedTime(p).toMillis();
+                            entries.add(new DiskFileEntry(p, sz, mtime));
+                            totalBytes += sz;
+                        } catch (IOException ignored) {
+                        }
+                    }
+                }
+            } catch (IOException ignored) {
+                return;
+            }
+            if (totalBytes <= diskMaxBytes) {
+                return;
+            }
+            Collections.sort(entries, new Comparator<DiskFileEntry>() {
+                @Override
+                public int compare(DiskFileEntry a, DiskFileEntry b) {
+                    return Long.compare(a.mtimeMs, b.mtimeMs);
+                }
+            });
+            long targetBytes = (long) (diskMaxBytes * 0.85);
+            for (DiskFileEntry entry : entries) {
+                if (totalBytes <= targetBytes) {
+                    break;
+                }
+                try {
+                    if (Files.deleteIfExists(entry.path)) {
+                        totalBytes -= entry.sizeBytes;
+                    }
+                } catch (IOException ignored) {
                 }
             }
-            lastUpstreamAtMs = System.currentTimeMillis();
+        } finally {
+            pruningDisk.set(false);
         }
     }
 
@@ -585,30 +738,31 @@ public class TiandituTileProxyService {
     private static class HttpUrlConnectionTileFetcher implements UpstreamTileFetcher {
         @Override
         public UpstreamResponse fetch(String rawUrl, String referer) throws IOException {
-            HttpURLConnection conn = null;
-            try {
-                URL url = new URL(rawUrl);
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(6000);
-                conn.setReadTimeout(10000);
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", DEFAULT_USER_AGENT);
-                conn.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
-                if (referer != null && !referer.isEmpty()) {
-                    conn.setRequestProperty("Referer", referer);
-                }
+            URL url = new URL(rawUrl);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(10000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("Connection", "keep-alive");
+            conn.setRequestProperty("User-Agent", DEFAULT_USER_AGENT);
+            conn.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+            if (referer != null && !referer.isEmpty()) {
+                conn.setRequestProperty("Referer", referer);
+            }
 
-                int status = conn.getResponseCode();
-                String contentType = conn.getContentType();
-                InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-                byte[] bytes = readAll(is);
-                return new UpstreamResponse(status, contentType, bytes);
-            } finally {
-                if (conn != null) {
-                    conn.disconnect();
+            int status = conn.getResponseCode();
+            String contentType = conn.getContentType();
+            InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            if (is == null && status >= 400) {
+                try {
+                    is = conn.getInputStream();
+                } catch (IOException ignored) {
+                    is = null;
                 }
             }
+            byte[] bytes = readAll(is);
+            return new UpstreamResponse(status, contentType, bytes);
         }
 
         private byte[] readAll(InputStream is) throws IOException {
@@ -623,6 +777,18 @@ public class TiandituTileProxyService {
                 }
                 return bos.toByteArray();
             }
+        }
+    }
+
+    private static class DiskFileEntry {
+        private final Path path;
+        private final long sizeBytes;
+        private final long mtimeMs;
+
+        private DiskFileEntry(Path path, long sizeBytes, long mtimeMs) {
+            this.path = path;
+            this.sizeBytes = sizeBytes;
+            this.mtimeMs = mtimeMs;
         }
     }
 

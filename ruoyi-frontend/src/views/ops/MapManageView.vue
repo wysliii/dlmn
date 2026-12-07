@@ -485,7 +485,7 @@
               <div class="cache-stats-row">
                 <span>
                   内存 {{ tiandituCacheStats.memoryEntries }}/{{ tiandituCacheStats.memoryMaxEntries }} ·
-                  磁盘 {{ tiandituCacheStats.diskFileCount }} 张 ({{ formatBytesText(tiandituCacheStats.diskBytes) }}) ·
+                  磁盘 {{ tiandituCacheStats.diskFileCount }} 张 ({{ formatBytesText(tiandituCacheStats.diskBytes) }} / {{ formatBytesText(tiandituCacheStats.diskMaxBytes) }}) ·
                   命中 {{ totalCacheHits }} 次
                 </span>
                 <el-button
@@ -534,6 +534,7 @@ import { mapConfigApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
 import GisScreenConfigForm from '@/components/GisScreenConfigForm.vue'
+import { clearClientTileCache } from '@/gis/sources/tileFetcher'
 import { normalizeGisHomeConfig } from '@/utils/mapConfigUtils'
 import { DEFAULT_AMAP_PLUGINS, ensureAmapPlugins, loadAmapSdk } from '@/utils/amapLoader'
 import { formatAmapSearchError, normalizeAmapCityList, normalizeAmapPoiList } from '@/utils/amapSearchUtils'
@@ -571,9 +572,11 @@ const tiandituCacheLoading = ref(false)
 const tiandituCacheClearing = ref(false)
 const tiandituCacheStats = reactive({
   memoryEntries: 0,
-  memoryMaxEntries: 512,
+  memoryMaxEntries: 2048,
   diskFileCount: 0,
   diskBytes: 0,
+  diskMaxBytes: 512 * 1024 * 1024,
+  upstreamMaxConcurrency: 8,
   memoryHits: 0,
   diskHits: 0,
   offlineHits: 0,
@@ -844,9 +847,11 @@ function handleTabChange(tabName) {
 function applyTiandituCacheStats(data) {
   if (!data || typeof data !== 'object') return
   tiandituCacheStats.memoryEntries = Number(data.memoryEntries) || 0
-  tiandituCacheStats.memoryMaxEntries = Number(data.memoryMaxEntries) || 512
+  tiandituCacheStats.memoryMaxEntries = Number(data.memoryMaxEntries) || 2048
   tiandituCacheStats.diskFileCount = Number(data.diskFileCount) || 0
   tiandituCacheStats.diskBytes = Number(data.diskBytes) || 0
+  tiandituCacheStats.diskMaxBytes = Number(data.diskMaxBytes) || 512 * 1024 * 1024
+  tiandituCacheStats.upstreamMaxConcurrency = Number(data.upstreamMaxConcurrency) || 8
   tiandituCacheStats.memoryHits = Number(data.memoryHits) || 0
   tiandituCacheStats.diskHits = Number(data.diskHits) || 0
   tiandituCacheStats.offlineHits = Number(data.offlineHits) || 0
@@ -879,6 +884,7 @@ async function handleClearTiandituCache() {
   tiandituCacheClearing.value = true
   try {
     const res = await mapConfigApi.clearTiandituCache()
+    clearClientTileCache()
     applyTiandituCacheStats(res?.data?.stats)
     ElMessage.success(res?.msg || '已清空天地图代理缓存')
   } finally {

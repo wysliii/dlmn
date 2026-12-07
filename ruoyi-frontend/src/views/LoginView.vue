@@ -1,8 +1,16 @@
 <template>
-  <div
-    class="login-portal"
-    :style="{ backgroundImage: `url(${loginHeroBg})` }"
-  >
+  <div class="login-portal">
+    <!-- 首屏 LCP 背景实景图（高优先加载） -->
+    <img
+      class="portal-bg-img"
+      :src="loginHeroBg"
+      alt=""
+      width="1376"
+      height="768"
+      fetchpriority="high"
+      decoding="async"
+      aria-hidden="true"
+    />
     <!-- 深海蓝实景暗角遮罩 -->
     <div class="portal-scrim" aria-hidden="true"></div>
 
@@ -42,11 +50,18 @@
             :rules="rules"
             size="large"
             class="login-form"
-            @keyup.enter="handleLogin"
+            @submit.prevent="handleLogin"
           >
             <el-form-item prop="username">
-              <label class="field-label">登录账号</label>
-              <el-input v-model="loginForm.username" placeholder="请输入企业登录账号" clearable>
+              <label for="login-username" class="field-label">登录账号</label>
+              <el-input
+                id="login-username"
+                v-model="loginForm.username"
+                name="username"
+                autocomplete="username"
+                placeholder="请输入企业登录账号"
+                clearable
+              >
                 <template #prefix>
                   <el-icon><User /></el-icon>
                 </template>
@@ -54,10 +69,13 @@
             </el-form-item>
 
             <el-form-item prop="password">
-              <label class="field-label">登录密码</label>
+              <label for="login-password" class="field-label">登录密码</label>
               <el-input
+                id="login-password"
                 v-model="loginForm.password"
+                name="password"
                 type="password"
+                autocomplete="current-password"
                 show-password
                 placeholder="请输入登录密码"
               >
@@ -86,9 +104,9 @@
             <el-form-item class="submit-row">
               <el-button
                 type="primary"
+                native-type="submit"
                 :loading="loading"
                 class="login-submit-btn"
-                @click="handleLogin"
               >
                 {{ loading ? '正在安全验证...' : '登 录' }}
               </el-button>
@@ -116,7 +134,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { defineAsyncComponent, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { authApi } from '@/api/loadsim'
@@ -129,8 +147,9 @@ import {
   safeRemoveStorageItem,
   safeSetStorageItem
 } from '@/utils/storageUtils'
-import EnergyLogo from '@/components/EnergyLogo.vue'
-import loginHeroBg from '@/assets/login-hero-bg.png'
+import loginHeroBg from '@/assets/login-hero-bg.jpg'
+
+const EnergyLogo = defineAsyncComponent(() => import('@/components/EnergyLogo.vue'))
 
 const REMEMBER_USER_KEY = 'ry_loadsim_remember_username'
 
@@ -221,15 +240,25 @@ const handleLogin = async () => {
   flex-direction: column;
   justify-content: space-between;
   background-color: #040d22;
-  background-size: cover;
-  background-position: center 45%;
-  background-repeat: no-repeat;
   color: #f8fafc;
+}
+
+.portal-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 45%;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
 }
 
 .portal-scrim {
   position: absolute;
   inset: 0;
+  z-index: 1;
   pointer-events: none;
   background:
     radial-gradient(circle at 50% 48%, rgba(6, 20, 48, 0.34) 0%, rgba(4, 12, 31, 0.72) 100%),
@@ -434,7 +463,7 @@ const handleLogin = async () => {
 }
 
 .login-form :deep(.el-input__inner::placeholder) {
-  color: #64748b;
+  color: #8ea0b8;
 }
 
 .login-form :deep(.el-input__inner:-webkit-autofill),
@@ -462,6 +491,7 @@ const handleLogin = async () => {
 .remember-label {
   display: inline-flex;
   align-items: center;
+  min-height: 36px;
   gap: 8px;
   cursor: pointer;
   user-select: none;
@@ -490,6 +520,13 @@ const handleLogin = async () => {
   flex-shrink: 0;
 }
 
+.custom-checkbox:focus-visible,
+.forgot-btn:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .custom-checkbox:hover {
   border-color: #60a5fa;
 }
@@ -510,9 +547,12 @@ const handleLogin = async () => {
 }
 
 .forgot-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
   border: none;
   background: transparent;
-  padding: 0;
+  padding: 0 2px;
   font-size: 12.5px;
   font-weight: 500;
   color: #60a5fa;
@@ -552,11 +592,12 @@ const handleLogin = async () => {
   margin-bottom: 0 !important;
 }
 
-.login-submit-btn {
+.login-form :deep(.el-button.login-submit-btn) {
   position: relative;
   overflow: hidden;
   width: 100%;
   height: 44px;
+  min-height: 44px;
   border: none;
   border-radius: 10px;
   font-size: 15px;
@@ -570,7 +611,7 @@ const handleLogin = async () => {
   transition: transform 0.18s ease, box-shadow 0.24s ease;
 }
 
-.login-submit-btn::after {
+.login-form :deep(.el-button.login-submit-btn)::after {
   content: '';
   position: absolute;
   top: 0;
@@ -583,8 +624,8 @@ const handleLogin = async () => {
   pointer-events: none;
 }
 
-.login-submit-btn:hover:not(.is-disabled),
-.login-submit-btn:focus:not(.is-disabled) {
+.login-form :deep(.el-button.login-submit-btn):hover:not(.is-disabled),
+.login-form :deep(.el-button.login-submit-btn):focus:not(.is-disabled) {
   background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
   box-shadow:
     0 1px 0 0 rgba(255, 255, 255, 0.3) inset,
@@ -592,11 +633,11 @@ const handleLogin = async () => {
   transform: translateY(-1px);
 }
 
-.login-submit-btn:hover:not(.is-disabled)::after {
+.login-form :deep(.el-button.login-submit-btn):hover:not(.is-disabled)::after {
   left: 145%;
 }
 
-.login-submit-btn:active:not(.is-disabled) {
+.login-form :deep(.el-button.login-submit-btn):active:not(.is-disabled) {
   transform: translateY(0);
 }
 
@@ -650,6 +691,15 @@ const handleLogin = async () => {
   }
   .login-card {
     padding: 28px 22px 22px;
+  }
+  .login-card .card-header {
+    flex-direction: row !important;
+    align-items: center !important;
+  }
+  .remember-label,
+  .forgot-btn {
+    min-height: 44px;
+    padding: 6px 2px;
   }
   .card-title {
     font-size: 18px;

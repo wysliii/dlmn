@@ -4,16 +4,16 @@
     <el-card shadow="never" class="sub-card">
       <template #header>
         <div class="sub-header">
-          <span>🔥 供暖现状与围护结构摸底</span>
+          <span class="es-sec-title"><el-icon><Odometer /></el-icon>供暖现状与围护结构摸底</span>
           <el-tag v-if="extraHighArea > 0" type="warning" size="small">
             超高(&gt;3m)体积折算新增面积：+{{ extraHighArea.toFixed(2) }} ㎡
           </el-tag>
         </div>
       </template>
 
-      <el-form label-width="160px" size="default" :disabled="!canEdit">
+      <el-form label-width="150px" size="default" :disabled="!canEdit">
         <el-row :gutter="16">
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :lg="12">
             <el-form-item label="供暖方式">
               <el-select v-model="heating.heatingMode" allow-create filterable clearable placeholder="选择或填写供暖方式" style="width: 100%">
                 <el-option label="市政集中供暖" value="市政集中供暖" />
@@ -25,27 +25,27 @@
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
-            <el-form-item :label="templateType === 'SCHOOL' ? '集中供暖单价(元/㎡/季)' : '供暖单价(元/m²/季)'">
+          <el-col :xs="24" :lg="12">
+            <el-form-item :label="templateType === 'SCHOOL' ? '集中供暖单价(元/㎡·季)' : '供暖单价(元/㎡·季)'">
               <el-input-number v-model="heating.unitPrice" :min="0" :precision="2" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col v-if="templateType === 'GOV_AGENCY'" :xs="24" :md="12">
+          <el-col v-if="templateType === 'GOV_AGENCY'" :xs="24" :lg="12">
             <el-form-item label="能源单价补充说明">
               <el-input v-model="heating.priceRemark" placeholder="如用燃气、燃煤，分别记录能源单价" />
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :lg="12">
             <el-form-item label="供暖面积 (m²)">
-              <div style="display: flex; align-items: center; gap: 8px; width: 100%">
-                <el-input-number v-model="heating.heatingAreaM2" :min="0" :precision="2" controls-position="right" style="flex: 1" />
+              <div style="display: flex; align-items: center; gap: 8px; width: 100%; flex-wrap: wrap">
+                <el-input-number v-model="heating.heatingAreaM2" :min="0" :precision="2" controls-position="right" style="flex: 1; min-width: 120px" />
                 <el-tag v-if="adjustedArea > 0" type="success" size="small" style="flex-shrink: 0">
                   折算后 {{ adjustedArea.toFixed(1) }} ㎡
                 </el-tag>
               </div>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
+          <el-col :span="24">
             <el-form-item label="供暖起止时间">
               <div style="display: flex; gap: 6px; width: 100%; align-items: center; flex-wrap: wrap">
                 <el-date-picker
@@ -72,11 +72,11 @@
                 <el-tag v-if="heatingSeasonDays" size="small" type="info" effect="plain">
                   约 {{ heatingSeasonDays }} 天
                 </el-tag>
-                <el-input v-model="heating.heatingPeriodText" placeholder="补充说明(选填)" style="flex: 1; min-width: 120px" />
+                <el-input v-model="heating.heatingPeriodText" placeholder="补充说明(选填)" style="flex: 1; min-width: 140px" />
               </div>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
+          <el-col :span="24">
             <el-form-item label="末端散热形式">
               <el-checkbox-group v-model="heating.terminalTypes">
                 <el-checkbox label="暖气片" />
@@ -114,7 +114,7 @@
             </el-form-item>
           </el-col>
 
-          <el-col :xs="24" :md="12">
+          <el-col :span="24">
             <el-form-item label="墙体保温情况">
               <div style="display: flex; gap: 8px; flex-wrap: wrap; width: 100%">
                 <el-select v-model="heating.wallInsulationHas" placeholder="有无保温" style="width: 105px" clearable>
@@ -142,7 +142,7 @@
             </el-form-item>
           </el-col>
 
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :lg="12">
             <el-form-item label="门窗形式">
               <el-select
                 v-model="heating.windowDoorType"
@@ -156,15 +156,15 @@
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
+          <el-col :xs="24" :lg="12">
             <el-form-item label="门窗密封情况">
-              <div style="display: flex; gap: 8px; width: 100%">
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; width: 100%">
                 <el-select v-model="heating.windowDoorSeal" placeholder="密封等级" style="width: 120px" clearable>
                   <el-option label="良好" value="良好" />
                   <el-option label="一般" value="一般" />
                   <el-option label="较差漏风" value="较差" />
                 </el-select>
-                <el-input v-model="heating.windowDoorSealDesc" placeholder="胶条老化/漏风部位说明" style="flex: 1" />
+                <el-input v-model="heating.windowDoorSealDesc" placeholder="胶条老化/漏风部位说明" style="flex: 1; min-width: 120px" />
               </div>
             </el-form-item>
           </el-col>
@@ -176,7 +176,7 @@
     <el-card shadow="never" class="sub-card">
       <template #header>
         <div class="sub-header">
-          <span>🏢 分栋建筑清单、节能标准、暖气片、温度与主管道一体化台账</span>
+          <span class="es-sec-title"><el-icon><OfficeBuilding /></el-icon>分栋建筑清单、节能标准、暖气片、温度与主管道一体化台账</span>
           <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
             <el-tag size="small" type="info">
               合计 {{ heating.buildings.length }} 栋 · 面积 {{ buildingsAreaSum.toFixed(1) }} ㎡ · 主管道 {{ totalPipeLength.toFixed(1) }} m
@@ -330,9 +330,9 @@
 
     <!-- 3. 作息、温度要求、超高空间与热泵站址/电缆/匹数 -->
     <el-row :gutter="16">
-      <el-col :xs="24" :lg="12">
+      <el-col :xs="24" :xl="12">
         <el-card shadow="never" class="sub-card">
-          <template #header><span>⏰ 供暖作息、验收温度与超高(&gt;3m)折算</span></template>
+          <template #header><span class="es-sec-title"><el-icon><Clock /></el-icon>供暖作息、验收温度与超高(&gt;3m)折算</span></template>
           <el-form label-width="145px" size="small" :disabled="!canEdit">
             <template v-if="templateType === 'HOSPITAL'">
               <el-form-item label="门诊每日作息">
@@ -458,11 +458,11 @@
         </el-card>
       </el-col>
 
-      <el-col :xs="24" :lg="12">
+      <el-col :xs="24" :xl="12">
         <el-card shadow="never" class="sub-card">
           <template #header>
             <div class="sub-header">
-              <span>📍 热泵站址、电缆/主管长度与 30/60 匹初判</span>
+              <span class="es-sec-title"><el-icon><Location /></el-icon>热泵站址、电缆/主管长度与 30/60 匹初判</span>
               <el-tag :type="autoSuggestedHp === '30匹' ? 'success' : 'warning'" size="small">
                 智能初判：{{ autoSuggestedHp || '待填面积' }}
               </el-tag>
@@ -478,23 +478,23 @@
             title="医院噪声敏感提醒：拟建热泵站须避开门诊/病房噪声敏感侧，并预留减振降噪措施。"
           />
 
-          <el-form label-width="150px" size="small" :disabled="!canEdit">
+          <el-form label-width="140px" size="small" :disabled="!canEdit">
             <el-form-item label="热泵拟安装位置">
-              <div style="display: flex; gap: 6px; width: 100%">
+              <div style="display: flex; gap: 6px; width: 100%; flex-wrap: wrap">
                 <el-select v-model="heating.heatPumpSite.locationType" placeholder="位置类型" style="width: 120px" clearable>
                   <el-option label="原锅炉房" value="锅炉房原址" />
                   <el-option label="屋顶" value="屋顶" />
                   <el-option label="地面/庭院" value="地面庭院" />
                   <el-option label="其他" value="其他" />
                 </el-select>
-                <el-input v-model="heating.heatPumpSite.locationDesc" placeholder="具体方位、承重及现场说明" style="flex: 1" />
+                <el-input v-model="heating.heatPumpSite.locationDesc" placeholder="具体方位、承重及现场说明" style="flex: 1; min-width: 140px" />
               </div>
             </el-form-item>
-            <el-form-item label="站址可用面积/最近楼距">
-              <div style="display: flex; gap: 8px; align-items: center; width: 100%">
-                <el-input-number v-model="heating.heatPumpSite.availableAreaM2" :min="0" placeholder="㎡" style="width: 130px" />
+            <el-form-item label="站址可用面积/楼距">
+              <div style="display: flex; gap: 8px; align-items: center; width: 100%; flex-wrap: wrap">
+                <el-input-number v-model="heating.heatPumpSite.availableAreaM2" :min="0" placeholder="㎡" style="width: 115px" />
                 <span>㎡ · 距最近楼</span>
-                <el-input-number v-model="heating.heatPumpSite.nearestBuildingDistM" :min="0" placeholder="m" style="width: 120px" />
+                <el-input-number v-model="heating.heatPumpSite.nearestBuildingDistM" :min="0" placeholder="m" style="width: 110px" />
                 <span>m</span>
               </div>
             </el-form-item>
@@ -502,15 +502,15 @@
               <el-input v-model="heating.heatPumpSite.noiseSensitiveNote" placeholder="距病房楼距离、是否需隔声屏障" />
             </el-form-item>
             <el-form-item label="配电柜至热泵电缆">
-              <div style="display: flex; gap: 8px; align-items: center; width: 100%">
-                <el-input-number v-model="heating.cableToHeatPump.lengthM" :min="0" placeholder="长度m" style="width: 120px" />
+              <div style="display: flex; gap: 8px; align-items: center; width: 100%; flex-wrap: wrap">
+                <el-input-number v-model="heating.cableToHeatPump.lengthM" :min="0" placeholder="长度m" style="width: 110px" />
                 <span>m</span>
                 <el-select v-model="heating.cableToHeatPump.needNewTray" placeholder="是否需新桥架" style="width: 130px" clearable>
                   <el-option label="需新敷桥架" value="需新敷桥架" />
                   <el-option label="利用现有桥架" value="利用现有桥架" />
                   <el-option label="穿管直埋" value="穿管直埋" />
                 </el-select>
-                <el-input v-model="heating.cableToHeatPump.routeDesc" placeholder="走向说明" style="flex: 1" />
+                <el-input v-model="heating.cableToHeatPump.routeDesc" placeholder="走向说明" style="flex: 1; min-width: 120px" />
               </div>
             </el-form-item>
             <el-form-item label="主管道总体说明">
@@ -524,8 +524,8 @@
               </el-radio-group>
             </el-form-item>
             <el-form-item label="初判依据面积(㎡)">
-              <div style="display: flex; gap: 8px; align-items: center; width: 100%">
-                <el-input-number v-model="heating.hpBasisAreaM2" :min="0" style="width: 150px" />
+              <div style="display: flex; gap: 8px; align-items: center; width: 100%; flex-wrap: wrap">
+                <el-input-number v-model="heating.hpBasisAreaM2" :min="0" style="width: 140px" />
                 <span style="font-size: 12px; color: #64748b">&lt;6000㎡建议30匹，≥6000㎡建议60匹</span>
               </div>
             </el-form-item>
@@ -709,7 +709,7 @@ const addHighCeilingRow = () => {
 }
 .year-fee-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
   gap: 8px;
   width: 100%;
 }

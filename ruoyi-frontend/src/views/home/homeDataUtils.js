@@ -189,6 +189,25 @@ export function buildHomeOverview(projects, serverOverview = null, options = {})
     ? serverOverview.projectMetrics
     : {}
 
+  const provinceMetricMaps = {
+    MARKER: { ...provinceProjectCounts },
+    PV_CAP: {},
+    ESS_CAP: {},
+    ANNUAL_LOAD: {},
+    ANNUAL_SAVINGS: {}
+  }
+
+  for (const p of leaves) {
+    const provKey = resolveProvinceName(p)
+    if (provKey === '未分省') continue
+    const pm = projectMetricsById[String(p.projectId)]
+    if (!pm || typeof pm !== 'object') continue
+    provinceMetricMaps.PV_CAP[provKey] = (provinceMetricMaps.PV_CAP[provKey] || 0) + Math.max(0, toFiniteNumber(pm.pvInstalledCapKw, 0))
+    provinceMetricMaps.ESS_CAP[provKey] = (provinceMetricMaps.ESS_CAP[provKey] || 0) + Math.max(0, toFiniteNumber(pm.essMaxCapacityKwh, 0))
+    provinceMetricMaps.ANNUAL_LOAD[provKey] = (provinceMetricMaps.ANNUAL_LOAD[provKey] || 0) + Math.max(0, toFiniteNumber(pm.annualLoadKwh, 0))
+    provinceMetricMaps.ANNUAL_SAVINGS[provKey] = (provinceMetricMaps.ANNUAL_SAVINGS[provKey] || 0) + Math.max(0, toFiniteNumber(pm.annualSavingsYuan, 0))
+  }
+
   let pvStorageCount = 0
   let rooftopPvCount = 0
   let staleCount = 0
@@ -296,6 +315,7 @@ export function buildHomeOverview(projects, serverOverview = null, options = {})
     provinceTop5,
     cityTop5,
     provinceProjectCounts,
+    provinceMetricMaps,
     projectMetricsById
   }
 }

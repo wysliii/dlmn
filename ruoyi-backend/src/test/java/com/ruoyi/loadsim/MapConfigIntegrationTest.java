@@ -503,7 +503,9 @@ public class MapConfigIntegrationTest {
                             .header("Authorization", "Bearer " + adminToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.diskFileCount").value(1));
+                    .andExpect(jsonPath("$.data.diskFileCount").value(1))
+                    .andExpect(jsonPath("$.data.diskMaxBytes").value(512L * 1024L * 1024L))
+                    .andExpect(jsonPath("$.data.upstreamMaxConcurrency").value(8));
 
             mockMvc.perform(delete("/api/ops/map/tianditu/cache")
                             .header("Authorization", "Bearer " + operatorToken))
@@ -557,6 +559,9 @@ public class MapConfigIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.gisHome.headerDisplayMode").value("BIG_SCREEN_ONLY"))
+                    .andExpect(jsonPath("$.data.gisHome.defaultBasemap").value("amap_darkblue"))
+                    .andExpect(jsonPath("$.data.gisHome.showBuildings3D").value(true))
+                    .andExpect(jsonPath("$.data.gisHome.showTerrain3D").value(false))
                     .andExpect(jsonPath("$.data.gisHome.provinceTopN").value(5))
                     .andExpect(jsonPath("$.data.gisHome.showKpiBar").value(true));
 
@@ -583,14 +588,16 @@ public class MapConfigIntegrationTest {
             customCfg.put("headerDisplayMode", "ALWAYS");
             customCfg.put("screenTitle", "  南京江北能源示范区GIS态势大屏  ");
             customCfg.put("screenSubtitle", "多能互补实时调度中心");
-            customCfg.put("defaultBasemap", "vector");
+            customCfg.put("defaultBasemap", "amap_darkblue");
             customCfg.put("defaultMetricMode", "ANNUAL_SAVINGS");
             customCfg.put("defaultPitchDeg", 90);
             customCfg.put("autoFitProjects", false);
             customCfg.put("defaultCenterLng", 118.7969);
             customCfg.put("defaultCenterLat", 32.0603);
-            customCfg.put("defaultDistanceKm", 120);
+            customCfg.put("defaultDistanceKm", 2.5);
             customCfg.put("defaultActiveProvince", "江苏省");
+            customCfg.put("showBuildings3D", false);
+            customCfg.put("showTerrain3D", true);
             customCfg.put("provinceTopN", 25);
             customCfg.put("enabledKpiCards", java.util.Arrays.asList("PROJECT_TOTAL", "ANNUAL_SAVINGS", "INVALID"));
             customCfg.put("enabledMetricModes", java.util.Arrays.asList("MARKER", "PV_CAP"));
@@ -612,11 +619,14 @@ public class MapConfigIntegrationTest {
                     .andExpect(jsonPath("$.data.config.headerDisplayMode").value("ALWAYS"))
                     .andExpect(jsonPath("$.data.config.screenTitle").value("南京江北能源示范区GIS态势大屏"))
                     .andExpect(jsonPath("$.data.config.screenSubtitle").value("多能互补实时调度中心"))
-                    .andExpect(jsonPath("$.data.config.defaultBasemap").value("vector"))
+                    .andExpect(jsonPath("$.data.config.defaultBasemap").value("amap_darkblue"))
                     .andExpect(jsonPath("$.data.config.defaultMetricMode").value("MARKER"))
-                    .andExpect(jsonPath("$.data.config.defaultPitchDeg").value(65))
+                    .andExpect(jsonPath("$.data.config.defaultPitchDeg").value(75))
                     .andExpect(jsonPath("$.data.config.autoFitProjects").value(false))
+                    .andExpect(jsonPath("$.data.config.defaultDistanceKm").value(2.5))
                     .andExpect(jsonPath("$.data.config.defaultActiveProvince").value("江苏省"))
+                    .andExpect(jsonPath("$.data.config.showBuildings3D").value(false))
+                    .andExpect(jsonPath("$.data.config.showTerrain3D").value(true))
                     .andExpect(jsonPath("$.data.config.provinceTopN").value(10))
                     .andExpect(jsonPath("$.data.config.enabledKpiCards.length()").value(2))
                     .andExpect(jsonPath("$.data.config.enabledQuickLinks.length()").value(0))

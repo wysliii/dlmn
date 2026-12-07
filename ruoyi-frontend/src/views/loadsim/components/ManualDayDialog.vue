@@ -184,7 +184,7 @@
 
 <script setup>
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
-import * as echarts from 'echarts'
+import echarts, { createChartResizeController } from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import { manualDayApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
@@ -199,6 +199,7 @@ const saving = ref(false)
 const activeTab = ref('paste')
 const previewChartRef = ref(null)
 let chartInstance = null
+const chartResizer = createChartResizeController(() => chartInstance?.resize())
 
 const formData = reactive({
   date: '2026-08-15',
@@ -400,6 +401,7 @@ const initOrUpdateChart = () => {
   } else {
     chartInstance.resize()
   }
+  chartResizer.observe(previewChartRef.value)
   updateChartData()
 }
 
@@ -544,6 +546,7 @@ defineExpose({
 })
 
 onBeforeUnmount(() => {
+  chartResizer.dispose()
   if (chartInstance) {
     chartInstance.dispose()
     chartInstance = null

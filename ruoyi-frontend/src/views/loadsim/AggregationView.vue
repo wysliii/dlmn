@@ -34,7 +34,7 @@
           <template #header>
             <div class="card-header">
               <span>当前项目已汇总实测日期 ({{ dailySummaries.length }} 天)</span>
-              <el-tag size="small" type="success">点击行切换右侧曲线</el-tag>
+              <el-tag size="small" type="success">点击行切换对比曲线</el-tag>
             </div>
           </template>
           <el-table
@@ -63,7 +63,7 @@
               </template>
             </el-table-column>
             <el-table-column prop="dailyActiveEnergy" label="日累计有功(kWh)" min-width="115" align="right" />
-            <el-table-column prop="peakActivePower" label="最大有功(kW)" width="95" align="right" />
+            <el-table-column prop="peakActivePower" label="最大有功(kW)" width="115" align="right" />
           </el-table>
         </el-card>
       </el-col>
@@ -81,7 +81,15 @@
               </span>
             </div>
           </template>
-          <div ref="aggChartRef" style="width: 100%; height: 340px"></div>
+          <div style="position: relative; width: 100%; height: 340px">
+            <div ref="aggChartRef" style="width: 100%; height: 100%"></div>
+            <el-empty
+              v-if="aggregatedRows.length === 0 && !loading"
+              description="当前项目暂无已累加日曲线，请先导入 24 小时负荷表后点击上方【重新计算】"
+              :image-size="72"
+              style="position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; pointer-events: none"
+            />
+          </div>
         </el-card>
       </el-col>
     </el-row>
@@ -124,7 +132,7 @@
 
 <script setup>
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import echarts, { createChartResizeController } from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import { aggApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
@@ -140,7 +148,7 @@ const subTables = ref([])
 
 const aggChartRef = ref(null)
 let aggChart = null
-const handleResize = () => aggChart?.resize()
+const chartResizer = createChartResizeController(() => aggChart?.resize())
 
 const fetchOverview = async (dateStr) => {
   loading.value = true
@@ -180,6 +188,7 @@ const renderComparisonChart = () => {
     if (!aggChart) {
       aggChart = echarts.init(aggChartRef.value)
     }
+    chartResizer.observe(aggChartRef.value)
     const hours = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`)
     const totalActive = new Array(24).fill(0)
     const totalReactive = new Array(24).fill(0)
@@ -247,11 +256,10 @@ watch(
 
 onMounted(() => {
   fetchOverview()
-  window.addEventListener('resize', handleResize)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
+  chartResizer.dispose()
   if (aggChart) {
     aggChart.dispose()
     aggChart = null
