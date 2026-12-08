@@ -184,14 +184,14 @@ export function computeBoundsView(points, fallback = { lng: 105.0, lat: 36.2, di
  * 相机视距 (km) -> 高德 2.0 3D 缩放级别（对齐 GeoEngine getApproxZoom 尺度）
  */
 export function distanceKmToAmapZoom(distanceKm) {
-  const d = Math.max(0.4, Math.min(15000, Number(distanceKm) || 4500))
-  return Math.max(3.2, Math.min(18.5, Number((16.2 - Math.log2(d)).toFixed(2))))
+  const d = Math.max(0.04, Math.min(15000, Number(distanceKm) || 4500))
+  return Math.max(3.2, Math.min(20, Number((16.2 - Math.log2(d)).toFixed(2))))
 }
 
 /**
  * 高德 2.0 3D 缩放级别 -> 相机等效视距 (km)
  */
 export function amapZoomToDistanceKm(zoom) {
-  const z = Math.max(3.0, Math.min(19.0, Number(zoom) || 4.1))
-  return Math.max(0.4, Math.min(12000, Number(Math.pow(2, 16.2 - z).toFixed(2))))
+  const z = Math.max(3.0, Math.min(20.0, Number(zoom) || 4.1))
+  return Math.max(0.04, Math.min(12000, Number(Math.pow(2, 16.2 - z).toFixed(2))))
 }

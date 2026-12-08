@@ -1,5 +1,5 @@
 -- ============================================================================
--- 2026-12 增量升级脚本：全域 GIS 地图首页菜单 + 默认天地图密钥配置
+-- 2026-12 增量升级脚本：全域 GIS 地图首页菜单与 sys_map_config 扩展字段
 -- 说明：幂等执行，可在已有 MySQL 8.0+ 数据库上安全重复运行
 -- ============================================================================
 USE `ry_loadsim`;
@@ -27,7 +27,7 @@ SELECT r.`role_id`, 900
 FROM `sys_role` r
 WHERE r.`del_flag` = '0' AND r.`role_key` IN ('operator', 'viewer');
 
--- 3. 确保 sys_map_config.provider 注释与 config_json 字段更新，并按需初始化默认天地图密钥（不覆盖已有或已停用/删除记录）
+-- 3. 确保 sys_map_config.provider 注释与 config_json 字段更新（天地图密钥由运维在系统配置中自行填写，不预置个人密钥）
 ALTER TABLE `sys_map_config`
   MODIFY COLUMN `provider` VARCHAR(32) NOT NULL DEFAULT 'AMAP' COMMENT '地图服务商标识(AMAP=高德地图 / TIANDITU=天地图 / GIS_HOME=GIS首页与大屏配置)';
 
@@ -43,8 +43,3 @@ SET @add_col_sql := IF(
 PREPARE stmt_add_col FROM @add_col_sql;
 EXECUTE stmt_add_col;
 DEALLOCATE PREPARE stmt_add_col;
-
-INSERT INTO `sys_map_config` (`provider`, `enabled`, `amap_key`, `amap_security_code`, `remark`, `update_by`, `del_flag`, `del_token`)
-SELECT 'TIANDITU', 1, '080b1c614babc33a2ad079018e6d4ba6', '', '默认天地图 Web 瓦片服务密钥（WGS-84 / CGCS2000）', 'system', '0', 0
-FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM `sys_map_config` WHERE `provider` = 'TIANDITU');

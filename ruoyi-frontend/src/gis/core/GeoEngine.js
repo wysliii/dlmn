@@ -78,7 +78,7 @@ export class GeoEngine {
     this.controls.screenSpacePanning = false
     this.controls.minPolarAngle = 0.04
     this.controls.maxPolarAngle = Math.PI * 0.46
-    this.controls.minDistance = 1.0
+    this.controls.minDistance = Number(options.minDistance ?? 0.02)
     this.controls.maxDistance = 12000
     this.controls.mouseButtons = {
       LEFT: THREE.MOUSE.PAN,
@@ -314,9 +314,9 @@ export class GeoEngine {
   }
 
   getApproxZoom() {
-    const dist = Math.max(2, this.camera.position.distanceTo(this.controls.target))
-    // dist=4500 -> ~4.3 (全国), dist=900 -> ~6.6 (省域), dist=80 -> ~10.1 (市域), dist=8 -> ~13.4 (园区)
-    return Math.max(2, Math.min(18, 16.4 - Math.log2(dist)))
+    const dist = Math.max(0.02, this.camera.position.distanceTo(this.controls.target))
+    // dist=4500 -> ~4.3 (全国), dist=900 -> ~6.6 (省域), dist=80 -> ~10.1 (市域), dist=8 -> ~13.4 (园区), dist=0.08 -> ~20 (建筑)
+    return Math.max(2, Math.min(20, 16.4 - Math.log2(dist)))
   }
 
   worldToScreen(vec3) {
@@ -400,10 +400,12 @@ export class GeoEngine {
   }
 
   _updateNearFar() {
-    const dist = Math.max(2, this.camera.position.distanceTo(this.controls.target))
-    const nextNear = Math.max(0.2, dist * 0.01)
-    const nextFar = Math.max(18000, dist * 16)
-    if (Math.abs(this.camera.near - nextNear) > 0.5 || Math.abs(this.camera.far - nextFar) > 500) {
+    const dist = Math.max(0.02, this.camera.position.distanceTo(this.controls.target))
+    const nextNear = Math.max(0.0015, dist * 0.01)
+    const nextFar = dist < 45 ? Math.max(120, dist * 400) : Math.max(18000, dist * 16)
+    const nearRelDiff = Math.abs(this.camera.near - nextNear) / Math.max(this.camera.near, 1e-6)
+    const farRelDiff = Math.abs(this.camera.far - nextFar) / Math.max(this.camera.far, 1e-6)
+    if (nearRelDiff > 0.2 || farRelDiff > 0.2) {
       this.camera.near = nextNear
       this.camera.far = nextFar
       this.camera.updateProjectionMatrix()

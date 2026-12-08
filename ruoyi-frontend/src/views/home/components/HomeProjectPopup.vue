@@ -85,6 +85,14 @@
       <button type="button" class="btn-primary" @click="$emit('enter-project', project)">
         进入工作台
       </button>
+      <button
+        v-if="buildingBinding"
+        type="button"
+        class="btn-building"
+        @click="$emit('open-building', project, buildingBinding)"
+      >
+        {{ buildingBinding.entry?.popupButtonLabel || '3D 建筑分层' }}
+      </button>
       <button type="button" class="btn-ghost" @click="$emit('zoom-to', project)">
         拉近
       </button>
@@ -135,10 +143,14 @@ const props = defineProps({
   showEnergy: {
     type: Boolean,
     default: true
+  },
+  buildingBinding: {
+    type: Object,
+    default: null
   }
 })
 
-defineEmits(['close', 'enter-project', 'zoom-to', 'navigate-module', 'edit-location'])
+defineEmits(['close', 'enter-project', 'zoom-to', 'navigate-module', 'edit-location', 'open-building'])
 
 const sceneLabel = computed(() => getSceneMeta(props.project?.sceneType).label)
 
@@ -421,6 +433,23 @@ const locationLine = computed(() => {
   background: #3b82f6;
 }
 
+.btn-building {
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.92), rgba(14, 165, 233, 0.85));
+  color: #f0f9ff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-building:hover {
+  background: linear-gradient(135deg, rgba(8, 145, 178, 0.98), rgba(56, 189, 248, 0.95));
+  color: #ffffff;
+}
+
 .btn-ghost {
   border: 1px solid rgba(96, 165, 250, 0.3);
   border-radius: 8px;
@@ -489,6 +518,7 @@ const locationLine = computed(() => {
     white-space: nowrap;
   }
   .btn-primary,
+  .btn-building,
   .btn-ghost {
     min-height: 38px;
     font-size: 13px;

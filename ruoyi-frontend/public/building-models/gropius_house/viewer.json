@@ -1,0 +1,328 @@
+{
+  "version": 1,
+  "ui": {
+    "badge": "BIM 3D",
+    "title": "格罗皮乌斯故居 · Gropius House",
+    "subtitle": "Two-Story Layered Architectural Viewer",
+    "panelTitle": "建筑分层与修缮管理",
+    "backButtonLabel": "← 返回全域地图",
+    "loadingTitle": "正在加载 3D 建筑模型...",
+    "visibilitySectionTitle": "楼层与环境可见性",
+    "annotationsCheckboxLabel": "显示 3D 状态标注与高亮围挡",
+    "zoneSectionTitle": "区域状态设置",
+    "summarySectionTitle": "全楼区域状态总览",
+    "resetCameraLabel": "重置当前视角",
+    "resetStatusLabel": "恢复默认状态",
+    "showResetStatusButton": true,
+    "autoExplodeLabel": "自动分合",
+    "pauseExplodeLabel": "暂停分合",
+    "explodeSliderLabel": "分层间距",
+    "collapseLabel": "收起",
+    "expandLabel": "展开",
+    "alertNormalText": "全楼各区域当前均处于正常使用状态",
+    "alertTemplate": "重点状态标注：{items}"
+  },
+  "defaults": {
+    "mode": "EXPLODED",
+    "showAnnotations": true,
+    "activeZoneId": "stairwell",
+    "panelCollapsed": false
+  },
+  "naming": {
+    "zoneVolPrefix": "Zone_Vol_",
+    "zoneWirePrefix": "Zone_Wire_",
+    "propPrefix": "Prop_",
+    "glassMaterialSubstr": "Mat_Glass",
+    "glassBlockSubstr": "Block",
+    "glassOpacity": 0.28,
+    "glassBlockOpacity": 0.5
+  },
+  "layers": [
+    {
+      "key": "roof",
+      "label": "屋顶层 RF",
+      "controller": "CTRL_Roof",
+      "explodeOffsetY": 11.0,
+      "defaultVisible": true
+    },
+    {
+      "key": "f2",
+      "label": "二层 2F",
+      "controller": "CTRL_Floor_2F",
+      "explodeOffsetY": 5.5,
+      "meshTag": "_2F",
+      "defaultVisible": true
+    },
+    {
+      "key": "f1",
+      "label": "一层 1F",
+      "controller": "CTRL_Floor_1F",
+      "explodeOffsetY": 0,
+      "meshTag": "_1F",
+      "defaultVisible": true
+    },
+    {
+      "key": "site",
+      "label": "场地环境",
+      "meshPrefix": "Site_",
+      "defaultVisible": true
+    }
+  ],
+  "statuses": {
+    "UNDER_RENOVATION": {
+      "cn": "修缮中",
+      "subtitle": "状态：修缮中",
+      "colorHex": "#f59e0b",
+      "volColor": "#ff6b08",
+      "volOpacity": 0.23,
+      "edgeColor": "#ff7a14",
+      "emissiveIntensity": 1.5,
+      "active": true,
+      "pulse": {
+        "base": 1.25,
+        "amplitude": 0.45,
+        "speed": 3.0
+      }
+    },
+    "INSPECTION": {
+      "cn": "巡检中",
+      "subtitle": "状态：巡检中",
+      "colorHex": "#38bdf8",
+      "volColor": "#0ea5e9",
+      "volOpacity": 0.21,
+      "edgeColor": "#38bdf8",
+      "emissiveIntensity": 1.35,
+      "active": true
+    },
+    "CLOSED": {
+      "cn": "封闭停用",
+      "subtitle": "状态：封闭停用",
+      "colorHex": "#ef4444",
+      "volColor": "#ef4444",
+      "volOpacity": 0.24,
+      "edgeColor": "#f87171",
+      "emissiveIntensity": 1.5,
+      "active": true
+    },
+    "NORMAL": {
+      "cn": "正常使用",
+      "subtitle": "状态：正常使用",
+      "colorHex": "#22c55e",
+      "volColor": "#22c55e",
+      "volOpacity": 0.14,
+      "edgeColor": "#4ade80",
+      "emissiveIntensity": 1.0,
+      "active": false
+    }
+  },
+  "zones": [
+    {
+      "id": "stairwell",
+      "name": "主楼梯间",
+      "floor": "1F+2F",
+      "layerKey": "f1",
+      "defaultStatus": "UNDER_RENOVATION",
+      "collapsedThreshold": 0.15,
+      "collapsedGuardLayerKey": "roof",
+      "pins": [
+        {
+          "suffix": "1F",
+          "label": "[!] 1F 主楼梯间",
+          "layerKey": "f1",
+          "role": "layer",
+          "position": [-0.4, 3.65, -1.65]
+        },
+        {
+          "suffix": "2F",
+          "label": "[!] 2F 楼梯间",
+          "layerKey": "f2",
+          "role": "layer",
+          "position": [-0.4, 6.65, -1.65]
+        },
+        {
+          "suffix": "Top",
+          "label": "[!] 核心楼梯间",
+          "layerKey": "roof",
+          "role": "collapsed",
+          "position": [-0.4, 7.7, -1.65]
+        }
+      ]
+    },
+    {
+      "id": "f1_living",
+      "name": "1F 起居餐厅",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 起居餐厅",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [-5.4, 3.4, 0.2]
+        }
+      ]
+    },
+    {
+      "id": "f1_study",
+      "name": "1F 书房",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 书房",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [2.7, 3.4, 0.4]
+        }
+      ]
+    },
+    {
+      "id": "f2_master",
+      "name": "2F 主卧",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 主卧",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [0.3, 6.4, 2.0]
+        }
+      ]
+    },
+    {
+      "id": "f2_deck",
+      "name": "2F 西侧露台",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 西侧露台",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [-5.2, 5.3, 0.5]
+        }
+      ]
+    }
+  ],
+  "floorPins": [
+    {
+      "key": "1F",
+      "title": "1F 一层",
+      "sub": "门厅 · 起居 · 书房",
+      "accent": "#38bdf8",
+      "layerKey": "f1",
+      "position": [-10.4, 1.65, 2.2],
+      "clickMode": "ONLY_1F"
+    },
+    {
+      "key": "2F",
+      "title": "2F 二层",
+      "sub": "卧室 · 露台 · 走廊",
+      "accent": "#4ade80",
+      "layerKey": "f2",
+      "position": [-10.4, 4.45, 2.2],
+      "clickMode": "ONLY_2F"
+    },
+    {
+      "key": "RF",
+      "title": "RF 屋顶层",
+      "sub": "平屋面 · 天窗",
+      "accent": "#c084fc",
+      "layerKey": "roof",
+      "position": [-10.4, 6.35, 2.2],
+      "clickMode": "EXPLODED"
+    }
+  ],
+  "displayModes": [
+    {
+      "id": "ASSEMBLED",
+      "label": "完整合拢",
+      "explode": 0.0,
+      "layers": { "roof": true, "f2": true, "f1": true, "site": true },
+      "camera": { "pos": [-22.5, 13.0, 22.5], "target": [1.8, 2.8, -0.4] }
+    },
+    {
+      "id": "EXPLODED",
+      "label": "分层展开",
+      "explode": 1.0,
+      "layers": { "roof": true, "f2": true, "f1": true, "site": true },
+      "camera": { "pos": [-29.0, 23.0, 30.0], "target": [2.2, 6.8, -0.4] }
+    },
+    {
+      "id": "ONLY_1F",
+      "label": "仅看一层 1F",
+      "explode": 0.0,
+      "layers": { "roof": false, "f2": false, "f1": true, "site": true },
+      "camera": { "pos": [-12.5, 21.5, 14.5], "target": [1.4, 1.2, -0.4] }
+    },
+    {
+      "id": "ONLY_2F",
+      "label": "仅看二层 2F",
+      "explode": 0.0,
+      "layers": { "roof": false, "f2": true, "f1": false, "site": false },
+      "camera": { "pos": [-13.0, 23.5, 15.0], "target": [1.4, 4.1, -0.4] }
+    }
+  ],
+  "scene": {
+    "backgroundColor": "#dbe5f0",
+    "fogColor": "#dbe5f0",
+    "fogNear": 58,
+    "fogFar": 130,
+    "environmentIntensity": 0.42,
+    "toneMappingExposure": 1.08,
+    "shadowsEnabled": true
+  },
+  "camera": {
+    "fov": 38,
+    "near": 0.2,
+    "far": 260
+  },
+  "controls": {
+    "enableDamping": true,
+    "dampingFactor": 0.07,
+    "minDistance": 8,
+    "maxDistance": 72,
+    "maxPolarAngle": 1.52367
+  },
+  "lights": [
+    {
+      "type": "hemisphere",
+      "skyColor": "#eef6ff",
+      "groundColor": "#7b8770",
+      "intensity": 0.78
+    },
+    {
+      "type": "directional",
+      "color": "#fff6e8",
+      "intensity": 2.25,
+      "position": [-18, 28, 22],
+      "castShadow": true,
+      "shadowMapSize": 2048,
+      "shadowBounds": 22,
+      "shadowNear": 2,
+      "shadowFar": 90,
+      "shadowBias": -0.0005
+    },
+    {
+      "type": "directional",
+      "color": "#d0e2ff",
+      "intensity": 0.55,
+      "position": [16, 14, -18],
+      "castShadow": false
+    }
+  ],
+  "animation": {
+    "explodeLerpSpeed": 6.5,
+    "autoExplodeSpeed": 1.15,
+    "cameraLerpSpeed": 5.0
+  }
+}

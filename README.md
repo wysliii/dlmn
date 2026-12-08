@@ -9,6 +9,7 @@
 | 文档 | 内容定位 | 适用读者 |
 | :--- | :--- | :--- |
 | [docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md](docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md) | 系统总体架构、双形态交付、7 大中心菜单映射、核心算法口径、26 张表与 19 个控制器清单 | 架构师、前后端开发、业务核对 |
+| [docs/GIS_HOME_AND_3D_BUILDING_GUIDE.md](docs/GIS_HOME_AND_3D_BUILDING_GUIDE.md) | 全域 3D GIS 地图首页（双引擎与三级降级、天地图缓存）与 3D 建筑分层技术规范、GLB 接入与用户/运维手册 | 前后端开发、3D 建模师、业务用户、运维管理员 |
 | [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) | 生产级 Docker Compose / Linux 原生 / 本地 H2 部署、数据库初始化升级、气象数据底座与运维排查 | 运维工程师、实施交付人员 |
 | [docs/PV_GENERATION_ESTIMATION.md](docs/PV_GENERATION_ESTIMATION.md) | 纯光伏 8760h 物理仿真微服务（`pvlib` + P0 精度纠偏 + Redis 缓存 + 气象网格匹配）专项说明 | 光伏算法与后端联调人员 |
 | [docs/LICENSE_DEPLOYMENT_AND_USAGE.md](docs/LICENSE_DEPLOYMENT_AND_USAGE.md) | 商业软件授权（License）硬件指纹采集、安装挂载、现场续期与错误码排查 | 现场实施、商业交付运维 |
@@ -18,6 +19,10 @@
 ## 一、 核心业务中心与平台能力（7 大一级中心）
 
 系统统一功率单位 **`kW`**、电量与储能容量单位 **`kWh`**、地理坐标系 **`WGS-84`**、光伏方位角罗盘标准（`0°=正北`，`180°=正南`）及 **`UTC+8`** 固定 **8760 小时**时序基准：
+
+0. **全域 3D GIS 地图首页 (`/home`) 与 3D 建筑分层**：
+   - 全屏沉浸式数字孪生首页（默认入口），支持**高德 3D（AMap 2.0 + Loca 2.0）** 与 **Three.js（GeoEngine）** 双引擎及 **高德 → 天地图服务端代理缓存 → 离线政区底图** 三级无缝降级，具备省域/地市下钻、5 维 3D 指标对比、3D 地图直接点击落点；
+   - 基于 `registry.json` + `viewer.json` + `.glb` 的零代码接入 **3D 建筑分层与修缮管理**，支持地图实景缩放渲染、独立全屏爆炸拆解/单层隔离与区域状态实时双向同步（详见 [docs/GIS_HOME_AND_3D_BUILDING_GUIDE.md](docs/GIS_HOME_AND_3D_BUILDING_GUIDE.md)）。
 
 1. **项目与前期管理 (`/loadsim/project-manage`、`/project/survey`、`/survey-share/:token`、`/loadsim/calendar-config`)**：
    - 多级项目树（`GROUP` / `PROJECT`）、标准 WGS-84 地理位置、分组共享参数批量下发及下游过期失效标记（`stale_flag`）；
@@ -36,7 +41,7 @@
 5. **组态画布中心 (`/scada-canvas`)**：
    - 2D SVG 与 Three.js 3D 数字孪生微电网组态编辑、背景预设与在线裁剪、母线参数编辑、2D/3D 独立字号及实时数据绑定。
 6. **运维管理 (`/ops/map-manage`)**：
-   - 高德 Web JS API Key 与安全密钥数据库配置化管理与在线启停，未配置时前端默认使用免 Key 离线中国交互图。
+   - 统一治理全域 GIS 大屏样式与视角默认参数、高德 3D JS API 密钥与安全密钥、天地图密钥、连通性测试及服务端离线/内存/磁盘三级瓦片缓存；未配置在线底图时前端默认使用免 Key 离线政区交互图。
 7. **系统管理 (`/system/*`)**：
    - RBAC 菜单/按钮权限、**单子项目级数据权限 (`data_scope`)**、持久化登录防爆破与密码复杂度策略、密码版本号强制下线（`pwd_ver`）、**SHA-256 防篡改操作审计 (`record_hash`)** 与登录审计日志；
    - 商业授权（RSA-3072 License）按模块控制（`loadsim` / `pvstorage` / `rooftop` / `pvestimate`），支持到期 30 天预警与宽限期提示。
@@ -57,6 +62,7 @@ d:\zdmk\dlmn\
 │   └── migrate_*.sql                          # 16 个幂等增量升级脚本（含分类数据集、地图、安全、收资与分享）
 ├── docs/
 │   ├── SYSTEM_ARCHITECTURE_AND_LOGIC.md       # 系统整体实现、菜单架构与核心算法运行逻辑说明书
+│   ├── GIS_HOME_AND_3D_BUILDING_GUIDE.md      # 全域 3D GIS 地图首页与 3D 建筑分层技术文档及使用手册
 │   ├── DEPLOYMENT_GUIDE.md                    # 全功能生产部署、容器编排、数据库迁移与运维指南
 │   ├── PV_GENERATION_ESTIMATION.md            # 纯光伏物理发电量仿真微服务专项说明
 │   └── LICENSE_DEPLOYMENT_AND_USAGE.md        # 商业授权部署、指纹采集与续期指南
@@ -80,7 +86,7 @@ LOADSIM_LICENSE_PATH=/path/to/license.lic LOADSIM_LICENSE_STATE_PATH=/tmp/loadsi
   mvn -f ruoyi-backend/pom.xml test
 
 # 前端单元测试与生产打包
-node --test ruoyi-frontend/src/utils/__tests__/*.test.mjs ruoyi-frontend/src/views/loadsim/scada/__tests__/*.test.mjs
+node --test ruoyi-frontend/src/utils/__tests__/*.test.mjs ruoyi-frontend/src/views/loadsim/scada/__tests__/*.test.mjs ruoyi-frontend/src/gis/__tests__/*.test.mjs
 npm --prefix ruoyi-frontend run build
 
 # Python 气象脚本与计算微服务测试

@@ -256,8 +256,24 @@ function handleItemClick(proj) {
   box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.25) inset;
 }
 
+.drawer-filters :deep(.el-input__wrapper:hover) {
+  background: rgba(8, 22, 52, 0.82);
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.45) inset;
+}
+
+.drawer-filters :deep(.el-input__wrapper.is-focus) {
+  background: rgba(8, 22, 52, 0.94);
+  box-shadow: 0 0 0 1px #38bdf8 inset, 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+
 .drawer-filters :deep(.el-input__inner) {
   color: #f8fafc;
+  caret-color: #38bdf8;
+}
+
+.drawer-filters :deep(.el-input__inner::placeholder),
+.drawer-filters :deep(.el-input__prefix) {
+  color: #94a3b8;
 }
 
 .filter-chips {

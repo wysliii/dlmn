@@ -3,6 +3,7 @@
 本文档全面梳理系统截至 **3.8.8（2026-12）全功能版本** 的**总体架构设计、多模块工程拆分与双形态交付、7 大一级菜单（含三级嵌套目录）与 26 个路由映射、核心业务与数学/物理算法口径、跨模块联动失效机制、安全治理与 RSA-3072 商业授权体系、26 张核心数据库表、19 个 REST 控制器以及自动化测试矩阵**。
 
 > **配套文档导航**：
+> - 全域 3D GIS 地图首页与 3D 建筑分层技术文档与使用手册：[GIS_HOME_AND_3D_BUILDING_GUIDE.md](./GIS_HOME_AND_3D_BUILDING_GUIDE.md)
 > - 全量生产部署、容器编排与运维指南：[DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md)
 > - 纯光伏物理仿真微服务专项说明：[PV_GENERATION_ESTIMATION.md](./PV_GENERATION_ESTIMATION.md)
 > - 商业软件授权（License）部署与使用指南：[LICENSE_DEPLOYMENT_AND_USAGE.md](./LICENSE_DEPLOYMENT_AND_USAGE.md)

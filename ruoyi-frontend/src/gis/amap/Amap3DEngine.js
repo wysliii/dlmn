@@ -5,6 +5,7 @@ import { amapZoomToDistanceKm, distanceKmToAmapZoom } from '@/gis/core/coords'
 import { getAmapBasemapMeta } from '@/gis/sources/tileSources'
 import { normalizeProvinceShortName } from '@/views/home/homeDataUtils'
 import chinaProvincesGeo from '@/gis/data/chinaProvincesGeo.json'
+import { AmapBuildingLayer } from './AmapBuildingLayer'
 import {
   buildLocaPrismGeoJson,
   buildLocaProvinceGeoJson,
@@ -173,6 +174,7 @@ export class Amap3DEngine {
     this.onPickGround = typeof options.onPickGround === 'function' ? options.onPickGround : null
     this.onDrillDownProvince = typeof options.onDrillDownProvince === 'function' ? options.onDrillDownProvince : null
     this.onSelectClear = typeof options.onSelectClear === 'function' ? options.onSelectClear : null
+    this.onPickBuilding = typeof options.onPickBuilding === 'function' ? options.onPickBuilding : null
 
     this.AMap = null
     this.map = null
@@ -213,6 +215,9 @@ export class Amap3DEngine {
     this._markerOverlays = []
     this._statOverlayEntries = []
     this._flyOverlays = []
+    this._buildingLayer = null
+    this._pendingBuildingSpecs = []
+    this._pendingBuildingZoneStatuses = null
 
     this._statCanvas = null
     this._statCustomLayer = null
@@ -270,6 +275,7 @@ export class Amap3DEngine {
       if (this._disposed) return this
     }
 
+    this._initBuildingLayer()
     this._syncProvinceStyles()
     this._syncMarkers(true)
     this._syncLocaScatter()
@@ -565,6 +571,7 @@ export class Amap3DEngine {
     const syncAll = () => {
       this._emitCameraState()
       this._syncMarkers(false)
+      this._buildingLayer?.onViewportChange?.()
       if (this.metricMode !== 'MARKER' && this._locaReady && this._locaPrismLayer) {
         const zb = Math.max(2, Math.min(18, Math.round(this.getApproxZoom())))
         if (zb !== this._lastPrismZoomBucket) {
@@ -603,6 +610,17 @@ export class Amap3DEngine {
           lat: Math.round(wgsLat * 1000000) / 1000000
         })
         return
+      }
+      if (!this._pickGroundMode && e?.pixel) {
+        try {
+          const buildingHit = this._buildingLayer?.pickAtPixel?.(e.pixel.x, e.pixel.y)
+          if (buildingHit) {
+            this.onPickBuilding?.(buildingHit)
+            return
+          }
+        } catch (err) {
+          console.warn('[Amap3DEngine] building pick skipped:', err)
+        }
       }
       if (!this._pickGroundMode && this.metricMode !== 'MARKER' && this._locaReady && this._locaPrismLayer && e?.pixel) {
         try {
@@ -703,14 +721,19 @@ export class Amap3DEngine {
     }
   }
 
-  flyTo({ lng, lat, distance, pitchDeg, azimuthRad, durationMs = 700 } = {}) {
+  flyTo({ lng, lat, distance, zoom, pitchDeg, azimuthRad, durationMs = 700 } = {}) {
     if (!this.map) return
     clearTimeout(this._flyTimer)
     const curr = this.getCenterLngLat()
     const targetLng = lng ?? curr.lng
     const targetLat = lat ?? curr.lat
     const gcj = wgs84ToGcj02(targetLng, targetLat)
-    const targetZoom = distance != null ? distanceKmToAmapZoom(distance) : this.getApproxZoom()
+    const explicitZoom = zoom != null && Number.isFinite(Number(zoom))
+      ? Math.max(3, Math.min(20, Number(zoom)))
+      : null
+    const targetZoom = explicitZoom != null
+      ? explicitZoom
+      : (distance != null ? distanceKmToAmapZoom(distance) : this.getApproxZoom())
     const dur = Math.max(180, Number(durationMs) || 650)
 
     this.map.setZoomAndCenter(targetZoom, gcj, false, dur)
@@ -746,7 +769,7 @@ export class Amap3DEngine {
   }
 
   zoomBy(factor = 0.7) {
-    const nextDist = Math.max(0.4, Math.min(10000, this.getDistanceKm() * Number(factor || 1)))
+    const nextDist = Math.max(0.04, Math.min(10000, this.getDistanceKm() * Number(factor || 1)))
     this.flyTo({ distance: nextDist, durationMs: 240 })
   }
 
@@ -1005,6 +1028,43 @@ export class Amap3DEngine {
   setFlylineData({ arcs = [] } = {}) {
     this._flyArcs = Array.isArray(arcs) ? arcs : []
     this._rebuildFlylines()
+  }
+
+  _initBuildingLayer() {
+    if (!this.AMap || !this.map) return
+    try {
+      const firstRenderMode = this._pendingBuildingSpecs[0]?.binding?.amapRenderMode || 'overlay-canvas'
+      this._buildingLayer = new AmapBuildingLayer(this.AMap, this.map, {
+        renderMode: firstRenderMode
+      })
+      if (this._pendingBuildingSpecs.length > 0) {
+        this._buildingLayer.setModels(this._pendingBuildingSpecs)
+      }
+      if (this._pendingBuildingZoneStatuses) {
+        this._buildingLayer.setZoneStatuses(this._pendingBuildingZoneStatuses)
+      }
+    } catch (err) {
+      this._buildingLayer = null
+      console.warn('[Amap3DEngine] AmapBuildingLayer init skipped:', err)
+    }
+  }
+
+  setBuildingModels(specs) {
+    this._pendingBuildingSpecs = Array.isArray(specs) ? specs : []
+    try {
+      this._buildingLayer?.setModels(this._pendingBuildingSpecs)
+    } catch (err) {
+      console.warn('[Amap3DEngine] setBuildingModels skipped:', err)
+    }
+  }
+
+  setBuildingZoneStatuses(zoneStatusByBinding) {
+    this._pendingBuildingZoneStatuses = zoneStatusByBinding || null
+    try {
+      this._buildingLayer?.setZoneStatuses(this._pendingBuildingZoneStatuses)
+    } catch (err) {
+      console.warn('[Amap3DEngine] setBuildingZoneStatuses skipped:', err)
+    }
   }
 
   setFlylinesVisible(visible) {
@@ -1540,6 +1600,11 @@ export class Amap3DEngine {
     if (typeof document !== 'undefined' && this._onVisibilityChange) {
       document.removeEventListener('visibilitychange', this._onVisibilityChange)
       this._onVisibilityChange = null
+    }
+
+    if (this._buildingLayer) {
+      this._buildingLayer.dispose()
+      this._buildingLayer = null
     }
 
     if (this._loca) {

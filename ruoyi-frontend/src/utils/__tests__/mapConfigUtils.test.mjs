@@ -120,7 +120,7 @@ test('normalizeTiandituRuntimeConfig 正确提取并归一化天地图配置（�
       tianditu: {
         configured: true,
         enabled: true,
-        tk: '  080b1c614babc33a2ad079018e6d4ba6  '
+        tk: '  test_tianditu_tk_0000000000000001  '
       }
     }),
     {
@@ -129,7 +129,7 @@ test('normalizeTiandituRuntimeConfig 正确提取并归一化天地图配置（�
       enabled: true,
       proxyEnabled: false,
       tileProxyBase: '',
-      tk: '080b1c614babc33a2ad079018e6d4ba6'
+      tk: 'test_tianditu_tk_0000000000000001'
     }
   )
 

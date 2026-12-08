@@ -76,7 +76,6 @@ public class DataSeedInitializer implements CommandLineRunner {
             ensureCategorizedDatasetTableExists();
             ensureAuditLogTablesExist();
             ensureMapConfigTableExists();
-            ensureDefaultTiandituConfigSeeded();
             ensureSurveyTablesExist();
             ensureSceneAndCalendarSchemaUpgrades();
             ensureProjectTreeSchemaUpgrades();
@@ -346,32 +345,6 @@ public class DataSeedInitializer implements CommandLineRunner {
             }
         } catch (Exception e) {
             log.warn("检查或创建 sys_map_config 表时提示: {}", e.getMessage());
-        }
-    }
-
-    private void ensureDefaultTiandituConfigSeeded() {
-        try {
-            Integer count = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM sys_map_config WHERE provider = 'TIANDITU'",
-                    Integer.class);
-            if (count == null || count == 0) {
-                jdbcTemplate.update(
-                        "INSERT INTO sys_map_config " +
-                        "(provider, enabled, amap_key, amap_security_code, remark, update_by, del_flag, del_token) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        "TIANDITU",
-                        1,
-                        "080b1c614babc33a2ad079018e6d4ba6",
-                        "",
-                        "默认天地图 Web 瓦片服务密钥（WGS-84 / CGCS2000）",
-                        "system",
-                        "0",
-                        0L
-                );
-                log.info("已初始化默认天地图配置 (provider=TIANDITU)");
-            }
-        } catch (Exception e) {
-            log.warn("初始化默认天地图配置时提示: {}", e.getMessage());
         }
     }
 

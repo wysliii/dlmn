@@ -330,19 +330,20 @@ public class MapConfigIntegrationTest {
         String operatorToken = jwtTokenService.createToken(userService.loadLoginUserByUsername("operator"));
         String viewerToken = jwtTokenService.createToken(userService.loadLoginUserByUsername("viewer"));
 
-        final String defaultTk = "080b1c614babc33a2ad079018e6d4ba6";
         final String customTk = "test_tianditu_tk_1234567890abcdef";
 
         try {
-            // 1. 初始状态应已种子化默认天地图密钥，所有已登录用户可在 runtime-config 获取代理入口且不暴露明文 tk
+            jdbcTemplate.update("DELETE FROM sys_map_config WHERE provider = 'TIANDITU'");
+
+            // 1. 初始状态未预置天地图密钥，所有已登录用户查询 runtime-config 均应返回未配置且不暴露明文 tk
             mockMvc.perform(get("/api/ops/map/runtime-config")
                             .header("Authorization", "Bearer " + operatorToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.tianditu.configured").value(true))
-                    .andExpect(jsonPath("$.data.tianditu.enabled").value(true))
-                    .andExpect(jsonPath("$.data.tianditu.proxyEnabled").value(true))
-                    .andExpect(jsonPath("$.data.tianditu.tileProxyBase").value("/api/ops/map/tiles/tdt"))
+                    .andExpect(jsonPath("$.data.tianditu.configured").value(false))
+                    .andExpect(jsonPath("$.data.tianditu.enabled").value(false))
+                    .andExpect(jsonPath("$.data.tianditu.proxyEnabled").value(false))
+                    .andExpect(jsonPath("$.data.tianditu.tileProxyBase").value(""))
                     .andExpect(jsonPath("$.data.tianditu.tk").value(""));
 
             // 2. RBAC：operator / viewer 不可读写或清空 /api/ops/map/tianditu
@@ -380,6 +381,16 @@ public class MapConfigIntegrationTest {
                     .andExpect(jsonPath("$.data.configured").value(true))
                     .andExpect(jsonPath("$.data.tiandituTk").value(customTk))
                     .andExpect(jsonPath("$.data.tiandituTkMasked").value("test****cdef"));
+
+            mockMvc.perform(get("/api/ops/map/runtime-config")
+                            .header("Authorization", "Bearer " + operatorToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.tianditu.configured").value(true))
+                    .andExpect(jsonPath("$.data.tianditu.enabled").value(true))
+                    .andExpect(jsonPath("$.data.tianditu.proxyEnabled").value(true))
+                    .andExpect(jsonPath("$.data.tianditu.tileProxyBase").value("/api/ops/map/tiles/tdt"))
+                    .andExpect(jsonPath("$.data.tianditu.tk").value(""));
 
             List<String> operParams = jdbcTemplate.queryForList(
                     "SELECT oper_param FROM sys_oper_log WHERE title = '地图管理' ORDER BY oper_id DESC",
@@ -419,15 +430,6 @@ public class MapConfigIntegrationTest {
                     .andExpect(jsonPath("$.data.hasKey").value(false));
         } finally {
             jdbcTemplate.update("DELETE FROM sys_map_config WHERE provider = 'TIANDITU'");
-            Map<String, Object> restoreReq = new LinkedHashMap<>();
-            restoreReq.put("tiandituTk", defaultTk);
-            restoreReq.put("enabled", true);
-            restoreReq.put("remark", "默认天地图 Web 瓦片服务密钥（WGS-84 / CGCS2000）");
-            mockMvc.perform(put("/api/ops/map/tianditu")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(restoreReq)))
-                    .andExpect(status().isOk());
         }
     }
 
@@ -435,7 +437,7 @@ public class MapConfigIntegrationTest {
     public void testTiandituTileProxyCachingAndValidation() throws Exception {
         String adminToken = jwtTokenService.createToken(userService.loadLoginUserByUsername("admin"));
         String operatorToken = jwtTokenService.createToken(userService.loadLoginUserByUsername("operator"));
-        final String defaultTk = "080b1c614babc33a2ad079018e6d4ba6";
+        final String testTk = "test_tianditu_tk_0000000000000001";
         final byte[] fakePng = new byte[]{
                 (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
                 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52
@@ -449,6 +451,15 @@ public class MapConfigIntegrationTest {
         });
 
         try {
+            Map<String, Object> initReq = new LinkedHashMap<>();
+            initReq.put("tiandituTk", testTk);
+            initReq.put("enabled", true);
+            initReq.put("remark", "测试天地图瓦片代理密钥");
+            mockMvc.perform(put("/api/ops/map/tianditu")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(initReq)))
+                    .andExpect(status().isOk());
             // 1. 未登录不可访问代理瓦片
             mockMvc.perform(get("/api/ops/map/tiles/tdt/img/4/13/6"))
                     .andExpect(status().isUnauthorized());
@@ -489,7 +500,7 @@ public class MapConfigIntegrationTest {
             mockMvc.perform(post("/api/ops/map/tianditu/test")
                             .header("Authorization", "Bearer " + adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"tiandituTk\":\"" + defaultTk + "\"}"))
+                            .content("{\"tiandituTk\":\"" + testTk + "\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(200))
                     .andExpect(jsonPath("$.data.ok").value(true));
@@ -520,7 +531,7 @@ public class MapConfigIntegrationTest {
 
             // 5. 停用天地图后代理未命中瓦片返回 503
             Map<String, Object> disableReq = new LinkedHashMap<>();
-            disableReq.put("tiandituTk", defaultTk);
+            disableReq.put("tiandituTk", testTk);
             disableReq.put("enabled", false);
             mockMvc.perform(put("/api/ops/map/tianditu")
                             .header("Authorization", "Bearer " + adminToken)
@@ -534,15 +545,7 @@ public class MapConfigIntegrationTest {
         } finally {
             tileProxyService.setUpstreamTileFetcher(null);
             tileProxyService.clearCache();
-            Map<String, Object> restoreReq = new LinkedHashMap<>();
-            restoreReq.put("tiandituTk", defaultTk);
-            restoreReq.put("enabled", true);
-            restoreReq.put("remark", "默认天地图 Web 瓦片服务密钥（WGS-84 / CGCS2000）");
-            mockMvc.perform(put("/api/ops/map/tianditu")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(restoreReq)))
-                    .andExpect(status().isOk());
+            jdbcTemplate.update("DELETE FROM sys_map_config WHERE provider = 'TIANDITU'");
         }
     }
 

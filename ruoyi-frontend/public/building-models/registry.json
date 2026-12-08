@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "enabled": true,
+  "defaults": {
+    "amapRenderMode": "overlay-canvas",
+    "unitScaleMode": "meter",
+    "minAmapZoom": 15,
+    "maxThreeDistanceKm": 3,
+    "hideMeshPrefixesOnMap": ["Site_"],
+    "animateOnMap": true,
+    "zoneStatusPersistence": "local",
+    "localStorageKey": "ry_loadsim_building_zone_status_v1",
+    "dracoDecoderPath": "/draco/gltf/"
+  },
+  "bindings": [
+    {
+      "id": "test-gropius",
+      "enabled": true,
+      "match": {
+        "projectId": null,
+        "fallbackProjectName": "测试"
+      },
+      "modelId": "gropius_house",
+      "displayName": "格罗皮乌斯故居",
+      "map": {
+        "scale": 4.0,
+        "headingDeg": 0,
+        "altitudeOffsetM": 0,
+        "offsetEastM": 0,
+        "offsetNorthM": 0
+      },
+      "focus": {
+        "amapZoom": 19.3,
+        "threeDistanceKm": 0.12,
+        "pitchDeg": 60,
+        "headingDeg": -20
+      },
+      "entry": {
+        "popupButtonLabel": "3D 建筑分层",
+        "clickModelToOpen": true,
+        "flyBeforeOpenMs": 650,
+        "zoomButtonUsesFocus": true
+      }
+    },
+    {
+      "id": "demo-gropius",
+      "enabled": true,
+      "match": {
+        "projectId": 2,
+        "projectCode": "PROJ-2026-002",
+        "fallbackProjectName": "东部产业园光储充负荷项目"
+      },
+      "modelId": "gropius_house",
+      "displayName": "格罗皮乌斯故居",
+      "map": {
+        "scale": 4.0,
+        "headingDeg": 0,
+        "altitudeOffsetM": 0,
+        "offsetEastM": 0,
+        "offsetNorthM": 0
+      },
+      "focus": {
+        "amapZoom": 19.3,
+        "threeDistanceKm": 0.12,
+        "pitchDeg": 60,
+        "headingDeg": -20
+      },
+      "entry": {
+        "popupButtonLabel": "3D 建筑分层",
+        "clickModelToOpen": true,
+        "flyBeforeOpenMs": 650,
+        "zoomButtonUsesFocus": true
+      }
+    }
+  ],
+  "models": {
+    "gropius_house": {
+      "glbUrl": "/building-models/gropius_house/model.glb",
+      "viewerConfigUrl": "/building-models/gropius_house/viewer.json"
+    }
+  }
+}

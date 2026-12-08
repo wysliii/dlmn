@@ -439,26 +439,33 @@ const handleLogin = async () => {
   height: 44px;
   padding: 0 14px;
   border-radius: 10px;
-  background-color: rgba(7, 15, 32, 0.72);
-  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.16) inset;
+  background-color: rgba(7, 15, 32, 0.78);
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.24) inset;
   transition: box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
 .login-form :deep(.el-input__wrapper:hover) {
-  background-color: rgba(9, 19, 39, 0.85);
-  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.3) inset;
+  background-color: rgba(10, 22, 46, 0.88);
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.42) inset;
 }
 
 .login-form :deep(.el-input__wrapper.is-focus) {
   background-color: rgba(10, 21, 43, 0.96);
   box-shadow:
     0 0 0 1px #3b82f6 inset,
-    0 0 0 3px rgba(37, 99, 235, 0.2),
-    0 0 18px -4px rgba(56, 189, 248, 0.28) !important;
+    0 0 0 3px rgba(37, 99, 235, 0.24),
+    0 0 18px -4px rgba(56, 189, 248, 0.3);
+}
+
+.login-form :deep(.el-form-item.is-error .el-input__wrapper) {
+  box-shadow:
+    0 0 0 1px #f87171 inset,
+    0 0 0 3px rgba(248, 113, 113, 0.18);
 }
 
 .login-form :deep(.el-input__inner) {
   color: #f8fafc;
+  caret-color: #60a5fa;
   font-size: 14px;
 }
 
@@ -470,13 +477,21 @@ const handleLogin = async () => {
 .login-form :deep(.el-input__inner:-webkit-autofill:hover),
 .login-form :deep(.el-input__inner:-webkit-autofill:focus) {
   -webkit-text-fill-color: #f8fafc;
+  caret-color: #60a5fa;
   -webkit-box-shadow: 0 0 0px 1000px #0a152b inset;
   transition: background-color 5000s ease-in-out 0s;
 }
 
 .login-form :deep(.el-input__prefix),
-.login-form :deep(.el-input__suffix) {
+.login-form :deep(.el-input__suffix),
+.login-form :deep(.el-input__clear),
+.login-form :deep(.el-input__password) {
   color: #94a3b8;
+}
+
+.login-form :deep(.el-input__clear:hover),
+.login-form :deep(.el-input__password:hover) {
+  color: #e2e8f0;
 }
 
 /* 辅助行：记住登录账号 + 忘记密码 */

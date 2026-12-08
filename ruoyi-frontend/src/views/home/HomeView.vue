@@ -175,11 +175,25 @@
       :quick-links="quickLinks"
       :show-stats="gisConfig.popupShowStats"
       :show-energy="gisConfig.popupShowEnergy"
+      :building-binding="selectedProjectBuildingBinding"
       @close="clearSelection"
       @enter-project="handleEnterProject"
       @zoom-to="handleZoomToProject"
       @navigate-module="handleNavigateModule"
       @edit-location="openLocationEditor"
+      @open-building="handleOpenBuildingViewer"
+    />
+
+    <!-- 3D 建筑分层与修缮交互视图 -->
+    <BuildingViewerOverlay
+      v-if="activeBuildingViewer"
+      :project="activeBuildingViewer.project"
+      :binding="activeBuildingViewer.binding"
+      :viewer-config="activeBuildingViewer.viewerConfig"
+      :zone-statuses="activeBuildingViewerZoneStatuses"
+      @close="closeBuildingViewer"
+      @update-zone-status="handleUpdateBuildingZoneStatus"
+      @reset-zone-statuses="handleResetBuildingZoneStatuses"
     />
 
     <!-- 右侧竖排导航工具条（指北针 / 缩放 / 适配视野 / 重置视角 / 全屏大屏） -->
@@ -305,6 +319,7 @@ import { resolveFirstWorkbenchPath } from '@/router'
 import { useAuthStore } from '@/store/authStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
+import { useBuildingModelStore } from '@/store/buildingModelStore'
 import { homeApi, projectApi } from '@/api/loadsim'
 import { useViewport } from '@/composables/useViewport'
 import { hasValidProjectCoords } from '@/utils/projectLocationUtils'
@@ -338,6 +353,7 @@ import HomeKpiBar from './components/HomeKpiBar.vue'
 import HomeProvincePanel from './components/HomeProvincePanel.vue'
 import HomeProjectDrawer from './components/HomeProjectDrawer.vue'
 import HomeProjectPopup from './components/HomeProjectPopup.vue'
+import BuildingViewerOverlay from './components/BuildingViewerOverlay.vue'
 
 defineOptions({ name: 'GisHomeView' })
 
@@ -345,6 +361,7 @@ const router = useRouter()
 const authStore = useAuthStore()
 const projectStore = useProjectStore()
 const mapConfigStore = useMapConfigStore()
+const buildingModelStore = useBuildingModelStore()
 const { isMobile, isPhone } = useViewport()
 
 const metricModes = STAT_METRIC_LIST
@@ -370,6 +387,7 @@ const zoomReadout = ref(4.3)
 const serverOverview = ref(null)
 const isBigScreen = ref(false)
 const liveClockText = ref('')
+const activeBuildingViewer = ref(null)
 
 const locationDialogVisible = ref(false)
 const savingLocation = ref(false)
@@ -399,6 +417,8 @@ let lastProvinceHoverAt = 0
 let liveClockTimer = null
 let autoRefreshTimer = null
 let isAutoRefreshing = false
+let buildingOpenTimer = null
+let buildingOpenToken = 0
 
 const gisConfig = computed(() => mapConfigStore.gisHomeConfig || DEFAULT_GIS_HOME_CONFIG)
 const appShellNav = inject('appShellNav', null)
@@ -499,6 +519,17 @@ const selectedProject = computed(() => {
 const selectedProjectMetrics = computed(() => {
   if (!selectedProjectId.value) return null
   return overview.value.projectMetricsById?.[String(selectedProjectId.value)] || null
+})
+
+const selectedProjectBuildingBinding = computed(() => {
+  if (!selectedProject.value) return null
+  return buildingModelStore.resolveBindingForProject(selectedProject.value)
+})
+
+const activeBuildingViewerZoneStatuses = computed(() => {
+  const active = activeBuildingViewer.value
+  if (!active) return {}
+  return buildingModelStore.getZoneStatuses(active.binding.id, active.binding.modelId)
 })
 
 const getAuthToken = () => {
@@ -696,6 +727,8 @@ function syncSceneLayers() {
     provinceLayer?.setActiveProvince(activeProvince.value)
     provinceLayer?.setOfflineMode(effectiveBasemap.value === 'offline')
   }
+
+  syncBuildingModels()
 
   const activeEng = amapEngine || engine
   if (
@@ -916,8 +949,154 @@ function handleSelectProjectFromList(project) {
   selectAndFlyToProject(project, amapEngine ? 12 : 180)
 }
 
+function syncBuildingModels() {
+  const specs = buildingModelStore.buildMapModelSpecs(overview.value.locatedProjects)
+  if (amapEngine) {
+    amapEngine.setBuildingModels(specs)
+    amapEngine.setBuildingZoneStatuses(buildingModelStore.zoneStatusByBinding)
+  } else if (modelLayer) {
+    modelLayer.setModels(specs)
+    modelLayer.setZoneStatuses(buildingModelStore.zoneStatusByBinding)
+  }
+}
+
+function handlePickBuildingHit(hit) {
+  if (!hit || hit.projectId == null) return
+  const project =
+    overview.value.locatedProjects.find((p) => p.projectId === hit.projectId) ||
+    projectStore.projects.find((p) => p.projectId === hit.projectId)
+  if (!project) return
+  const binding = buildingModelStore.resolveBindingForProject(project)
+  if (!binding) return
+
+  selectedProjectId.value = project.projectId
+  projectStore.setCurrentProjectId(project.projectId)
+  if (amapEngine) {
+    amapEngine.setSelectedId(project.projectId)
+  } else {
+    markerLayer?.setSelectedId(project.projectId)
+    statBarLayer?.setSelectedId(project.projectId)
+  }
+  syncPopupPosition()
+
+  if (binding.entry?.clickModelToOpen !== false) {
+    handleOpenBuildingViewer(project, binding)
+  }
+}
+
+async function handleOpenBuildingViewer(project, explicitBinding = null) {
+  if (!project) return
+  const binding = explicitBinding || buildingModelStore.resolveBindingForProject(project)
+  if (!binding) return
+
+  if (buildingOpenTimer) {
+    clearTimeout(buildingOpenTimer)
+    buildingOpenTimer = null
+  }
+  const token = ++buildingOpenToken
+  const viewerConfig = await buildingModelStore.ensureViewerConfig(binding.modelId)
+  if (token !== buildingOpenToken) return
+
+  const focus = binding.focus || {}
+  const flyMs = Number(binding.entry?.flyBeforeOpenMs ?? 650)
+  const activeEng = amapEngine || engine
+  if (activeEng && hasValidProjectCoords(project)) {
+    const azRad = ((Number(focus.headingDeg ?? -20)) * Math.PI) / 180
+    if (amapEngine) {
+      amapEngine.flyTo({
+        lng: Number(project.longitude),
+        lat: Number(project.latitude),
+        zoom: Number(focus.amapZoom ?? 19.3),
+        pitchDeg: Number(focus.pitchDeg ?? 60),
+        azimuthRad: azRad,
+        durationMs: Math.max(250, flyMs)
+      })
+    } else if (engine) {
+      engine.flyTo({
+        lng: Number(project.longitude),
+        lat: Number(project.latitude),
+        distance: Number(focus.threeDistanceKm ?? 0.12),
+        pitchDeg: Number(focus.pitchDeg ?? 60),
+        azimuthRad: azRad,
+        durationMs: Math.max(250, flyMs)
+      })
+    }
+  }
+
+  const openNow = () => {
+    if (token !== buildingOpenToken) return
+    activeBuildingViewer.value = {
+      project,
+      binding,
+      viewerConfig
+    }
+  }
+
+  if (flyMs > 0 && hasValidProjectCoords(project) && activeEng) {
+    buildingOpenTimer = setTimeout(() => {
+      buildingOpenTimer = null
+      openNow()
+    }, flyMs)
+  } else {
+    openNow()
+  }
+}
+
+function closeBuildingViewer() {
+  buildingOpenToken += 1
+  if (buildingOpenTimer) {
+    clearTimeout(buildingOpenTimer)
+    buildingOpenTimer = null
+  }
+  activeBuildingViewer.value = null
+}
+
+function handleUpdateBuildingZoneStatus(zoneId, statusKey) {
+  const active = activeBuildingViewer.value
+  if (!active) return
+  buildingModelStore.setZoneStatus(active.binding.id, zoneId, statusKey)
+}
+
+function handleResetBuildingZoneStatuses() {
+  const active = activeBuildingViewer.value
+  if (!active) return
+  buildingModelStore.resetZoneStatuses(active.binding.id)
+}
+
 function handleZoomToProject(project) {
   if (!hasValidProjectCoords(project)) return
+  const binding = buildingModelStore.resolveBindingForProject(project)
+  if (binding && binding.entry?.zoomButtonUsesFocus !== false) {
+    const focus = binding.focus || {}
+    const azRad = ((Number(focus.headingDeg ?? -20)) * Math.PI) / 180
+    selectedProjectId.value = project.projectId
+    projectStore.setCurrentProjectId(project.projectId)
+    if (amapEngine) {
+      amapEngine.setSelectedId(project.projectId)
+      pitchDeg.value = Number(focus.pitchDeg ?? 60)
+      amapEngine.flyTo({
+        lng: Number(project.longitude),
+        lat: Number(project.latitude),
+        zoom: Number(focus.amapZoom ?? 19.3),
+        pitchDeg: Number(focus.pitchDeg ?? 60),
+        azimuthRad: azRad,
+        durationMs: 680
+      })
+    } else if (engine) {
+      markerLayer?.setSelectedId(project.projectId)
+      statBarLayer?.setSelectedId(project.projectId)
+      engine.flyTo({
+        lng: Number(project.longitude),
+        lat: Number(project.latitude),
+        distance: Number(focus.threeDistanceKm ?? 0.12),
+        pitchDeg: Number(focus.pitchDeg ?? 60),
+        azimuthRad: azRad,
+        durationMs: 680
+      })
+    }
+    syncPopupPosition()
+    return
+  }
   if (amapEngine) {
     pitchDeg.value = Math.max(pitchDeg.value, 58)
     selectAndFlyToProject(project, 0.65)
@@ -1057,6 +1236,10 @@ function onFullscreenChange() {
 
 function onGlobalKeyDown(e) {
   if (e.key !== 'Escape') return
+  if (activeBuildingViewer.value) {
+    closeBuildingViewer()
+    return
+  }
   if (pickModeProject.value) {
     cancelMapPickMode(true)
     return
@@ -1224,7 +1407,9 @@ function mountThreeEngine(targetBasemap, initialBounds, initialPitch) {
         handleMapGroundPick(picked)
         return
       }
-      if (hit?.type === 'project') {
+      if (hit?.type === 'building') {
+        handlePickBuildingHit(hit)
+      } else if (hit?.type === 'project') {
         selectAndFlyToProject(hit.project, 180)
       } else {
         clearSelection()
@@ -1331,6 +1516,9 @@ async function mountActiveEngine({ preserveCamera = false } = {}) {
         onPickProject: (proj) => {
           selectAndFlyToProject(proj, 12)
         },
+        onPickBuilding: (hit) => {
+          handlePickBuildingHit(hit)
+        },
         onPickGround: (picked) => {
           if (pickModeProject.value) {
             handleMapGroundPick(picked)
@@ -1393,6 +1581,7 @@ onMounted(async () => {
   }
 
   await mapConfigStore.fetchRuntimeConfig()
+  buildingModelStore.ensureLoaded()
   refreshServerOverview()
   applyGisHomeConfigToState(gisConfig.value, { applyCamera: false })
   syncClockTimer()
@@ -1411,6 +1600,18 @@ watch(
   () => {
     syncSceneLayers()
   }
+)
+
+watch(
+  () => [
+    buildingModelStore.registry,
+    buildingModelStore.viewerConfigs,
+    buildingModelStore.zoneStatusByBinding
+  ],
+  () => {
+    syncBuildingModels()
+  },
+  { deep: true }
 )
 
 watch(
@@ -1482,6 +1683,11 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  buildingOpenToken += 1
+  if (buildingOpenTimer) {
+    clearTimeout(buildingOpenTimer)
+    buildingOpenTimer = null
+  }
   if (liveClockTimer) {
     clearInterval(liveClockTimer)
     liveClockTimer = null
@@ -1514,6 +1720,8 @@ onBeforeUnmount(() => {
   position: relative;
   width: 100%;
   height: 100%;
+  z-index: 0;
+  isolation: isolate;
 }
 
 .gis-screen-header {
