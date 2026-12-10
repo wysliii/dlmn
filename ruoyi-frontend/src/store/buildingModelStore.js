@@ -4,9 +4,11 @@ import {
   DEFAULT_BUILDING_REGISTRY,
   DEFAULT_VIEWER_CONFIG,
   buildMapModelSpecs as buildMapModelSpecsPure,
+  mergeZoneRetrofitPlans,
   mergeZoneStatuses,
   normalizeBuildingRegistry,
   normalizeViewerConfig,
+  normalizeZoneRetrofitPlan,
   resolveProjectBinding
 } from '@/gis/building/buildingModelConfig'
 import { safeReadJsonStorage, safeSetStorageItem } from '@/utils/storageUtils'
@@ -19,9 +21,15 @@ export const useBuildingModelStore = defineStore('buildingModel', () => {
     gropius_house: normalizeViewerConfig(DEFAULT_VIEWER_CONFIG)
   })
   const zoneStatusByBinding = ref({})
+  const zonePlansByBinding = ref({})
 
   let loadPromise = null
   const viewerLoadPromises = new Map()
+
+  const getPlansStorageKey = (reg) => {
+    const baseKey = reg?.defaults?.localStorageKey || 'ry_loadsim_building_zone_status_v1'
+    return `${baseKey}_plans`
+  }
 
   const persistZoneStatuses = () => {
     const reg = registry.value
@@ -30,15 +38,26 @@ export const useBuildingModelStore = defineStore('buildingModel', () => {
     safeSetStorageItem(key, JSON.stringify(zoneStatusByBinding.value || {}), { critical: false })
   }
 
+  const persistZonePlans = () => {
+    const reg = registry.value
+    if (reg?.defaults?.zoneStatusPersistence !== 'local') return
+    safeSetStorageItem(getPlansStorageKey(reg), JSON.stringify(zonePlansByBinding.value || {}), { critical: false })
+  }
+
   const restorePersistedZoneStatuses = (reg) => {
     if (reg?.defaults?.zoneStatusPersistence !== 'local') {
       zoneStatusByBinding.value = {}
+      zonePlansByBinding.value = {}
       return
     }
     const key = reg.defaults.localStorageKey || 'ry_loadsim_building_zone_status_v1'
     const stored = safeReadJsonStorage(key, {})
     if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
       zoneStatusByBinding.value = stored
+    }
+    const storedPlans = safeReadJsonStorage(getPlansStorageKey(reg), {})
+    if (storedPlans && typeof storedPlans === 'object' && !Array.isArray(storedPlans)) {
+      zonePlansByBinding.value = storedPlans
     }
   }
 
@@ -167,6 +186,50 @@ export const useBuildingModelStore = defineStore('buildingModel', () => {
     persistZoneStatuses()
   }
 
+  const getZonePlans = (bindingId, modelId) => {
+    const cfg = getViewerConfig(modelId)
+    const overrides = zonePlansByBinding.value?.[bindingId]
+    return mergeZoneRetrofitPlans(cfg, overrides)
+  }
+
+  const setZonePlan = (bindingId, zoneId, plan) => {
+    if (!bindingId || !zoneId) return
+    const normalized = normalizeZoneRetrofitPlan(plan)
+    if (!normalized.updatedAt) {
+      normalized.updatedAt = new Date().toISOString().slice(0, 10)
+    }
+    const prevBinding = zonePlansByBinding.value?.[bindingId] || {}
+    zonePlansByBinding.value = {
+      ...zonePlansByBinding.value,
+      [bindingId]: {
+        ...prevBinding,
+        [zoneId]: normalized
+      }
+    }
+    persistZonePlans()
+  }
+
+  const clearZonePlan = (bindingId, zoneId) => {
+    if (!bindingId || !zoneId) return
+    const prevBinding = zonePlansByBinding.value?.[bindingId] || {}
+    zonePlansByBinding.value = {
+      ...zonePlansByBinding.value,
+      [bindingId]: {
+        ...prevBinding,
+        [zoneId]: normalizeZoneRetrofitPlan({})
+      }
+    }
+    persistZonePlans()
+  }
+
+  const resetZonePlans = (bindingId) => {
+    if (!bindingId) return
+    const next = { ...(zonePlansByBinding.value || {}) }
+    delete next[bindingId]
+    zonePlansByBinding.value = next
+    persistZonePlans()
+  }
+
   const buildMapModelSpecs = (projects) => {
     return buildMapModelSpecsPure(
       projects,
@@ -182,6 +245,7 @@ export const useBuildingModelStore = defineStore('buildingModel', () => {
     registry,
     viewerConfigs,
     zoneStatusByBinding,
+    zonePlansByBinding,
     ensureLoaded,
     ensureViewerConfig,
     resolveBindingForProject,
@@ -189,6 +253,10 @@ export const useBuildingModelStore = defineStore('buildingModel', () => {
     getZoneStatuses,
     setZoneStatus,
     resetZoneStatuses,
+    getZonePlans,
+    setZonePlan,
+    clearZonePlan,
+    resetZonePlans,
     buildMapModelSpecs
   }
 })

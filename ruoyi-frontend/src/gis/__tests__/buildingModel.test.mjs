@@ -8,14 +8,18 @@ import {
   DEFAULT_VIEWER_CONFIG,
   buildMapModelSpecs,
   isVecLike,
+  matchesZoneMesh,
+  mergeZoneRetrofitPlans,
   mergeZoneStatuses,
   normalizeAmapCameraParams,
   normalizeBuildingRegistry,
   normalizeViewerConfig,
+  normalizeZoneRetrofitPlan,
   offsetLngLatMeters,
   parseHexColorInt,
   resolveMeshLayerKey,
   resolveProjectBinding,
+  resolveZoneMeshKind,
   resolveZonePinVisibility
 } from '../building/buildingModelConfig.js'
 import { amapZoomToDistanceKm, distanceKmToAmapZoom } from '../core/coords.js'
@@ -92,12 +96,15 @@ test('buildingModelConfig: offsetLngLatMeters 与 buildMapModelSpecs 动态读�
     ],
     DEFAULT_BUILDING_REGISTRY,
     { gropius_house: DEFAULT_VIEWER_CONFIG },
-    { 'test-gropius': { f2_master: 'CLOSED' } }
+    { 'test-gropius': { f2_master: 'TO_RETROFIT', f1_living: 'UNDER_RENOVATION', f1_study: 'INSPECTION', f2_deck: 'CLOSED' } }
   )
   assert.equal(specs.length, 1)
   assert.equal(specs[0].projectId, 10)
-  assert.equal(specs[0].zoneStatuses.stairwell, 'UNDER_RENOVATION')
-  assert.equal(specs[0].zoneStatuses.f2_master, 'CLOSED')
+  assert.equal(specs[0].zoneStatuses.stairwell, 'TO_RETROFIT')
+  assert.equal(specs[0].zoneStatuses.f2_master, 'TO_RETROFIT')
+  assert.equal(specs[0].zoneStatuses.f1_living, 'TO_RETROFIT')
+  assert.equal(specs[0].zoneStatuses.f1_study, 'TO_RETROFIT')
+  assert.equal(specs[0].zoneStatuses.f2_deck, 'TO_RETROFIT')
   assert.deepEqual(mergeZoneStatuses(DEFAULT_VIEWER_CONFIG, { bad: 'X', f1_study: 'INVALID' }).f1_study, 'NORMAL')
 })
 
@@ -288,4 +295,147 @@ test('buildingModelConfig: isVecLike 与 normalizeAmapCameraParams 兼容 TypedA
 
   assert.equal(normalizeAmapCameraParams(null), null)
   assert.equal(normalizeAmapCameraParams({ fov: 0, near: 1, far: 100, position: [0, 0, 1], up: [0, 0, 1], lookAt: [0, 0, 0] }), null)
+})
+
+test('public_service_center 资产、测试1绑定及多命名热区匹配', () => {
+  const publicRoot = path.resolve(__dirname, '../../../public/building-models')
+  const regPath = path.join(publicRoot, 'registry.json')
+  const pscViewerPath = path.join(publicRoot, 'public_service_center/viewer.json')
+  const pscGlbPath = path.join(publicRoot, 'public_service_center/model.glb')
+
+  assert.equal(fs.existsSync(pscViewerPath), true)
+  assert.equal(fs.existsSync(pscGlbPath), true)
+  assert.ok(fs.statSync(pscGlbPath).size > 1024 * 1024)
+
+  const reg = normalizeBuildingRegistry(JSON.parse(fs.readFileSync(regPath, 'utf8')))
+  const pscViewer = normalizeViewerConfig(JSON.parse(fs.readFileSync(pscViewerPath, 'utf8')))
+
+  assert.equal(pscViewer.layers.filter((l) => l.controller).length, 4)
+  assert.equal(pscViewer.zones.length, 74)
+  assert.deepEqual(pscViewer.scene.modelOffset, [-32.4, 0, 5.4])
+
+  const boundTest1 = resolveProjectBinding({ projectId: 11, projectName: '测试1' }, reg)
+  assert.equal(boundTest1?.id, 'test1-public-service-center')
+  assert.equal(boundTest1?.modelId, 'public_service_center')
+
+  const boundTest = resolveProjectBinding({ projectId: 10, projectName: '测试' }, reg)
+  assert.equal(boundTest?.id, 'test-gropius')
+
+  const naming = pscViewer.naming
+  assert.equal(resolveZoneMeshKind('Zone_Vol_stairwell_1F', naming), 'vol')
+  assert.equal(resolveZoneMeshKind('Zone_Vol_Z01_24hSelfService_24h', naming), 'vol')
+  assert.equal(resolveZoneMeshKind('Zone_Wire_Z01', naming), 'wire')
+  assert.equal(resolveZoneMeshKind('2F-Z11_ThermalZone', naming), 'vol')
+  assert.equal(resolveZoneMeshKind('2F-Z11_ThermalWire', naming), 'wire')
+  assert.equal(resolveZoneMeshKind('Wall_Exterior_South', naming), null)
+
+  assert.equal(matchesZoneMesh('Zone_Vol_stairwell_1F', 'stairwell', 'vol', naming), true)
+  assert.equal(matchesZoneMesh('Zone_Vol_Z01_24hSelfService_24h', 'Z01', 'vol', naming), true)
+  assert.equal(matchesZoneMesh('Zone_Wire_Z01', 'Z01', 'wire', naming), true)
+  assert.equal(matchesZoneMesh('2F-Z11_ThermalZone', '2F-Z11', 'vol', naming), true)
+  assert.equal(matchesZoneMesh('2F-Z11_ThermalWire', '2F-Z11', 'wire', naming), true)
+
+  // 防止跨区或前缀包含误匹配
+  assert.equal(matchesZoneMesh('2F-Z01_ThermalZone', 'Z01', 'vol', naming), false)
+  assert.equal(matchesZoneMesh('Zone_Wire_Z10', 'Z1', 'wire', naming), false)
+})
+
+test('public_service_center_8f 资产、政务服务中心绑定及 B1-8 层扩展配置', () => {
+  const publicRoot = path.resolve(__dirname, '../../../public/building-models')
+  const regPath = path.join(publicRoot, 'registry.json')
+  const psc8ViewerPath = path.join(publicRoot, 'public_service_center_8f/viewer.json')
+  const psc8GlbPath = path.join(publicRoot, 'public_service_center_8f/model.glb')
+
+  assert.equal(fs.existsSync(psc8ViewerPath), true)
+  assert.equal(fs.existsSync(psc8GlbPath), true)
+  assert.ok(fs.statSync(psc8GlbPath).size > 9 * 1024 * 1024)
+
+  const reg = normalizeBuildingRegistry(JSON.parse(fs.readFileSync(regPath, 'utf8')))
+  const psc8Viewer = normalizeViewerConfig(JSON.parse(fs.readFileSync(psc8ViewerPath, 'utf8')))
+
+  const exteriorLayer = psc8Viewer.layers.find((l) => l.key === 'exterior')
+  assert.equal(exteriorLayer?.controller, 'Exterior_Shell')
+  assert.equal(exteriorLayer?.hideWhenExploded, true)
+
+  const b1Layer = psc8Viewer.layers.find((l) => l.key === 'b1')
+  assert.equal(b1Layer?.controller, 'Floor_B1')
+  assert.deepEqual(b1Layer?.extraControllers, ['TZ_Floor_B1'])
+  assert.equal(b1Layer?.explodeOffsetY, -6)
+
+  const floorLayers = psc8Viewer.layers.filter((l) => /^f[1-8]$/.test(l.key))
+  assert.equal(floorLayers.length, 8)
+  for (let i = 1; i <= 8; i += 1) {
+    const fl = floorLayers.find((l) => l.key === `f${i}`)
+    assert.equal(fl?.controller, `Floor_${i}F`)
+    assert.deepEqual(fl?.extraControllers, [`TZ_Floor_${i}F`])
+  }
+
+  assert.equal(psc8Viewer.naming.preserveGlassOpacity, true)
+  assert.equal(psc8Viewer.zones.length, 158)
+  assert.equal(psc8Viewer.displayModes.length, 11)
+  assert.ok(psc8Viewer.displayModes.some((m) => m.id === 'ONLY_B1'))
+  assert.ok(psc8Viewer.floorPins.some((p) => p.key === 'B1'))
+  assert.deepEqual(psc8Viewer.scene.modelOffset, [-32.4, 0, 5.4])
+
+  // 绑定匹配：精确名称与带地区前缀均命中 psc-8f-main，原有绑定不受影响
+  const boundExact = resolveProjectBinding({ projectId: 12, projectName: '政务服务中心' }, reg)
+  assert.equal(boundExact?.id, 'psc-8f-main')
+  assert.equal(boundExact?.modelId, 'public_service_center_8f')
+  assert.equal(boundExact?.map?.headingDeg, -90)
+  assert.ok(boundExact?.hideMeshPrefixesOnMap?.includes('Ext_B1Retaining_'))
+  assert.ok(boundExact?.hideMeshPrefixesOnMap?.includes('B1_'))
+  assert.ok(boundExact?.hideMeshPrefixesOnMap?.includes('B1-'))
+
+  const boundPrefixed = resolveProjectBinding({ projectId: 13, projectName: 'XX市政务服务中心' }, reg)
+  assert.equal(boundPrefixed?.id, 'psc-8f-main')
+  assert.equal(boundPrefixed?.modelId, 'public_service_center_8f')
+
+  assert.equal(resolveProjectBinding({ projectId: 10, projectName: '测试' }, reg)?.id, 'test-gropius')
+  assert.equal(resolveProjectBinding({ projectId: 11, projectName: '测试1' }, reg)?.id, 'test1-public-service-center')
+
+  const naming = psc8Viewer.naming
+  assert.equal(resolveZoneMeshKind('B1-Z01_ThermalZone', naming), 'vol')
+  assert.equal(resolveZoneMeshKind('B1-Z17_ThermalWire', naming), 'wire')
+  assert.equal(matchesZoneMesh('B1-Z10_ThermalZone', 'B1-Z10', 'vol', naming), true)
+  assert.equal(matchesZoneMesh('B1-Z10_ThermalZone', '1F-Z10', 'vol', naming), false)
+  assert.equal(resolveZoneMeshKind('1F-Z01_ThermalZone', naming), 'vol')
+  assert.equal(resolveZoneMeshKind('8F-Z14_ThermalWire', naming), 'wire')
+  assert.equal(matchesZoneMesh('1F-Z01_ThermalZone', '1F-Z01', 'vol', naming), true)
+  assert.equal(matchesZoneMesh('8F-Z14_ThermalWire', '8F-Z14', 'wire', naming), true)
+  assert.equal(matchesZoneMesh('8F-Z14_ThermalWire', '1F-Z14', 'wire', naming), false)
+  assert.equal(matchesZoneMesh('1F-Z01_ThermalZone', '1F-Z0', 'vol', naming), false)
+
+  assert.equal(DEFAULT_VIEWER_CONFIG.defaults.showZonePins, false)
+  assert.equal(DEFAULT_VIEWER_CONFIG.defaults.panelCollapsed, true)
+  assert.equal(DEFAULT_VIEWER_CONFIG.ui.zoneSectionTitle, '改造情况')
+  assert.equal(psc8Viewer.defaults.showZonePins, false)
+  assert.equal(psc8Viewer.defaults.panelCollapsed, true)
+  assert.equal(psc8Viewer.ui.zoneSectionTitle, '改造情况')
+  assert.deepEqual(Object.keys(DEFAULT_VIEWER_CONFIG.statuses), ['TO_RETROFIT', 'NORMAL'])
+  assert.deepEqual(Object.keys(psc8Viewer.statuses), ['TO_RETROFIT', 'NORMAL'])
+  assert.equal(psc8Viewer.statuses.TO_RETROFIT.cn, '待改造')
+  assert.equal(psc8Viewer.statuses.NORMAL.cn, '无需改造')
+  assert.ok(psc8Viewer.statuses.TO_RETROFIT.volOpacity >= 0.35)
+  assert.ok(psc8Viewer.statuses.TO_RETROFIT.pulse)
+
+  for (const mid of ['gropius_house', 'public_service_center', 'public_service_center_8f']) {
+    const v = normalizeViewerConfig(JSON.parse(fs.readFileSync(path.join(publicRoot, `${mid}/viewer.json`), 'utf8')))
+    assert.deepEqual(Object.keys(v.statuses), ['TO_RETROFIT', 'NORMAL'])
+    assert.ok(v.statuses.TO_RETROFIT.volOpacity >= 0.35)
+    assert.ok(v.statuses.TO_RETROFIT.pulse)
+  }
+
+  const mergedPlans = mergeZoneRetrofitPlans(psc8Viewer, {
+    '1F-Z02': { title: ' 自定义门斗节能门改造 ', category: ' 围护结构 ', content: '加装风幕机' }
+  })
+  assert.ok(mergedPlans['1F-Z01'].title.includes('24小时自助服务区'))
+  assert.ok(mergedPlans['5F-Z02'].title.includes('指挥调度中心'))
+  assert.equal(mergedPlans['1F-Z02'].title, '自定义门斗节能门改造')
+  assert.equal(mergedPlans['1F-Z02'].category, '围护结构')
+  assert.deepEqual(normalizeZoneRetrofitPlan(null), {
+    title: '',
+    category: '',
+    content: '',
+    updatedAt: ''
+  })
 })

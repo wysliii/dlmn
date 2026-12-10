@@ -35,38 +35,132 @@
           <p class="subtitle">{{ projectCoordLine || ui.subtitle }}</p>
         </div>
       </div>
-
-      <div
-        class="alert-banner"
-        :style="
-          alerts.length === 0
-            ? {
-                background: 'rgba(34, 197, 94, 0.16)',
-                borderColor: 'rgba(34, 197, 94, 0.45)',
-                color: '#86efac'
-              }
-            : {
-                background: 'rgba(245, 158, 11, 0.16)',
-                borderColor: 'rgba(245, 158, 11, 0.45)',
-                color: '#fcd34d'
-              }
-        "
-      >
-        <span class="pulse-dot" :style="{ background: alerts.length === 0 ? '#22c55e' : '#f59e0b', boxShadow: `0 0 8px ${alerts.length === 0 ? '#22c55e' : '#f59e0b'}` }"></span>
-        <span>{{ alertBannerText }}</span>
-      </div>
     </header>
 
-    <!-- Right Control Panel -->
-    <aside class="side-panel glass-panel">
+    <!-- Right Retrofit Plan Drawer (pops out when clicking a 3D zone or Edit Plan) -->
+    <section
+      v-if="planDrawerVisible && activeZoneObj"
+      :class="['retrofit-plan-drawer', 'glass-panel', { 'is-panel-collapsed': panelCollapsed }]"
+      aria-label="区域改造方案"
+    >
+      <div class="panel-header">
+        <div class="drawer-title-wrap">
+          <span v-if="activeZoneObj.floor" class="floor-badge">{{ activeZoneObj.floor }}</span>
+          <span class="drawer-title-text" :title="activeZoneObj.name">{{ activeZoneObj.name }}</span>
+        </div>
+        <div class="drawer-header-actions">
+          <span class="status-pill" :style="getStatusPillStyle(currentActiveZoneStatus)">
+            {{ currentActiveZoneStatusCfg?.cn || '无需改造' }}
+          </span>
+          <button type="button" class="icon-btn" title="关闭方案面板" @click="closePlanDrawer">
+            ×
+          </button>
+        </div>
+      </div>
+
+      <div class="drawer-body">
+        <div class="panel-section">
+          <div class="section-title">{{ ui.zoneSectionTitle || '改造情况' }}（实时同步 3D 标色提醒）</div>
+          <div class="status-btn-grid">
+            <button
+              v-for="[statusKey, stCfg] in statusEntries"
+              :key="statusKey"
+              type="button"
+              :class="['status-btn', { active: currentActiveZoneStatus === statusKey }]"
+              :style="{ '--status-color': stCfg.colorHex }"
+              @click="$emit('update-zone-status', activeZoneId, statusKey)"
+            >
+              {{ stCfg.cn }}
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="section-title">{{ ui.planDrawerTitle || '区域改造方案' }}</div>
+
+          <label class="field-group">
+            <span class="field-label">方案标题</span>
+            <input
+              v-model="draftPlan.title"
+              type="text"
+              class="field-input"
+              placeholder="例如：空调末端与照明节能改造"
+            />
+          </label>
+
+          <div class="field-group">
+            <span class="field-label">改造类别</span>
+            <input
+              v-model="draftPlan.category"
+              type="text"
+              class="field-input"
+              placeholder="输入或点击下方快捷分类"
+            />
+            <div class="quick-cat-row">
+              <button
+                v-for="cat in QUICK_PLAN_CATEGORIES"
+                :key="cat"
+                type="button"
+                :class="['cat-chip', { active: draftPlan.category === cat }]"
+                @click="draftPlan.category = cat"
+              >
+                {{ cat }}
+              </button>
+            </div>
+          </div>
+
+          <label class="field-group">
+            <span class="field-label">改造方案详情</span>
+            <textarea
+              v-model="draftPlan.content"
+              rows="5"
+              class="field-textarea"
+              placeholder="填写具体改造内容、设备更换清单、施工措施及预期效果..."
+            ></textarea>
+          </label>
+
+          <label v-if="!currentActiveZoneStatusCfg?.active && hasDraftPlanContent" class="check-item">
+            <input v-model="autoMarkHighlightOnSave" type="checkbox" />
+            保存时同步标色提醒改造（设为待改造）
+          </label>
+
+          <div v-if="draftPlan.updatedAt" class="plan-updated-tip">
+            最近更新：{{ draftPlan.updatedAt }}
+          </div>
+        </div>
+
+        <div class="drawer-footer">
+          <button type="button" class="primary-save-btn" @click="handleSavePlan">
+            {{ saveFeedback || '保存改造方案' }}
+          </button>
+          <button type="button" class="secondary-btn ghost-reset-btn clear-plan-btn" @click="handleClearPlan">
+            清空方案
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Control Panel (compact edge trigger when collapsed) -->
+    <button
+      v-if="panelCollapsed"
+      type="button"
+      class="side-panel-edge-btn glass-panel"
+      :title="ui.panelTitle"
+      @click="panelCollapsed = false"
+    >
+      <span class="edge-arrow">‹</span>
+      <span>改造管理</span>
+    </button>
+
+    <aside v-else class="side-panel glass-panel">
       <div class="panel-header">
         <span>{{ ui.panelTitle }}</span>
-        <button type="button" class="icon-btn" title="折叠/展开面板" @click="panelCollapsed = !panelCollapsed">
-          {{ panelCollapsed ? ui.expandLabel : ui.collapseLabel }}
+        <button type="button" class="icon-btn" title="折叠/展开面板" @click="panelCollapsed = true">
+          {{ ui.collapseLabel }}
         </button>
       </div>
 
-      <div :class="['panel-body', { collapsed: panelCollapsed }]">
+      <div class="panel-body">
         <section class="panel-section">
           <div class="section-title">{{ ui.visibilitySectionTitle }}</div>
           <div class="checkbox-grid">
@@ -90,10 +184,10 @@
         </section>
 
         <section class="panel-section">
-          <div class="section-title">{{ ui.zoneSectionTitle }}</div>
-          <select v-model="activeZoneId" class="zone-select">
+          <div class="section-title">{{ ui.zoneSectionTitle || '改造情况' }}</div>
+          <select v-model="activeZoneId" class="zone-select" @change="handleZoneSelectChange">
             <option v-for="z in viewerConfig.zones" :key="z.id" :value="z.id">
-              {{ z.name }}{{ z.floor ? ` (${z.floor})` : '' }}
+              {{ formatZoneOptionLabel(z) }}
             </option>
           </select>
 
@@ -109,25 +203,21 @@
               {{ stCfg.cn }}
             </button>
           </div>
-        </section>
 
-        <section class="panel-section">
-          <div class="section-title">{{ ui.summarySectionTitle }}</div>
-          <div class="zone-summary-list">
-            <div
-              v-for="z in viewerConfig.zones"
-              :key="z.id"
-              :class="['summary-row', { selected: z.id === activeZoneId }]"
-              @click="activeZoneId = z.id"
-            >
-              <span>{{ z.name }}</span>
-              <span
-                class="status-pill"
-                :style="getStatusPillStyle(zoneStatuses[z.id] || z.defaultStatus)"
-              >
-                {{ getStatusConfig(zoneStatuses[z.id] || z.defaultStatus)?.cn || '正常使用' }}
-              </span>
+          <div class="plan-preview-box">
+            <div class="plan-preview-title">
+              {{ currentSavedPlan.title || '暂未填写改造方案' }}
             </div>
+            <div v-if="currentSavedPlan.category" class="plan-preview-meta">
+              {{ currentSavedPlan.category }}
+            </div>
+            <button type="button" class="secondary-btn open-plan-btn" @click="openPlanDrawer">
+              编辑 / 查看改造方案
+            </button>
+          </div>
+
+          <div class="zone-hint">
+            点击 3D 场景中的对应区域，右侧弹出改造方案
           </div>
         </section>
 
@@ -139,7 +229,7 @@
             v-if="ui.showResetStatusButton !== false"
             type="button"
             class="secondary-btn ghost-reset-btn"
-            @click="$emit('reset-zone-statuses')"
+            @click="handleResetAllStatuses"
           >
             {{ ui.resetStatusLabel }}
           </button>
@@ -165,10 +255,11 @@
 
       <button
         type="button"
-        :class="['loop-btn', { playing: viewerState.autoExplode }]"
-        @click="handleToggleAutoExplode"
+        :class="['showcase-btn', { active: viewerState.retrofitShowcase }]"
+        :title="retrofitZoneCount === 0 ? '暂无待改造区域' : '剥离外立面并闪动展示所有待改造区域'"
+        @click="handleToggleRetrofitShowcase"
       >
-        {{ viewerState.autoExplode ? ui.pauseExplodeLabel : ui.autoExplodeLabel }}
+        {{ showcaseBtnLabel }}
       </button>
 
       <div class="slider-group">
@@ -190,8 +281,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BuildingViewerEngine } from '@/gis/building/BuildingViewerEngine'
+import { normalizeZoneRetrofitPlan } from '@/gis/building/buildingModelConfig'
 import { hexToRgba } from '@/gis/amap/amap3dUtils'
 import { hasValidProjectCoords } from '@/utils/projectLocationUtils'
+
+const QUICK_PLAN_CATEGORIES = ['暖通空调', '照明节能', '围护结构', '机电自控', '室内修缮']
 
 const props = defineProps({
   project: {
@@ -209,23 +303,35 @@ const props = defineProps({
   zoneStatuses: {
     type: Object,
     required: true
+  },
+  zonePlans: {
+    type: Object,
+    default: () => ({})
   }
 })
 
-const emit = defineEmits(['close', 'update-zone-status', 'reset-zone-statuses'])
+const emit = defineEmits(['close', 'update-zone-status', 'reset-zone-statuses', 'update-zone-plan', 'clear-zone-plan'])
 
 const viewportRef = ref(null)
 const loadingVisible = ref(true)
 const loadingPercent = ref(0)
 const loadError = ref('')
-const panelCollapsed = ref(Boolean(props.viewerConfig?.defaults?.panelCollapsed))
+const panelCollapsed = ref(props.viewerConfig?.defaults?.panelCollapsed !== false)
 const activeZoneId = ref(
   props.viewerConfig?.defaults?.activeZoneId || props.viewerConfig?.zones?.[0]?.id || 'stairwell'
 )
+const planDrawerVisible = ref(false)
+const autoMarkHighlightOnSave = ref(true)
+const saveFeedback = ref('')
+const showcaseEmptyTip = ref('')
+let saveFeedbackTimer = null
+let showcaseTipTimer = null
+const draftPlan = ref(normalizeZoneRetrofitPlan({}))
+
 const viewerState = ref({
   mode: props.viewerConfig?.defaults?.mode || 'EXPLODED',
   explodePct: 100,
-  autoExplode: false,
+  retrofitShowcase: false,
   showAnnotations: props.viewerConfig?.defaults?.showAnnotations !== false,
   layerVis: {}
 })
@@ -252,9 +358,41 @@ const projectCoordLine = computed(() => {
 
 const statusEntries = computed(() => Object.entries(props.viewerConfig.statuses || {}))
 
+const activeZoneObj = computed(
+  () => props.viewerConfig.zones?.find((item) => item.id === activeZoneId.value) || null
+)
+
 const currentActiveZoneStatus = computed(() => {
-  const z = props.viewerConfig.zones?.find((item) => item.id === activeZoneId.value)
-  return props.zoneStatuses?.[activeZoneId.value] || z?.defaultStatus || 'NORMAL'
+  return props.zoneStatuses?.[activeZoneId.value] || activeZoneObj.value?.defaultStatus || 'NORMAL'
+})
+
+const currentActiveZoneStatusCfg = computed(() => getStatusConfig(currentActiveZoneStatus.value))
+
+const currentSavedPlan = computed(() => {
+  const z = activeZoneObj.value
+  const raw = props.zonePlans?.[activeZoneId.value] || z?.retrofitPlan
+  return normalizeZoneRetrofitPlan(raw)
+})
+
+const hasDraftPlanContent = computed(() =>
+  Boolean(draftPlan.value.title || draftPlan.value.category || draftPlan.value.content)
+)
+
+const retrofitZoneCount = computed(() => {
+  let count = 0
+  for (const z of props.viewerConfig.zones || []) {
+    const stKey = props.zoneStatuses?.[z.id] || z.defaultStatus || 'NORMAL'
+    if (getStatusConfig(stKey)?.active) count += 1
+  }
+  return count
+})
+
+const showcaseBtnLabel = computed(() => {
+  if (showcaseEmptyTip.value) return showcaseEmptyTip.value
+  if (viewerState.value.retrofitShowcase) {
+    return `✦ 退出改造区展示 (${retrofitZoneCount.value})`
+  }
+  return `✦ 一键展示改造区 (${retrofitZoneCount.value})`
 })
 
 function getStatusConfig(statusKey) {
@@ -271,32 +409,92 @@ function getStatusPillStyle(statusKey) {
   }
 }
 
-const alerts = computed(() => {
-  const out = []
-  for (const z of props.viewerConfig.zones || []) {
-    const stKey = props.zoneStatuses?.[z.id] || z.defaultStatus
-    const stCfg = getStatusConfig(stKey)
-    if (stCfg?.active) {
-      out.push(`${z.name} · ${stCfg.cn}`)
+function formatZoneOptionLabel(z) {
+  const stKey = props.zoneStatuses?.[z.id] || z.defaultStatus || 'NORMAL'
+  const stCfg = getStatusConfig(stKey)
+  const plan = normalizeZoneRetrofitPlan(props.zonePlans?.[z.id] || z.retrofitPlan)
+  const badges = []
+  if (stCfg?.active) badges.push(stCfg.cn)
+  if (plan.title || plan.content) badges.push('有方案')
+  const floorPart = z.floor ? ` (${z.floor})` : ''
+  return badges.length > 0 ? `${z.name}${floorPart} [${badges.join(' · ')}]` : `${z.name}${floorPart}`
+}
+
+function syncDraftFromSaved() {
+  draftPlan.value = normalizeZoneRetrofitPlan(currentSavedPlan.value)
+}
+
+function openPlanDrawer() {
+  syncDraftFromSaved()
+  planDrawerVisible.value = true
+  saveFeedback.value = ''
+  viewerEngine?.setSelectedZone(activeZoneId.value)
+}
+
+function closePlanDrawer() {
+  planDrawerVisible.value = false
+  saveFeedback.value = ''
+  viewerEngine?.setSelectedZone(null)
+}
+
+function handleZoneSelectChange() {
+  syncDraftFromSaved()
+  planDrawerVisible.value = true
+  saveFeedback.value = ''
+  viewerEngine?.setSelectedZone(activeZoneId.value)
+}
+
+function handleSavePlan() {
+  if (!activeZoneId.value) return
+  const payload = {
+    ...normalizeZoneRetrofitPlan(draftPlan.value),
+    updatedAt: new Date().toISOString().slice(0, 10)
+  }
+  emit('update-zone-plan', activeZoneId.value, payload)
+  if (autoMarkHighlightOnSave.value && !currentActiveZoneStatusCfg.value?.active && hasDraftPlanContent.value) {
+    const highlightKey = props.viewerConfig.statuses?.TO_RETROFIT
+      ? 'TO_RETROFIT'
+      : (props.viewerConfig.statuses?.INSPECTION
+          ? 'INSPECTION'
+          : Object.entries(props.viewerConfig.statuses || {}).find(([, cfg]) => cfg?.active)?.[0])
+    if (highlightKey) {
+      emit('update-zone-status', activeZoneId.value, highlightKey)
     }
   }
-  return out
-})
+  saveFeedback.value = '已保存'
+  clearTimeout(saveFeedbackTimer)
+  saveFeedbackTimer = setTimeout(() => {
+    saveFeedback.value = ''
+  }, 1800)
+}
 
-const alertBannerText = computed(() => {
-  if (alerts.value.length === 0) {
-    return ui.value.alertNormalText || '全楼各区域当前均处于正常使用状态'
-  }
-  const tpl = ui.value.alertTemplate || '重点状态标注：{items}'
-  return tpl.replace('{items}', alerts.value.join(' | '))
-})
+function handleClearPlan() {
+  if (!activeZoneId.value) return
+  emit('clear-zone-plan', activeZoneId.value)
+  draftPlan.value = normalizeZoneRetrofitPlan({})
+  saveFeedback.value = ''
+}
+
+function handleResetAllStatuses() {
+  emit('reset-zone-statuses')
+  saveFeedback.value = ''
+}
 
 function handleModeClick(modeId) {
   viewerEngine?.setDisplayMode(modeId, true)
 }
 
-function handleToggleAutoExplode() {
-  viewerEngine?.toggleAutoExplode()
+function handleToggleRetrofitShowcase() {
+  const res = viewerEngine?.toggleRetrofitShowcase()
+  if (res && res.count === 0) {
+    showcaseEmptyTip.value = '暂无待改造区域'
+    clearTimeout(showcaseTipTimer)
+    showcaseTipTimer = setTimeout(() => {
+      showcaseEmptyTip.value = ''
+    }, 2000)
+  } else {
+    showcaseEmptyTip.value = ''
+  }
 }
 
 function handleExplodeInput(rawVal) {
@@ -322,6 +520,12 @@ function mountEngine() {
   loadingVisible.value = true
   loadingPercent.value = 0
   loadError.value = ''
+  planDrawerVisible.value = false
+  saveFeedback.value = ''
+  panelCollapsed.value = props.viewerConfig?.defaults?.panelCollapsed !== false
+  activeZoneId.value =
+    props.viewerConfig?.defaults?.activeZoneId || props.viewerConfig?.zones?.[0]?.id || 'stairwell'
+  syncDraftFromSaved()
 
   viewerEngine = new BuildingViewerEngine(viewportRef.value, {
     glbUrl: props.binding?.model?.glbUrl || '/building-models/gropius_house/model.glb',
@@ -346,9 +550,20 @@ function mountEngine() {
     },
     onSelectZone: (zoneId) => {
       activeZoneId.value = zoneId
+      syncDraftFromSaved()
+      planDrawerVisible.value = true
+      saveFeedback.value = ''
     }
   })
 }
+
+watch(
+  [activeZoneId, () => props.zonePlans?.[activeZoneId.value]],
+  () => {
+    syncDraftFromSaved()
+  },
+  { immediate: true }
+)
 
 watch(
   () => props.zoneStatuses,
@@ -370,6 +585,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearTimeout(saveFeedbackTimer)
+  clearTimeout(showcaseTipTimer)
   viewerEngine?.dispose()
   viewerEngine = null
 })
@@ -528,54 +745,214 @@ onBeforeUnmount(() => {
   color: #94a3b8;
 }
 
-.alert-banner {
-  display: flex;
+/* Right Side Panel & Compact Edge Trigger */
+.side-panel-edge-btn {
+  position: absolute;
+  top: 16px;
+  right: 0;
+  z-index: 20;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  border-radius: 8px;
-  padding: 5px 10px;
+  gap: 5px;
+  padding: 8px 11px 8px 13px;
+  border-radius: 10px 0 0 10px;
+  border-right: none;
   font-size: 12px;
   font-weight: 600;
+  color: #e2e8f0;
+  cursor: pointer;
 }
 
-.pulse-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  animation: bv-pulse 1.6s infinite ease-in-out;
-  flex-shrink: 0;
+.side-panel-edge-btn:hover {
+  color: #ffffff;
+  border-color: rgba(125, 211, 252, 0.55);
 }
 
-@keyframes bv-pulse {
-  0%,
-  100% {
-    transform: scale(0.9);
-    opacity: 0.75;
-  }
-  50% {
-    transform: scale(1.25);
-    opacity: 1;
-  }
+.edge-arrow {
+  font-size: 14px;
+  line-height: 1;
+  color: #38bdf8;
 }
 
-/* Right Side Panel */
 .side-panel {
   position: absolute;
   top: 16px;
   right: 16px;
   z-index: 20;
-  width: 264px;
+  width: 272px;
   overflow: hidden;
+}
+
+/* Right Popout Retrofit Plan Drawer */
+.retrofit-plan-drawer {
+  position: absolute;
+  top: 16px;
+  right: 304px;
+  z-index: 25;
+  width: 348px;
+  max-height: calc(100vh - 115px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.retrofit-plan-drawer.is-panel-collapsed {
+  top: 60px;
+  right: 16px;
+  max-height: calc(100vh - 155px);
+}
+
+.drawer-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.floor-badge {
+  background: rgba(56, 189, 248, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+
+.drawer-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.drawer-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.field-input,
+.field-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f8fafc;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+  user-select: text;
+}
+
+.field-input:focus,
+.field-textarea:focus {
+  border-color: #38bdf8;
+}
+
+.field-textarea {
+  resize: vertical;
+  min-height: 86px;
+  line-height: 1.45;
+}
+
+.quick-cat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cat-chip {
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cat-chip.active,
+.cat-chip:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.22);
+  color: #f0f9ff;
+}
+
+.plan-updated-tip {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.drawer-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.primary-save-btn {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary-save-btn:hover {
+  filter: brightness(1.08);
+}
+
+.clear-plan-btn {
+  width: auto;
+  padding: 8px 12px;
 }
 
 @media (max-width: 1100px) {
   .side-panel {
-    width: 236px;
+    width: 244px;
+  }
+  .retrofit-plan-drawer:not(.is-panel-collapsed) {
+    right: 274px;
   }
   .hud-header {
     max-width: 330px;
     padding: 10px 12px;
+  }
+}
+
+@media (max-width: 960px) {
+  .retrofit-plan-drawer {
+    right: 16px;
+    z-index: 30;
+    width: min(348px, calc(100vw - 32px));
   }
 }
 
@@ -610,10 +987,6 @@ onBeforeUnmount(() => {
   gap: 12px;
   max-height: calc(100vh - 150px);
   overflow-y: auto;
-}
-
-.panel-body.collapsed {
-  display: none;
 }
 
 .panel-section {
@@ -688,35 +1061,51 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 10px color-mix(in srgb, var(--status-color, #38bdf8) 35%, transparent);
 }
 
-.zone-summary-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.summary-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 8px;
-  border-radius: 7px;
-  background: rgba(30, 41, 59, 0.55);
-  border: 1px solid transparent;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.summary-row:hover,
-.summary-row.selected {
-  border-color: rgba(148, 163, 184, 0.45);
-  background: rgba(51, 65, 85, 0.65);
-}
-
 .status-pill {
   font-size: 11px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 99px;
+}
+
+.plan-preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.plan-preview-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f1f5f9;
+  line-height: 1.35;
+}
+
+.plan-preview-meta {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.open-plan-btn {
+  padding: 6px 8px;
+  border-color: rgba(56, 189, 248, 0.42);
+  background: rgba(14, 165, 233, 0.16);
+  color: #bae6fd;
+}
+
+.open-plan-btn:hover {
+  background: rgba(14, 165, 233, 0.3);
+  color: #ffffff;
+}
+
+.zone-hint {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.4;
 }
 
 .row-actions {
@@ -764,10 +1153,11 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
 .mode-btn,
-.loop-btn {
+.showcase-btn {
   padding: 7px 12px;
   border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.25);
@@ -780,9 +1170,37 @@ onBeforeUnmount(() => {
   transition: all 0.15s ease;
 }
 
-.mode-btn:hover,
-.loop-btn:hover {
+.mode-btn:hover {
   background: rgba(51, 65, 85, 0.92);
+}
+
+.showcase-btn {
+  border-color: rgba(255, 106, 0, 0.55);
+  background: rgba(234, 88, 12, 0.24);
+  color: #fed7aa;
+}
+
+.showcase-btn:hover {
+  background: rgba(234, 88, 12, 0.42);
+  color: #ffffff;
+}
+
+.showcase-btn.active {
+  border-color: #fbbf24;
+  background: linear-gradient(135deg, #ea580c, #dc2626);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(255, 77, 26, 0.65);
+  animation: bv-showcase-glow 1.1s infinite ease-in-out;
+}
+
+@keyframes bv-showcase-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 10px rgba(255, 77, 26, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(251, 191, 36, 0.85);
+  }
 }
 
 .mode-btn.active {
@@ -790,12 +1208,6 @@ onBeforeUnmount(() => {
   border-color: #60a5fa;
   color: #ffffff;
   box-shadow: 0 0 12px rgba(37, 99, 235, 0.45);
-}
-
-.loop-btn.playing {
-  background: #d97706;
-  border-color: #fbbf24;
-  color: #ffffff;
 }
 
 .divider-v {

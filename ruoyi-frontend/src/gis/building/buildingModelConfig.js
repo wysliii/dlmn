@@ -65,38 +65,43 @@ export const DEFAULT_VIEWER_CONFIG = Object.freeze({
     badge: 'BIM 3D',
     title: '格罗皮乌斯故居 · Gropius House',
     subtitle: 'Two-Story Layered Architectural Viewer',
-    panelTitle: '建筑分层与修缮管理',
+    panelTitle: '建筑分层与改造管理',
     backButtonLabel: '← 返回全域地图',
     loadingTitle: '正在加载 3D 建筑模型...',
     visibilitySectionTitle: '楼层与环境可见性',
-    annotationsCheckboxLabel: '显示 3D 状态标注与高亮围挡',
-    zoneSectionTitle: '区域状态设置',
+    annotationsCheckboxLabel: '显示改造标色高亮与楼层标牌',
+    zoneSectionTitle: '改造情况',
+    planDrawerTitle: '区域改造方案',
     summarySectionTitle: '全楼区域状态总览',
     resetCameraLabel: '重置当前视角',
-    resetStatusLabel: '恢复默认状态',
+    resetStatusLabel: '恢复默认改造情况',
     showResetStatusButton: true,
     autoExplodeLabel: '自动分合',
     pauseExplodeLabel: '暂停分合',
     explodeSliderLabel: '分层间距',
     collapseLabel: '收起',
     expandLabel: '展开',
-    alertNormalText: '全楼各区域当前均处于正常使用状态',
-    alertTemplate: '重点状态标注：{items}'
+    alertNormalText: '全楼各区域当前均处于无需改造状态',
+    alertTemplate: '重点改造标注：{items}'
   },
   defaults: {
     mode: 'EXPLODED',
     showAnnotations: true,
+    showZonePins: false,
     activeZoneId: 'stairwell',
-    panelCollapsed: false
+    panelCollapsed: true
   },
   naming: {
     zoneVolPrefix: 'Zone_Vol_',
     zoneWirePrefix: 'Zone_Wire_',
+    zoneVolSuffix: '',
+    zoneWireSuffix: '',
     propPrefix: 'Prop_',
     glassMaterialSubstr: 'Mat_Glass',
     glassBlockSubstr: 'Block',
     glassOpacity: 0.28,
-    glassBlockOpacity: 0.5
+    glassBlockOpacity: 0.5,
+    preserveGlassOpacity: false
   },
   layers: [
     { key: 'roof', label: '屋顶层 RF', controller: 'CTRL_Roof', explodeOffsetY: 11.0, defaultVisible: true },
@@ -105,40 +110,20 @@ export const DEFAULT_VIEWER_CONFIG = Object.freeze({
     { key: 'site', label: '场地环境', meshPrefix: 'Site_', defaultVisible: true }
   ],
   statuses: {
-    UNDER_RENOVATION: {
-      cn: '修缮中',
-      subtitle: '状态：修缮中',
-      colorHex: '#f59e0b',
-      volColor: '#ff6b08',
-      volOpacity: 0.23,
-      edgeColor: '#ff7a14',
-      emissiveIntensity: 1.5,
+    TO_RETROFIT: {
+      cn: '待改造',
+      subtitle: '改造情况：待改造',
+      colorHex: '#ff4d1a',
+      volColor: '#ff3b00',
+      volOpacity: 0.36,
+      edgeColor: '#ff6a00',
+      emissiveIntensity: 2.2,
       active: true,
-      pulse: { base: 1.25, amplitude: 0.45, speed: 3.0 }
-    },
-    INSPECTION: {
-      cn: '巡检中',
-      subtitle: '状态：巡检中',
-      colorHex: '#38bdf8',
-      volColor: '#0ea5e9',
-      volOpacity: 0.21,
-      edgeColor: '#38bdf8',
-      emissiveIntensity: 1.35,
-      active: true
-    },
-    CLOSED: {
-      cn: '封闭停用',
-      subtitle: '状态：封闭停用',
-      colorHex: '#ef4444',
-      volColor: '#ef4444',
-      volOpacity: 0.24,
-      edgeColor: '#f87171',
-      emissiveIntensity: 1.5,
-      active: true
+      pulse: { base: 1.75, amplitude: 0.95, speed: 4.5 }
     },
     NORMAL: {
-      cn: '正常使用',
-      subtitle: '状态：正常使用',
+      cn: '无需改造',
+      subtitle: '改造情况：无需改造',
       colorHex: '#22c55e',
       volColor: '#22c55e',
       volOpacity: 0.14,
@@ -153,7 +138,7 @@ export const DEFAULT_VIEWER_CONFIG = Object.freeze({
       name: '主楼梯间',
       floor: '1F+2F',
       layerKey: 'f1',
-      defaultStatus: 'UNDER_RENOVATION',
+      defaultStatus: 'TO_RETROFIT',
       collapsedThreshold: 0.15,
       collapsedGuardLayerKey: 'roof',
       pins: [
@@ -237,7 +222,8 @@ export const DEFAULT_VIEWER_CONFIG = Object.freeze({
     fogFar: 130,
     environmentIntensity: 0.42,
     toneMappingExposure: 1.08,
-    shadowsEnabled: true
+    shadowsEnabled: true,
+    modelOffset: [0, 0, 0]
   },
   camera: {
     fov: 38,
@@ -508,13 +494,19 @@ export function normalizeViewerConfig(raw) {
     ...def.ui,
     ...(isPlainObject(src.ui) ? src.ui : {})
   }
+  const rawDefaults = isPlainObject(src.defaults) ? src.defaults : {}
   const defaults = {
     ...def.defaults,
-    ...(isPlainObject(src.defaults) ? src.defaults : {})
+    ...rawDefaults,
+    showZonePins: rawDefaults.showZonePins === true
   }
+  const rawNaming = isPlainObject(src.naming) ? src.naming : {}
   const naming = {
     ...def.naming,
-    ...(isPlainObject(src.naming) ? src.naming : {})
+    ...rawNaming,
+    zoneVolSuffix: typeof rawNaming.zoneVolSuffix === 'string' ? rawNaming.zoneVolSuffix : def.naming.zoneVolSuffix,
+    zoneWireSuffix: typeof rawNaming.zoneWireSuffix === 'string' ? rawNaming.zoneWireSuffix : def.naming.zoneWireSuffix,
+    preserveGlassOpacity: Boolean(rawNaming.preserveGlassOpacity)
   }
 
   const rawLayers = Array.isArray(src.layers) && src.layers.length > 0 ? src.layers : def.layers
@@ -524,9 +516,13 @@ export function normalizeViewerConfig(raw) {
       key: l.key.trim(),
       label: typeof l.label === 'string' && l.label.trim() ? l.label.trim() : l.key.trim(),
       controller: typeof l.controller === 'string' && l.controller.trim() ? l.controller.trim() : '',
+      extraControllers: Array.isArray(l.extraControllers)
+        ? l.extraControllers.map((s) => String(s).trim()).filter(Boolean)
+        : [],
       explodeOffsetY: toFiniteNumber(l.explodeOffsetY, 0),
       meshTag: typeof l.meshTag === 'string' ? l.meshTag : '',
       meshPrefix: typeof l.meshPrefix === 'string' ? l.meshPrefix : '',
+      hideWhenExploded: Boolean(l.hideWhenExploded),
       defaultVisible: l.defaultVisible !== false
     }))
 
@@ -563,9 +559,10 @@ export function normalizeViewerConfig(raw) {
       name: typeof z.name === 'string' && z.name.trim() ? z.name.trim() : z.id.trim(),
       floor: typeof z.floor === 'string' ? z.floor : '',
       layerKey: typeof z.layerKey === 'string' ? z.layerKey : 'f1',
-      defaultStatus: statuses[z.defaultStatus] ? z.defaultStatus : fallbackStatusKey,
+      defaultStatus: resolveCompatibleStatusKey(z.defaultStatus, statuses, fallbackStatusKey),
       collapsedThreshold: toFiniteNumber(z.collapsedThreshold, 0.15),
       collapsedGuardLayerKey: typeof z.collapsedGuardLayerKey === 'string' ? z.collapsedGuardLayerKey : '',
+      retrofitPlan: normalizeZoneRetrofitPlan(z.retrofitPlan),
       pins: Array.isArray(z.pins)
         ? z.pins
             .filter((p) => isPlainObject(p))
@@ -613,9 +610,11 @@ export function normalizeViewerConfig(raw) {
       }
     })
 
+  const rawScene = isPlainObject(src.scene) ? src.scene : {}
   const scene = {
     ...def.scene,
-    ...(isPlainObject(src.scene) ? src.scene : {})
+    ...rawScene,
+    modelOffset: toVec3Array(rawScene.modelOffset, def.scene.modelOffset)
   }
   const camera = {
     ...def.camera,
@@ -710,6 +709,48 @@ export function resolveMeshLayerKey(meshName, layers = []) {
   return null
 }
 
+/**
+ * 识别热区高亮/道具网格类型（支持前缀与后缀两种命名约定）
+ */
+export function resolveZoneMeshKind(meshName, naming = DEFAULT_VIEWER_CONFIG.naming) {
+  const name = String(meshName || '')
+  const cfg = naming || DEFAULT_VIEWER_CONFIG.naming
+  if ((cfg.zoneVolPrefix && name.startsWith(cfg.zoneVolPrefix)) || (cfg.zoneVolSuffix && name.endsWith(cfg.zoneVolSuffix))) {
+    return 'vol'
+  }
+  if ((cfg.zoneWirePrefix && name.startsWith(cfg.zoneWirePrefix)) || (cfg.zoneWireSuffix && name.endsWith(cfg.zoneWireSuffix))) {
+    return 'wire'
+  }
+  if (cfg.propPrefix && name.startsWith(cfg.propPrefix)) {
+    return 'prop'
+  }
+  return null
+}
+
+/**
+ * 判断网格名称是否精确归属于指定 zoneId（兼容 Prefix+id、Prefix+id_* 与 id+Suffix）
+ */
+export function matchesZoneMesh(meshName, zoneId, kind, naming = DEFAULT_VIEWER_CONFIG.naming) {
+  const name = String(meshName || '')
+  const zid = String(zoneId || '')
+  if (!name || !zid) return false
+  const cfg = naming || DEFAULT_VIEWER_CONFIG.naming
+  if (kind === 'vol') {
+    const matchPrefix = Boolean(cfg.zoneVolPrefix && (name === `${cfg.zoneVolPrefix}${zid}` || name.startsWith(`${cfg.zoneVolPrefix}${zid}_`)))
+    const matchSuffix = Boolean(cfg.zoneVolSuffix && name === `${zid}${cfg.zoneVolSuffix}`)
+    return matchPrefix || matchSuffix
+  }
+  if (kind === 'wire') {
+    const matchPrefix = Boolean(cfg.zoneWirePrefix && (name === `${cfg.zoneWirePrefix}${zid}` || name.startsWith(`${cfg.zoneWirePrefix}${zid}_`)))
+    const matchSuffix = Boolean(cfg.zoneWireSuffix && name === `${zid}${cfg.zoneWireSuffix}`)
+    return matchPrefix || matchSuffix
+  }
+  if (kind === 'prop') {
+    return Boolean(cfg.propPrefix && (name === `${cfg.propPrefix}${zid}` || name.startsWith(`${cfg.propPrefix}${zid}_`)))
+  }
+  return false
+}
+
 export function resolveZonePinVisibility(zone, pin, { showAnnotations, statusActive, layerVis = {}, currentExplode = 1 } = {}) {
   if (!showAnnotations || !statusActive) return false
 
@@ -738,6 +779,40 @@ export function resolveZonePinVisibility(zone, pin, { showAnnotations, statusAct
   return key ? layerVis[key] !== false : true
 }
 
+export function normalizeZoneRetrofitPlan(raw) {
+  const src = isPlainObject(raw) ? raw : {}
+  return {
+    title: typeof src.title === 'string' ? src.title.trim() : '',
+    category: typeof src.category === 'string' ? src.category.trim() : '',
+    content: typeof src.content === 'string' ? src.content.trim() : '',
+    updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt.trim() : ''
+  }
+}
+
+export function mergeZoneRetrofitPlans(viewerConfig, overrides = null) {
+  const cfg = viewerConfig?.zones ? viewerConfig : normalizeViewerConfig(viewerConfig)
+  const out = {}
+  const ov = isPlainObject(overrides) ? overrides : {}
+  for (const z of cfg.zones) {
+    const base = normalizeZoneRetrofitPlan(z.retrofitPlan)
+    const custom = isPlainObject(ov[z.id]) ? normalizeZoneRetrofitPlan(ov[z.id]) : null
+    out[z.id] = custom || base
+  }
+  return out
+}
+
+const LEGACY_ACTIVE_STATUS_KEYS = new Set(['UNDER_RENOVATION', 'INSPECTION', 'CLOSED'])
+
+function resolveCompatibleStatusKey(rawKey, statuses = {}, fallbackKey = 'NORMAL') {
+  if (typeof rawKey === 'string') {
+    if (statuses[rawKey]) return rawKey
+    if (LEGACY_ACTIVE_STATUS_KEYS.has(rawKey) && statuses.TO_RETROFIT) {
+      return 'TO_RETROFIT'
+    }
+  }
+  return fallbackKey
+}
+
 export function getDefaultZoneStatuses(viewerConfig) {
   const cfg = viewerConfig?.zones ? viewerConfig : normalizeViewerConfig(viewerConfig)
   const out = {}
@@ -753,8 +828,8 @@ export function mergeZoneStatuses(viewerConfig, overrides = null) {
   if (!isPlainObject(overrides)) return base
   for (const z of cfg.zones) {
     const candidate = overrides[z.id]
-    if (typeof candidate === 'string' && cfg.statuses[candidate]) {
-      base[z.id] = candidate
+    if (typeof candidate === 'string') {
+      base[z.id] = resolveCompatibleStatusKey(candidate, cfg.statuses, base[z.id])
     }
   }
   return base

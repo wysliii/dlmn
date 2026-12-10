@@ -8,6 +8,7 @@ import {
   mergeZoneStatuses,
   normalizeViewerConfig,
   parseHexColorInt,
+  resolveMeshLayerKey,
   resolveZonePinVisibility
 } from './buildingModelConfig'
 import {
@@ -44,6 +45,10 @@ export class BuildingViewerEngine {
     this._floorPins = new Map() // key -> { pin, el, cfg }
     this._zonePins = new Map() // zoneId -> [{ pin, el, cfg }]
     this._prevCollapsedMode = null
+    this._showcasePrevSnapshot = null
+    this._raycaster = new THREE.Raycaster()
+    this._ndc = new THREE.Vector2()
+    this._pointerDown = null
 
     const cfg = this.viewerConfig
     const width = Math.max(320, container.clientWidth || window.innerWidth || 1024)
@@ -119,9 +124,9 @@ export class BuildingViewerEngine {
       mode: defaultMode.id,
       targetExplode: Number(defaultMode.explode ?? 1),
       currentExplode: Number(defaultMode.explode ?? 1),
-      autoExplode: false,
-      autoPhase: 0,
       showAnnotations: cfg.defaults.showAnnotations !== false,
+      retrofitShowcase: false,
+      selectedZoneId: null,
       layerVis: initLayerVis,
       camAnimating: false,
       camTargetPos: new THREE.Vector3(...defaultMode.camera.pos),
@@ -132,6 +137,31 @@ export class BuildingViewerEngine {
       this.state.camAnimating = false
     }
     this.controls.addEventListener('start', this._onControlsStart)
+
+    this._onPointerDown = (e) => {
+      if (e.button !== 0) return
+      this._pointerDown = { x: e.clientX, y: e.clientY }
+    }
+    this._onPointerMove = (e) => {
+      if (this._disposed || e.buttons !== 0) return
+      const hitId = this._pickZoneAtClient(e.clientX, e.clientY)
+      this.renderer.domElement.style.cursor = hitId ? 'pointer' : ''
+    }
+    this._onPointerUp = (e) => {
+      if (e.button !== 0 || !this._pointerDown) return
+      const dx = e.clientX - this._pointerDown.x
+      const dy = e.clientY - this._pointerDown.y
+      this._pointerDown = null
+      if (Math.hypot(dx, dy) >= 6) return
+      const zoneId = this._pickZoneAtClient(e.clientX, e.clientY)
+      if (zoneId) {
+        this.setSelectedZone(zoneId)
+        this.onSelectZone?.(zoneId)
+      }
+    }
+    this.renderer.domElement.addEventListener('pointerdown', this._onPointerDown)
+    this.renderer.domElement.addEventListener('pointermove', this._onPointerMove)
+    this.renderer.domElement.addEventListener('pointerup', this._onPointerUp)
 
     this._resizeObserver = new ResizeObserver(() => this._handleResize())
     this._resizeObserver.observe(container)
@@ -261,45 +291,80 @@ export class BuildingViewerEngine {
       this._floorPins.set(fp.key, { pin, el, cfg: fp })
     }
 
-    for (const z of cfg.zones) {
-      const list = []
-      for (const p of z.pins || []) {
-        const parentObj = this._indexed.controllers.get(p.layerKey) || root
-        const el = document.createElement('div')
-        el.className = 'css2d-zone-pin'
+    if (cfg.defaults?.showZonePins === true) {
+      for (const z of cfg.zones) {
+        const list = []
+        for (const p of z.pins || []) {
+          const parentObj = this._indexed.controllers.get(p.layerKey) || root
+          const el = document.createElement('div')
+          el.className = 'css2d-zone-pin'
 
-        const card = document.createElement('div')
-        card.className = 'css2d-zone-card'
-        const titleEl = document.createElement('div')
-        titleEl.className = 'css2d-zone-title'
-        titleEl.textContent = p.label || z.name
-        const stEl = document.createElement('div')
-        stEl.className = 'css2d-zone-status'
-        card.appendChild(titleEl)
-        card.appendChild(stEl)
+          const card = document.createElement('div')
+          card.className = 'css2d-zone-card'
+          const titleEl = document.createElement('div')
+          titleEl.className = 'css2d-zone-title'
+          titleEl.textContent = p.label || z.name
+          const stEl = document.createElement('div')
+          stEl.className = 'css2d-zone-status'
+          card.appendChild(titleEl)
+          card.appendChild(stEl)
 
-        const stem = document.createElement('div')
-        stem.className = 'css2d-zone-stem'
-        const dot = document.createElement('div')
-        dot.className = 'css2d-zone-dot'
+          const stem = document.createElement('div')
+          stem.className = 'css2d-zone-stem'
+          const dot = document.createElement('div')
+          dot.className = 'css2d-zone-dot'
 
-        el.appendChild(card)
-        el.appendChild(stem)
-        el.appendChild(dot)
+          el.appendChild(card)
+          el.appendChild(stem)
+          el.appendChild(dot)
 
-        el.addEventListener('click', () => {
-          if (!this._disposed) {
-            this.onSelectZone?.(z.id)
-          }
-        })
+          el.addEventListener('click', () => {
+            if (!this._disposed) {
+              this.setSelectedZone(z.id)
+              this.onSelectZone?.(z.id)
+            }
+          })
 
-        const pin = new CSS2DObject(el)
-        pin.position.set(p.position[0], p.position[1], p.position[2])
-        parentObj.add(pin)
-        list.push({ pin, el, card, stEl, cfg: p })
+          const pin = new CSS2DObject(el)
+          pin.position.set(p.position[0], p.position[1], p.position[2])
+          parentObj.add(pin)
+          list.push({ pin, el, card, stEl, cfg: p })
+        }
+        this._zonePins.set(z.id, list)
       }
-      this._zonePins.set(z.id, list)
     }
+  }
+
+  _pickZoneAtClient(clientX, clientY) {
+    if (this._disposed || !this._indexed?.zones || !this.renderer?.domElement) return null
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null
+
+    this._ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    )
+    this._raycaster.setFromCamera(this._ndc, this.camera)
+    this._indexed.root.updateMatrixWorld(true)
+
+    const pickables = []
+    const meshToZoneId = new Map()
+    for (const z of this.viewerConfig.zones) {
+      if (z.layerKey && this.state.layerVis[z.layerKey] === false) continue
+      const bundle = this._indexed.zones.get(z.id)
+      if (!bundle) continue
+      for (const mesh of bundle.vols) {
+        const lk = resolveMeshLayerKey(mesh.name, this.viewerConfig.layers) || z.layerKey
+        if (lk && this.state.layerVis[lk] === false) continue
+        pickables.push(mesh)
+        meshToZoneId.set(mesh, z.id)
+      }
+    }
+    if (pickables.length === 0) return null
+
+    const hits = this._raycaster.intersectObjects(pickables, false)
+    if (!hits || hits.length === 0) return null
+    return meshToZoneId.get(hits[0].object) || null
   }
 
   _syncZonePins(zoneId) {
@@ -324,14 +389,23 @@ export class BuildingViewerEngine {
     }
   }
 
+  _getLayerControllers(layerKey) {
+    if (!this._indexed) return []
+    const list = this._indexed.layerControllers?.get(layerKey)
+    if (list && list.length > 0) return list
+    const ctrl = this._indexed.controllers?.get(layerKey)
+    return ctrl ? [ctrl] : []
+  }
+
   _syncAllVisuals() {
     if (!this._indexed) return
     const cfg = this.viewerConfig
 
     for (const layer of cfg.layers) {
       const vis = this.state.layerVis[layer.key] !== false
-      const ctrl = this._indexed.controllers.get(layer.key)
-      if (ctrl) ctrl.visible = vis
+      for (const ctrl of this._getLayerControllers(layer.key)) {
+        ctrl.visible = vis
+      }
       const pMeshes = this._indexed.prefixMeshes.get(layer.key)
       if (pMeshes) {
         for (const m of pMeshes) m.visible = vis
@@ -345,7 +419,8 @@ export class BuildingViewerEngine {
 
     applyZoneStatusesToModel(this._indexed, cfg, this.zoneStatuses, {
       showAnnotations: this.state.showAnnotations,
-      layerVis: this.state.layerVis
+      layerVis: this.state.layerVis,
+      selectedZoneId: this.state.selectedZoneId
     })
 
     for (const z of cfg.zones) {
@@ -357,9 +432,9 @@ export class BuildingViewerEngine {
     if (!this._indexed) return
     for (const layer of this.viewerConfig.layers) {
       if (!layer.explodeOffsetY) continue
-      const ctrl = this._indexed.controllers.get(layer.key)
-      if (ctrl) {
-        ctrl.position.y = factor * Number(layer.explodeOffsetY)
+      const yOffset = factor * Number(layer.explodeOffsetY)
+      for (const ctrl of this._getLayerControllers(layer.key)) {
+        ctrl.position.y = yOffset
       }
     }
   }
@@ -369,7 +444,7 @@ export class BuildingViewerEngine {
       mode: this.state.mode,
       targetExplode: this.state.targetExplode,
       explodePct: Math.round(this.state.targetExplode * 100),
-      autoExplode: this.state.autoExplode,
+      retrofitShowcase: this.state.retrofitShowcase,
       showAnnotations: this.state.showAnnotations,
       layerVis: { ...this.state.layerVis }
     })
@@ -392,7 +467,8 @@ export class BuildingViewerEngine {
     if (!mode) return
 
     this.state.mode = mode.id
-    this.state.autoExplode = false
+    this.state.retrofitShowcase = false
+    this._showcasePrevSnapshot = null
     this.state.targetExplode = Number(mode.explode ?? 0)
     for (const l of this.viewerConfig.layers) {
       this.state.layerVis[l.key] = mode.layers[l.key] !== undefined ? Boolean(mode.layers[l.key]) : true
@@ -407,15 +483,23 @@ export class BuildingViewerEngine {
 
   setExplodeFactor(factor01) {
     const v = Math.max(0, Math.min(1, Number(factor01) || 0))
-    this.state.autoExplode = false
+    this.state.retrofitShowcase = false
+    this._showcasePrevSnapshot = null
     this.state.targetExplode = v
 
     const anyControllerHidden = this.viewerConfig.layers.some(
-      (l) => l.controller && this.state.layerVis[l.key] === false
+      (l) => l.controller && !l.hideWhenExploded && this.state.layerVis[l.key] === false
     )
     if (anyControllerHidden) {
       for (const l of this.viewerConfig.layers) {
-        this.state.layerVis[l.key] = true
+        this.state.layerVis[l.key] = l.hideWhenExploded
+          ? v < 0.05
+          : (l.controller ? true : l.defaultVisible !== false)
+      }
+    }
+    for (const l of this.viewerConfig.layers) {
+      if (l.hideWhenExploded) {
+        this.state.layerVis[l.key] = v < 0.05
       }
     }
 
@@ -428,19 +512,90 @@ export class BuildingViewerEngine {
     this._emitState()
   }
 
-  toggleAutoExplode() {
-    this.state.autoExplode = !this.state.autoExplode
-    if (this.state.autoExplode) {
+  _getActiveRetrofitZones() {
+    const statuses = this.viewerConfig.statuses || {}
+    const fallbackStatus = statuses.NORMAL || Object.values(statuses)[0]
+    return (this.viewerConfig.zones || []).filter((z) => {
+      const stKey = this.zoneStatuses?.[z.id] || z.defaultStatus || 'NORMAL'
+      const stCfg = statuses[stKey] || fallbackStatus
+      return Boolean(stCfg?.active)
+    })
+  }
+
+  toggleRetrofitShowcase() {
+    const activeZones = this._getActiveRetrofitZones()
+    if (this.state.retrofitShowcase) {
+      const snap = this._showcasePrevSnapshot
+      this.state.retrofitShowcase = false
+      this._showcasePrevSnapshot = null
+      if (snap) {
+        this.state.mode = snap.mode
+        this.state.targetExplode = snap.targetExplode
+        this.state.layerVis = { ...snap.layerVis }
+        this.state.showAnnotations = snap.showAnnotations
+        this.setCameraPreset(snap.mode)
+      }
+      this._syncAllVisuals()
+      this._emitState()
+      return { active: false, count: activeZones.length }
+    }
+
+    if (activeZones.length === 0) {
+      return { active: false, count: 0 }
+    }
+
+    this._showcasePrevSnapshot = {
+      mode: this.state.mode,
+      targetExplode: this.state.targetExplode,
+      layerVis: { ...this.state.layerVis },
+      showAnnotations: this.state.showAnnotations
+    }
+
+    const activeLayerKeys = new Set(activeZones.map((z) => z.layerKey).filter(Boolean))
+    this.state.retrofitShowcase = true
+    this.state.showAnnotations = true
+
+    if (activeLayerKeys.size === 1) {
+      const targetLayerKey = Array.from(activeLayerKeys)[0]
+      this.state.targetExplode = 0
       for (const l of this.viewerConfig.layers) {
-        this.state.layerVis[l.key] = true
+        if (l.hideWhenExploded) {
+          this.state.layerVis[l.key] = false
+        } else if (l.controller) {
+          this.state.layerVis[l.key] = l.key === targetLayerKey
+        } else if (l.key === 'site' || l.key === 'plaza') {
+          this.state.layerVis[l.key] = targetLayerKey === 'f1'
+        } else {
+          this.state.layerVis[l.key] = l.defaultVisible !== false
+        }
+      }
+      const singleMode = this.viewerConfig.displayModes.find(
+        (m) =>
+          m.explode === 0 &&
+          m.layers?.[targetLayerKey] === true &&
+          this.viewerConfig.layers.every(
+            (l) => !l.controller || l.hideWhenExploded || l.key === targetLayerKey || !m.layers?.[l.key]
+          )
+      )
+      if (singleMode) {
+        this.state.mode = singleMode.id
+        this.setCameraPreset(singleMode.id)
+      }
+    } else {
+      this.state.targetExplode = 1.0
+      for (const l of this.viewerConfig.layers) {
+        this.state.layerVis[l.key] = l.hideWhenExploded
+          ? false
+          : (l.controller ? true : l.defaultVisible !== false)
       }
       const explodedMode = this.viewerConfig.displayModes.find((m) => m.explode > 0) || this.viewerConfig.displayModes[0]
       this.state.mode = explodedMode.id
-      this.state.autoPhase = this.state.currentExplode > 0.5 ? 0 : Math.PI
-      this._syncAllVisuals()
       this.setCameraPreset(explodedMode.id)
     }
+
+    this._syncAllVisuals()
     this._emitState()
+    return { active: true, count: activeZones.length }
   }
 
   setLayerVisible(layerKey, visible) {
@@ -458,6 +613,11 @@ export class BuildingViewerEngine {
 
   setZoneStatuses(nextStatuses) {
     this.zoneStatuses = mergeZoneStatuses(this.viewerConfig, nextStatuses)
+    this._syncAllVisuals()
+  }
+
+  setSelectedZone(zoneId) {
+    this.state.selectedZoneId = zoneId || null
     this._syncAllVisuals()
   }
 
@@ -479,12 +639,6 @@ export class BuildingViewerEngine {
     const elapsed = this._clock.elapsedTime
     const animCfg = this.viewerConfig.animation
 
-    if (this.state.autoExplode) {
-      this.state.autoPhase += dt * Number(animCfg.autoExplodeSpeed ?? 1.15)
-      this.state.targetExplode = 0.5 + 0.5 * Math.cos(this.state.autoPhase)
-      this._emitState()
-    }
-
     const diff = this.state.targetExplode - this.state.currentExplode
     if (Math.abs(diff) > 0.0008) {
       this.state.currentExplode += diff * Math.min(1, dt * Number(animCfg.explodeLerpSpeed ?? 6.5))
@@ -505,7 +659,9 @@ export class BuildingViewerEngine {
         }
       }
 
-      updateZonePulse(this._indexed, this.viewerConfig, this.zoneStatuses, elapsed)
+      updateZonePulse(this._indexed, this.viewerConfig, this.zoneStatuses, elapsed, {
+        showcaseFlash: this.state.retrofitShowcase
+      })
     }
 
     if (this.state.camAnimating) {
@@ -535,6 +691,12 @@ export class BuildingViewerEngine {
     }
     this._resizeObserver?.disconnect()
     this.controls.removeEventListener('start', this._onControlsStart)
+    if (this.renderer?.domElement) {
+      this.renderer.domElement.removeEventListener('pointerdown', this._onPointerDown)
+      this.renderer.domElement.removeEventListener('pointermove', this._onPointerMove)
+      this.renderer.domElement.removeEventListener('pointerup', this._onPointerUp)
+      this.renderer.domElement.style.cursor = ''
+    }
 
     for (const { pin } of this._floorPins.values()) {
       pin.parent?.remove(pin)

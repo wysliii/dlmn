@@ -184,16 +184,19 @@
       @open-building="handleOpenBuildingViewer"
     />
 
-    <!-- 3D 建筑分层与修缮交互视图 -->
+    <!-- 3D 建筑分层与改造交互视图 -->
     <BuildingViewerOverlay
       v-if="activeBuildingViewer"
       :project="activeBuildingViewer.project"
       :binding="activeBuildingViewer.binding"
       :viewer-config="activeBuildingViewer.viewerConfig"
       :zone-statuses="activeBuildingViewerZoneStatuses"
+      :zone-plans="activeBuildingViewerZonePlans"
       @close="closeBuildingViewer"
       @update-zone-status="handleUpdateBuildingZoneStatus"
       @reset-zone-statuses="handleResetBuildingZoneStatuses"
+      @update-zone-plan="handleUpdateBuildingZonePlan"
+      @clear-zone-plan="handleClearBuildingZonePlan"
     />
 
     <!-- 右侧竖排导航工具条（指北针 / 缩放 / 适配视野 / 重置视角 / 全屏大屏） -->
@@ -530,6 +533,12 @@ const activeBuildingViewerZoneStatuses = computed(() => {
   const active = activeBuildingViewer.value
   if (!active) return {}
   return buildingModelStore.getZoneStatuses(active.binding.id, active.binding.modelId)
+})
+
+const activeBuildingViewerZonePlans = computed(() => {
+  const active = activeBuildingViewer.value
+  if (!active) return {}
+  return buildingModelStore.getZonePlans(active.binding.id, active.binding.modelId)
 })
 
 const getAuthToken = () => {
@@ -1061,6 +1070,19 @@ function handleResetBuildingZoneStatuses() {
   const active = activeBuildingViewer.value
   if (!active) return
   buildingModelStore.resetZoneStatuses(active.binding.id)
+  buildingModelStore.resetZonePlans(active.binding.id)
+}
+
+function handleUpdateBuildingZonePlan(zoneId, plan) {
+  const active = activeBuildingViewer.value
+  if (!active) return
+  buildingModelStore.setZonePlan(active.binding.id, zoneId, plan)
+}
+
+function handleClearBuildingZonePlan(zoneId) {
+  const active = activeBuildingViewer.value
+  if (!active) return
+  buildingModelStore.clearZonePlan(active.binding.id, zoneId)
 }
 
 function handleZoomToProject(project) {

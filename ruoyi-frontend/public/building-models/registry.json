@@ -71,12 +71,80 @@
         "flyBeforeOpenMs": 650,
         "zoomButtonUsesFocus": true
       }
+    },
+    {
+      "id": "test1-public-service-center",
+      "enabled": true,
+      "match": {
+        "projectId": null,
+        "fallbackProjectName": "测试1"
+      },
+      "modelId": "public_service_center",
+      "displayName": "政务服务中心 (1F-4F)",
+      "hideMeshPrefixesOnMap": ["Site_", "Grid", "TZBadge_"],
+      "map": {
+        "scale": 1.0,
+        "headingDeg": 0,
+        "altitudeOffsetM": 0,
+        "offsetEastM": 0,
+        "offsetNorthM": 0
+      },
+      "focus": {
+        "amapZoom": 18.6,
+        "threeDistanceKm": 0.22,
+        "pitchDeg": 58,
+        "headingDeg": -20
+      },
+      "entry": {
+        "popupButtonLabel": "3D 建筑分层",
+        "clickModelToOpen": true,
+        "flyBeforeOpenMs": 650,
+        "zoomButtonUsesFocus": true
+      }
+    },
+    {
+      "id": "psc-8f-main",
+      "enabled": true,
+      "match": {
+        "projectId": null,
+        "projectNameIncludes": "政务服务中心"
+      },
+      "modelId": "public_service_center_8f",
+      "displayName": "政务服务中心 (B1-8F)",
+      "hideMeshPrefixesOnMap": ["Ext_OutdoorPlaza_", "Ext_B1Retaining_", "B1_", "B1-", "TZBadge_"],
+      "map": {
+        "scale": 1.0,
+        "headingDeg": -90,
+        "altitudeOffsetM": 0,
+        "offsetEastM": 0,
+        "offsetNorthM": 0
+      },
+      "focus": {
+        "amapZoom": 18.4,
+        "threeDistanceKm": 0.26,
+        "pitchDeg": 58,
+        "headingDeg": -20
+      },
+      "entry": {
+        "popupButtonLabel": "3D 建筑分层",
+        "clickModelToOpen": true,
+        "flyBeforeOpenMs": 650,
+        "zoomButtonUsesFocus": true
+      }
     }
   ],
   "models": {
     "gropius_house": {
       "glbUrl": "/building-models/gropius_house/model.glb",
       "viewerConfigUrl": "/building-models/gropius_house/viewer.json"
+    },
+    "public_service_center": {
+      "glbUrl": "/building-models/public_service_center/model.glb",
+      "viewerConfigUrl": "/building-models/public_service_center/viewer.json"
+    },
+    "public_service_center_8f": {
+      "glbUrl": "/building-models/public_service_center_8f/model.glb",
+      "viewerConfigUrl": "/building-models/public_service_center_8f/viewer.json"
     }
   }
 }

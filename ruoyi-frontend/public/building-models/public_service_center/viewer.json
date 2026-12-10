@@ -1,0 +1,1891 @@
+{
+  "version": 1,
+  "ui": {
+    "badge": "BIM 3D",
+    "title": "政务服务中心 · 1F-4F",
+    "subtitle": "Four-Story Public Service Center Layered Viewer",
+    "panelTitle": "建筑分层与改造管理",
+    "backButtonLabel": "← 返回全域地图",
+    "loadingTitle": "正在加载 3D 建筑模型...",
+    "visibilitySectionTitle": "楼层与环境可见性",
+    "annotationsCheckboxLabel": "显示改造标色高亮与楼层标牌",
+    "zoneSectionTitle": "改造情况",
+    "summarySectionTitle": "全楼区域状态总览",
+    "resetCameraLabel": "重置当前视角",
+    "resetStatusLabel": "恢复默认改造情况",
+    "showResetStatusButton": true,
+    "autoExplodeLabel": "自动分合",
+    "pauseExplodeLabel": "暂停分合",
+    "explodeSliderLabel": "分层间距",
+    "collapseLabel": "收起",
+    "expandLabel": "展开",
+    "alertNormalText": "全楼各区域当前均处于无需改造状态",
+    "alertTemplate": "重点改造标注：{items}",
+    "planDrawerTitle": "区域改造方案"
+  },
+  "defaults": {
+    "mode": "EXPLODED",
+    "showAnnotations": true,
+    "activeZoneId": "2F-Z11",
+    "panelCollapsed": true,
+    "showZonePins": false
+  },
+  "naming": {
+    "zoneVolPrefix": "Zone_Vol_",
+    "zoneWirePrefix": "Zone_Wire_",
+    "zoneVolSuffix": "_ThermalZone",
+    "zoneWireSuffix": "_ThermalWire",
+    "propPrefix": "Prop_",
+    "glassMaterialSubstr": "Glass",
+    "glassBlockSubstr": "Frosted",
+    "glassOpacity": 0.3,
+    "glassBlockOpacity": 0.52
+  },
+  "layers": [
+    {
+      "key": "f4",
+      "label": "四层 4F",
+      "controller": "CTRL_Floor_4F",
+      "explodeOffsetY": 18.0,
+      "defaultVisible": true
+    },
+    {
+      "key": "f3",
+      "label": "三层 3F",
+      "controller": "CTRL_Floor_3F",
+      "explodeOffsetY": 12.0,
+      "defaultVisible": true
+    },
+    {
+      "key": "f2",
+      "label": "二层 2F",
+      "controller": "CTRL_Floor_2F",
+      "explodeOffsetY": 6.0,
+      "defaultVisible": true
+    },
+    {
+      "key": "f1",
+      "label": "一层 1F",
+      "controller": "CTRL_Floor_1F",
+      "explodeOffsetY": 0,
+      "defaultVisible": true
+    },
+    {
+      "key": "site",
+      "label": "场地环境",
+      "meshPrefix": "Site_",
+      "defaultVisible": true
+    },
+    {
+      "key": "grid",
+      "label": "结构轴网",
+      "meshPrefix": "Grid",
+      "defaultVisible": false
+    },
+    {
+      "key": "tzbadge",
+      "label": "模型内置标牌",
+      "meshPrefix": "TZBadge_",
+      "defaultVisible": false
+    }
+  ],
+  "statuses": {
+    "TO_RETROFIT": {
+      "cn": "待改造",
+      "subtitle": "改造情况：待改造",
+      "colorHex": "#ff4d1a",
+      "volColor": "#ff3b00",
+      "volOpacity": 0.36,
+      "edgeColor": "#ff6a00",
+      "emissiveIntensity": 2.2,
+      "active": true,
+      "pulse": {
+        "base": 1.75,
+        "amplitude": 0.95,
+        "speed": 4.5
+      }
+    },
+    "NORMAL": {
+      "cn": "无需改造",
+      "subtitle": "改造情况：无需改造",
+      "colorHex": "#22c55e",
+      "volColor": "#22c55e",
+      "volOpacity": 0.14,
+      "edgeColor": "#4ade80",
+      "emissiveIntensity": 1.0,
+      "active": false
+    }
+  },
+  "zones": [
+    {
+      "id": "Z01",
+      "name": "1F 24小时自助服务区",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "TO_RETROFIT",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 24小时自助服务区",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            8.1,
+            4.85,
+            -7.2
+          ]
+        }
+      ],
+      "retrofitPlan": {
+        "title": "1F 24小时自助服务区照明与温控联动改造",
+        "category": "照明节能",
+        "content": "更换高光效调光LED并接入无人值守分时温控策略，降低夜间待机能耗。",
+        "updatedAt": "2026-12-09"
+      }
+    },
+    {
+      "id": "Z02",
+      "name": "1F 主入口门斗/外廊",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 主入口门斗/外廊",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            28.35,
+            4.85,
+            1.8
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z03",
+      "name": "1F 电梯厅",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 电梯厅",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            20.25,
+            4.85,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z04",
+      "name": "1F 电梯井(2部)",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 电梯井(2部)",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            20.25,
+            4.85,
+            -9.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z05",
+      "name": "1F 北侧楼梯间",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 北侧楼梯间",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            20.25,
+            4.85,
+            -12.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z06",
+      "name": "1F 大厅",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 大厅",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            28.35,
+            4.85,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z07",
+      "name": "1F 问讯/帮代办区",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 问讯/帮代办区",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            28.35,
+            4.85,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z08",
+      "name": "1F 综合受理区",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 综合受理区",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            40.5,
+            4.85,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z09",
+      "name": "1F 等候休息区",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 等候休息区",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            44.55,
+            4.85,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z10",
+      "name": "1F 发证窗口",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 发证窗口",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            52.65,
+            4.85,
+            -9.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z11",
+      "name": "1F 物业监控、消防室",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 物业监控、消防室",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            52.65,
+            4.85,
+            -12.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z12",
+      "name": "1F 南侧楼梯间",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 南侧楼梯间",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            58.5,
+            4.85,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z13",
+      "name": "1F 公共卫生间(男卫/女卫)",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 公共卫生间(男卫/女卫)",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            62.55,
+            4.85,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z14",
+      "name": "1F 小门厅",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 小门厅",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            59.1,
+            4.85,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z15",
+      "name": "1F 母婴室",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 母婴室",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            63.15,
+            4.85,
+            -2.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Z16",
+      "name": "1F 无障碍卫生间",
+      "floor": "1F",
+      "layerKey": "f1",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "1F 无障碍卫生间",
+          "layerKey": "f1",
+          "role": "always",
+          "position": [
+            63.15,
+            4.85,
+            -6.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z01",
+      "name": "2F 进驻单位办公区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 进驻单位办公区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            2.25,
+            9.05,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z02",
+      "name": "2F 北侧受理区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 北侧受理区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            6.3,
+            9.05,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z03",
+      "name": "2F 北端受理办公区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 北端受理办公区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            4.05,
+            9.05,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z04",
+      "name": "2F 北侧等待休息区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 北侧等待休息区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            12.15,
+            9.05,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z05",
+      "name": "2F 轴②-③受理办公区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 轴②-③受理办公区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            12.15,
+            9.05,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z06",
+      "name": "2F 电梯厅",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 电梯厅",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            20.25,
+            9.05,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z07",
+      "name": "2F 电梯井(2部)",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 电梯井(2部)",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            20.25,
+            9.05,
+            -9.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z08",
+      "name": "2F 北侧楼梯间",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 北侧楼梯间",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            20.25,
+            9.05,
+            -12.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z09",
+      "name": "2F 管井与强电间",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 管井与强电间",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            25.55,
+            9.05,
+            -13.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z10",
+      "name": "2F 轴④-⑤受理办公区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 轴④-⑤受理办公区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            28.35,
+            9.05,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z11",
+      "name": "2F 市场监管受理区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "TO_RETROFIT",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 市场监管受理区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            40.5,
+            9.05,
+            -11.4
+          ]
+        }
+      ],
+      "retrofitPlan": {
+        "title": "2F 市场监管受理区空调末端与排风改造",
+        "category": "暖通空调",
+        "content": "对受理窗口区域风机盘管进行变频改造并增设二氧化碳浓度联动新风阀。",
+        "updatedAt": "2026-12-09"
+      }
+    },
+    {
+      "id": "2F-Z12",
+      "name": "2F 轴⑦-⑧受理办公区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 轴⑦-⑧受理办公区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            52.65,
+            9.05,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z13",
+      "name": "2F 主等待区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 主等待区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            40.5,
+            9.05,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z14",
+      "name": "2F 南侧等待休息区",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 南侧等待休息区",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            60.75,
+            9.05,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z15",
+      "name": "2F 南侧楼梯间",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 南侧楼梯间",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            58.5,
+            9.05,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2F-Z16",
+      "name": "2F 公共卫生间(男卫/女卫)",
+      "floor": "2F",
+      "layerKey": "f2",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "2F 公共卫生间(男卫/女卫)",
+          "layerKey": "f2",
+          "role": "always",
+          "position": [
+            62.55,
+            9.05,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z01",
+      "name": "3F 进驻单位办公区(北)",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 进驻单位办公区(北)",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            2.25,
+            13.25,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z02",
+      "name": "3F 北侧受理区",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 北侧受理区",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            6.3,
+            13.25,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z03",
+      "name": "3F 北端进驻单位办公区",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 北端进驻单位办公区",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            4.05,
+            13.25,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z04",
+      "name": "3F 北侧等待休息区",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 北侧等待休息区",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            12.15,
+            13.25,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z05",
+      "name": "3F 进驻单位受理区(②-③)",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 进驻单位受理区(②-③)",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            12.15,
+            13.25,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z06",
+      "name": "3F 电梯厅与导视台",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 电梯厅与导视台",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            20.25,
+            13.25,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z07",
+      "name": "3F 电梯井(2部)",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 电梯井(2部)",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            20.25,
+            13.25,
+            -9.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z08",
+      "name": "3F 北侧楼梯间",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 北侧楼梯间",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            20.25,
+            13.25,
+            -12.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z09",
+      "name": "3F 管井与弱电间",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 管井与弱电间",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            25.55,
+            13.25,
+            -13.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z10",
+      "name": "3F 进驻单位受理区(④-⑤)",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 进驻单位受理区(④-⑤)",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            28.35,
+            13.25,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z11",
+      "name": "3F 进驻单位受理区(⑤-⑦)",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 进驻单位受理区(⑤-⑦)",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            40.5,
+            13.25,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z12",
+      "name": "3F 进驻单位受理区(⑦-⑧)",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 进驻单位受理区(⑦-⑧)",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            52.65,
+            13.25,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z13",
+      "name": "3F 主等待区",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 主等待区",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            36.45,
+            13.25,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z14",
+      "name": "3F 预留功能区(开放)",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 预留功能区(开放)",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            52.65,
+            13.25,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z15",
+      "name": "3F 预留功能区(含受理区)",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 预留功能区(含受理区)",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            60.75,
+            13.25,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z16",
+      "name": "3F 南侧楼梯间",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 南侧楼梯间",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            58.5,
+            13.25,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3F-Z17",
+      "name": "3F 公共卫生间(男卫/女卫)",
+      "floor": "3F",
+      "layerKey": "f3",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "3F 公共卫生间(男卫/女卫)",
+          "layerKey": "f3",
+          "role": "always",
+          "position": [
+            62.55,
+            13.25,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z01",
+      "name": "4F 档案室",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 档案室",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            1.2,
+            17.45,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z02",
+      "name": "4F 婚姻登记窗口",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 婚姻登记窗口",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            9.3,
+            17.45,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z03",
+      "name": "4F 领证大厅",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 领证大厅",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            3.4,
+            17.45,
+            -2.9
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z04",
+      "name": "4F 离婚登记窗口",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 离婚登记窗口",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            9.5,
+            17.45,
+            -2.9
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z05",
+      "name": "4F 离婚调解室",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 离婚调解室",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            14.2,
+            17.45,
+            -2.9
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z06",
+      "name": "4F 婚姻登记走廊",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 婚姻登记走廊",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            8.1,
+            17.45,
+            -7.1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z07",
+      "name": "4F 电梯厅",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 电梯厅",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            20.25,
+            17.45,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z08",
+      "name": "4F 电梯井(2部)",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 电梯井(2部)",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            20.25,
+            17.45,
+            -9.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z09",
+      "name": "4F 北侧楼梯间",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 北侧楼梯间",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            20.25,
+            17.45,
+            -12.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z10",
+      "name": "4F 管井与弱电间",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 管井与弱电间",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            25.55,
+            17.45,
+            -13.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z11",
+      "name": "4F 交通管理受理区",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 交通管理受理区",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            28.35,
+            17.45,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z12",
+      "name": "4F 户政受理区",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 户政受理区",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            36.45,
+            17.45,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z13",
+      "name": "4F 公安、出入境受理区",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 公安、出入境受理区",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            46.75,
+            17.45,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z14",
+      "name": "4F 照相室",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 照相室",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            54.85,
+            17.45,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z15",
+      "name": "4F 办事大厅与等待区",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 办事大厅与等待区",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            36.45,
+            17.45,
+            -4.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z16",
+      "name": "4F 南侧等待区走廊",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 南侧等待区走廊",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            56.7,
+            17.45,
+            -7.1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z17",
+      "name": "4F 男检查室",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 男检查室",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            50.2,
+            17.45,
+            -1.45
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z18",
+      "name": "4F 女检查室",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 女检查室",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            50.2,
+            17.45,
+            -4.35
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z19",
+      "name": "4F 婚检各项目检查大厅",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 婚检各项目检查大厅",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            54.25,
+            17.45,
+            -2.9
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z20",
+      "name": "4F 资料室",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 资料室",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            58.25,
+            17.45,
+            -1.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z21",
+      "name": "4F B超室",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F B超室",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            58.25,
+            17.45,
+            -4.1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z22",
+      "name": "4F 化验室",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 化验室",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            62.3,
+            17.45,
+            -1.45
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z23",
+      "name": "4F 采血室",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 采血室",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            62.3,
+            17.45,
+            -4.35
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z24",
+      "name": "4F 南侧楼梯间",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 南侧楼梯间",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            58.5,
+            17.45,
+            -11.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4F-Z25",
+      "name": "4F 公共卫生间(男卫/女卫)",
+      "floor": "4F",
+      "layerKey": "f4",
+      "defaultStatus": "NORMAL",
+      "pins": [
+        {
+          "suffix": "Main",
+          "label": "4F 公共卫生间(男卫/女卫)",
+          "layerKey": "f4",
+          "role": "always",
+          "position": [
+            62.55,
+            17.45,
+            -11.4
+          ]
+        }
+      ]
+    }
+  ],
+  "floorPins": [
+    {
+      "key": "1F",
+      "title": "1F 一层",
+      "sub": "自助服务 · 综合受理 · 门厅",
+      "accent": "#38bdf8",
+      "layerKey": "f1",
+      "position": [
+        -3.8,
+        2.2,
+        -2.0
+      ],
+      "clickMode": "ONLY_1F"
+    },
+    {
+      "key": "2F",
+      "title": "2F 二层",
+      "sub": "市场监管 · 进驻办公 · 等候",
+      "accent": "#4ade80",
+      "layerKey": "f2",
+      "position": [
+        -3.8,
+        6.6,
+        -2.0
+      ],
+      "clickMode": "ONLY_2F"
+    },
+    {
+      "key": "3F",
+      "title": "3F 三层",
+      "sub": "进驻单位受理 · 预留功能区",
+      "accent": "#fbbf24",
+      "layerKey": "f3",
+      "position": [
+        -3.8,
+        10.8,
+        -2.0
+      ],
+      "clickMode": "ONLY_3F"
+    },
+    {
+      "key": "4F",
+      "title": "4F 四层",
+      "sub": "婚姻登记 · 公安户政 · 婚检",
+      "accent": "#c084fc",
+      "layerKey": "f4",
+      "position": [
+        -3.8,
+        15.0,
+        -2.0
+      ],
+      "clickMode": "ONLY_4F"
+    }
+  ],
+  "displayModes": [
+    {
+      "id": "ASSEMBLED",
+      "label": "完整合拢",
+      "explode": 0.0,
+      "layers": {
+        "f4": true,
+        "f3": true,
+        "f2": true,
+        "f1": true,
+        "site": true,
+        "grid": false,
+        "tzbadge": false
+      },
+      "camera": {
+        "pos": [
+          -58,
+          34,
+          68
+        ],
+        "target": [
+          0,
+          7.5,
+          0
+        ]
+      }
+    },
+    {
+      "id": "EXPLODED",
+      "label": "分层展开",
+      "explode": 1.0,
+      "layers": {
+        "f4": true,
+        "f3": true,
+        "f2": true,
+        "f1": true,
+        "site": true,
+        "grid": false,
+        "tzbadge": false
+      },
+      "camera": {
+        "pos": [
+          -68,
+          48,
+          82
+        ],
+        "target": [
+          0,
+          17.5,
+          0
+        ]
+      }
+    },
+    {
+      "id": "ONLY_1F",
+      "label": "1F 一层",
+      "explode": 0.0,
+      "layers": {
+        "f4": false,
+        "f3": false,
+        "f2": false,
+        "f1": true,
+        "site": true,
+        "grid": false,
+        "tzbadge": false
+      },
+      "camera": {
+        "pos": [
+          -28,
+          48,
+          46
+        ],
+        "target": [
+          0,
+          1.5,
+          0
+        ]
+      }
+    },
+    {
+      "id": "ONLY_2F",
+      "label": "2F 二层",
+      "explode": 0.0,
+      "layers": {
+        "f4": false,
+        "f3": false,
+        "f2": true,
+        "f1": false,
+        "site": false,
+        "grid": false,
+        "tzbadge": false
+      },
+      "camera": {
+        "pos": [
+          -28,
+          52,
+          44
+        ],
+        "target": [
+          0,
+          6.2,
+          -1.5
+        ]
+      }
+    },
+    {
+      "id": "ONLY_3F",
+      "label": "3F 三层",
+      "explode": 0.0,
+      "layers": {
+        "f4": false,
+        "f3": true,
+        "f2": false,
+        "f1": false,
+        "site": false,
+        "grid": false,
+        "tzbadge": false
+      },
+      "camera": {
+        "pos": [
+          -28,
+          56,
+          44
+        ],
+        "target": [
+          0,
+          10.4,
+          -1.5
+        ]
+      }
+    },
+    {
+      "id": "ONLY_4F",
+      "label": "4F 四层",
+      "explode": 0.0,
+      "layers": {
+        "f4": true,
+        "f3": false,
+        "f2": false,
+        "f1": false,
+        "site": false,
+        "grid": false,
+        "tzbadge": false
+      },
+      "camera": {
+        "pos": [
+          -28,
+          60,
+          44
+        ],
+        "target": [
+          0,
+          14.6,
+          -1.5
+        ]
+      }
+    }
+  ],
+  "scene": {
+    "backgroundColor": "#dbe5f0",
+    "fogColor": "#dbe5f0",
+    "fogNear": 150,
+    "fogFar": 380,
+    "environmentIntensity": 0.45,
+    "toneMappingExposure": 1.08,
+    "shadowsEnabled": true,
+    "modelOffset": [
+      -32.4,
+      0,
+      5.4
+    ]
+  },
+  "camera": {
+    "fov": 38,
+    "near": 0.5,
+    "far": 650
+  },
+  "controls": {
+    "enableDamping": true,
+    "dampingFactor": 0.07,
+    "minDistance": 12,
+    "maxDistance": 190,
+    "maxPolarAngle": 1.52367
+  },
+  "lights": [
+    {
+      "type": "hemisphere",
+      "skyColor": "#eef6ff",
+      "groundColor": "#7b8770",
+      "intensity": 0.78
+    },
+    {
+      "type": "directional",
+      "color": "#fff6e8",
+      "intensity": 2.25,
+      "position": [
+        -45,
+        72,
+        55
+      ],
+      "castShadow": true,
+      "shadowMapSize": 2048,
+      "shadowBounds": 56,
+      "shadowNear": 5,
+      "shadowFar": 220,
+      "shadowBias": -0.0005
+    },
+    {
+      "type": "directional",
+      "color": "#d0e2ff",
+      "intensity": 0.55,
+      "position": [
+        45,
+        36,
+        -45
+      ],
+      "castShadow": false
+    }
+  ],
+  "animation": {
+    "explodeLerpSpeed": 6.5,
+    "autoExplodeSpeed": 1.15,
+    "cameraLerpSpeed": 5.0
+  }
+}
