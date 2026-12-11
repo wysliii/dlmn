@@ -51,7 +51,7 @@ public class ProjectSurveyController {
     }
 
     @GetMapping("/detail")
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:view')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:view') or @ss.hasPermi('loadsim:retrofit:view') or @ss.hasPermi('loadsim:project:list')")
     public AjaxResult getDetail(@RequestParam(value = "projectId", required = false) Long projectId) {
         return AjaxResult.success(surveyService.getSurveyDetail(projectId));
     }
@@ -180,17 +180,16 @@ public class ProjectSurveyController {
             @RequestParam(value = "download", defaultValue = "false") boolean download) {
         ProjectSurveyService.AttachmentResource ar = surveyService.loadAttachmentResource(fileId);
         LoadProjectSurveyFile meta = ar.getMeta();
-        MediaType mediaType;
-        try {
-            mediaType = MediaType.parseMediaType(meta.getContentType());
-        } catch (Exception e) {
-            mediaType = MediaType.APPLICATION_OCTET_STREAM;
-        }
-        ContentDisposition disposition = (download ? ContentDisposition.attachment() : ContentDisposition.inline())
+        String safeMime = ProjectSurveyService.resolveSafeDownloadContentType(meta);
+        MediaType mediaType = MediaType.parseMediaType(safeMime);
+        boolean allowInline = !download && ProjectSurveyService.isSafeInlineContentType(safeMime);
+        ContentDisposition disposition = (allowInline ? ContentDisposition.inline() : ContentDisposition.attachment())
                 .filename(meta.getOriginalName(), StandardCharsets.UTF_8)
                 .build();
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
                 .contentType(mediaType)
                 .body(ar.getResource());
     }

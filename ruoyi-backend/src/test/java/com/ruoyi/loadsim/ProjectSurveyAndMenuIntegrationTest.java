@@ -273,8 +273,9 @@ public class ProjectSurveyAndMenuIntegrationTest {
         Assertions.assertEquals("VACATION", cal2026.get(LocalDate.of(2026, 7, 12)));
 
         // 6. 校验附件上传、鉴权预览下载与权限隔离删除
+        byte[] validPng = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4};
         MockMultipartFile photo = new MockMultipartFile(
-                "file", "rooftop_photo.png", "image/png", new byte[]{1, 2, 3, 4, 5, 6});
+                "file", "rooftop_photo.png", "image/png", validPng);
         MvcResult uploadRes = mockMvc.perform(multipart("/api/loadsim/survey/files/upload")
                         .file(photo)
                         .param("projectId", String.valueOf(schoolPid))
@@ -289,7 +290,8 @@ public class ProjectSurveyAndMenuIntegrationTest {
         mockMvc.perform(get("/api/loadsim/survey/files/" + fileId + "/content")
                         .header("Authorization", "Bearer " + operatorToken))
                 .andExpect(status().isOk())
-                .andExpect(content().bytes(new byte[]{1, 2, 3, 4, 5, 6}));
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(content().bytes(validPng));
 
         // operator 无 loadsim:survey:remove 权限，删除应返回 403
         mockMvc.perform(delete("/api/loadsim/survey/files/" + fileId)

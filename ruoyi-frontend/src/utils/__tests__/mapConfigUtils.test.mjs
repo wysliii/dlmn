@@ -197,3 +197,14 @@ test('normalizeGisHomeConfig applies defaults, clamps values, and filters invali
   assert.deepEqual(customized.enabledQuickLinks, [])
   assert.equal(customized.autoRefreshSeconds, 3600)
 })
+
+test('normalizeGisHomeConfig 保留路灯台账与看板快捷直达并过滤非法标识', () => {
+  const normalized = normalizeGisHomeConfig({
+    enabledQuickLinks: ['SURVEY', 'STREETLIGHT_SURVEY', 'STREETLIGHT_DASHBOARD', 'INVALID_LINK']
+  })
+  assert.deepEqual(normalized.enabledQuickLinks, [
+    'SURVEY',
+    'STREETLIGHT_SURVEY',
+    'STREETLIGHT_DASHBOARD'
+  ])
+})

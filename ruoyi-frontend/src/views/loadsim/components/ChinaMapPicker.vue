@@ -295,8 +295,14 @@ function clearSearchResults() {
   searchDropdownVisible.value = false
 }
 
+let isUnmounted = false
+let amapInitSeq = 0
+
 function destroyAmapInstance() {
+  amapInitSeq++
+  reverseGeoSeq++
   clearSearchResults()
+  amapLoading.value = false
   if (amapResizeObserver) {
     amapResizeObserver.disconnect()
     amapResizeObserver = null
@@ -893,6 +899,9 @@ function renderBuiltinMap() {
 
 function setupBuiltinChart() {
   if (!echartsMapRef.value) return
+  if (echartsMapRef.value.clientWidth <= 0 || echartsMapRef.value.clientHeight <= 0) {
+    return
+  }
   if (!echartsInstance) {
     echartsInstance = echarts.init(echartsMapRef.value)
     echartsInstance.on('click', (params) => {
@@ -940,23 +949,32 @@ function setupBuiltinChart() {
 }
 
 async function initAmapInstance() {
+  if (isUnmounted) return
   if (!amapConfigured.value || !mapConfigStore.amapKey) {
     destroyAmapInstance()
     mapMode.value = 'builtin'
     return
   }
+  if (amapLoading.value) {
+    return
+  }
 
+  const seq = ++amapInitSeq
   amapLoading.value = true
   amapError.value = ''
   try {
     const AMap = await loadAmapSdk(mapConfigStore.amapKey, mapConfigStore.amapSecurityCode)
+    if (isUnmounted || seq !== amapInitSeq) return
     await ensureAmapPlugins(AMap, DEFAULT_AMAP_PLUGINS)
-    if (!amapConfigured.value) {
-      destroyAmapInstance()
+    if (isUnmounted || seq !== amapInitSeq || !amapConfigured.value) {
+      if (!isUnmounted && !amapConfigured.value) destroyAmapInstance()
       return
     }
     amapReady.value = true
     await nextTick()
+    if (isUnmounted || seq !== amapInitSeq || !amapContainerRef.value) {
+      return
+    }
     const [gcjLon, gcjLat] = wgs84ToGcj02(props.wgsLon, props.wgsLat)
     if (!amapMap) {
       defaultLayer =
@@ -1033,13 +1051,18 @@ async function initAmapInstance() {
       if (amapMarker) amapMarker.setPosition([gcjLon, gcjLat])
     }
     nextTick(() => {
-      amapMap?.resize()
+      if (!isUnmounted && seq === amapInitSeq) {
+        amapMap?.resize()
+      }
     })
   } catch (err) {
+    if (isUnmounted || seq !== amapInitSeq) return
     amapReady.value = false
     amapError.value = err?.message || '高德地图初始化失败，请检查「运维管理 → 地图管理」中的 Key 配置'
   } finally {
-    amapLoading.value = false
+    if (seq === amapInitSeq) {
+      amapLoading.value = false
+    }
   }
 }
 
@@ -1109,9 +1132,10 @@ watch(
 )
 
 onMounted(() => {
+  isUnmounted = false
   window.addEventListener('keydown', handleEscKeydown)
-  mapConfigStore.fetchRuntimeConfig(true).then(() => {
-    if (props.defaultMapMode === 'auto' && amapConfigured.value && mapMode.value !== 'amap') {
+  mapConfigStore.fetchRuntimeConfig(false).then(() => {
+    if (!isUnmounted && props.defaultMapMode === 'auto' && amapConfigured.value && mapMode.value !== 'amap') {
       handleModeChange('amap')
     }
   })
@@ -1121,13 +1145,18 @@ onMounted(() => {
   }
   if (typeof ResizeObserver !== 'undefined' && echartsMapRef.value) {
     resizeObserver = new ResizeObserver(() => {
-      echartsInstance?.resize()
+      if (!echartsInstance) {
+        setupBuiltinChart()
+      } else {
+        echartsInstance.resize()
+      }
     })
     resizeObserver.observe(echartsMapRef.value)
   }
 })
 
 onBeforeUnmount(() => {
+  isUnmounted = true
   window.removeEventListener('keydown', handleEscKeydown)
   if (prevBodyOverflow !== null) {
     document.body.style.overflow = prevBodyOverflow

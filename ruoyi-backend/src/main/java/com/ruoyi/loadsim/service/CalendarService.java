@@ -291,6 +291,10 @@ public class CalendarService {
         if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
             throw new IllegalArgumentException("开始日期不能晚于结束日期！");
         }
+        long spanDays = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1L;
+        if (spanDays > 366L) {
+            throw new IllegalArgumentException("单次批量设置日期跨度不能超过 366 天（当前为 " + spanDays + " 天）！");
+        }
         String targetType = (dayType != null && !dayType.trim().isEmpty()) ? dayType.trim() : "VACATION";
         int count = 0;
         for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {

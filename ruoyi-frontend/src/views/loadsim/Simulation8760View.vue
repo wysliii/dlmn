@@ -456,7 +456,8 @@ const sceneNames = {
   OFFICE: '办公楼/政务',
   SCHOOL: '学校/寒暑假',
   HOSPITAL_24H: '医院24小时',
-  NORTH_HEATING: '北方电采暖'
+  NORTH_HEATING: '北方电采暖',
+  MUNICIPAL_STREETLIGHT: '市政路灯照明'
 }
 const formatSceneType = (code) => sceneNames[code] || sceneNames.GENERAL
 const generating = ref(false)

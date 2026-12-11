@@ -164,7 +164,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import ChinaMapPicker from '@/views/loadsim/components/ChinaMapPicker.vue'
-import { parseCoordPairText, toWgs84, wgs84ToGcj02 } from '@/utils/coordTransform'
+import { parseCoordPairText, toWgs84, wgs84ToBd09, wgs84ToGcj02 } from '@/utils/coordTransform'
 import { recommendedTiltByLat } from '@/utils/pvEstimateUtils'
 import {
   PROJECT_CITY_PRESETS,
@@ -189,7 +189,7 @@ const props = defineProps({
   defaultOpenMap: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['update:modelValue', 'location-picked'])
+const emit = defineEmits(['update:modelValue', 'location-picked', 'location-cleared'])
 
 const selectedPresetKey = ref('')
 const inputCrs = ref('WGS-84')
@@ -216,20 +216,28 @@ const recommendedTilt = computed(() =>
   hasCoords.value ? recommendedTiltByLat(Number(props.modelValue.latitude)) : null
 )
 
+function syncRawFromWgs84(lng, lat, crs) {
+  const nLng = Number(lng)
+  const nLat = Number(lat)
+  if (crs === 'GCJ-02') {
+    const [gLon, gLat] = wgs84ToGcj02(nLng, nLat)
+    rawLon.value = Number(gLon.toFixed(6))
+    rawLat.value = Number(gLat.toFixed(6))
+  } else if (crs === 'BD-09') {
+    const [bLon, bLat] = wgs84ToBd09(nLng, nLat)
+    rawLon.value = Number(bLon.toFixed(6))
+    rawLat.value = Number(bLat.toFixed(6))
+  } else {
+    rawLon.value = Number(nLng.toFixed(6))
+    rawLat.value = Number(nLat.toFixed(6))
+  }
+}
+
 watch(
   () => [props.modelValue?.longitude, props.modelValue?.latitude],
   ([lng, lat]) => {
     if (hasValidProjectCoords({ longitude: lng, latitude: lat })) {
-      const nLng = Number(lng)
-      const nLat = Number(lat)
-      if (inputCrs.value === 'GCJ-02') {
-        const [gLon, gLat] = wgs84ToGcj02(nLng, nLat)
-        rawLon.value = Number(gLon.toFixed(6))
-        rawLat.value = Number(gLat.toFixed(6))
-      } else {
-        rawLon.value = Number(nLng.toFixed(6))
-        rawLat.value = Number(nLat.toFixed(6))
-      }
+      syncRawFromWgs84(lng, lat, inputCrs.value)
     } else {
       rawLon.value = null
       rawLat.value = null
@@ -256,7 +264,7 @@ function emitUpdated(patch, notifyPicked = false) {
 }
 
 function patchField(key, val) {
-  emitUpdated({ [key]: val }, key !== 'locationAddress')
+  emitUpdated({ [key]: val }, true)
 }
 
 function handleSelectPreset(key) {
@@ -281,16 +289,7 @@ function handleSelectPreset(key) {
 
 function handleInputCrsChange(nextCrs) {
   if (!hasCoords.value) return
-  const nLng = Number(props.modelValue.longitude)
-  const nLat = Number(props.modelValue.latitude)
-  if (nextCrs === 'GCJ-02') {
-    const [gLon, gLat] = wgs84ToGcj02(nLng, nLat)
-    rawLon.value = Number(gLon.toFixed(6))
-    rawLat.value = Number(gLat.toFixed(6))
-  } else {
-    rawLon.value = Number(nLng.toFixed(6))
-    rawLat.value = Number(nLat.toFixed(6))
-  }
+  syncRawFromWgs84(props.modelValue.longitude, props.modelValue.latitude, nextCrs)
 }
 
 function commitRawCoords() {
@@ -377,6 +376,7 @@ function clearLocation() {
     },
     true
   )
+  emit('location-cleared')
 }
 </script>
 

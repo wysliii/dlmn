@@ -1,8 +1,9 @@
 # 综合能源负荷模拟与光储荷评估系统 — 整体架构与运行逻辑说明书
 
-本文档全面梳理系统截至 **3.8.8（2026-12）全功能版本** 的**总体架构设计、多模块工程拆分与双形态交付、7 大一级菜单（含三级嵌套目录）与 26 个路由映射、核心业务与数学/物理算法口径、跨模块联动失效机制、安全治理与 RSA-3072 商业授权体系、26 张核心数据库表、19 个 REST 控制器以及自动化测试矩阵**。
+本文档全面梳理系统截至 **3.8.8（2026-12）全功能版本** 的**总体架构设计、多模块工程拆分与双形态交付、7 大一级菜单（含三级嵌套目录）与 33 个路由映射、核心业务与数学/物理算法口径、跨模块联动失效机制、安全治理与 RSA-3072 商业授权体系、32 张核心数据库表、22 个 REST 控制器以及自动化测试矩阵**。
 
 > **配套文档导航**：
+> - 市政路灯前期普查建档与二期智慧照明模块说明书：[STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md](./STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md)
 > - 全域 3D GIS 地图首页与 3D 建筑分层技术文档与使用手册：[GIS_HOME_AND_3D_BUILDING_GUIDE.md](./GIS_HOME_AND_3D_BUILDING_GUIDE.md)
 > - 全量生产部署、容器编排与运维指南：[DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md)
 > - 纯光伏物理仿真微服务专项说明：[PV_GENERATION_ESTIMATION.md](./PV_GENERATION_ESTIMATION.md)
@@ -20,8 +21,8 @@
 | **后端服务** | Spring Boot 2.7.18 + MyBatis-Plus 3.5.3.1 + Spring Security + JJWT 0.11.5 | 无状态 JWT 认证、RBAC + 项目级数据权限、SHA-256 防篡改审计、Apache Commons Math3 时序仿真、Apache POI 5.2.3 SXSSF 流式导出 |
 | **网关与异步** | Spring WebFlux (`WebClient`) + Spring Data Redis | 阻塞式调用 Python 光伏物理计算微服务、24 小时 Fail-Open 结果缓存 |
 | **物理计算微服务** | Python 3.11 + FastAPI + Pydantic v2 + `pvlib-python` + Pandas/NumPy/SciPy (`pv-calc-service`) | 无状态 8760 小时太阳能物理仿真、PVGIS 相位修复、5 档安装热力学模型与 RSA-3072 License 验签 |
-| **前端应用** | Vue 3.4 (Composition API) + Vite 5.2 + Pinia 2.1 + Vue Router 4 + Element Plus 2.7 + ECharts 5.5 + Three.js 0.187 | 响应式能源主题门户、1:1 CAD 矢量 SVG 排布、谷歌地球卫星测量窗、2D/3D 数字孪生组态、业主免登录外链表单 |
-| **数据与存储** | MySQL 8.0+ / H2 (MySQL 兼容模式) + Redis 6/7（可选）+ 本地文件存储 (`LOADSIM_UPLOAD_DIR`) | 26 张业务与权限表持久化、收资现场照片与附件持久化、气象 CSV 只读底座 |
+| **前端应用** | Vue 3.4 (Composition API) + Vite 5.2 + Pinia 2.1 + Vue Router 4 + Element Plus 2.7 + ECharts 5.5 + Three.js 0.187 + Dexie 4 (IndexedDB) + Supercluster | 响应式能源主题门户、1:1 CAD 矢量 SVG 排布、谷歌地球卫星测量窗、2D/3D 数字孪生组态、业主免登录外链与微信扫码离线路灯普查 H5 |
+| **数据与存储** | MySQL 8.0+ / H2 (MySQL 兼容模式) + Redis 6/7（可选）+ 本地文件存储 (`LOADSIM_UPLOAD_DIR`) | 32 张业务与权限表持久化、收资与路灯现场照片持久化、异步照片 ZIP 导出、气象 CSV 只读底座 |
 
 ### 1.2 系统分层架构拓扑
 
@@ -98,6 +99,10 @@ flowchart TD
     M3 --> M3_W["节水改造计算 (/retrofit/water)"]
     M3 --> M3_L["照明改造计算 (/retrofit/lighting)"]
     M3 --> M3_O["其他改造计算 (/retrofit/other)"]
+    M3 --> M3_SL["路灯普查与智慧照明 (7100)"]
+
+    M3_SL --> M3_SL1["路灯普查与地图台账 (/streetlight/survey-manage)"]
+    M3_SL --> M3_SL2["路灯普查统计与功率看板 (/streetlight/dashboard)"]
 
     M3_HP --> M3_HP1["热泵选型与改造计算 (/retrofit/heatpump-calc)"]
     M3_HP --> M3_HP2["热泵负荷数据管理 (/heatpump/data-manage)"]
@@ -121,6 +126,8 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- |
 | **公开独立页** | 系统登录 | `/login` | [LoginView.vue](../ruoyi-frontend/src/views/LoginView.vue) | [AuthController.java](../ruoyi-backend/src/main/java/com/ruoyi/system/controller/AuthController.java) |
 | **公开独立页** | 业主免登录收资填报 | `/survey-share/:token` | [PublicSurveyFillView.vue](../ruoyi-frontend/src/views/loadsim/PublicSurveyFillView.vue) | [PublicSurveyShareController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/PublicSurveyShareController.java) |
+| **公开独立页** | 微信扫码免登录路灯普查 | `/streetlight-share/:token` | [StreetlightFieldMobileView.vue](../ruoyi-frontend/src/views/loadsim/streetlight/StreetlightFieldMobileView.vue) | [PublicStreetlightShareController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/streetlight/controller/PublicStreetlightShareController.java) |
+| **移动独立页** | 内部账号手机端路灯普查 | `/m/streetlight-field` | [StreetlightFieldMobileView.vue](../ruoyi-frontend/src/views/loadsim/streetlight/StreetlightFieldMobileView.vue) | [StreetlightSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/streetlight/controller/StreetlightSurveyController.java) |
 | **1. 项目与前期管理** | 项目树形管理 | `/loadsim/project-manage` | [ProjectManageView.vue](../ruoyi-frontend/src/views/loadsim/ProjectManageView.vue) | [LoadProjectController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadProjectController.java) |
 | **1. 项目与前期管理** | 项目收资情况表 | `/project/survey` | [ProjectSurveyView.vue](../ruoyi-frontend/src/views/loadsim/ProjectSurveyView.vue) | [ProjectSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/ProjectSurveyController.java) |
 | **1. 项目与前期管理** | 工作日历与节假日 | `/loadsim/calendar-config` | [CalendarConfigView.vue](../ruoyi-frontend/src/views/loadsim/CalendarConfigView.vue) | [LoadCalendarController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadCalendarController.java) |
@@ -138,6 +145,8 @@ flowchart TD
 | **3. 专项改造计算** | 节水改造计算 | `/retrofit/water` | [RetrofitWorkspaceView.vue](../ruoyi-frontend/src/views/loadsim/RetrofitWorkspaceView.vue) | [ProjectSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/ProjectSurveyController.java) |
 | **3. 专项改造计算** | 照明改造计算 | `/retrofit/lighting` | [RetrofitWorkspaceView.vue](../ruoyi-frontend/src/views/loadsim/RetrofitWorkspaceView.vue) | [ProjectSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/ProjectSurveyController.java) |
 | **3. 专项改造计算** | 其他改造计算 | `/retrofit/other` | [RetrofitWorkspaceView.vue](../ruoyi-frontend/src/views/loadsim/RetrofitWorkspaceView.vue) | [ProjectSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/survey/controller/ProjectSurveyController.java) |
+| **3. 专项改造计算 → 路灯普查与智慧照明** | 路灯普查与地图台账 | `/streetlight/survey-manage` | [StreetlightSurveyManageView.vue](../ruoyi-frontend/src/views/loadsim/streetlight/StreetlightSurveyManageView.vue) | [StreetlightSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/streetlight/controller/StreetlightSurveyController.java) |
+| **3. 专项改造计算 → 路灯普查与智慧照明** | 路灯普查统计与功率看板 | `/streetlight/dashboard` | [StreetlightDashboardView.vue](../ruoyi-frontend/src/views/loadsim/streetlight/StreetlightDashboardView.vue) | [StreetlightSurveyController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/streetlight/controller/StreetlightSurveyController.java) |
 | **4. 综合仿真与汇总** | 源网荷储联合测算 | `/loadsim/pv-storage` | [PvStorageCalculation.vue](../ruoyi-frontend/src/views/loadsim/PvStorageCalculation.vue) | [PvStorageSimulationController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/pvstorage/controller/PvStorageSimulationController.java) |
 | **4. 综合仿真与汇总** | 项目综合汇总与总表 | `/loadsim/tree-summary` | [ProjectTreeSummaryView.vue](../ruoyi-frontend/src/views/loadsim/ProjectTreeSummaryView.vue) | [LoadProjectController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/LoadProjectController.java) |
 | **5. 组态画布中心** | 组态画布编辑与展示 | `/scada-canvas` | [ScadaCanvasView.vue](../ruoyi-frontend/src/views/loadsim/ScadaCanvasView.vue) | [ScadaCanvasController.java](../ruoyi-backend/src/main/java/com/ruoyi/loadsim/controller/ScadaCanvasController.java) |
@@ -257,8 +266,8 @@ flowchart LR
 
 ### 4.4 业主免登录收资外链安全边界
 
-- 仅 `/api/auth/login`、`/api/auth/logout` 与 `/api/public/survey-share/**` 放行匿名访问，其余全部 `/api/**` 均受 JWT 强制鉴权保护（`SecurityConfig.java`）。
-- `/api/public/survey-share/**` 通过高熵 `shareToken` 校验启用状态、过期时间及上传权限开关，且仅允许删除业主侧上传的附件，无法越权查看或删除内部踏勘附件及其他项目数据。
+- 仅 `/api/auth/login`、`/api/auth/logout`、`/api/public/survey-share/**` 与 `/api/public/streetlight-share/**` 放行匿名访问，其余全部 `/api/**` 均受 JWT 强制鉴权保护（`SecurityConfig.java`）。
+- 公开分享接口均通过高熵 `shareToken` + 滑动窗口限流保护，其中路灯扫码端额外执行 `create_device_id` 本机归属校验与已审核（`APPROVED`）写锁定，防止外包人员误改他人或已归档数据。
 
 ---
 
@@ -270,9 +279,9 @@ flowchart LR
 
 ---
 
-## 六、 数据库完整表结构清单（26 张核心表）
+## 六、 数据库完整表结构清单（32 张核心表）
 
-数据库 `ry_loadsim` 全量建表脚本见 [ry_loadsim_schema.sql](../sql/ry_loadsim_schema.sql)（25 张表）与 [migrate_202611_menu_and_datasets.sql](../sql/migrate_202611_menu_and_datasets.sql)（`load_categorized_dataset` 表），共计 **26 张核心表**：
+数据库 `ry_loadsim` 全量建表脚本见 [ry_loadsim_schema.sql](../sql/ry_loadsim_schema.sql)（25 张基础表）、[migrate_202611_menu_and_datasets.sql](../sql/migrate_202611_menu_and_datasets.sql)（`load_categorized_dataset` 表）与 [migrate_202612_streetlight_survey.sql](../sql/migrate_202612_streetlight_survey.sql)（6 张路灯普查与资产表），共计 **32 张核心表**：
 
 | 业务域 | 表名 | 作用说明 | 关键字段 |
 | :--- | :--- | :--- | :--- |
@@ -302,10 +311,16 @@ flowchart LR
 | | `sys_security_policy` | 全局登录安全与密码复杂度策略表 | `id`, `policy_key`, `login_lock_enabled`, `max_login_attempts`, `lock_mode`, `ip_lock_enabled`, `pwd_min_length`, `pwd_require_*` |
 | | `sys_logininfor` | 系统登录/退出审计日志表 | `info_id`, `user_name`, `ipaddr`, `login_type`, `status`, `msg`, `login_time` |
 | | `sys_oper_log` | 防篡改系统操作审计日志表 | `oper_id`, `title`, `business_type`, `oper_name`, `project_id`, `project_name`, `oper_url`, `status`, `cost_time`, `record_hash` |
+| **路灯普查与智慧照明 (6)** | `sl_cabinet` | 路灯配电控制柜普查与资产表 | `cabinet_id`, `project_id`, `client_uuid`, `lifecycle_stage`, `temp_code`, `meter_account_no`, `main_breaker_amp`, `has_mixed_load`, `longitude`, `latitude`, `iot_device_uid`, `del_token` |
+| | `sl_road` | 路灯路段模板与光学/施工基线表 | `road_id`, `project_id`, `client_uuid`, `road_code`, `road_name`, `default_cabinet_uuid`, `est_pole_count`, `typical_fixture_style`, `arm_diameter_mm`, `lift_truck_access`, `del_token` |
+| | `sl_pole` | 路灯灯杆与灯具点位及资产表 | `pole_id`, `project_id`, `client_uuid`, `lifecycle_stage`, `road_uuid`, `cabinet_uuid`, `point_role`, `rep_pole_count`, `lamp_type`, `main_power_w`, `sub_power_w`, `lamp_status`, `longitude`, `latitude`, `iot_device_uid`, `del_token` |
+| | `sl_survey_file` | 路灯现场分类照片元数据表 | `file_id`, `project_id`, `file_uuid`, `target_type`, `target_uuid`, `photo_tag`, `storage_path`, `create_device_id`, `del_token` |
+| | `sl_survey_share` | 路灯微信扫码免登录多片区二维码表 | `share_id`, `project_id`, `share_name`, `share_token`, `enabled`, `expire_time`, `allow_upload`, `default_district`, `sync_count`, `del_token` |
+| | `sl_export_task` | 路灯大体积照片包异步打包任务表 | `task_id`, `project_id`, `export_type`, `task_status`, `progress_pct`, `file_path`, `file_size`, `finish_time` |
 
 ---
 
-## 七、 后端 REST API 模块总览（19 个 Controller）
+## 七、 后端 REST API 模块总览（22 个 Controller）
 
 | 控制器 | 基础路径 | 核心接口能力 | License 模块约束 |
 | :--- | :--- | :--- | :--- |
@@ -314,6 +329,8 @@ flowchart LR
 | `LoadProjectController` | `/api/loadsim/project` | 项目树查询/CRUD/移动、共享上下文、分组共享下发、树级综合汇总与导出 | `tree-summary/**` → `pvstorage` |
 | `ProjectSurveyController` | `/api/loadsim/survey` | 三类模板、收资保存/切换、区域汇总、Excel/CSV 导出导入、附件上传下载、外链分享管理 | JWT + 权限 |
 | `PublicSurveyShareController` | `/api/public/survey-share` | 业主免登录通过 `shareToken` 获取/自动保存收资表、上传/下载/删除本人附件 | 放行（高熵 Token 保护） |
+| `StreetlightSurveyController` | `/api/loadsim/streetlight` | 路灯配电箱/路段/灯杆台账与分组看板、批量纠偏、审核转正、多二维码管理、5-Sheet Excel/GeoJSON/KML/异步照片 ZIP 导出 | JWT + 权限 |
+| `PublicStreetlightShareController` | `/api/public/streetlight-share` | 微信扫码免登录路灯普查引导、离线拓扑幂等同步、照片上传预览、天地图降级瓦片代理与本机未审核防误删 | 放行（高熵 Token + 限流） |
 | `LoadCalendarController` | `/api/loadsim/calendar` | 年度/月度日历查询、单日/区间标记、三级继承还原 | JWT + 权限 |
 | `LoadRawDataController` | `/api/loadsim/raw` | 原始 CSV/Excel/文本导入、批次列表、曲线查看、批次删除 | JWT + 权限 |
 | `ManualDayDataController` | `/api/loadsim/manual-day` | 手工单日 24 点负荷录入、查询与删除 | JWT + 权限 |
@@ -351,18 +368,18 @@ npm --prefix ruoyi-frontend run build
 
 > **测试提示**：当前版本引入了商业授权检查，在运行后端测试套件前须指定有效的测试授权文件路径（`LOADSIM_LICENSE_PATH`）与临时状态文件路径（`LOADSIM_LICENSE_STATE_PATH`）。
 
-1. **后端 Spring Boot 单元与 H2 集成测试（16 个测试类）**：
+1. **后端 Spring Boot 单元与 H2 集成测试（21 个测试类 / 90 个测试用例）**：
    ```bash
    LOADSIM_LICENSE_PATH=/path/to/license.lic LOADSIM_LICENSE_STATE_PATH=/tmp/loadsim-test.state \
      mvn -f ruoyi-backend/pom.xml test
    ```
-   涵盖测试类：`AuditLogIntegrationTest`、`LicenseIntegrationTest`、`LoadSimSystemTest`、`LogicalDeleteIntegrationTest`、`MapConfigIntegrationTest`、`ProjectLinkageIntegrationTest`、`ProjectSurveyAndMenuIntegrationTest`、`ProjectSurveyShareIntegrationTest`、`ProjectTreeSummaryIntegrationTest`、`RbacPermissionIntegrationTest`、`SecurityAuditAndLinkageUpgradeTest`、`UserManagementAndSecurityPolicyTest`、`PvEstimateIntegrationTest`、`PvEss8760EngineTest`、`RooftopPvCapacityEvaluatorTest`、`SurveyTemplateAndExcelCsvUnitTest`。
+   含新增 `StreetlightSurveyIntegrationTest` 及 `P0P1AuditHardeningIntegrationTest` 等全量回归套件。
 
-2. **前端工具与配置单元测试（8 个测试文件，Node 原生测试运行器）**：
+2. **前端工具与配置单元测试（12 个测试文件 / 85 个测试用例，Node 原生测试运行器）**：
    ```bash
-   node --test ruoyi-frontend/src/utils/__tests__/*.test.mjs ruoyi-frontend/src/views/loadsim/scada/__tests__/*.test.mjs
+   node --test ruoyi-frontend/src/utils/__tests__/*.test.mjs ruoyi-frontend/src/views/loadsim/scada/__tests__/*.test.mjs ruoyi-frontend/src/gis/__tests__/*.test.mjs
    ```
-   涵盖：`amapSearchUtils.test.mjs`、`coordAndPvUtils.test.mjs`、`earthMeasureUtils.test.mjs`、`mapConfigUtils.test.mjs`、`projectLocationUtils.test.mjs`、`storageUtils.test.mjs`、`viewportBreakpoints.test.mjs`、`scadaFontConfig.test.mjs`。
+   含新增 `streetlightUtils.test.mjs`、`gisCore.test.mjs`、`amap3d.test.mjs`、`buildingModel.test.mjs` 等全量测试。
 
 3. **Python 气象脚本与物理计算微服务测试**：
    ```bash

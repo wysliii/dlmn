@@ -4,6 +4,7 @@
 
 > **配套文档导航**：
 > - 整体架构与运行逻辑说明书：[SYSTEM_ARCHITECTURE_AND_LOGIC.md](./SYSTEM_ARCHITECTURE_AND_LOGIC.md)
+> - 市政路灯前期普查建档与二期智慧照明模块手册：[STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md](./STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md)
 > - 纯光伏物理仿真微服务专项说明：[PV_GENERATION_ESTIMATION.md](./PV_GENERATION_ESTIMATION.md)
 > - 商业软件授权（License）部署与续期指南：[LICENSE_DEPLOYMENT_AND_USAGE.md](./LICENSE_DEPLOYMENT_AND_USAGE.md)
 
@@ -21,6 +22,7 @@
 | **3. 专项改造计算 → 光伏改造（排布与数据）** | 屋面光伏排布评估 (`/loadsim/rooftop-pv`)<br/>光伏出力数据管理 (`/pv/baseline-data`) | 前端 + 后端 + MySQL | 支持标准矩形、**异形多边形 (`roofPolygon`)** 排布、1:1 CAD SVG 生成及**谷歌地球屋顶测量悬浮窗**；屋面评估受 License `rooftop` 模块控制。 |
 | **3. 专项改造计算 → 光伏改造（物理仿真）** | **光伏发电量计算 (`/pv/generation-estimate`)** | 前端 + 后端 + MySQL (`weather_grid_index`) + **Python `pv-calc-service` + 本地气象 CSV** + Redis（可选） | **强依赖** `pv-calc-service`、标准 8760h UTC+8 气象 CSV 与 `weather_grid_index`；受 License `pvestimate` 模块（Java 与 Python 双端校验）控制；Redis 不可用时自动 Fail-Open 降级。 |
 | **3. 专项改造计算（其他）** | 节水改造 (`/retrofit/water`)<br/>照明改造 (`/retrofit/lighting`)<br/>其他改造 (`/retrofit/other`) | 前端 + 后端 + MySQL | 自动同步项目收资情况表基线数据，无需额外微服务。 |
+| **3. 专项改造计算 → 路灯普查与智慧照明** | 路灯普查与地图台账 (`/streetlight/survey-manage`)<br/>路灯普查统计与功率看板 (`/streetlight/dashboard`)<br/>微信扫码免登录采集 (`/streetlight-share/:token`)<br/>手机现场端 (`/m/streetlight-field`) | 前端 + 后端 + MySQL (`sl_*` 6表) + **`LOADSIM_UPLOAD_DIR/streetlight`** + **公网 HTTPS (443)** | 手机微信调用 GPS 定位**强制要求公网 HTTPS**；全量照片 ZIP 走 Spring `@Async` 落盘 `LOADSIM_UPLOAD_DIR/streetlight/exports/`（24h 定时清理）；`/streetlight-share/:token` 对应 `/api/public/streetlight-share/**` 公开接口。 |
 | **4. 综合仿真与汇总** | 源网荷储联合测算 (`/loadsim/pv-storage`)<br/>项目综合汇总与总表 (`/loadsim/tree-summary`) | 前端 + 后端 + MySQL | 8760 联合测算与树级汇总 Excel 导出受 License `pvstorage` 模块控制。 |
 | **5. 组态画布中心** | 组态画布编辑与展示 (`/scada-canvas`) | 前端（含 Three.js 3D）+ 后端 + MySQL | 带背景裁剪图片的画布 JSON 体积较大，MySQL 须配置 `max_allowed_packet >= 128M`；3D 场景需浏览器支持 WebGL 2。 |
 | **6. 运维管理** | 地图管理 (`/ops/map-manage`) | 前端 + 后端 + MySQL (`sys_map_config`) | 在线配置/启停高德 Web JS API Key 与安全密钥，实时控制全站高德在线地图显隐（未配置时默认使用免 Key 离线中国经纬图）。 |
@@ -187,11 +189,14 @@ FLUSH PRIVILEGES;
    mysql -u root -p < /opt/dlmn/sql/ry_loadsim_schema.sql
    mysql -u root -p ry_loadsim < /opt/dlmn/sql/migrate_202611_menu_and_datasets.sql
    mysql -u root -p ry_loadsim < /opt/dlmn/sql/migrate_202612_menu_and_survey.sql
+   mysql -u root -p ry_loadsim < /opt/dlmn/sql/migrate_202612_gis_homepage.sql
+   mysql -u root -p ry_loadsim < /opt/dlmn/sql/migrate_202612_p0_p1_hardening.sql
+   mysql -u root -p ry_loadsim < /opt/dlmn/sql/migrate_202612_streetlight_survey.sql
    ```
-   > 执行完毕后数据库即完整拥有全部 **26 张核心表**及 Plan A 7 大一级菜单。
+   > 执行完毕后数据库即完整拥有全部 **32 张核心表**（含路灯普查 6 表）及完整 7 大一级菜单。
 2. 后端首次启动时，`DataSeedInitializer` 会幂等核验并自动初始化 3 个角色（`admin` / `operator` / `viewer`）、3 个默认账号（`admin/admin123`、`operator/123456`、`viewer/123456`）、2026 年度日历与默认示范项目。
 
-### 5.3 场景 B：存量老库升级迁移（16 个幂等脚本）
+### 5.3 场景 B：存量老库升级迁移（19 个幂等脚本）
 
 > **升级前务必先做全量备份！**
 > ```bash
@@ -218,6 +223,9 @@ FLUSH PRIVILEGES;
 | 14 | `sql/migrate_202612_menu_and_survey.sql` | Plan A 7 大菜单重排、`load_project_survey`、`load_project_survey_file` | 是 |
 | 15 | `sql/migrate_202612_project_location.sql` | `load_project` 省市区/地址/WGS-84 经纬度字段 | 是 |
 | 16 | `sql/migrate_202612_survey_share.sql` | 业主免登录收资分享表 `load_project_survey_share` | 是 |
+| 17 | `sql/migrate_202612_gis_homepage.sql` | 全域 3D GIS 地图首页菜单 (`900`) 与 `sys_map_config` 扩展配置 | 是 |
+| 18 | `sql/migrate_202612_p0_p1_hardening.sql` | P0/P1 安全审计与权限加固补丁 | 是 |
+| 19 | `sql/migrate_202612_streetlight_survey.sql` | **路灯普查建档与二期智慧照明 6 张表 (`sl_*`)** 及菜单 `7100/7101/7102` | 是 |
 
 > **重要提示**：升级完成后，所有在线用户须**退出并重新登录**以刷新角色路由菜单与权限缓存。
 

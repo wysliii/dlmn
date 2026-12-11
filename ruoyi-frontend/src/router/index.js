@@ -16,6 +16,12 @@ const routes = [
     meta: { title: '项目调研收资表（免登录填报）', public: true, standalone: true }
   },
   {
+    path: '/streetlight-share/:token',
+    name: 'PublicStreetlightField',
+    component: () => import('@/views/loadsim/streetlight/StreetlightFieldMobileView.vue'),
+    meta: { title: '路灯现场普查（微信扫码免登录）', public: true, standalone: true }
+  },
+  {
     path: '/',
     redirect: '/home'
   },
@@ -169,6 +175,37 @@ const routes = [
     }
   },
   {
+    path: '/streetlight/survey-manage',
+    name: 'StreetlightSurveyManage',
+    component: () => import('@/views/loadsim/streetlight/StreetlightSurveyManageView.vue'),
+    meta: {
+      title: '路灯普查与地图台账',
+      icon: 'MapLocation',
+      perm: 'loadsim:streetlight:view'
+    }
+  },
+  {
+    path: '/streetlight/dashboard',
+    name: 'StreetlightDashboard',
+    component: () => import('@/views/loadsim/streetlight/StreetlightDashboardView.vue'),
+    meta: {
+      title: '路灯普查统计与功率看板',
+      icon: 'DataBoard',
+      perm: 'loadsim:streetlight:view'
+    }
+  },
+  {
+    path: '/m/streetlight-field',
+    name: 'MobileStreetlightField',
+    component: () => import('@/views/loadsim/streetlight/StreetlightFieldMobileView.vue'),
+    meta: {
+      title: '路灯现场普查（手机端）',
+      standalone: true,
+      fullBleed: true,
+      perm: ['loadsim:streetlight:view', 'loadsim:streetlight:edit']
+    }
+  },
+  {
     path: '/scada-canvas',
     name: 'ScadaCanvas',
     component: () => import('@/views/loadsim/ScadaCanvasView.vue'),
@@ -219,7 +256,12 @@ const router = createRouter({
 
 export function resolveFirstPermittedPath(authStore) {
   for (const r of routes) {
-    if (!r.meta?.public && r.path !== '/' && (!r.meta?.perm || authStore.hasPermi(r.meta.perm))) {
+    if (
+      !r.meta?.public &&
+      !r.meta?.standalone &&
+      r.path !== '/' &&
+      (!r.meta?.perm || authStore.hasPermi(r.meta.perm))
+    ) {
       return r.path
     }
   }
@@ -230,6 +272,7 @@ export function resolveFirstWorkbenchPath(authStore) {
   for (const r of routes) {
     if (
       !r.meta?.public &&
+      !r.meta?.standalone &&
       !r.meta?.fullBleed &&
       r.path !== '/' &&
       (!r.meta?.perm || authStore.hasPermi(r.meta.perm))

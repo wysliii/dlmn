@@ -340,6 +340,7 @@
             :inherited-hint="locationInheritedHint"
             :default-open-map="!form.projectId"
             @location-picked="handleLocationPicked"
+            @location-cleared="handleFormLocationCleared"
           />
         </el-form-item>
         <el-form-item label="所属园区/台区">
@@ -362,6 +363,7 @@
               <el-option label="学校/高校园区 (SCHOOL - 寒暑假基荷/作息陡变)" value="SCHOOL" />
               <el-option label="医院/24小时连续 (HOSPITAL_24H - 全天候放宽昼夜核查)" value="HOSPITAL_24H" />
               <el-option label="北方电采暖建筑 (NORTH_HEATING - 冬夏双峰/冬季夜间采暖)" value="NORTH_HEATING" />
+              <el-option label="市政路灯照明 (MUNICIPAL_STREETLIGHT - 夜间照明普查与智慧路灯)" value="MUNICIPAL_STREETLIGHT" />
             </el-select>
           </el-form-item>
           <el-form-item label="默认模拟年份">
@@ -426,7 +428,11 @@
         />
         <el-form :model="groupConfigForm" label-width="135px">
           <el-form-item label="分组默认位置">
-            <ProjectLocationPicker v-model="groupLocationModel" compact />
+            <ProjectLocationPicker
+              v-model="groupLocationModel"
+              compact
+              @location-cleared="handleGroupLocationCleared"
+            />
           </el-form-item>
           <el-form-item label="分组区域/园区名称">
             <el-input v-model="groupConfigForm.regionName" placeholder="如：乌拉特后旗" />
@@ -447,6 +453,7 @@
               <el-option label="学校/高校园区 (SCHOOL)" value="SCHOOL" />
               <el-option label="医院/24小时连续 (HOSPITAL_24H)" value="HOSPITAL_24H" />
               <el-option label="北方电采暖建筑 (NORTH_HEATING)" value="NORTH_HEATING" />
+              <el-option label="市政路灯照明 (MUNICIPAL_STREETLIGHT)" value="MUNICIPAL_STREETLIGHT" />
             </el-select>
           </el-form-item>
           <el-form-item label="默认模拟年份">
@@ -568,6 +575,16 @@ const formLocationModel = computed({
     form.value.locationAddress = val?.locationAddress || ''
     form.value.longitude = val?.longitude ?? null
     form.value.latitude = val?.latitude ?? null
+    const hasAnyLoc = Boolean(
+      form.value.provinceName ||
+        form.value.cityName ||
+        form.value.districtName ||
+        form.value.locationAddress ||
+        hasValidProjectCoords(form.value)
+    )
+    if (hasAnyLoc) {
+      form.value.clearLocation = false
+    }
   }
 })
 
@@ -587,6 +604,16 @@ const groupLocationModel = computed({
     groupConfigForm.value.locationAddress = val?.locationAddress || ''
     groupConfigForm.value.longitude = val?.longitude ?? null
     groupConfigForm.value.latitude = val?.latitude ?? null
+    const hasAnyLoc = Boolean(
+      groupConfigForm.value.provinceName ||
+        groupConfigForm.value.cityName ||
+        groupConfigForm.value.districtName ||
+        groupConfigForm.value.locationAddress ||
+        hasValidProjectCoords(groupConfigForm.value)
+    )
+    if (hasAnyLoc) {
+      groupConfigForm.value.clearLocation = false
+    }
     if (!groupConfigForm.value.regionName && (val?.districtName || val?.cityName || val?.provinceName)) {
       groupConfigForm.value.regionName = val.districtName || val.cityName || val.provinceName
     }
@@ -598,7 +625,8 @@ const sceneMeta = {
   OFFICE: { label: '办公楼/政务', type: 'primary' },
   SCHOOL: { label: '学校/寒暑假', type: 'warning' },
   HOSPITAL_24H: { label: '医院24小时', type: 'success' },
-  NORTH_HEATING: { label: '北方电采暖', type: 'danger' }
+  NORTH_HEATING: { label: '北方电采暖', type: 'danger' },
+  MUNICIPAL_STREETLIGHT: { label: '市政路灯', type: 'warning' }
 }
 const sceneLabel = (code) => (sceneMeta[code] || sceneMeta.GENERAL).label
 const sceneTagType = (code) => (sceneMeta[code] || sceneMeta.GENERAL).type
@@ -816,6 +844,16 @@ const handleLocationPicked = (loc) => {
   }
 }
 
+const handleFormLocationCleared = () => {
+  userEditedLocation.value = true
+  locationInheritedHint.value = ''
+  form.value.clearLocation = true
+}
+
+const handleGroupLocationCleared = () => {
+  groupConfigForm.value.clearLocation = true
+}
+
 const openCreateDialog = (parentId = 0, nodeType = 'PROJECT') => {
   userEditedLocation.value = false
   lastAutoRegionName.value = projectStore.rootGroupNode?.regionName || ''
@@ -833,6 +871,7 @@ const openCreateDialog = (parentId = 0, nodeType = 'PROJECT') => {
     locationAddress: '',
     longitude: null,
     latitude: null,
+    clearLocation: false,
     voltageLevel: nodeType === 'GROUP' ? '汇总目录' : '10kV',
     sceneType: 'GENERAL',
     defaultYear: 2026,
@@ -860,6 +899,7 @@ const openEditDialog = (row) => {
     locationAddress: row.locationAddress || '',
     longitude: row.longitude ?? null,
     latitude: row.latitude ?? null,
+    clearLocation: false,
     voltageLevel: row.voltageLevel,
     sceneType: row.sceneType || 'GENERAL',
     defaultYear: row.defaultYear || 2026,
@@ -931,6 +971,7 @@ const openGroupConfigDialog = async (row) => {
     locationAddress: row.locationAddress || '',
     longitude: row.longitude ?? null,
     latitude: row.latitude ?? null,
+    clearLocation: false,
     voltageLevel: row.voltageLevel && row.voltageLevel !== '汇总目录' ? row.voltageLevel : '10kV',
     sceneType: row.sceneType || 'GENERAL',
     defaultYear: row.defaultYear || 2026,
@@ -978,6 +1019,7 @@ const submitGroupConfig = async () => {
         locationAddress: f.locationAddress,
         longitude: f.longitude,
         latitude: f.latitude,
+        clearLocation: Boolean(f.clearLocation),
         voltageLevel: f.voltageLevel,
         sceneType: f.sceneType,
         defaultYear: f.defaultYear,

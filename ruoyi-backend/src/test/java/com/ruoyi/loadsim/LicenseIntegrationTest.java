@@ -169,10 +169,11 @@ public class LicenseIntegrationTest {
                 .setControllerAdvice(new CorsAndExceptionConfig(Mockito.mock(SysAuditLogService.class)))
                 .build();
 
-        // loadsim、/api/license/**、/api/auth/** 放行
+        // loadsim、/api/license/**、/api/auth/**、/api/public/streetlight-share/** 放行
         guardedMvc.perform(get("/api/loadsim/simulate/ping")).andExpect(status().isOk());
         guardedMvc.perform(get("/api/license/status")).andExpect(status().isOk());
         guardedMvc.perform(post("/api/auth/login")).andExpect(status().isOk());
+        guardedMvc.perform(get("/api/public/streetlight-share/demo-token/bootstrap")).andExpect(status().isOk());
 
         // pvstorage 未授权 -> 光储、热泵策略、项目树汇总全部整体拦截 403 + L005
         guardedMvc.perform(get("/api/pv-storage/default-config"))
@@ -313,5 +314,6 @@ public class LicenseIntegrationTest {
         @GetMapping("/api/pv/rooftop-capacity/defaults") public String rooftop() { return "ok"; }
         @PostMapping("/api/pv/estimate") public String pvEst() { return "ok"; }
         @GetMapping("/api/pv/weather-grids") public String grids() { return "ok"; }
+        @GetMapping("/api/public/streetlight-share/demo-token/bootstrap") public String slShare() { return "ok"; }
     }
 }

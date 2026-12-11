@@ -84,6 +84,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
+import { useAuthStore } from '@/store/authStore'
 import { hasValidProjectCoords } from '@/utils/projectLocationUtils'
 import { Amap3DEngine } from '@/gis/amap/Amap3DEngine'
 import { GeoEngine } from '@/gis/core/GeoEngine'
@@ -116,6 +117,7 @@ const emit = defineEmits(['update:modelValue', 'confirm'])
 
 const projectStore = useProjectStore()
 const mapConfigStore = useMapConfigStore()
+const authStore = useAuthStore()
 
 const stageRef = ref(null)
 const selectedProv = ref('')
@@ -180,7 +182,10 @@ async function initPreviewEngine() {
   disposePreviewEngine()
   const token = ++mountToken
 
-  if ((projectStore.projects || []).length === 0) {
+  if (
+    authStore.hasPermi(['loadsim:project:list', 'loadsim:home:view']) &&
+    (projectStore.projects || []).length === 0
+  ) {
     await projectStore.fetchProjects().catch(() => {})
   }
   await mapConfigStore.fetchRuntimeConfig().catch(() => {})

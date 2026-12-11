@@ -3,6 +3,7 @@ package com.ruoyi.system.controller;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
+import com.ruoyi.security.PermissionService;
 import com.ruoyi.system.service.SysMapConfigService;
 import com.ruoyi.system.service.TiandituTileProxyService;
 import org.springframework.http.CacheControl;
@@ -27,24 +28,35 @@ public class SysMapConfigController {
 
     private final SysMapConfigService mapConfigService;
     private final TiandituTileProxyService tileProxyService;
+    private final PermissionService permissionService;
 
     public SysMapConfigController(
             SysMapConfigService mapConfigService,
-            TiandituTileProxyService tileProxyService) {
+            TiandituTileProxyService tileProxyService,
+            PermissionService permissionService) {
         this.mapConfigService = mapConfigService;
         this.tileProxyService = tileProxyService;
+        this.permissionService = permissionService;
     }
 
     @GetMapping("/runtime-config")
     @PreAuthorize("isAuthenticated()")
     public AjaxResult getRuntimeConfig() {
-        return AjaxResult.success(mapConfigService.getRuntimeConfig());
+        boolean canUseMapSdk = permissionService.hasPermi("loadsim:home:view")
+                || permissionService.hasPermi("loadsim:project:list")
+                || permissionService.hasPermi("loadsim:rooftop:view")
+                || permissionService.hasPermi("loadsim:pvestimate:view")
+                || permissionService.hasPermi("loadsim:streetlight:view")
+                || permissionService.hasPermi("ops:map:view")
+                || permissionService.hasPermi("ops:map:edit");
+        return AjaxResult.success(mapConfigService.getRuntimeConfig(canUseMapSdk));
     }
 
     @GetMapping("/config")
     @PreAuthorize("@ss.hasPermi('ops:map:view')")
     public AjaxResult getAdminConfig() {
-        return AjaxResult.success(mapConfigService.getAdminConfig());
+        boolean includeSecrets = permissionService.hasPermi("ops:map:edit");
+        return AjaxResult.success(mapConfigService.getAdminConfig(includeSecrets));
     }
 
     @PutMapping("/config")
@@ -94,7 +106,8 @@ public class SysMapConfigController {
     @GetMapping("/tianditu")
     @PreAuthorize("@ss.hasPermi('ops:map:view')")
     public AjaxResult getTiandituConfig() {
-        return AjaxResult.success(mapConfigService.getTiandituAdminConfig());
+        boolean includeSecrets = permissionService.hasPermi("ops:map:edit");
+        return AjaxResult.success(mapConfigService.getTiandituAdminConfig(includeSecrets));
     }
 
     @PutMapping("/tianditu")

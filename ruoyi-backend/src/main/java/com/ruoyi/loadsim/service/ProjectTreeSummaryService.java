@@ -2100,6 +2100,7 @@ public class ProjectTreeSummaryService {
             case "SCHOOL": return "学校/寒暑假";
             case "HOSPITAL_24H": return "医院24小时";
             case "NORTH_HEATING": return "北方电采暖";
+            case "MUNICIPAL_STREETLIGHT": return "市政路灯照明";
             default: return "通用综合";
         }
     }

@@ -282,8 +282,14 @@ body,
     padding-bottom: env(safe-area-inset-bottom);
   }
 
-  .el-drawer:not(.mobile-nav-drawer) {
+  .el-drawer:not(.mobile-nav-drawer):not(.btt):not(.ttb) {
     max-width: 94vw !important;
+  }
+
+  .el-drawer.btt,
+  .el-drawer.ttb {
+    width: 100% !important;
+    max-width: 100vw !important;
   }
 
   .el-message-box {

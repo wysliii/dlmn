@@ -118,6 +118,8 @@ public class LoadProject implements Serializable {
     @TableField(exist = false)
     private Integer surveyCompletenessPct;
     @TableField(exist = false)
+    private Boolean clearLocation;
+    @TableField(exist = false)
     private List<LoadProject> children = new ArrayList<>();
 
     public Long getProjectId() { return projectId; }
@@ -206,6 +208,8 @@ public class LoadProject implements Serializable {
     public void setSurveyStatus(String surveyStatus) { this.surveyStatus = surveyStatus; }
     public Integer getSurveyCompletenessPct() { return surveyCompletenessPct; }
     public void setSurveyCompletenessPct(Integer surveyCompletenessPct) { this.surveyCompletenessPct = surveyCompletenessPct; }
+    public Boolean getClearLocation() { return clearLocation; }
+    public void setClearLocation(Boolean clearLocation) { this.clearLocation = clearLocation; }
     public List<LoadProject> getChildren() { return children; }
     public void setChildren(List<LoadProject> children) { this.children = children; }
 

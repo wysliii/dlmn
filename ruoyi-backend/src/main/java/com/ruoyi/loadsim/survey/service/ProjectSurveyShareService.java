@@ -1,6 +1,7 @@
 package com.ruoyi.loadsim.survey.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.mapper.LoadProjectMapper;
 import com.ruoyi.loadsim.survey.domain.LoadProjectSurvey;
@@ -8,9 +9,13 @@ import com.ruoyi.loadsim.survey.domain.LoadProjectSurveyFile;
 import com.ruoyi.loadsim.survey.domain.LoadProjectSurveyShare;
 import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyShareMapper;
 import com.ruoyi.security.ProjectAccessService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -36,6 +41,9 @@ public class ProjectSurveyShareService {
     private final LoadProjectMapper projectMapper;
     private final ProjectAccessService projectAccessService;
     private final ProjectSurveyService surveyService;
+
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
 
     public ProjectSurveyShareService(
             LoadProjectSurveyShareMapper shareMapper,
@@ -88,13 +96,7 @@ public class ProjectSurveyShareService {
             try {
                 shareMapper.insert(entity);
             } catch (DuplicateKeyException dup) {
-                LoadProjectSurveyShare retry = findByProjectId(pid);
-                if (retry == null) {
-                    throw dup;
-                }
-                applyAdminPatch(retry, payload, operator, now);
-                shareMapper.updateById(retry);
-                entity = retry;
+                return retrySaveShareInFreshTx(project, pid, payload, operator, now, dup);
             }
             return buildAdminShareDto(project, entity);
         }
@@ -102,6 +104,37 @@ public class ProjectSurveyShareService {
         applyAdminPatch(existing, payload, operator, now);
         shareMapper.updateById(existing);
         return buildAdminShareDto(project, existing);
+    }
+
+    private Map<String, Object> retrySaveShareInFreshTx(
+            LoadProject project,
+            Long pid,
+            Map<String, Object> payload,
+            String operator,
+            Date now,
+            DuplicateKeyException dup) {
+        if (transactionManager != null) {
+            TransactionTemplate tt = new TransactionTemplate(transactionManager);
+            tt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            return tt.execute(txStatus -> applyShareDuplicateRetry(project, pid, payload, operator, now, dup));
+        }
+        return applyShareDuplicateRetry(project, pid, payload, operator, now, dup);
+    }
+
+    private Map<String, Object> applyShareDuplicateRetry(
+            LoadProject project,
+            Long pid,
+            Map<String, Object> payload,
+            String operator,
+            Date now,
+            DuplicateKeyException dup) {
+        LoadProjectSurveyShare retry = findByProjectId(pid);
+        if (retry == null) {
+            throw dup;
+        }
+        applyAdminPatch(retry, payload, operator, now);
+        shareMapper.updateById(retry);
+        return buildAdminShareDto(project, retry);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -127,8 +160,12 @@ public class ProjectSurveyShareService {
         LoadProjectSurveyShare share = ctx.share;
         LoadProject project = ctx.project;
 
-        share.setLastAccessTime(new Date());
-        shareMapper.updateById(share);
+        Date accessNow = new Date();
+        shareMapper.update(null, new LambdaUpdateWrapper<LoadProjectSurveyShare>()
+                .eq(LoadProjectSurveyShare::getShareId, share.getShareId())
+                .eq(LoadProjectSurveyShare::getShareToken, share.getShareToken())
+                .eq(LoadProjectSurveyShare::getEnabled, 1)
+                .set(LoadProjectSurveyShare::getLastAccessTime, accessNow));
 
         Map<String, Object> detail = surveyService.buildSurveyDetailForProject(project);
         String surveyStatus = str(detail.get("surveyStatus"));
@@ -189,21 +226,34 @@ public class ProjectSurveyShareService {
                 project, safePayload, operator, true, true, true);
 
         Date now = new Date();
-        int nextCount = (share.getSaveCount() != null ? share.getSaveCount() : 0) + 1;
-        share.setLastAccessTime(now);
-        share.setLastSaveTime(now);
-        share.setSaveCount(nextCount);
+        LambdaUpdateWrapper<LoadProjectSurveyShare> uw = new LambdaUpdateWrapper<LoadProjectSurveyShare>()
+                .eq(LoadProjectSurveyShare::getShareId, share.getShareId())
+                .eq(LoadProjectSurveyShare::getShareToken, share.getShareToken())
+                .eq(LoadProjectSurveyShare::getEnabled, 1)
+                .set(LoadProjectSurveyShare::getLastAccessTime, now)
+                .set(LoadProjectSurveyShare::getLastSaveTime, now)
+                .setSql("save_count = save_count + 1");
         if (!fillerName.isEmpty()) {
-            share.setLastFillerName(fillerName);
+            uw.set(LoadProjectSurveyShare::getLastFillerName, fillerName);
         }
-        shareMapper.updateById(share);
+        int updatedRows = shareMapper.update(null, uw);
+        if (updatedRows == 0) {
+            throw new SurveyShareInvalidException(403, "该分享链接已停用或已重置，本次保存未生效！");
+        }
+        LoadProjectSurveyShare latestShare = shareMapper.selectById(share.getShareId());
+        int latestCount = (latestShare != null && latestShare.getSaveCount() != null)
+                ? latestShare.getSaveCount()
+                : ((share.getSaveCount() != null ? share.getSaveCount() : 0) + 1);
+        String latestFiller = !fillerName.isEmpty()
+                ? fillerName
+                : (latestShare != null && latestShare.getLastFillerName() != null ? latestShare.getLastFillerName() : "");
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("surveyStatus", savedDetail.get("surveyStatus"));
         out.put("updateTime", savedDetail.get("updateTime"));
         out.put("lastSaveTime", now);
-        out.put("lastFillerName", share.getLastFillerName() != null ? share.getLastFillerName() : "");
-        out.put("saveCount", nextCount);
+        out.put("lastFillerName", latestFiller);
+        out.put("saveCount", latestCount);
         out.put("completeness", savedDetail.get("completeness"));
         out.put("metrics", savedDetail.get("metrics"));
         out.put("standardRows", savedDetail.get("standardRows"));
@@ -236,12 +286,20 @@ public class ProjectSurveyShareService {
                 project, sectionCode, itemLabel, file, operator);
 
         Date now = new Date();
-        share.setLastAccessTime(now);
-        share.setLastSaveTime(now);
+        LambdaUpdateWrapper<LoadProjectSurveyShare> uw = new LambdaUpdateWrapper<LoadProjectSurveyShare>()
+                .eq(LoadProjectSurveyShare::getShareId, share.getShareId())
+                .eq(LoadProjectSurveyShare::getShareToken, share.getShareToken())
+                .eq(LoadProjectSurveyShare::getEnabled, 1)
+                .eq(LoadProjectSurveyShare::getAllowUpload, 1)
+                .set(LoadProjectSurveyShare::getLastAccessTime, now)
+                .set(LoadProjectSurveyShare::getLastSaveTime, now);
         if (!cleanFiller.isEmpty()) {
-            share.setLastFillerName(cleanFiller);
+            uw.set(LoadProjectSurveyShare::getLastFillerName, cleanFiller);
         }
-        shareMapper.updateById(share);
+        int updatedRows = shareMapper.update(null, uw);
+        if (updatedRows == 0) {
+            throw new SurveyShareInvalidException(403, "分享链接已停用、重置或关闭了附件上传权限！");
+        }
 
         Map<String, Object> compInfo = surveyService.recomputeCompleteness(project);
         Map<String, Object> out = new LinkedHashMap<>();

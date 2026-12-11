@@ -422,6 +422,7 @@ let autoRefreshTimer = null
 let isAutoRefreshing = false
 let buildingOpenTimer = null
 let buildingOpenToken = 0
+let isViewUnmounted = false
 
 const gisConfig = computed(() => mapConfigStore.gisHomeConfig || DEFAULT_GIS_HOME_CONFIG)
 const appShellNav = inject('appShellNav', null)
@@ -451,7 +452,12 @@ const amapSource = computed(() => ({
   securityJsCode: mapConfigStore.amapSecurityCode
 }))
 
-const headerVisible = computed(() => gisConfig.value.headerDisplayMode !== 'NEVER')
+const headerVisible = computed(() => {
+  const mode = gisConfig.value.headerDisplayMode
+  if (mode === 'NEVER') return false
+  if (mode === 'BIG_SCREEN_ONLY') return isBigScreen.value
+  return true
+})
 
 const visibleMetricModes = computed(() => {
   const enabled = Array.isArray(gisConfig.value.enabledMetricModes)
@@ -1130,7 +1136,10 @@ function handleZoomToProject(project) {
 function handleEnterProject(project) {
   if (!project) return
   projectStore.setCurrentProjectId(project.projectId)
-  router.push('/loadsim/project-manage')
+  const target = authStore.hasPermi('loadsim:project:list')
+    ? '/loadsim/project-manage'
+    : resolveFirstWorkbenchPath(authStore)
+  if (target) router.push(target)
 }
 
 function handleNavigateModule(path, project) {
@@ -1282,6 +1291,7 @@ function syncClockTimer() {
     clearInterval(liveClockTimer)
     liveClockTimer = null
   }
+  if (isViewUnmounted) return
   if (headerVisible.value && gisConfig.value.showLiveClock) {
     liveClockText.value = formatClockNow()
     liveClockTimer = setInterval(() => {
@@ -1295,14 +1305,20 @@ function syncAutoRefreshTimer() {
     clearInterval(autoRefreshTimer)
     autoRefreshTimer = null
   }
+  if (isViewUnmounted) return
   const sec = Number(gisConfig.value.autoRefreshSeconds || 0)
   if (!Number.isFinite(sec) || sec <= 0) return
   autoRefreshTimer = setInterval(async () => {
+    if (isViewUnmounted) return
     if (typeof document !== 'undefined' && document.hidden) return
     if (isAutoRefreshing) return
     isAutoRefreshing = true
     try {
-      await Promise.all([projectStore.fetchProjects(), refreshServerOverview()])
+      const tasks = [refreshServerOverview()]
+      if (authStore.hasPermi(['loadsim:project:list', 'loadsim:home:view'])) {
+        tasks.unshift(projectStore.fetchProjects())
+      }
+      await Promise.all(tasks)
     } catch {
       // 后台自动同步忽略偶发网络波动
     } finally {
@@ -1597,12 +1613,14 @@ async function mountActiveEngine({ preserveCamera = false } = {}) {
 }
 
 onMounted(async () => {
+  isViewUnmounted = false
   if (typeof document !== 'undefined') {
     document.addEventListener('fullscreenchange', onFullscreenChange)
     window.addEventListener('keydown', onGlobalKeyDown)
   }
 
   await mapConfigStore.fetchRuntimeConfig()
+  if (isViewUnmounted) return
   buildingModelStore.ensureLoaded()
   refreshServerOverview()
   applyGisHomeConfigToState(gisConfig.value, { applyCamera: false })
@@ -1705,6 +1723,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  isViewUnmounted = true
   buildingOpenToken += 1
   if (buildingOpenTimer) {
     clearTimeout(buildingOpenTimer)

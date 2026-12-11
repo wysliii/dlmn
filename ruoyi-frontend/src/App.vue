@@ -7,7 +7,7 @@
     <!-- Layer 0 · 固定极光氛围基底与微点阵（仅非全屏路由显示，为前景毛玻璃提供真实光影折射） -->
     <div v-if="!route.meta?.fullBleed" class="es-aurora-backdrop" aria-hidden="true"></div>
     <!-- 桌面端：深海墨蓝水晶玻璃左侧动态菜单栏（根据当前用户角色菜单权限动态渲染） -->
-    <el-aside v-if="!isMobile && !isImmersiveRoute" :width="isCollapse ? '64px' : '236px'" class="ruoyi-sidebar">
+    <el-aside v-if="!isMobile && !isImmersiveRoute" :width="isCollapse ? '64px' : '260px'" class="ruoyi-sidebar">
       <div class="sidebar-logo" :class="{ 'is-collapsed': isCollapse }">
         <template v-if="SHOW_ENTERPRISE_BRAND">
           <EnergyLogo :size="32" glow />
@@ -374,6 +374,7 @@
               <el-option label="学校/高校园区 (SCHOOL)" value="SCHOOL" />
               <el-option label="医院/24小时连续 (HOSPITAL_24H)" value="HOSPITAL_24H" />
               <el-option label="北方电采暖建筑 (NORTH_HEATING)" value="NORTH_HEATING" />
+              <el-option label="市政路灯照明 (MUNICIPAL_STREETLIGHT)" value="MUNICIPAL_STREETLIGHT" />
             </el-select>
           </el-form-item>
           <el-form-item label="默认模拟年份">
@@ -833,6 +834,10 @@ const ensureSessionAndProjects = async () => {
           })
       }
       await syncInFlight
+      if (!authStore.isLoggedIn) {
+        licenseStatus.value = null
+        return
+      }
     }
     if (route.meta?.perm && !authStore.hasPermi(route.meta.perm)) {
       const fallback = resolveFirstPermittedPath(authStore)
@@ -984,7 +989,7 @@ html, body, #app {
 .sidebar-menu {
   border-right: none !important;
   padding: 10px 8px;
-  --el-menu-level-padding: 14px;
+  --el-menu-level-padding: 12px;
 }
 .sidebar-menu.el-menu--collapse {
   padding: 10px 4px;
@@ -1021,14 +1026,14 @@ html, body, #app {
 .sidebar-menu .el-sub-menu .el-menu {
   background-color: transparent !important;
   border-left: 1px solid rgba(148, 163, 184, 0.18);
-  margin: 2px 0 4px 12px;
-  padding: 2px 0 2px 4px;
+  margin: 2px 0 4px 10px;
+  padding: 2px 0 2px 2px;
 }
 .sidebar-menu .el-sub-menu .el-sub-menu .el-menu {
   background-color: transparent !important;
   border-left: 1px solid rgba(148, 163, 184, 0.14);
-  margin: 2px 0 4px 8px;
-  padding-left: 4px;
+  margin: 2px 0 4px 6px;
+  padding-left: 2px;
 }
 .sidebar-menu .el-sub-menu .el-sub-menu > .el-sub-menu__title {
   height: 35px;
@@ -1039,6 +1044,7 @@ html, body, #app {
   height: 34px;
   line-height: 34px;
   font-size: 13px;
+  padding-right: 10px;
   color: #cbd5e1;
 }
 .sidebar-popper-menu .el-menu {
@@ -1096,7 +1102,6 @@ html, body, #app {
 }
 .ruoyi-main-container {
   position: relative;
-  z-index: 1;
   min-width: 0;
   gap: 12px;
   background: transparent;

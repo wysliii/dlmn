@@ -170,7 +170,7 @@ CREATE TABLE IF NOT EXISTS sys_role (
   role_id BIGINT AUTO_INCREMENT PRIMARY KEY,
   role_key VARCHAR(64) NOT NULL,
   role_name VARCHAR(64) NOT NULL,
-  permissions VARCHAR(1000) NOT NULL,
+  permissions VARCHAR(4000) NOT NULL DEFAULT '',
   status CHAR(1) NOT NULL DEFAULT '0',
   data_scope CHAR(1) NOT NULL DEFAULT '1',
   remark VARCHAR(500) DEFAULT NULL,
@@ -474,6 +474,214 @@ CREATE TABLE IF NOT EXISTS load_project_survey_share (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_survey_share_proj ON load_project_survey_share (project_id, del_token);
 CREATE UNIQUE INDEX IF NOT EXISTS uk_survey_share_token ON load_project_survey_share (share_token);
+
+CREATE TABLE IF NOT EXISTS sl_cabinet (
+  cabinet_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  client_uuid VARCHAR(36) NOT NULL,
+  lifecycle_stage VARCHAR(24) NOT NULL DEFAULT 'SURVEY',
+  temp_code VARCHAR(64) NOT NULL,
+  existing_code VARCHAR(64) DEFAULT '',
+  asset_code VARCHAR(64) DEFAULT '',
+  district VARCHAR(64) NOT NULL DEFAULT '',
+  road_name VARCHAR(128) NOT NULL,
+  cabinet_ownership VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN',
+  phase_type VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
+  main_breaker_amp INT DEFAULT NULL,
+  ct_ratio VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN',
+  loop_count INT DEFAULT NULL,
+  contactor_spec VARCHAR(64) DEFAULT '',
+  control_mode VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN',
+  current_schedule VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN',
+  meter_account_no VARCHAR(64) DEFAULT '',
+  meter_asset_no VARCHAR(64) DEFAULT '',
+  meter_reading DECIMAL(12, 2) DEFAULT NULL,
+  has_rcd INT DEFAULT NULL,
+  space_status VARCHAR(24) NOT NULL DEFAULT 'ENOUGH',
+  signal_level INT DEFAULT NULL,
+  has_mixed_load INT DEFAULT NULL,
+  mixed_load_types_json VARCHAR(512) NOT NULL DEFAULT '[]',
+  est_lamp_count INT DEFAULT NULL,
+  longitude DECIMAL(10, 6) NOT NULL,
+  latitude DECIMAL(10, 6) NOT NULL,
+  gps_accuracy DECIMAL(6, 1) DEFAULT NULL,
+  is_coord_adjusted INT NOT NULL DEFAULT 0,
+  need_map_fix INT NOT NULL DEFAULT 0,
+  iot_device_uid VARCHAR(64) DEFAULT '',
+  comm_protocol VARCHAR(24) DEFAULT '',
+  audit_status VARCHAR(16) NOT NULL DEFAULT 'SUBMITTED',
+  audit_remark VARCHAR(500) DEFAULT '',
+  remark VARCHAR(1000) DEFAULT '',
+  surveyor_name VARCHAR(64) NOT NULL DEFAULT '',
+  create_device_id VARCHAR(64) DEFAULT '',
+  share_id BIGINT DEFAULT NULL,
+  create_by VARCHAR(64) DEFAULT 'share',
+  update_by VARCHAR(64) DEFAULT 'share',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sl_cab_uuid ON sl_cabinet (client_uuid, del_token);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sl_cab_proj_code ON sl_cabinet (project_id, temp_code, del_token);
+CREATE INDEX IF NOT EXISTS idx_sl_cab_proj_stage ON sl_cabinet (project_id, lifecycle_stage, audit_status);
+CREATE INDEX IF NOT EXISTS idx_sl_cab_geo ON sl_cabinet (project_id, longitude, latitude);
+
+CREATE TABLE IF NOT EXISTS sl_road (
+  road_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  client_uuid VARCHAR(36) NOT NULL,
+  lifecycle_stage VARCHAR(24) NOT NULL DEFAULT 'SURVEY',
+  road_code VARCHAR(64) NOT NULL,
+  district VARCHAR(64) NOT NULL DEFAULT '',
+  road_name VARCHAR(128) NOT NULL,
+  road_grade VARCHAR(24) NOT NULL DEFAULT 'SECONDARY',
+  default_cabinet_uuid VARCHAR(36) DEFAULT NULL,
+  survey_granularity VARCHAR(16) NOT NULL DEFAULT 'FULL',
+  est_pole_count INT DEFAULT NULL,
+  road_width DECIMAL(5, 1) DEFAULT NULL,
+  pole_spacing DECIMAL(5, 1) DEFAULT NULL,
+  layout_type VARCHAR(24) NOT NULL DEFAULT 'DOUBLE_SYM',
+  typical_fixture_style VARCHAR(24) NOT NULL DEFAULT 'STANDARD_ARM',
+  arm_diameter_mm INT DEFAULT NULL,
+  mount_type VARCHAR(16) NOT NULL DEFAULT 'SIDE',
+  led_dimming_cap VARCHAR(24) NOT NULL DEFAULT 'UNKNOWN',
+  ballast_type VARCHAR(24) NOT NULL DEFAULT 'UNKNOWN',
+  lift_truck_access VARCHAR(24) NOT NULL DEFAULT 'EASY',
+  planned_strategy VARCHAR(32) NOT NULL DEFAULT 'TBD',
+  remark VARCHAR(1000) DEFAULT '',
+  surveyor_name VARCHAR(64) NOT NULL DEFAULT '',
+  create_device_id VARCHAR(64) DEFAULT '',
+  share_id BIGINT DEFAULT NULL,
+  create_by VARCHAR(64) DEFAULT 'share',
+  update_by VARCHAR(64) DEFAULT 'share',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sl_road_uuid ON sl_road (client_uuid, del_token);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sl_road_proj_code ON sl_road (project_id, road_code, del_token);
+CREATE INDEX IF NOT EXISTS idx_sl_road_cab ON sl_road (project_id, default_cabinet_uuid);
+
+CREATE TABLE IF NOT EXISTS sl_pole (
+  pole_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  client_uuid VARCHAR(36) NOT NULL,
+  lifecycle_stage VARCHAR(24) NOT NULL DEFAULT 'SURVEY',
+  road_uuid VARCHAR(36) DEFAULT NULL,
+  cabinet_uuid VARCHAR(36) DEFAULT NULL,
+  district VARCHAR(64) NOT NULL DEFAULT '',
+  road_name VARCHAR(128) NOT NULL,
+  pole_no VARCHAR(64) DEFAULT '',
+  existing_code VARCHAR(64) DEFAULT '',
+  asset_code VARCHAR(64) DEFAULT '',
+  point_role VARCHAR(24) NOT NULL DEFAULT 'SINGLE',
+  rep_pole_count INT NOT NULL DEFAULT 1,
+  fixture_style VARCHAR(24) NOT NULL DEFAULT 'STANDARD_ARM',
+  lamp_type VARCHAR(24) NOT NULL,
+  main_head_count INT NOT NULL DEFAULT 1,
+  main_power_w INT NOT NULL DEFAULT 0,
+  sub_head_count INT NOT NULL DEFAULT 0,
+  sub_power_w INT NOT NULL DEFAULT 0,
+  led_dimming_cap VARCHAR(24) NOT NULL DEFAULT 'UNKNOWN',
+  retrofit_power_w INT DEFAULT NULL,
+  power_mode VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
+  socket_type VARCHAR(16) NOT NULL DEFAULT 'NONE',
+  pole_material VARCHAR(16) NOT NULL DEFAULT 'STEEL',
+  pole_height_band VARCHAR(16) NOT NULL DEFAULT '10M',
+  access_door_status VARCHAR(24) NOT NULL DEFAULT 'GOOD',
+  has_pole_breaker INT DEFAULT NULL,
+  tree_occlusion VARCHAR(16) NOT NULL DEFAULT 'NONE',
+  attachments_json VARCHAR(512) NOT NULL DEFAULT '[]',
+  lamp_status VARCHAR(24) NOT NULL DEFAULT 'UNKNOWN',
+  pole_issues_json VARCHAR(512) NOT NULL DEFAULT '[]',
+  longitude DECIMAL(10, 6) NOT NULL,
+  latitude DECIMAL(10, 6) NOT NULL,
+  gps_accuracy DECIMAL(6, 1) DEFAULT NULL,
+  is_coord_adjusted INT NOT NULL DEFAULT 0,
+  need_map_fix INT NOT NULL DEFAULT 0,
+  iot_device_uid VARCHAR(64) DEFAULT '',
+  comm_protocol VARCHAR(24) DEFAULT '',
+  audit_status VARCHAR(16) NOT NULL DEFAULT 'SUBMITTED',
+  audit_remark VARCHAR(500) DEFAULT '',
+  remark VARCHAR(1000) DEFAULT '',
+  surveyor_name VARCHAR(64) NOT NULL DEFAULT '',
+  create_device_id VARCHAR(64) DEFAULT '',
+  share_id BIGINT DEFAULT NULL,
+  create_by VARCHAR(64) DEFAULT 'share',
+  update_by VARCHAR(64) DEFAULT 'share',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sl_pole_uuid ON sl_pole (client_uuid, del_token);
+CREATE INDEX IF NOT EXISTS idx_sl_pole_proj_cab ON sl_pole (project_id, cabinet_uuid);
+CREATE INDEX IF NOT EXISTS idx_sl_pole_proj_road ON sl_pole (project_id, road_uuid);
+CREATE INDEX IF NOT EXISTS idx_sl_pole_role_type ON sl_pole (project_id, point_role, lamp_type);
+CREATE INDEX IF NOT EXISTS idx_sl_pole_geo ON sl_pole (project_id, longitude, latitude);
+
+CREATE TABLE IF NOT EXISTS sl_survey_file (
+  file_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  file_uuid VARCHAR(36) NOT NULL,
+  target_type VARCHAR(16) NOT NULL,
+  target_uuid VARCHAR(36) NOT NULL,
+  photo_tag VARCHAR(32) NOT NULL DEFAULT 'general',
+  original_name VARCHAR(255) NOT NULL,
+  storage_path VARCHAR(512) NOT NULL,
+  content_type VARCHAR(128) NOT NULL DEFAULT 'image/jpeg',
+  file_size BIGINT NOT NULL DEFAULT 0,
+  taken_time TIMESTAMP DEFAULT NULL,
+  surveyor_name VARCHAR(64) DEFAULT '',
+  create_device_id VARCHAR(64) DEFAULT '',
+  upload_by VARCHAR(64) DEFAULT 'share',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sl_file_uuid ON sl_survey_file (file_uuid, del_token);
+CREATE INDEX IF NOT EXISTS idx_sl_file_target ON sl_survey_file (project_id, target_type, target_uuid);
+
+CREATE TABLE IF NOT EXISTS sl_survey_share (
+  share_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  share_name VARCHAR(128) NOT NULL DEFAULT '默认普查二维码',
+  share_token VARCHAR(64) NOT NULL,
+  enabled INT NOT NULL DEFAULT 1,
+  expire_time TIMESTAMP DEFAULT NULL,
+  allow_upload INT NOT NULL DEFAULT 1,
+  default_district VARCHAR(64) DEFAULT '',
+  remark VARCHAR(500) DEFAULT '',
+  create_by VARCHAR(64) DEFAULT 'admin',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  update_by VARCHAR(64) DEFAULT 'admin',
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  last_sync_time TIMESTAMP DEFAULT NULL,
+  sync_count INT NOT NULL DEFAULT 0,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sl_share_token ON sl_survey_share (share_token);
+CREATE INDEX IF NOT EXISTS idx_sl_share_proj ON sl_survey_share (project_id, enabled);
+
+CREATE TABLE IF NOT EXISTS sl_export_task (
+  task_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  export_type VARCHAR(32) NOT NULL DEFAULT 'PHOTO_ZIP',
+  scope_filter VARCHAR(256) DEFAULT '',
+  task_status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+  progress_pct INT NOT NULL DEFAULT 0,
+  file_path VARCHAR(512) DEFAULT '',
+  file_size BIGINT NOT NULL DEFAULT 0,
+  error_msg VARCHAR(500) DEFAULT '',
+  create_by VARCHAR(64) DEFAULT 'admin',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  finish_time TIMESTAMP DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sl_export_proj ON sl_export_task (project_id, create_time);
+
 
 
 

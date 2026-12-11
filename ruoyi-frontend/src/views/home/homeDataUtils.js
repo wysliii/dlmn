@@ -9,7 +9,8 @@ export const SCENE_META_MAP = Object.freeze({
   OFFICE: { label: '办公/政务', color: '#3b82f6' },
   NORTH_HEATING: { label: '北方电采暖', color: '#3b82f6' },
   SCHOOL: { label: '学校/园区', color: '#f59e0b' },
-  HOSPITAL_24H: { label: '医院 24h', color: '#10b981' }
+  HOSPITAL_24H: { label: '医院 24h', color: '#10b981' },
+  MUNICIPAL_STREETLIGHT: { label: '市政路灯', color: '#a855f7' }
 })
 
 export const STAT_METRIC_MODES = Object.freeze({

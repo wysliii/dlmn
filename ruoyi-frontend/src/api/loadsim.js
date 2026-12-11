@@ -1,10 +1,60 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { getActivePinia } from 'pinia'
 import router from '@/router'
 
 const TOKEN_KEY = 'ry_loadsim_token'
 
-const http = axios.create({
+let handling401 = false
+
+function clearClientAuthState() {
+  try {
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem('ry_loadsim_user')
+    localStorage.removeItem('ry_loadsim_menus')
+  } catch (_) {}
+  try {
+    const pinia = getActivePinia()
+    const stores = pinia?._s
+    if (stores) {
+      stores.get('auth')?.clearAuth?.()
+      stores.get('project')?.resetStore?.()
+      stores.get('mapConfig')?.reset?.()
+    }
+  } catch (_) {}
+}
+
+function handleUnauthorized(msg) {
+  clearClientAuthState()
+  if (handling401) return
+  handling401 = true
+  ElMessage.error(msg || '未登录或登录已过期，请重新登录！')
+  if (router.currentRoute.value.path !== '/login') {
+    router.push('/login')
+  }
+  setTimeout(() => {
+    handling401 = false
+  }, 1500)
+}
+
+async function tryParseJsonBlob(data, contentType = '', allowAnySmallBlob = false) {
+  if (!(data instanceof Blob)) return null
+  const ct = String(contentType || data.type || '').toLowerCase()
+  const looksJson = ct.includes('application/json') || ct.includes('text/json')
+  if (!looksJson && (!allowAnySmallBlob || data.size > 262144)) {
+    return null
+  }
+  try {
+    const text = await data.text()
+    const trimmed = text.trim()
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null
+    return JSON.parse(trimmed)
+  } catch (_) {
+    return null
+  }
+}
+
+export const http = axios.create({
   baseURL: '/api',
   timeout: 60000
 })
@@ -21,58 +71,81 @@ http.interceptors.request.use(
   (error) => Promise.reject(error)
 )
 
-// 响应拦截器：统一处理 401 未登录 / 403 无权限 / 业务异常
+// 响应拦截器：统一处理 401 未登录 / 403 无权限 / 业务异常 / Blob JSON 报错
 http.interceptors.response.use(
-  (response) => {
+  async (response) => {
     if (response.config.responseType === 'blob') {
+      const ct = response.headers?.['content-type'] || response.data?.type || ''
+      const parsed = await tryParseJsonBlob(response.data, ct, false)
+      if (parsed && typeof parsed.code !== 'undefined' && parsed.code !== 200) {
+        if (parsed.code === 401) {
+          handleUnauthorized(parsed.msg || '登录已过期，请重新登录！')
+        } else if (!response.config?.silentError) {
+          ElMessage.error(parsed.msg || '文件下载或导出失败')
+        }
+        const err = new Error(parsed.msg || 'Error')
+        err.code = parsed.code
+        return Promise.reject(err)
+      }
       return response
     }
     const res = response.data
     if (res && typeof res.code !== 'undefined' && res.code !== 200) {
       if (res.code === 401) {
-        localStorage.removeItem(TOKEN_KEY)
-        localStorage.removeItem('ry_loadsim_user')
-        localStorage.removeItem('ry_loadsim_menus')
-        ElMessage.error(res.msg || '登录已过期，请重新登录！')
-        router.push('/login')
+        handleUnauthorized(res.msg || '登录已过期，请重新登录！')
       } else if (!response.config?.silentError) {
         ElMessage.error(res.msg || '请求处理失败')
       }
-      return Promise.reject(new Error(res.msg || 'Error'))
+      const err = new Error(res.msg || 'Error')
+      err.code = res.code
+      return Promise.reject(err)
     }
     return res
   },
-  (error) => {
+  async (error) => {
     const status = error.response?.status
     const silent = Boolean(error.config?.silentError)
-    if (status === 401) {
-      localStorage.removeItem(TOKEN_KEY)
-      localStorage.removeItem('ry_loadsim_user')
-      localStorage.removeItem('ry_loadsim_menus')
-      ElMessage.error(error.response?.data?.msg || '未登录或登录已过期，请重新登录！')
-      if (router.currentRoute.value.path !== '/login') {
-        router.push('/login')
+    let errData = error.response?.data
+    if (errData instanceof Blob) {
+      const parsed = await tryParseJsonBlob(errData, error.response?.headers?.['content-type'], true)
+      if (parsed) {
+        errData = parsed
       }
+    }
+    if (status === 401 || errData?.code === 401) {
+      handleUnauthorized(errData?.msg || '未登录或登录已过期，请重新登录！')
     } else if (!silent) {
-      if (status === 403) {
-        ElMessage.error(error.response?.data?.msg || '权限不足，无法执行该操作！')
+      if (status === 403 || errData?.code === 403) {
+        ElMessage.error(errData?.msg || '权限不足，无法执行该操作！')
       } else {
-        ElMessage.error(error.response?.data?.msg || error.message || '网络请求异常')
+        ElMessage.error(errData?.msg || error.message || '网络请求异常')
       }
+    }
+    if (errData?.msg) {
+      const err = new Error(errData.msg)
+      err.code = errData.code || status
+      return Promise.reject(err)
     }
     return Promise.reject(error)
   }
 )
 
 // 公开免登录页面专用 HTTP 实例（不附带系统 Authorization 头，不在 401 时跳 /login）
-const publicHttp = axios.create({
+export const publicHttp = axios.create({
   baseURL: '/api',
   timeout: 60000
 })
 
 publicHttp.interceptors.response.use(
-  (response) => {
+  async (response) => {
     if (response.config.responseType === 'blob') {
+      const ct = response.headers?.['content-type'] || response.data?.type || ''
+      const parsed = await tryParseJsonBlob(response.data, ct, false)
+      if (parsed && typeof parsed.code !== 'undefined' && parsed.code !== 200) {
+        const err = new Error(parsed.msg || '文件下载失败')
+        err.code = parsed.code
+        return Promise.reject(err)
+      }
       return response
     }
     const res = response.data
@@ -83,8 +156,14 @@ publicHttp.interceptors.response.use(
     }
     return res
   },
-  (error) => {
-    const data = error.response?.data
+  async (error) => {
+    let data = error.response?.data
+    if (data instanceof Blob) {
+      const parsed = await tryParseJsonBlob(data, error.response?.headers?.['content-type'], true)
+      if (parsed) {
+        data = parsed
+      }
+    }
     const err = new Error(data?.msg || error.message || '网络请求异常')
     err.code = data?.code || error.response?.status || 500
     return Promise.reject(err)
@@ -195,7 +274,7 @@ export const aggApi = {
     http.get('/loadsim/aggregation/overview', { params: { projectId, dataDate } })
 }
 
-const triggerBlobDownload = (response, fallbackName) => {
+export const triggerBlobDownload = (response, fallbackName) => {
   const disposition = response.headers['content-disposition'] || ''
   let filename = fallbackName
   const match = disposition.match(/filename\*=UTF-8''(.+)/i)

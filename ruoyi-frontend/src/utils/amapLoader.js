@@ -70,12 +70,27 @@ export function loadAmapSdk(amapKey, securityJsCode = '', plugins = DEFAULT_AMAP
 
   inFlightSignature = signature
   inFlightPromise = new Promise((resolve, reject) => {
+    let settled = false
     const script = document.createElement('script')
     const pluginQuery = pluginList.length > 0 ? `&plugin=${pluginList.map((p) => encodeURIComponent(p)).join(',')}` : ''
     script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}${pluginQuery}`
     script.async = true
     script.setAttribute('data-amap-sdk', 'true')
+
+    const timeoutTimer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      inFlightPromise = null
+      inFlightSignature = ''
+      loadedSignature = ''
+      removeExistingAmapScripts()
+      reject(new Error('高德地图 JS SDK 加载超时（8秒），已自动降级备用地图引擎'))
+    }, 8000)
+
     script.onload = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeoutTimer)
       inFlightPromise = null
       inFlightSignature = ''
       if (window.AMap && typeof window.AMap.Map === 'function') {
@@ -88,6 +103,9 @@ export function loadAmapSdk(amapKey, securityJsCode = '', plugins = DEFAULT_AMAP
       }
     }
     script.onerror = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeoutTimer)
       inFlightPromise = null
       inFlightSignature = ''
       loadedSignature = ''

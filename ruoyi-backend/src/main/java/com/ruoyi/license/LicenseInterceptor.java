@@ -43,7 +43,8 @@ public class LicenseInterceptor implements HandlerInterceptor {
         }
         if (MATCHER.match("/api/license/**", uri)
                 || MATCHER.match("/api/auth/**", uri)
-                || MATCHER.match("/api/public/survey-share/**", uri)) {
+                || MATCHER.match("/api/public/survey-share/**", uri)
+                || MATCHER.match("/api/public/streetlight-share/**", uri)) {
             return true;
         }
         for (Map.Entry<String, String> entry : ROUTE_FEATURE_RULES.entrySet()) {

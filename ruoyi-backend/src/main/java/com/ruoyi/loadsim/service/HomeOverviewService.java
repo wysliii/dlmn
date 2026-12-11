@@ -223,7 +223,7 @@ public class HomeOverviewService {
                     : (rooftopRecommendedCapKw > 0.0 ? rooftopRecommendedCapKw : rooftopPhysicalCapKw);
 
             if (annualLoadKwh <= 0.0 && simTask != null && simTask.getTotalActiveEnergy() != null) {
-                annualLoadKwh = Math.max(0.0, simTask.getTotalActiveEnergy().doubleValue() / 1000.0);
+                annualLoadKwh = Math.max(0.0, simTask.getTotalActiveEnergy().doubleValue());
             }
 
             totalPvCapKw += effectivePvCapKw;

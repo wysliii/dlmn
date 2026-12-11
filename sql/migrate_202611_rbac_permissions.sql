@@ -16,3 +16,10 @@ ON DUPLICATE KEY UPDATE
   `order_num` = VALUES(`order_num`),
   `menu_type` = VALUES(`menu_type`),
   `perms` = VALUES(`perms`);
+
+-- 同步为负荷分析员(operator)补齐屋面评估保存与组态画布编辑菜单权限
+INSERT IGNORE INTO `sys_role_menu` (`role_id`, `menu_id`)
+SELECT r.role_id, m.menu_id
+FROM `sys_role` r
+JOIN (SELECT 20081 AS menu_id UNION ALL SELECT 3001) m
+WHERE r.role_key = 'operator' AND r.del_flag = '0';

@@ -10,7 +10,10 @@ import com.ruoyi.loadsim.mapper.LoadProjectModuleConfigMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 
@@ -25,6 +28,9 @@ public class LoadProjectModuleConfigService {
 
     @Autowired(required = false)
     private LoadProjectMapper projectMapper;
+
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
 
     public LoadProjectModuleConfigService(LoadProjectModuleConfigMapper mapper, ObjectMapper objectMapper) {
         this.mapper = mapper;
@@ -129,19 +135,50 @@ public class LoadProjectModuleConfigService {
             mapper.insert(entity);
             return entity;
         } catch (DuplicateKeyException ex) {
-            LoadProjectModuleConfig retry = getEntity(pid, cleanKey);
-            if (retry == null) {
-                throw ex;
-            }
-            retry.setConfigJson(cfgStr);
-            retry.setResultJson(resStr != null ? resStr : "");
-            retry.setStaleFlag(nextStaleFlag);
-            retry.setStaleReason(nextStaleReason);
-            retry.setUpdateBy(operator);
-            retry.setUpdateTime(now);
-            mapper.updateById(retry);
-            return retry;
+            return retryUpdateInFreshTx(pid, cleanKey, cfgStr, resStr, nextStaleFlag, nextStaleReason, operator, now, ex);
         }
+    }
+
+    private LoadProjectModuleConfig retryUpdateInFreshTx(
+            Long pid,
+            String cleanKey,
+            String cfgStr,
+            String resStr,
+            int nextStaleFlag,
+            String nextStaleReason,
+            String operator,
+            Date now,
+            DuplicateKeyException ex) {
+        if (transactionManager != null) {
+            TransactionTemplate tt = new TransactionTemplate(transactionManager);
+            tt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            return tt.execute(txStatus -> applyModuleDuplicateRetry(pid, cleanKey, cfgStr, resStr, nextStaleFlag, nextStaleReason, operator, now, ex));
+        }
+        return applyModuleDuplicateRetry(pid, cleanKey, cfgStr, resStr, nextStaleFlag, nextStaleReason, operator, now, ex);
+    }
+
+    private LoadProjectModuleConfig applyModuleDuplicateRetry(
+            Long pid,
+            String cleanKey,
+            String cfgStr,
+            String resStr,
+            int nextStaleFlag,
+            String nextStaleReason,
+            String operator,
+            Date now,
+            DuplicateKeyException ex) {
+        LoadProjectModuleConfig retry = getEntity(pid, cleanKey);
+        if (retry == null) {
+            throw ex;
+        }
+        retry.setConfigJson(cfgStr);
+        retry.setResultJson(resStr != null ? resStr : "");
+        retry.setStaleFlag(nextStaleFlag);
+        retry.setStaleReason(nextStaleReason);
+        retry.setUpdateBy(operator);
+        retry.setUpdateTime(now);
+        mapper.updateById(retry);
+        return retry;
     }
 
     @Transactional(rollbackFor = Exception.class)

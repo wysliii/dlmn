@@ -27,7 +27,8 @@ const SCENE_COLORS = {
   OFFICE: '#3b82f6',
   NORTH_HEATING: '#3b82f6',
   SCHOOL: '#f59e0b',
-  HOSPITAL_24H: '#10b981'
+  HOSPITAL_24H: '#10b981',
+  MUNICIPAL_STREETLIGHT: '#a855f7'
 }
 
 const AMAP_3D_STYLE_ID = 'amap-3d-engine-styles'

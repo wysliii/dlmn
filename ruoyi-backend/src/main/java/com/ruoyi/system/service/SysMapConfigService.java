@@ -51,7 +51,8 @@ public class SysMapConfigService {
     );
     private static final Set<String> ALLOWED_QUICK_LINKS = Collections.unmodifiableSet(
             new LinkedHashSet<>(Arrays.asList(
-                    "SURVEY", "SIM_8760", "ROOFTOP_PV", "PV_STORAGE", "TREE_SUMMARY", "DATA_QUALITY", "SCADA_CANVAS"
+                    "SURVEY", "SIM_8760", "ROOFTOP_PV", "PV_STORAGE", "TREE_SUMMARY", "DATA_QUALITY",
+                    "SCADA_CANVAS", "STREETLIGHT_SURVEY", "STREETLIGHT_DASHBOARD"
             ))
     );
     private static final Set<String> ALLOWED_HEADER_DISPLAY_MODES = Collections.unmodifiableSet(
@@ -75,6 +76,10 @@ public class SysMapConfigService {
     }
 
     public Map<String, Object> getAdminConfig() {
+        return getAdminConfig(true);
+    }
+
+    public Map<String, Object> getAdminConfig(boolean includeSecrets) {
         SysMapConfig row = findActiveConfig(PROVIDER_AMAP);
         String key = row != null ? trimToEmpty(row.getAmapKey()) : "";
         String securityCode = row != null ? trimToEmpty(row.getAmapSecurityCode()) : "";
@@ -87,9 +92,9 @@ public class SysMapConfigService {
         res.put("configured", enabled);
         res.put("enabled", enabled);
         res.put("hasKey", hasKey);
-        res.put("amapKey", key);
+        res.put("amapKey", includeSecrets ? key : "");
         res.put("amapKeyMasked", maskSecret(key));
-        res.put("amapSecurityCode", securityCode);
+        res.put("amapSecurityCode", includeSecrets ? securityCode : "");
         res.put("hasSecurityCode", !securityCode.isEmpty());
         res.put("remark", row != null ? trimToEmpty(row.getRemark()) : "");
         res.put("updateBy", row != null ? trimToEmpty(row.getUpdateBy()) : "");
@@ -98,6 +103,10 @@ public class SysMapConfigService {
     }
 
     public Map<String, Object> getRuntimeConfig() {
+        return getRuntimeConfig(true);
+    }
+
+    public Map<String, Object> getRuntimeConfig(boolean includeAmapSecrets) {
         SysMapConfig row = findActiveConfig(PROVIDER_AMAP);
         String key = row != null ? trimToEmpty(row.getAmapKey()) : "";
         String securityCode = row != null ? trimToEmpty(row.getAmapSecurityCode()) : "";
@@ -107,14 +116,18 @@ public class SysMapConfigService {
         res.put("provider", PROVIDER_AMAP);
         res.put("configured", configured);
         res.put("enabled", configured);
-        res.put("amapKey", configured ? key : "");
-        res.put("amapSecurityCode", configured ? securityCode : "");
+        res.put("amapKey", (configured && includeAmapSecrets) ? key : "");
+        res.put("amapSecurityCode", (configured && includeAmapSecrets) ? securityCode : "");
         res.put("tianditu", getTiandituRuntimeConfig());
         res.put("gisHome", getGisHomeRuntimeConfig());
         return res;
     }
 
     public Map<String, Object> getTiandituAdminConfig() {
+        return getTiandituAdminConfig(true);
+    }
+
+    public Map<String, Object> getTiandituAdminConfig(boolean includeSecrets) {
         SysMapConfig row = findActiveConfig(PROVIDER_TIANDITU);
         String tk = row != null ? trimToEmpty(row.getAmapKey()) : "";
         boolean hasKey = !tk.isEmpty();
@@ -126,7 +139,7 @@ public class SysMapConfigService {
         res.put("configured", enabled);
         res.put("enabled", enabled);
         res.put("hasKey", hasKey);
-        res.put("tiandituTk", tk);
+        res.put("tiandituTk", includeSecrets ? tk : "");
         res.put("tiandituTkMasked", maskSecret(tk));
         res.put("remark", row != null ? trimToEmpty(row.getRemark()) : "");
         res.put("updateBy", row != null ? trimToEmpty(row.getUpdateBy()) : "");

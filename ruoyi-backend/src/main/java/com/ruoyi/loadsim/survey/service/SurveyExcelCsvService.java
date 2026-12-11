@@ -404,20 +404,41 @@ public class SurveyExcelCsvService {
 
     // ==================== 4. Excel / CSV 智能导入 ====================
 
+    private static final long MAX_IMPORT_FILE_BYTES = 10L * 1024L * 1024L;
+    private static final int MAX_IMPORT_ROWS = 2000;
+    private static final Pattern PURE_NUMBER_PATTERN = Pattern.compile("^-?\\d+(?:\\.\\d+)?$");
+
     public Map<String, Object> importFromFile(
             Long projectId,
             MultipartFile file,
             String overrideTemplateType,
             String username) throws IOException {
+        // 先校验项目可写权限与可读性，避免未授权请求触发大文件/POI 解析
+        surveyService.assertLeafProjectEditable(projectId);
+        Map<String, Object> existingDetail = surveyService.getSurveyDetail(projectId);
+
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("请选择要导入的调研收资表文件 (.xlsx / .xls / .csv)！");
         }
-        String name = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase(Locale.ROOT) : "";
+        if (file.getSize() > MAX_IMPORT_FILE_BYTES) {
+            throw new IllegalArgumentException("导入文件不能超过 10 MB！");
+        }
+        String name = file.getOriginalFilename() != null ? file.getOriginalFilename().trim().toLowerCase(Locale.ROOT) : "";
+        boolean isExcel = name.endsWith(".xlsx") || name.endsWith(".xls");
+        boolean isCsv = name.endsWith(".csv");
+        if (!isExcel && !isCsv) {
+            throw new IllegalArgumentException("仅支持导入 .xlsx / .xls / .csv 格式的调研收资表文件！");
+        }
         List<String[]> rawRows;
-        if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
-            rawRows = readExcelRows(file.getInputStream());
+        if (isExcel) {
+            try (InputStream is = file.getInputStream()) {
+                rawRows = readExcelRows(is);
+            }
         } else {
             rawRows = readCsvRows(file.getBytes());
+            if (rawRows.size() > MAX_IMPORT_ROWS) {
+                rawRows = new ArrayList<>(rawRows.subList(0, MAX_IMPORT_ROWS));
+            }
         }
         if (rawRows.isEmpty()) {
             throw new IllegalArgumentException("导入文件内容为空，无法解析！");
@@ -428,7 +449,6 @@ public class SurveyExcelCsvService {
                 ? SurveyTemplateRegistry.normalizeTemplateType(overrideTemplateType)
                 : detectedTpl;
 
-        Map<String, Object> existingDetail = surveyService.getSurveyDetail(projectId);
         LoadProject proj = existingDetail.get("project") instanceof LoadProject ? (LoadProject) existingDetail.get("project") : null;
         String fallbackName = proj != null ? proj.getProjectName() : "";
 
@@ -456,22 +476,32 @@ public class SurveyExcelCsvService {
             if (sheet == null) {
                 return rows;
             }
+            int lastRow = Math.min(sheet.getLastRowNum(), MAX_IMPORT_ROWS - 1);
+            if (lastRow < 0) {
+                return rows;
+            }
             DataFormatter formatter = new DataFormatter();
             FormulaEvaluator evaluator = wb.getCreationHelper().createFormulaEvaluator();
             Map<String, String> mergedTopLeftValues = new HashMap<>();
             for (int i = 0; i < sheet.getNumMergedRegions(); i++) {
                 CellRangeAddress region = sheet.getMergedRegion(i);
+                int rStart = Math.max(0, region.getFirstRow());
+                int rEnd = Math.min(region.getLastRow(), lastRow);
+                int cStart = Math.max(0, region.getFirstColumn());
+                int cEnd = Math.min(region.getLastColumn(), 3);
+                if (rStart > rEnd || cStart > cEnd) {
+                    continue;
+                }
                 Row r = sheet.getRow(region.getFirstRow());
                 Cell c = r != null ? r.getCell(region.getFirstColumn()) : null;
                 String val = formatCell(c, formatter, evaluator);
-                for (int rr = region.getFirstRow(); rr <= region.getLastRow(); rr++) {
-                    for (int cc = region.getFirstColumn(); cc <= Math.min(region.getLastColumn(), 3); cc++) {
+                for (int rr = rStart; rr <= rEnd; rr++) {
+                    for (int cc = cStart; cc <= cEnd; cc++) {
                         mergedTopLeftValues.put(rr + ":" + cc, val);
                     }
                 }
             }
 
-            int lastRow = sheet.getLastRowNum();
             for (int r = 0; r <= lastRow; r++) {
                 Row row = sheet.getRow(r);
                 if (row == null) continue;
@@ -494,8 +524,12 @@ public class SurveyExcelCsvService {
         if (cell == null) return "";
         try {
             return formatter.formatCellValue(cell, evaluator).trim();
-        } catch (Exception e) {
-            return formatter.formatCellValue(cell).trim();
+        } catch (Throwable e) {
+            try {
+                return formatter.formatCellValue(cell).trim();
+            } catch (Throwable ignored) {
+                return "";
+            }
         }
     }
 
@@ -1106,11 +1140,25 @@ public class SurveyExcelCsvService {
         return extractFirstNumber(text);
     }
 
+    public static String sanitizeSpreadsheetCell(String s) {
+        if (s == null || s.isEmpty()) {
+            return "";
+        }
+        char first = s.charAt(0);
+        if (first == '=' || first == '+' || first == '@' || first == '\t' || first == '\r') {
+            return "'" + s;
+        }
+        if (first == '-' && !PURE_NUMBER_PATTERN.matcher(s.trim()).matches()) {
+            return "'" + s;
+        }
+        return s;
+    }
+
     private String csvCell(String s) {
-        if (s == null) return "";
-        boolean needQuote = s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r");
-        if (!needQuote) return s;
-        return "\"" + s.replace("\"", "\"\"") + "\"";
+        String safe = sanitizeSpreadsheetCell(s);
+        boolean needQuote = safe.contains(",") || safe.contains("\"") || safe.contains("\n") || safe.contains("\r");
+        if (!needQuote) return safe;
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
     private void writeRow(Sheet s, int rowIdx, String[] vals, CellStyle style) {
@@ -1118,7 +1166,7 @@ public class SurveyExcelCsvService {
         r.setHeightInPoints(20);
         for (int i = 0; i < vals.length; i++) {
             Cell c = r.createCell(i);
-            c.setCellValue(vals[i] != null ? vals[i] : "");
+            c.setCellValue(sanitizeSpreadsheetCell(vals[i]));
             c.setCellStyle(style);
         }
     }

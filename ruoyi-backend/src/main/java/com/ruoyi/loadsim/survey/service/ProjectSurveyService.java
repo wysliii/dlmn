@@ -23,14 +23,21 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.*;
@@ -45,6 +52,10 @@ import java.util.stream.Collectors;
 public class ProjectSurveyService {
 
     private static final long MAX_FILE_BYTES = 20L * 1024L * 1024L;
+    private static final int MAX_PROJECT_ATTACHMENTS = 100;
+    private static final long MAX_PROJECT_ATTACHMENT_BYTES = 200L * 1024L * 1024L;
+    private static final int MAX_PUBLIC_SURVEY_JSON_BYTES = 1024 * 1024;
+    private static final int MAX_INTERNAL_SURVEY_JSON_BYTES = 2 * 1024 * 1024;
     private static final Set<String> ALLOWED_EXTS = new HashSet<>(Arrays.asList(
             "jpg", "jpeg", "png", "webp", "gif", "bmp",
             "pdf", "doc", "docx", "xls", "xlsx", "csv", "txt", "dwg", "dxf", "zip"
@@ -52,6 +63,20 @@ public class ProjectSurveyService {
     private static final Set<String> IMAGE_EXTS = new HashSet<>(Arrays.asList(
             "jpg", "jpeg", "png", "webp", "gif", "bmp"
     ));
+    private static final Map<String, String> SAFE_INLINE_MIME_BY_EXT;
+    private static final Set<String> SAFE_INLINE_MIMES;
+    static {
+        Map<String, String> m = new HashMap<>();
+        m.put("jpg", "image/jpeg");
+        m.put("jpeg", "image/jpeg");
+        m.put("png", "image/png");
+        m.put("webp", "image/webp");
+        m.put("gif", "image/gif");
+        m.put("bmp", "image/bmp");
+        m.put("pdf", "application/pdf");
+        SAFE_INLINE_MIME_BY_EXT = Collections.unmodifiableMap(m);
+        SAFE_INLINE_MIMES = Collections.unmodifiableSet(new HashSet<>(m.values()));
+    }
 
     @Value("${loadsim.upload-dir:./data/uploads}")
     private String uploadDir;
@@ -72,6 +97,13 @@ public class ProjectSurveyService {
 
     @Autowired(required = false)
     private LoadSimTaskMapper simTaskMapper;
+
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    public void assertLeafProjectEditable(Long projectId) {
+        projectAccessService.checkLeafProjectExecutable(projectId);
+    }
 
     public ProjectSurveyService(
             LoadProjectSurveyMapper surveyMapper,
@@ -229,6 +261,10 @@ public class ProjectSurveyService {
         } catch (Exception e) {
             throw new IllegalArgumentException("序列化收资数据失败: " + e.getMessage(), e);
         }
+        int maxJsonBytes = disallowReviewedStatus ? MAX_PUBLIC_SURVEY_JSON_BYTES : MAX_INTERNAL_SURVEY_JSON_BYTES;
+        if (jsonStr.getBytes(StandardCharsets.UTF_8).length > maxJsonBytes) {
+            throw new IllegalArgumentException("收资表数据体积过大，已超出允许上限 (" + (maxJsonBytes / 1024) + " KB)！");
+        }
 
         String operator = (username != null && !username.trim().isEmpty()) ? truncate(username.trim(), 64) : "admin";
         Date now = new Date();
@@ -279,14 +315,41 @@ public class ProjectSurveyService {
             try {
                 surveyMapper.insert(entity);
             } catch (DuplicateKeyException dup) {
-                LoadProjectSurvey retry = findEntityByProjectId(pid);
-                if (retry == null) {
-                    throw dup;
-                }
-                entity.setSurveyId(retry.getSurveyId());
-                surveyMapper.updateById(entity);
+                return retryUpdateSurveyInFreshTx(project, pid, entity, disallowReviewedStatus, dup);
             }
         }
+        return buildSurveyDetailForProject(project);
+    }
+
+    private Map<String, Object> retryUpdateSurveyInFreshTx(
+            LoadProject project,
+            Long pid,
+            LoadProjectSurvey entity,
+            boolean disallowReviewedStatus,
+            DuplicateKeyException dup) {
+        if (transactionManager != null) {
+            TransactionTemplate tt = new TransactionTemplate(transactionManager);
+            tt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            return tt.execute(txStatus -> applySurveyDuplicateRetry(project, pid, entity, disallowReviewedStatus, dup));
+        }
+        return applySurveyDuplicateRetry(project, pid, entity, disallowReviewedStatus, dup);
+    }
+
+    private Map<String, Object> applySurveyDuplicateRetry(
+            LoadProject project,
+            Long pid,
+            LoadProjectSurvey entity,
+            boolean disallowReviewedStatus,
+            DuplicateKeyException dup) {
+        LoadProjectSurvey retry = findEntityByProjectId(pid);
+        if (retry == null) {
+            throw dup;
+        }
+        if (disallowReviewedStatus && "REVIEWED".equalsIgnoreCase(retry.getSurveyStatus())) {
+            throw new SurveyShareInvalidException(403, "该收资表已完成内部审核归档，当前仅支持查看，不可修改！");
+        }
+        entity.setSurveyId(retry.getSurveyId());
+        surveyMapper.updateById(entity);
         return buildSurveyDetailForProject(project);
     }
 
@@ -645,6 +708,21 @@ public class ProjectSurveyService {
             throw new IllegalArgumentException("不支持的文件类型 [." + ext + "]，允许图片/PDF/Office/CAD/ZIP！");
         }
 
+        // 单项目附件总数与总容量配额校验，防止公开分享或恶意上传打满磁盘
+        List<LoadProjectSurveyFile> existingFiles = listAttachments(pid);
+        if (existingFiles.size() >= MAX_PROJECT_ATTACHMENTS) {
+            throw new IllegalArgumentException("单个项目最多允许上传 " + MAX_PROJECT_ATTACHMENTS + " 个附件！");
+        }
+        long existingTotalBytes = 0L;
+        for (LoadProjectSurveyFile ef : existingFiles) {
+            if (ef != null && ef.getFileSize() != null && ef.getFileSize() > 0L) {
+                existingTotalBytes += ef.getFileSize();
+            }
+        }
+        if (existingTotalBytes + file.getSize() > MAX_PROJECT_ATTACHMENT_BYTES) {
+            throw new IllegalArgumentException("该项目附件总容量已超过 200 MB 上限，请清理后再上传！");
+        }
+
         Path baseDir = resolveBaseUploadPath();
         Path projectDir = baseDir.resolve("survey").resolve("project-" + pid).normalize();
         if (!projectDir.startsWith(baseDir)) {
@@ -657,24 +735,111 @@ public class ProjectSurveyService {
         if (!destPath.startsWith(projectDir)) {
             throw new IllegalArgumentException("非法文件名路径！");
         }
-        Files.copy(file.getInputStream(), destPath);
 
-        LoadProjectSurvey survey = findEntityByProjectId(pid);
-        LoadProjectSurveyFile rec = new LoadProjectSurveyFile();
-        rec.setProjectId(pid);
-        rec.setSurveyId(survey != null ? survey.getSurveyId() : null);
-        rec.setSectionCode(sectionCode != null && !sectionCode.trim().isEmpty() ? sectionCode.trim().toUpperCase(Locale.ROOT) : "OTHER");
-        rec.setItemLabel(itemLabel != null ? truncate(itemLabel.trim(), 128) : "");
-        rec.setOriginalName(truncate(originalName, 255));
-        rec.setStoragePath("survey/project-" + pid + "/" + storedName);
-        rec.setContentType(file.getContentType() != null ? file.getContentType() : "application/octet-stream");
-        rec.setFileSize(file.getSize());
-        rec.setIsImage(IMAGE_EXTS.contains(ext) ? 1 : 0);
-        rec.setUploadBy((username != null && !username.trim().isEmpty()) ? truncate(username.trim(), 64) : "admin");
-        rec.setCreateTime(new Date());
-        rec.setDelFlag("0");
-        fileMapper.insert(rec);
-        return rec;
+        boolean fileWritten = false;
+        try {
+            try (InputStream rawIn = file.getInputStream();
+                 BufferedInputStream bis = new BufferedInputStream(rawIn)) {
+                bis.mark(64);
+                byte[] header = new byte[32];
+                int readLen = readFullyUpTo(bis, header);
+                validateFileMagicBytes(ext, header, readLen);
+                bis.reset();
+                Files.copy(bis, destPath, StandardCopyOption.REPLACE_EXISTING);
+                fileWritten = true;
+            }
+
+            LoadProjectSurvey survey = findEntityByProjectId(pid);
+            LoadProjectSurveyFile rec = new LoadProjectSurveyFile();
+            rec.setProjectId(pid);
+            rec.setSurveyId(survey != null ? survey.getSurveyId() : null);
+            String cleanSection = (sectionCode != null && !sectionCode.trim().isEmpty())
+                    ? truncate(sectionCode.trim().toUpperCase(Locale.ROOT), 64)
+                    : "OTHER";
+            rec.setSectionCode(cleanSection);
+            rec.setItemLabel(itemLabel != null ? truncate(itemLabel.trim(), 128) : "");
+            rec.setOriginalName(truncate(originalName, 255));
+            rec.setStoragePath("survey/project-" + pid + "/" + storedName);
+            rec.setContentType(resolveSafeContentTypeByExt(ext));
+            rec.setFileSize(file.getSize());
+            rec.setIsImage(IMAGE_EXTS.contains(ext) ? 1 : 0);
+            rec.setUploadBy((username != null && !username.trim().isEmpty()) ? truncate(username.trim(), 64) : "admin");
+            rec.setCreateTime(new Date());
+            rec.setDelFlag("0");
+            fileMapper.insert(rec);
+            return rec;
+        } catch (IOException | RuntimeException ex) {
+            if (fileWritten) {
+                try {
+                    Files.deleteIfExists(destPath);
+                } catch (IOException ignored) {
+                }
+            }
+            throw ex;
+        }
+    }
+
+    public static String resolveSafeContentTypeByExt(String ext) {
+        if (ext == null) {
+            return "application/octet-stream";
+        }
+        String mime = SAFE_INLINE_MIME_BY_EXT.get(ext.trim().toLowerCase(Locale.ROOT));
+        return mime != null ? mime : "application/octet-stream";
+    }
+
+    public static String resolveSafeDownloadContentType(LoadProjectSurveyFile meta) {
+        if (meta == null) {
+            return "application/octet-stream";
+        }
+        String name = meta.getOriginalName() != null ? meta.getOriginalName() : meta.getStoragePath();
+        int idx = name != null ? name.lastIndexOf('.') : -1;
+        String ext = (idx >= 0 && idx < name.length() - 1) ? name.substring(idx + 1).toLowerCase(Locale.ROOT) : "";
+        return resolveSafeContentTypeByExt(ext);
+    }
+
+    public static boolean isSafeInlineContentType(String contentType) {
+        return contentType != null && SAFE_INLINE_MIMES.contains(contentType.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private static int readFullyUpTo(InputStream is, byte[] buf) throws IOException {
+        int total = 0;
+        while (total < buf.length) {
+            int n = is.read(buf, total, buf.length - total);
+            if (n < 0) break;
+            total += n;
+        }
+        return total;
+    }
+
+    private static void validateFileMagicBytes(String ext, byte[] h, int len) {
+        if ("png".equals(ext)) {
+            if (len < 8 || (h[0] & 0xFF) != 0x89 || h[1] != 0x50 || h[2] != 0x4E || h[3] != 0x47
+                    || h[4] != 0x0D || h[5] != 0x0A || h[6] != 0x1A || h[7] != 0x0A) {
+                throw new IllegalArgumentException("文件内容与 PNG 图片格式不匹配，已拒绝上传！");
+            }
+        } else if ("jpg".equals(ext) || "jpeg".equals(ext)) {
+            if (len < 3 || (h[0] & 0xFF) != 0xFF || (h[1] & 0xFF) != 0xD8 || (h[2] & 0xFF) != 0xFF) {
+                throw new IllegalArgumentException("文件内容与 JPG 图片格式不匹配，已拒绝上传！");
+            }
+        } else if ("gif".equals(ext)) {
+            if (len < 6 || h[0] != 'G' || h[1] != 'I' || h[2] != 'F' || h[3] != '8'
+                    || (h[4] != '7' && h[4] != '9') || h[5] != 'a') {
+                throw new IllegalArgumentException("文件内容与 GIF 图片格式不匹配，已拒绝上传！");
+            }
+        } else if ("bmp".equals(ext)) {
+            if (len < 2 || h[0] != 'B' || h[1] != 'M') {
+                throw new IllegalArgumentException("文件内容与 BMP 图片格式不匹配，已拒绝上传！");
+            }
+        } else if ("webp".equals(ext)) {
+            if (len < 12 || h[0] != 'R' || h[1] != 'I' || h[2] != 'F' || h[3] != 'F'
+                    || h[8] != 'W' || h[9] != 'E' || h[10] != 'B' || h[11] != 'P') {
+                throw new IllegalArgumentException("文件内容与 WEBP 图片格式不匹配，已拒绝上传！");
+            }
+        } else if ("pdf".equals(ext)) {
+            if (len < 5 || h[0] != '%' || h[1] != 'P' || h[2] != 'D' || h[3] != 'F' || h[4] != '-') {
+                throw new IllegalArgumentException("文件内容与 PDF 格式不匹配，已拒绝上传！");
+            }
+        }
     }
 
     public AttachmentResource loadAttachmentResource(Long fileId) {

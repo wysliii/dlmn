@@ -588,7 +588,7 @@ public final class SurveyTemplateRegistry {
             general.put("roofWaterproofDate", wpDate);
         }
         for (String key : Arrays.asList("winterVacationStart", "winterVacationEnd", "summerVacationStart", "summerVacationEnd")) {
-            String v = normalizeFullDateStr(str(general.get(key)), currentYear);
+            String v = normalizeVacationDateStr(str(general.get(key)));
             if (!v.isEmpty()) {
                 general.put(key, v);
             }
@@ -639,21 +639,26 @@ public final class SurveyTemplateRegistry {
         return raw;
     }
 
-    private static String normalizeFullDateStr(String raw, int fallbackYear) {
+    private static String normalizeVacationDateStr(String raw) {
         if (raw.isEmpty()) return "";
         Matcher full = Pattern.compile("^(\\d{4})\\s*[年./-]\\s*(\\d{1,2})\\s*[月./-]\\s*(\\d{1,2})\\s*日?$").matcher(raw);
         if (full.find()) {
-            return String.format("%04d-%02d-%02d",
-                    Integer.parseInt(full.group(1)),
-                    Integer.parseInt(full.group(2)),
-                    Integer.parseInt(full.group(3)));
+            int y = Integer.parseInt(full.group(1));
+            int mo = Integer.parseInt(full.group(2));
+            int da = Integer.parseInt(full.group(3));
+            if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && da >= 1 && da <= java.time.YearMonth.of(y, mo).lengthOfMonth()) {
+                return String.format("%04d-%02d-%02d", y, mo, da);
+            }
+            return raw;
         }
+        // 保留无年份 MM-DD，由 syncToProject 按目标模拟年份成对解析跨年寒假（如 12-25 ~ 02-20）
         Matcher md = Pattern.compile("^(\\d{1,2})\\s*[月./-]\\s*(\\d{1,2})\\s*日?$").matcher(raw);
         if (md.find()) {
-            return String.format("%04d-%02d-%02d",
-                    fallbackYear,
-                    Integer.parseInt(md.group(1)),
-                    Integer.parseInt(md.group(2)));
+            int mo = Integer.parseInt(md.group(1));
+            int da = Integer.parseInt(md.group(2));
+            if (mo >= 1 && mo <= 12 && da >= 1 && da <= 31) {
+                return String.format("%02d-%02d", mo, da);
+            }
         }
         return raw;
     }

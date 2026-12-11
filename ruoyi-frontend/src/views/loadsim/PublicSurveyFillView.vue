@@ -601,14 +601,23 @@ const saveWithKeepalive = () => {
       body,
       keepalive: true
     })
-      .then((resp) => {
-        if (resp.ok) {
+      .then(async (resp) => {
+        if (!resp.ok) {
+          autoSaveStatus.value = 'error'
+          return
+        }
+        const json = await resp.json().catch(() => null)
+        if (json && json.code === 200) {
           lastSavedSignature = sig
           lastSavedClock.value = formatNowClock()
           autoSaveStatus.value = 'saved'
+        } else {
+          autoSaveStatus.value = 'error'
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        autoSaveStatus.value = 'error'
+      })
   } catch (_) {}
 }
 

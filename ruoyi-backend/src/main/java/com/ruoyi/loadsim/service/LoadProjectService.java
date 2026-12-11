@@ -10,6 +10,16 @@ import com.ruoyi.loadsim.survey.domain.LoadProjectSurveyShare;
 import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyFileMapper;
 import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyMapper;
 import com.ruoyi.loadsim.survey.mapper.LoadProjectSurveyShareMapper;
+import com.ruoyi.loadsim.streetlight.domain.SlCabinet;
+import com.ruoyi.loadsim.streetlight.domain.SlPole;
+import com.ruoyi.loadsim.streetlight.domain.SlRoad;
+import com.ruoyi.loadsim.streetlight.domain.SlSurveyFile;
+import com.ruoyi.loadsim.streetlight.domain.SlSurveyShare;
+import com.ruoyi.loadsim.streetlight.mapper.SlCabinetMapper;
+import com.ruoyi.loadsim.streetlight.mapper.SlPoleMapper;
+import com.ruoyi.loadsim.streetlight.mapper.SlRoadMapper;
+import com.ruoyi.loadsim.streetlight.mapper.SlSurveyFileMapper;
+import com.ruoyi.loadsim.streetlight.mapper.SlSurveyShareMapper;
 import com.ruoyi.security.ProjectAccessService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
@@ -53,6 +63,21 @@ public class LoadProjectService {
 
     @Autowired(required = false)
     private LoadProjectSurveyShareMapper surveyShareMapper;
+
+    @Autowired(required = false)
+    private SlCabinetMapper slCabinetMapper;
+
+    @Autowired(required = false)
+    private SlRoadMapper slRoadMapper;
+
+    @Autowired(required = false)
+    private SlPoleMapper slPoleMapper;
+
+    @Autowired(required = false)
+    private SlSurveyFileMapper slSurveyFileMapper;
+
+    @Autowired(required = false)
+    private SlSurveyShareMapper slSurveyShareMapper;
 
     public LoadProjectService(
             LoadProjectMapper projectMapper,
@@ -233,8 +258,18 @@ public class LoadProjectService {
             project.setOrderNum(0);
         }
 
+        boolean clearLocation = Boolean.TRUE.equals(project.getClearLocation());
+        if (clearLocation) {
+            project.setProvinceName("");
+            project.setCityName("");
+            project.setDistrictName("");
+            project.setLocationAddress("");
+            project.setLongitude(null);
+            project.setLatitude(null);
+        }
         validateAndNormalizeLocation(project);
-        if (parent != null
+        if (!clearLocation
+                && parent != null
                 && project.getLongitude() == null
                 && project.getLatitude() == null
                 && isBlankStr(project.getLocationAddress())
@@ -331,6 +366,17 @@ public class LoadProjectService {
         if (project.getSceneType() != null && !project.getSceneType().trim().isEmpty()) {
             project.setSceneType(project.getSceneType().trim().toUpperCase());
         }
+        project.setCreateBy(null);
+        project.setCreateTime(null);
+        boolean clearLocation = Boolean.TRUE.equals(project.getClearLocation());
+        if (clearLocation) {
+            project.setProvinceName("");
+            project.setCityName("");
+            project.setDistrictName("");
+            project.setLocationAddress("");
+            project.setLongitude(null);
+            project.setLatitude(null);
+        }
         validateAndNormalizeLocation(project);
         if (project.getNodeType() != null && !project.getNodeType().trim().isEmpty()) {
             String nextType = normalizeNodeType(project.getNodeType());
@@ -367,6 +413,16 @@ public class LoadProjectService {
         }
 
         projectMapper.updateById(project);
+        if (clearLocation) {
+            projectMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<LoadProject>()
+                    .eq(LoadProject::getProjectId, project.getProjectId())
+                    .set(LoadProject::getProvinceName, "")
+                    .set(LoadProject::getCityName, "")
+                    .set(LoadProject::getDistrictName, "")
+                    .set(LoadProject::getLocationAddress, "")
+                    .set(LoadProject::getLongitude, null)
+                    .set(LoadProject::getLatitude, null));
+        }
         return projectMapper.selectById(project.getProjectId());
     }
 
@@ -498,6 +554,21 @@ public class LoadProjectService {
         if (surveyMapper != null) {
             surveyMapper.delete(new LambdaQueryWrapper<LoadProjectSurvey>().eq(LoadProjectSurvey::getProjectId, projectId));
         }
+        if (slSurveyShareMapper != null) {
+            slSurveyShareMapper.delete(new LambdaQueryWrapper<SlSurveyShare>().eq(SlSurveyShare::getProjectId, projectId));
+        }
+        if (slSurveyFileMapper != null) {
+            slSurveyFileMapper.delete(new LambdaQueryWrapper<SlSurveyFile>().eq(SlSurveyFile::getProjectId, projectId));
+        }
+        if (slPoleMapper != null) {
+            slPoleMapper.delete(new LambdaQueryWrapper<SlPole>().eq(SlPole::getProjectId, projectId));
+        }
+        if (slRoadMapper != null) {
+            slRoadMapper.delete(new LambdaQueryWrapper<SlRoad>().eq(SlRoad::getProjectId, projectId));
+        }
+        if (slCabinetMapper != null) {
+            slCabinetMapper.delete(new LambdaQueryWrapper<SlCabinet>().eq(SlCabinet::getProjectId, projectId));
+        }
         projectMapper.deleteById(projectId);
         if (projectAccessService != null) {
             projectAccessService.cleanupMappingsOnProjectDelete(projectId);
@@ -523,6 +594,14 @@ public class LoadProjectService {
         }
         if (surveyMapper != null && surveyMapper.selectCount(
                 new LambdaQueryWrapper<LoadProjectSurvey>().eq(LoadProjectSurvey::getProjectId, projectId)) > 0) {
+            return true;
+        }
+        if (slCabinetMapper != null && slCabinetMapper.selectCount(
+                new LambdaQueryWrapper<SlCabinet>().eq(SlCabinet::getProjectId, projectId)) > 0) {
+            return true;
+        }
+        if (slPoleMapper != null && slPoleMapper.selectCount(
+                new LambdaQueryWrapper<SlPole>().eq(SlPole::getProjectId, projectId)) > 0) {
             return true;
         }
         long modCnt = moduleConfigMapper.selectCount(
@@ -586,6 +665,16 @@ public class LoadProjectService {
         Map<String, Object> cleanCfg = (rawCfg instanceof Map)
                 ? new LinkedHashMap<>((Map<String, Object>) rawCfg)
                 : new LinkedHashMap<>();
+        boolean clearLocation = Boolean.TRUE.equals(cleanCfg.get("clearLocation"))
+                || (body != null && Boolean.TRUE.equals(body.get("clearLocation")));
+        if (clearLocation) {
+            cleanCfg.put("provinceName", "");
+            cleanCfg.put("cityName", "");
+            cleanCfg.put("districtName", "");
+            cleanCfg.put("locationAddress", "");
+            cleanCfg.put("longitude", null);
+            cleanCfg.put("latitude", null);
+        }
         String operator = resolveCurrentUsername();
         moduleConfigService.savePayload(groupId, "GROUP_SHARED_CONFIG", cleanCfg, null, operator);
 
@@ -624,7 +713,16 @@ public class LoadProjectService {
                 || !isBlankStr(locProbe.getDistrictName())
                 || !isBlankStr(locProbe.getLocationAddress())
                 || (locProbe.getLongitude() != null && locProbe.getLatitude() != null);
-        if (hasGroupLocPatch) {
+        if (clearLocation) {
+            projectMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<LoadProject>()
+                    .eq(LoadProject::getProjectId, groupId)
+                    .set(LoadProject::getProvinceName, "")
+                    .set(LoadProject::getCityName, "")
+                    .set(LoadProject::getDistrictName, "")
+                    .set(LoadProject::getLocationAddress, "")
+                    .set(LoadProject::getLongitude, null)
+                    .set(LoadProject::getLatitude, null));
+        } else if (hasGroupLocPatch) {
             LoadProject groupLocPatch = new LoadProject();
             groupLocPatch.setProjectId(groupId);
             if (!isBlankStr(locProbe.getProvinceName())) groupLocPatch.setProvinceName(locProbe.getProvinceName());

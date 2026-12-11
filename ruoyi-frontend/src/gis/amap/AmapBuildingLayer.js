@@ -5,6 +5,7 @@ import { isVecLike, normalizeAmapCameraParams } from '../building/buildingModelC
 import { DEFAULT_DRACO_DECODER_PATH, createBuildingGltfLoader } from '../building/gltfLoaderFactory'
 import {
   applyZoneStatusesToModel,
+  disposeClonedThreeObject,
   disposeThreeObject,
   prepareBuildingModel,
   updateZonePulse
@@ -45,7 +46,9 @@ export class AmapBuildingLayer {
     this._dracoDecoderPath = options.dracoDecoderPath || DEFAULT_DRACO_DECODER_PATH
     this._gltfBundle = null
     this._gltfCache = new Map() // url -> Promise<THREE.Group>
-    this._entries = new Map() // id -> { holder, inner, spec, indexed, transformed }
+    this._entries = new Map() // id -> { holder, inner, spec, indexed, template, transformed }
+    this._specsById = new Map() // id -> spec (按缩放层级惰性加载 GLB，避免全国视角全量下载)
+    this._loadingIds = new Set()
     this._pendingSpecs = []
     this._anchorGcj = null
     this._syncToken = 0
@@ -261,17 +264,20 @@ export class AmapBuildingLayer {
     const list = Array.isArray(specs) ? specs : []
     this._pendingSpecs = list
     const token = ++this._syncToken
-    const nextIds = new Set(list.map((s) => s.id))
+    const nextIds = new Set(list.filter((s) => s?.id && s?.glbUrl).map((s) => s.id))
 
     for (const [id, entry] of Array.from(this._entries.entries())) {
       if (!nextIds.has(id)) {
         this._scene?.remove(entry.holder)
-        disposeThreeObject(entry.holder)
+        disposeClonedThreeObject(entry.holder, entry.template)
         this._entries.delete(id)
       }
     }
 
-    if (list.length === 0) {
+    this._specsById.clear()
+    this._loadingIds.clear()
+
+    if (nextIds.size === 0) {
       if (this._canvas) {
         this._canvas.style.display = 'none'
       }
@@ -281,6 +287,7 @@ export class AmapBuildingLayer {
 
     for (const spec of list) {
       if (!spec?.id || !spec?.glbUrl) continue
+      this._specsById.set(spec.id, spec)
       const existing = this._entries.get(spec.id)
       if (existing && existing.spec.glbUrl === spec.glbUrl) {
         const moved =
@@ -301,40 +308,81 @@ export class AmapBuildingLayer {
 
       if (existing) {
         this._scene?.remove(existing.holder)
-        disposeThreeObject(existing.holder)
+        disposeClonedThreeObject(existing.holder, existing.template)
         this._entries.delete(spec.id)
-      }
-
-      try {
-        const template = await this._loadCachedTemplate(spec.glbUrl, spec.binding?.dracoDecoderPath)
-        if (this._disposed || token !== this._syncToken) return
-
-        const clone = template.clone(true)
-        const indexed = prepareBuildingModel(clone, spec.viewerConfig, {
-          hidePrefixes: spec.binding?.hideMeshPrefixesOnMap || ['Site_'],
-          forMap: true
-        })
-        applyZoneStatusesToModel(indexed, spec.viewerConfig, spec.zoneStatuses, {
-          showAnnotations: true
-        })
-
-        const holder = new THREE.Group()
-        holder.name = `AmapBuilding_${spec.id}`
-        const inner = new THREE.Group()
-        inner.add(clone)
-        holder.add(inner)
-
-        this._scene?.add(holder)
-        this._entries.set(spec.id, { holder, inner, spec, indexed, transformed: false })
-      } catch (err) {
-        console.warn(`[AmapBuildingLayer] 加载模型失败 (${spec.glbUrl}):`, err)
       }
     }
 
+    const zoom = Number(this.map?.getZoom?.() || 0)
+    this._triggerLazyLoadsForZoom(zoom, token)
     this._onMapUpdate()
   }
 
+  _triggerLazyLoadsForZoom(zoom, token = this._syncToken) {
+    if (this._disposed || this._specsById.size === 0) return
+    for (const spec of this._specsById.values()) {
+      if (this._entries.has(spec.id) || this._loadingIds.has(spec.id)) continue
+      const minZoom = Number(spec.binding?.minAmapZoom ?? 15)
+      if (zoom >= Math.max(12, minZoom - 1)) {
+        this._ensureEntryLoaded(spec, token)
+      }
+    }
+  }
+
+  async _ensureEntryLoaded(spec, token) {
+    if (!spec?.id || !spec?.glbUrl || this._disposed) return
+    if (this._entries.has(spec.id) || this._loadingIds.has(spec.id)) return
+    this._loadingIds.add(spec.id)
+    try {
+      const template = await this._loadCachedTemplate(spec.glbUrl, spec.binding?.dracoDecoderPath)
+      if (this._disposed || token !== this._syncToken) return
+      const latestSpec = this._specsById.get(spec.id)
+      if (!latestSpec || latestSpec.glbUrl !== spec.glbUrl || this._entries.has(spec.id)) return
+
+      const clone = template.clone(true)
+      const indexed = prepareBuildingModel(clone, latestSpec.viewerConfig, {
+        hidePrefixes: latestSpec.binding?.hideMeshPrefixesOnMap || ['Site_'],
+        forMap: true
+      })
+      applyZoneStatusesToModel(indexed, latestSpec.viewerConfig, latestSpec.zoneStatuses, {
+        showAnnotations: true
+      })
+
+      const holder = new THREE.Group()
+      holder.name = `AmapBuilding_${latestSpec.id}`
+      const inner = new THREE.Group()
+      inner.add(clone)
+      holder.add(inner)
+
+      this._scene?.add(holder)
+      this._entries.set(latestSpec.id, {
+        holder,
+        inner,
+        spec: latestSpec,
+        indexed,
+        template,
+        transformed: false
+      })
+      this._onMapUpdate()
+    } catch (err) {
+      console.warn(`[AmapBuildingLayer] 加载模型失败 (${spec.glbUrl}):`, err)
+    } finally {
+      this._loadingIds.delete(spec.id)
+    }
+  }
+
   setZoneStatuses(zoneStatusByBinding = {}) {
+    for (const [id, spec] of this._specsById.entries()) {
+      const overrides = zoneStatusByBinding?.[spec.bindingId]
+      if (!overrides) continue
+      this._specsById.set(id, {
+        ...spec,
+        zoneStatuses: {
+          ...spec.zoneStatuses,
+          ...overrides
+        }
+      })
+    }
     for (const entry of this._entries.values()) {
       const overrides = zoneStatusByBinding?.[entry.spec.bindingId]
       if (!overrides) continue
@@ -438,6 +486,7 @@ export class AmapBuildingLayer {
     if (this._disposed || !this.map || this._initFailed) return
     try {
       const zoom = Number(this.map.getZoom?.() || 0)
+      this._triggerLazyLoadsForZoom(zoom)
       const elapsed = this._clock.getElapsedTime()
       let firstVisibleEntry = null
 
@@ -635,9 +684,11 @@ export class AmapBuildingLayer {
 
     for (const entry of this._entries.values()) {
       this._scene?.remove(entry.holder)
-      disposeThreeObject(entry.holder)
+      disposeClonedThreeObject(entry.holder, entry.template)
     }
     this._entries.clear()
+    this._specsById.clear()
+    this._loadingIds.clear()
 
     for (const promise of this._gltfCache.values()) {
       promise.then((scene) => disposeThreeObject(scene)).catch(() => {})

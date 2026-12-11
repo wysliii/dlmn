@@ -86,7 +86,9 @@ export const GIS_QUICK_LINK_OPTIONS = Object.freeze([
   { id: 'PV_STORAGE', label: '光储测算', path: '/loadsim/pv-storage', perm: 'loadsim:pvstorage:view' },
   { id: 'TREE_SUMMARY', label: '综合汇总', path: '/loadsim/tree-summary', perm: 'loadsim:project:summary' },
   { id: 'DATA_QUALITY', label: '数据质量', path: '/loadsim/data-quality', perm: 'loadsim:quality:list' },
-  { id: 'SCADA_CANVAS', label: '组态画布', path: '/scada-canvas', perm: 'loadsim:scada:view' }
+  { id: 'SCADA_CANVAS', label: '组态画布', path: '/scada-canvas', perm: 'loadsim:scada:view' },
+  { id: 'STREETLIGHT_SURVEY', label: '路灯台账', path: '/streetlight/survey-manage', perm: 'loadsim:streetlight:view' },
+  { id: 'STREETLIGHT_DASHBOARD', label: '路灯看板', path: '/streetlight/dashboard', perm: 'loadsim:streetlight:view' }
 ])
 
 export const GIS_REFRESH_OPTIONS = Object.freeze([

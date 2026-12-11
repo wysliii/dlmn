@@ -4,6 +4,7 @@ import { DEFAULT_ORIGIN, getEnuTransform } from '../core/coords'
 import { createBuildingGltfLoader } from '../building/gltfLoaderFactory'
 import {
   applyZoneStatusesToModel,
+  disposeClonedThreeObject,
   disposeThreeObject,
   prepareBuildingModel,
   updateZonePulse
@@ -22,6 +23,8 @@ export class ModelLayer extends BaseLayer {
     this.group.name = 'GisModelLayer'
     this._models = new Map()
     this._buildingEntries = new Map()
+    this._specsById = new Map() // id -> { spec, pos: THREE.Vector3 } 按视距惰性加载 GLB
+    this._loadingIds = new Set()
     this._gltfCache = new Map() // url -> Promise<THREE.Group>
     this._gltfBundle = null
     this._disposed = false
@@ -125,18 +128,33 @@ export class ModelLayer extends BaseLayer {
   async setModels(specs = []) {
     const list = Array.isArray(specs) ? specs : []
     const token = ++this._syncToken
-    const nextIds = new Set(list.map((s) => s.id))
+    const nextIds = new Set(list.filter((s) => s?.id && s?.glbUrl).map((s) => s.id))
 
     for (const [id, entry] of Array.from(this._buildingEntries.entries())) {
       if (!nextIds.has(id)) {
         this.group.remove(entry.holder)
-        disposeThreeObject(entry.holder)
+        disposeClonedThreeObject(entry.holder, entry.template)
         this._buildingEntries.delete(id)
       }
     }
 
+    this._specsById.clear()
+    this._loadingIds.clear()
+
     for (const spec of list) {
       if (!spec?.id || !spec?.glbUrl) continue
+      const mapCfg = spec.binding?.map || {}
+      const { position } = getEnuTransform(
+        spec.lng,
+        spec.lat,
+        Number(mapCfg.altitudeOffsetM || 0),
+        this.origin
+      )
+      this._specsById.set(spec.id, {
+        spec,
+        pos: new THREE.Vector3(position.x, position.y, position.z)
+      })
+
       const existing = this._buildingEntries.get(spec.id)
       if (existing && existing.spec.glbUrl === spec.glbUrl) {
         this._applyBuildingTransform(existing.holder, spec)
@@ -149,47 +167,73 @@ export class ModelLayer extends BaseLayer {
 
       if (existing) {
         this.group.remove(existing.holder)
-        disposeThreeObject(existing.holder)
+        disposeClonedThreeObject(existing.holder, existing.template)
         this._buildingEntries.delete(spec.id)
-      }
-
-      try {
-        const template = await this._loadCachedTemplate(spec.glbUrl, spec.binding?.dracoDecoderPath)
-        if (this._disposed || token !== this._syncToken) return
-
-        const clone = template.clone(true)
-        const indexed = prepareBuildingModel(clone, spec.viewerConfig, {
-          hidePrefixes: spec.binding?.hideMeshPrefixesOnMap || ['Site_'],
-          forMap: true
-        })
-        applyZoneStatusesToModel(indexed, spec.viewerConfig, spec.zoneStatuses, {
-          showAnnotations: true
-        })
-
-        const holder = new THREE.Group()
-        holder.name = `Building_${spec.id}`
-        holder.userData = {
-          bindingId: spec.bindingId,
-          projectId: spec.projectId,
-          modelId: spec.modelId
-        }
-        this._applyBuildingTransform(holder, spec)
-        holder.add(clone)
-
-        this.group.add(holder)
-        this._buildingEntries.set(spec.id, {
-          holder,
-          spec,
-          indexed,
-          visibleByDistance: true
-        })
-      } catch (err) {
-        console.warn(`[ModelLayer] 加载建筑模型失败 (${spec.glbUrl}):`, err)
       }
     }
 
+    this._triggerLazyLoadsForCamera(this.engine?.camera, token)
     this._refreshPulseFlag()
     this.engine?.requestRender?.(4)
+  }
+
+  _triggerLazyLoadsForCamera(camera, token = this._syncToken) {
+    if (this._disposed || !camera || this._specsById.size === 0) return
+    for (const [id, item] of this._specsById.entries()) {
+      if (this._buildingEntries.has(id) || this._loadingIds.has(id)) continue
+      const maxDist = Number(item.spec.binding?.maxThreeDistanceKm ?? 3)
+      const camDist = camera.position.distanceTo(item.pos)
+      if (camDist <= maxDist * 1.5) {
+        this._ensureBuildingLoaded(item.spec, token)
+      }
+    }
+  }
+
+  async _ensureBuildingLoaded(spec, token) {
+    if (!spec?.id || !spec?.glbUrl || this._disposed) return
+    if (this._buildingEntries.has(spec.id) || this._loadingIds.has(spec.id)) return
+    this._loadingIds.add(spec.id)
+    try {
+      const template = await this._loadCachedTemplate(spec.glbUrl, spec.binding?.dracoDecoderPath)
+      if (this._disposed || token !== this._syncToken) return
+      const latestItem = this._specsById.get(spec.id)
+      const latestSpec = latestItem?.spec
+      if (!latestSpec || latestSpec.glbUrl !== spec.glbUrl || this._buildingEntries.has(spec.id)) return
+
+      const clone = template.clone(true)
+      const indexed = prepareBuildingModel(clone, latestSpec.viewerConfig, {
+        hidePrefixes: latestSpec.binding?.hideMeshPrefixesOnMap || ['Site_'],
+        forMap: true
+      })
+      applyZoneStatusesToModel(indexed, latestSpec.viewerConfig, latestSpec.zoneStatuses, {
+        showAnnotations: true
+      })
+
+      const holder = new THREE.Group()
+      holder.name = `Building_${latestSpec.id}`
+      holder.userData = {
+        bindingId: latestSpec.bindingId,
+        projectId: latestSpec.projectId,
+        modelId: latestSpec.modelId
+      }
+      this._applyBuildingTransform(holder, latestSpec)
+      holder.add(clone)
+
+      this.group.add(holder)
+      this._buildingEntries.set(latestSpec.id, {
+        holder,
+        spec: latestSpec,
+        indexed,
+        template,
+        visibleByDistance: true
+      })
+      this._refreshPulseFlag()
+      this.engine?.requestRender?.(4)
+    } catch (err) {
+      console.warn(`[ModelLayer] 加载建筑模型失败 (${spec.glbUrl}):`, err)
+    } finally {
+      this._loadingIds.delete(spec.id)
+    }
   }
 
   _applyBuildingTransform(holder, spec) {
@@ -207,6 +251,20 @@ export class ModelLayer extends BaseLayer {
   }
 
   setZoneStatuses(zoneStatusByBinding = {}) {
+    for (const [id, item] of this._specsById.entries()) {
+      const overrides = zoneStatusByBinding?.[item.spec.bindingId]
+      if (!overrides) continue
+      this._specsById.set(id, {
+        ...item,
+        spec: {
+          ...item.spec,
+          zoneStatuses: {
+            ...item.spec.zoneStatuses,
+            ...overrides
+          }
+        }
+      })
+    }
     for (const entry of this._buildingEntries.values()) {
       const overrides = zoneStatusByBinding?.[entry.spec.bindingId]
       if (!overrides) continue
@@ -241,7 +299,14 @@ export class ModelLayer extends BaseLayer {
   }
 
   update(dt, camera) {
-    if (!this.visible || this._buildingEntries.size === 0) {
+    if (!this.visible) {
+      this._hasActivePulse = false
+      return
+    }
+    if (this._specsById.size > 0 && camera) {
+      this._triggerLazyLoadsForCamera(camera)
+    }
+    if (this._buildingEntries.size === 0) {
       this._hasActivePulse = false
       return
     }
@@ -296,9 +361,11 @@ export class ModelLayer extends BaseLayer {
 
   clearAllBuildings() {
     this._syncToken += 1
+    this._specsById.clear()
+    this._loadingIds.clear()
     for (const entry of this._buildingEntries.values()) {
       this.group.remove(entry.holder)
-      disposeThreeObject(entry.holder)
+      disposeClonedThreeObject(entry.holder, entry.template)
     }
     this._buildingEntries.clear()
     this._hasActivePulse = false

@@ -38,13 +38,13 @@ public class LoadProjectController {
     }
 
     @GetMapping("/list")
-    @PreAuthorize("@ss.hasPermi('loadsim:project:list')")
+    @PreAuthorize("@ss.hasPermi('loadsim:project:list') or @ss.hasPermi('loadsim:home:view')")
     public AjaxResult listProjects() {
         return AjaxResult.success(projectService.listProjects());
     }
 
     @GetMapping("/tree")
-    @PreAuthorize("@ss.hasPermi('loadsim:project:list')")
+    @PreAuthorize("@ss.hasPermi('loadsim:project:list') or @ss.hasPermi('loadsim:home:view')")
     public AjaxResult listProjectTree() {
         return AjaxResult.success(projectService.listProjectTree());
     }

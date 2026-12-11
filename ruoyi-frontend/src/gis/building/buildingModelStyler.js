@@ -357,3 +357,48 @@ export function disposeThreeObject(root) {
     }
   })
 }
+
+/**
+ * 仅释放克隆实例自建的材质/几何体/贴图，保留与缓存 GLB 模板共享的 GPU 资源，避免提前销毁模板导致其他实例变黑
+ */
+export function disposeClonedThreeObject(root, sharedTemplate) {
+  if (!root) return
+  if (!sharedTemplate) {
+    disposeThreeObject(root)
+    return
+  }
+  const sharedGeos = new Set()
+  const sharedMats = new Set()
+  const sharedTexs = new Set()
+  sharedTemplate.traverse((obj) => {
+    if (obj.geometry) sharedGeos.add(obj.geometry)
+    if (obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+      for (const mat of mats) {
+        sharedMats.add(mat)
+        for (const key of Object.keys(mat)) {
+          if (mat[key] && mat[key].isTexture) {
+            sharedTexs.add(mat[key])
+          }
+        }
+      }
+    }
+  })
+  root.traverse((obj) => {
+    if (obj.geometry && !sharedGeos.has(obj.geometry)) {
+      obj.geometry.dispose()
+    }
+    if (obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+      for (const mat of mats) {
+        if (sharedMats.has(mat)) continue
+        for (const key of Object.keys(mat)) {
+          if (mat[key] && mat[key].isTexture && !sharedTexs.has(mat[key])) {
+            mat[key].dispose()
+          }
+        }
+        mat.dispose()
+      }
+    }
+  })
+}

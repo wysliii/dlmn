@@ -163,7 +163,8 @@
       :can-upload="canEdit"
       :can-remove="canRemove"
       :loading="loading"
-      @attachments-changed="loadDetail"
+      @attachment-uploaded="handleAttachmentUploaded"
+      @attachment-deleted="handleAttachmentDeleted"
     />
 
     <!-- 视图 2：标准 4 列对照预览 -->
@@ -367,17 +368,42 @@ const liveHpAdvice = computed(() => {
   return ''
 })
 
+let detailLoadSeq = 0
+
 const loadDetail = async () => {
-  if (!effectiveProjectId.value) return
+  const reqPid = effectiveProjectId.value
+  if (!reqPid) return
+  const seq = ++detailLoadSeq
   loading.value = true
   try {
-    const res = await surveyApi.getDetail(effectiveProjectId.value)
+    const res = await surveyApi.getDetail(reqPid)
+    if (seq !== detailLoadSeq || Number(reqPid) !== Number(effectiveProjectId.value)) {
+      return
+    }
     if (res?.data) {
       survey.value = res.data
     }
   } finally {
-    loading.value = false
+    if (seq === detailLoadSeq) {
+      loading.value = false
+    }
   }
+}
+
+const handleAttachmentUploaded = (uploaded) => {
+  const fileObj = uploaded?.file || uploaded
+  if (!fileObj || !fileObj.fileId) return
+  const current = Array.isArray(survey.value.attachments) ? survey.value.attachments : []
+  if (!current.some((f) => Number(f.fileId) === Number(fileObj.fileId))) {
+    survey.value.attachments = [fileObj, ...current]
+  }
+}
+
+const handleAttachmentDeleted = (ev) => {
+  const fileId = ev?.fileId
+  if (!fileId) return
+  const current = Array.isArray(survey.value.attachments) ? survey.value.attachments : []
+  survey.value.attachments = current.filter((f) => Number(f.fileId) !== Number(fileId))
 }
 
 const handleSave = async () => {

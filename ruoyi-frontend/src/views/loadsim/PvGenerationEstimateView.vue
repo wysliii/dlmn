@@ -809,6 +809,16 @@ let monthlyChart = null
 let dailyChart = null
 let chartResizeObserver = null
 let previewTimer = null
+let estimateSeq = 0
+let previewGridSeq = 0
+let loadSavedSeq = 0
+
+function resetPickedAddrMeta() {
+  pickedAddrMeta.provinceName = ''
+  pickedAddrMeta.cityName = ''
+  pickedAddrMeta.districtName = ''
+  pickedAddrMeta.locationAddress = ''
+}
 
 const convertedWgs = computed(() => {
   const lon = Number(inputLon.value)
@@ -912,6 +922,10 @@ function handleSelectCityPreset(cityKey) {
   if (!cityKey) return
   const city = CITY_PRESETS.find((c) => c.key === cityKey)
   if (!city) return
+  resetPickedAddrMeta()
+  pickedAddrMeta.provinceName = city.province || ''
+  pickedAddrMeta.cityName = city.city || ''
+  pickedAddrMeta.locationAddress = `${city.province || ''}${city.city || ''}`
   sourceCrs.value = 'WGS-84'
   inputLon.value = city.lon
   inputLat.value = city.lat
@@ -923,6 +937,7 @@ function applyPastedCoord() {
     ElMessage.warning('未能识别坐标，请输入格式如 121.4737, 31.2304')
     return
   }
+  resetPickedAddrMeta()
   inputLon.value = Number(parsed.lon.toFixed(6))
   inputLat.value = Number(parsed.lat.toFixed(6))
   selectedCityKey.value = ''
@@ -970,6 +985,10 @@ function applyProjectLocation() {
     ElMessage.info('当前项目尚未设置地理坐标')
     return
   }
+  pickedAddrMeta.provinceName = cur.provinceName || ''
+  pickedAddrMeta.cityName = cur.cityName || ''
+  pickedAddrMeta.districtName = cur.districtName || ''
+  pickedAddrMeta.locationAddress = cur.locationAddress || ''
   sourceCrs.value = 'WGS-84'
   inputLon.value = Number(cur.longitude)
   inputLat.value = Number(cur.latitude)
@@ -1016,16 +1035,21 @@ async function fetchReadyWeatherGrids() {
 async function refreshNearestGridPreview() {
   const { lat, lon } = convertedWgs.value
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return
+  const seq = ++previewGridSeq
   previewGridLoading.value = true
   previewGridNotice.value = ''
   try {
     const res = await pvEstimateApi.nearestWeatherGrid(lat, lon, { silentError: true })
+    if (seq !== previewGridSeq) return
     previewGrid.value = res?.data || null
   } catch (err) {
+    if (seq !== previewGridSeq) return
     previewGrid.value = null
     previewGridNotice.value = err?.message || '暂无可用本地气象网格索引'
   } finally {
-    previewGridLoading.value = false
+    if (seq === previewGridSeq) {
+      previewGridLoading.value = false
+    }
   }
 }
 
@@ -1119,6 +1143,7 @@ function applySavedSnapshot(savedPayload) {
 }
 
 function resetToDefaults() {
+  resetPickedAddrMeta()
   sourceCrs.value = 'WGS-84'
   inputLon.value = 111.7492
   inputLat.value = 40.8426
@@ -1159,18 +1184,23 @@ function resetToDefaults() {
 
 async function loadSavedForProject(pid) {
   const targetPid = pid || projectStore.currentProjectId || 1
+  const seq = ++loadSavedSeq
+  estimateSeq++
+  previewGridSeq++
+  estimating.value = false
   resetToDefaults()
   try {
     const [savedRes] = await Promise.all([
       pvEstimateApi.getSaved(targetPid, { silentError: true }).catch(() => null),
       projectStore.fetchSharedContext(targetPid)
     ])
-    if (Number(targetPid) !== Number(projectStore.currentProjectId || 1)) return
+    if (seq !== loadSavedSeq || Number(targetPid) !== Number(projectStore.currentProjectId || 1)) return
 
     if (savedRes?.data?.exists && savedRes.data?.config) {
       applySavedSnapshot(savedRes.data)
       if (result.value) {
         await nextTick()
+        if (seq !== loadSavedSeq || Number(targetPid) !== Number(projectStore.currentProjectId || 1)) return
         renderAllCharts()
       }
     } else {
@@ -1188,13 +1218,15 @@ async function loadSavedForProject(pid) {
       }
     }
   } finally {
-    refreshNearestGridPreview()
+    if (seq === loadSavedSeq && Number(targetPid) === Number(projectStore.currentProjectId || 1)) {
+      refreshNearestGridPreview()
+    }
   }
 }
 
-async function saveToProject(silent = false) {
+async function saveToProject(silent = false, explicitPid = null) {
   if (!canSaveEstimate.value) return false
-  const pid = projectStore.currentProjectId || 1
+  const pid = explicitPid || projectStore.currentProjectId || 1
   if (!silent) saving.value = true
   try {
     const res = await pvEstimateApi.save(
@@ -1205,6 +1237,9 @@ async function saveToProject(silent = false) {
       },
       silent ? { silentError: true } : {}
     )
+    if (Number(pid) !== Number(projectStore.currentProjectId || 1)) {
+      return true
+    }
     const saved = res?.data?.saved
     if (saved) {
       savedMeta.exists = Boolean(saved.exists)
@@ -1316,6 +1351,8 @@ async function runEstimate(bypassCache = false) {
     return
   }
 
+  const reqPid = projectStore.currentProjectId || 1
+  const seq = ++estimateSeq
   estimating.value = true
   try {
     const payload = buildPvEstimatePayload({
@@ -1325,11 +1362,14 @@ async function runEstimate(bypassCache = false) {
       useSplitLosses: useSplitLosses.value,
       bypassCache
     })
-    if (projectStore.currentProjectId) {
-      payload.projectId = projectStore.currentProjectId
+    if (reqPid) {
+      payload.projectId = reqPid
     }
 
     const res = await pvEstimateApi.estimate(payload)
+    if (seq !== estimateSeq || Number(reqPid) !== Number(projectStore.currentProjectId || 1)) {
+      return
+    }
     result.value = res.data
     lastAppliedMeta.value = {
       mountingType: payload.mountingType,
@@ -1346,14 +1386,19 @@ async function runEstimate(bypassCache = false) {
     }
     ElMessage.success(res.data?.cacheHit ? '测算完成（命中 Redis 24h 缓存）' : 'pvlib 物理仿真测算完成')
     await nextTick()
+    if (seq !== estimateSeq || Number(reqPid) !== Number(projectStore.currentProjectId || 1)) {
+      return
+    }
     renderAllCharts()
     if (canSaveEstimate.value) {
-      await saveToProject(true)
+      await saveToProject(true, reqPid)
     }
   } catch (err) {
     // 全局拦截器已提示错误
   } finally {
-    estimating.value = false
+    if (seq === estimateSeq) {
+      estimating.value = false
+    }
   }
 }
 

@@ -2,6 +2,7 @@
 -- 2026-11 菜单架构重构（项目管理中心 / 热泵管理中心 / 光伏测算中心数据管理）
 -- 与多源上传数据分类持久化表 (load_categorized_dataset) 升级脚本
 -- =====================================================================
+USE ry_loadsim;
 
 CREATE TABLE IF NOT EXISTS load_categorized_dataset (
   dataset_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '数据集主键ID',
@@ -62,3 +63,21 @@ UPDATE sys_menu SET parent_id = 4000, order_num = 3, menu_name = '光储荷情�
 -- 5. 调整【组态画布中心】与【系统管理】排序
 UPDATE sys_menu SET order_num = 5 WHERE menu_id = 3000;
 UPDATE sys_menu SET order_num = 6 WHERE menu_id = 100;
+
+-- 6. 补齐内置非管理员角色的 sys_role_menu 授权（幂等执行）
+INSERT IGNORE INTO sys_role_menu (role_id, menu_id)
+SELECT r.role_id, m.menu_id
+FROM sys_role r
+JOIN (
+  SELECT 1000 AS menu_id UNION ALL SELECT 5000 UNION ALL SELECT 5001 UNION ALL SELECT 50011
+  UNION ALL SELECT 5002 UNION ALL SELECT 50021 UNION ALL SELECT 4001 UNION ALL SELECT 40011
+) m
+WHERE r.role_key = 'operator' AND r.del_flag = '0';
+
+INSERT IGNORE INTO sys_role_menu (role_id, menu_id)
+SELECT r.role_id, m.menu_id
+FROM sys_role r
+JOIN (
+  SELECT 1000 AS menu_id UNION ALL SELECT 5000 UNION ALL SELECT 5001 UNION ALL SELECT 5002 UNION ALL SELECT 4001
+) m
+WHERE r.role_key = 'viewer' AND r.del_flag = '0';

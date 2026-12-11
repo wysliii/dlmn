@@ -8,7 +8,8 @@
 
 | 文档 | 内容定位 | 适用读者 |
 | :--- | :--- | :--- |
-| [docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md](docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md) | 系统总体架构、双形态交付、7 大中心菜单映射、核心算法口径、26 张表与 19 个控制器清单 | 架构师、前后端开发、业务核对 |
+| [docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md](docs/SYSTEM_ARCHITECTURE_AND_LOGIC.md) | 系统总体架构、双形态交付、7 大中心菜单映射、核心算法口径、32 张表与 22 个控制器清单 | 架构师、前后端开发、业务核对 |
+| [docs/STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md](docs/STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md) | **市政路灯前期普查建档与二期智慧照明模块**：三层采集模型、微信扫码多码离线 H5（Dexie）、PC 纠偏与功率看板、6 张 `sl_*` 表及导出手册 | 路灯项目经理、前后端开发、现场实施 |
 | [docs/GIS_HOME_AND_3D_BUILDING_GUIDE.md](docs/GIS_HOME_AND_3D_BUILDING_GUIDE.md) | 全域 3D GIS 地图首页（双引擎与三级降级、天地图缓存）与 3D 建筑分层技术规范、GLB 接入与用户/运维手册 | 前后端开发、3D 建模师、业务用户、运维管理员 |
 | [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) | 生产级 Docker Compose / Linux 原生 / 本地 H2 部署、数据库初始化升级、气象数据底座与运维排查 | 运维工程师、实施交付人员 |
 | [docs/PV_GENERATION_ESTIMATION.md](docs/PV_GENERATION_ESTIMATION.md) | 纯光伏 8760h 物理仿真微服务（`pvlib` + P0 精度纠偏 + Redis 缓存 + 气象网格匹配）专项说明 | 光伏算法与后端联调人员 |
@@ -34,7 +35,8 @@
 3. **专项改造计算 (`/retrofit/*`、`/heatpump/*`、`/loadsim/rooftop-pv`、`/pv/generation-estimate`、`/pv/baseline-data`)**：
    - **热泵改造**：联动收资基线的热泵选型工作台、热泵负荷管理、12 时段分季节策略与电费测算；
    - **光伏改造**：混凝土屋面标准矩形与**异形多边形 (`roofPolygon`)** 排布、1:1 CAD SVG 生成、**谷歌地球屋顶放大测量悬浮窗**；基于 `pv-calc-service` 的 8760h 光伏发电量物理计算（支持项目绑定与一键同步至 `PV_BASELINE` / 源网荷储）；
-   - **节水 / 照明 / 其他改造**：自动同步收资表摸底指标的专项改造前置工作台。
+   - **节水 / 照明 / 其他改造**：自动同步收资表摸底指标的专项改造前置工作台；
+   - **路灯普查与智慧照明 (`/streetlight/survey-manage`、`/streetlight/dashboard`、`/streetlight-share/:token`、`/m/streetlight-field`)**：面向 4,000+ 盏市政路灯的**配电箱 + 路段模板 + 逐杆/抽样**三层普查建档体系；支持 PC 端按片区生成多个微信扫码免登录采集二维码（海报下载、本机未审核防误删）、前端 `Dexie` IndexedDB 离线缓存与原生 Canvas 底栏水印压缩、高德地图拖点纠偏与 `GROUP` 分组汇总功率/故障驾驶舱、5-Sheet Excel / WGS-84 GeoJSON / KML 与 `@Async` 异步全量照片 ZIP 归档，并内置 `lifecycle_stage` / `iot_device_uid` 平滑衔接二期正式智慧路灯模块（详见 [docs/STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md](docs/STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md)）。
 4. **综合仿真与汇总 (`/loadsim/pv-storage`、`/loadsim/tree-summary`)**：
    - D/E/F/AE 四路可插拔源网荷储 8760 联合仿真、储能削峰+TOU 套利状态机、三种分账计费口径与 365 天外推；
    - 树级自底向上综合汇总与多 Sheet Excel 总表导出。
@@ -58,10 +60,11 @@ d:\zdmk\dlmn\
 ├── ruoyi-frontend/                            # Vue 3 + Vite + Element Plus + ECharts 5 + Three.js 前端工程
 ├── pv-calc-service/                           # FastAPI + pvlib-python 光伏物理仿真微服务与气象下载脚本
 ├── sql/
-│   ├── ry_loadsim_schema.sql                  # MySQL 8.0+ 全量建表脚本（25 张表）
-│   └── migrate_*.sql                          # 16 个幂等增量升级脚本（含分类数据集、地图、安全、收资与分享）
+│   ├── ry_loadsim_schema.sql                  # MySQL 8.0+ 全量建表脚本（25 张基础表）
+│   └── migrate_*.sql                          # 19 个幂等增量升级脚本（含分类数据集、地图、安全、收资、分享与路灯普查 6 表）
 ├── docs/
 │   ├── SYSTEM_ARCHITECTURE_AND_LOGIC.md       # 系统整体实现、菜单架构与核心算法运行逻辑说明书
+│   ├── STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md # 市政路灯前期普查建档与二期智慧照明模块架构及使用手册
 │   ├── GIS_HOME_AND_3D_BUILDING_GUIDE.md      # 全域 3D GIS 地图首页与 3D 建筑分层技术文档及使用手册
 │   ├── DEPLOYMENT_GUIDE.md                    # 全功能生产部署、容器编排、数据库迁移与运维指南
 │   ├── PV_GENERATION_ESTIMATION.md            # 纯光伏物理发电量仿真微服务专项说明

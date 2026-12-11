@@ -1979,6 +1979,9 @@ const saveToProject = async (
   }
 }
 
+let loadProjectSeq = 0
+let evalRequestSeq = 0
+
 const runEvaluation = async (autoSave = true, explicitPid?: number): Promise<boolean> => {
   if ((form.parapetDistance ?? 0) < 0.8) {
     ElMessage.warning('组件距女儿墙最小边距不得小于 0.8 m (800 mm)')
@@ -1989,10 +1992,13 @@ const runEvaluation = async (autoSave = true, explicitPid?: number): Promise<boo
     return false
   }
   const targetPid = explicitPid || projectStore.currentProjectId || 1
+  const seq = ++evalRequestSeq
   evaluating.value = true
   try {
     const res = await rooftopPvApi.evaluate(buildRequestPayload(targetPid))
-    if (explicitPid && Number(explicitPid) !== Number(targetPid)) return false
+    if (seq !== evalRequestSeq || Number(targetPid) !== Number(form.projectId || projectStore.currentProjectId || 1)) {
+      return false
+    }
     evalResult.value = res.data
     hasPendingEval.value = false
     if (autoSave && hasInitialized.value && !hydrating.value && Number(targetPid) === Number(projectStore.currentProjectId || 1)) {
@@ -2002,7 +2008,9 @@ const runEvaluation = async (autoSave = true, explicitPid?: number): Promise<boo
   } catch (_) {
     return false
   } finally {
-    evaluating.value = false
+    if (seq === evalRequestSeq) {
+      evaluating.value = false
+    }
   }
 }
 
@@ -2562,14 +2570,18 @@ const resetToProjectDefaults = (pid: number) => {
 }
 
 const loadSavedForProject = async (pid: number) => {
+  const seq = ++loadProjectSeq
+  evalRequestSeq++
   hydrating.value = true
   try {
     resetToProjectDefaults(pid)
     await projectStore.fetchSharedContext(pid)
+    if (seq !== loadProjectSeq) return
     let loaded = false
     let needFreshEval = true
     try {
       const res = await rooftopPvApi.getSaved(pid, { silentError: true })
+      if (seq !== loadProjectSeq) return
       if (res.data?.exists && res.data?.config) {
         applyConfigSnapshot(res.data.config)
         form.projectId = pid
@@ -2581,6 +2593,7 @@ const loadSavedForProject = async (pid: number) => {
       }
     } catch (_) {}
 
+    if (seq !== loadProjectSeq) return
     if (!loaded) {
       const raw = safeGetStorageItem(getStorageKey(pid), null)
       if (raw) {
@@ -2600,14 +2613,17 @@ const loadSavedForProject = async (pid: number) => {
     }
 
     if (needFreshEval) {
-      await runEvaluation(false, pid)
-      if (loaded && form.loadDataMode === 'SERIES_8760' && canEditRooftop.value) {
+      const evalOk = await runEvaluation(false, pid)
+      if (seq !== loadProjectSeq) return
+      if (evalOk && loaded && form.loadDataMode === 'SERIES_8760' && canEditRooftop.value) {
         await saveToProject(true, pid, true)
       }
     }
   } finally {
-    hydrating.value = false
-    hasInitialized.value = true
+    if (seq === loadProjectSeq) {
+      hydrating.value = false
+      hasInitialized.value = true
+    }
   }
 }
 
@@ -2615,8 +2631,8 @@ watch(
   () => projectStore.currentProjectId,
   async (newPid, oldPid) => {
     if (!hasInitialized.value || !newPid || newPid === oldPid) return
-    if (oldPid) {
-      cancelEvalTimer()
+    cancelEvalTimer()
+    if (oldPid && !hydrating.value && Number(form.projectId) === Number(oldPid)) {
       if (hasPendingEval.value) {
         await runEvaluation(false, oldPid)
       }
@@ -2632,7 +2648,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   cancelEvalTimer()
-  if (hasInitialized.value) {
+  if (hasInitialized.value && !hydrating.value) {
     saveToProject(true, form.projectId || projectStore.currentProjectId || 1, !hasPendingEval.value)
   }
 })

@@ -213,16 +213,31 @@ const META_MAP = {
 
 const metaConfig = computed(() => META_MAP[retrofitType.value] || META_MAP.OTHER)
 
+let surveyLoadSeq = 0
+
 const loadSurvey = async () => {
-  if (!effectiveProjectId.value) return
+  const reqPid = effectiveProjectId.value
+  if (!reqPid) {
+    surveyDetail.value = null
+    return
+  }
+  const seq = ++surveyLoadSeq
   loading.value = true
+  surveyDetail.value = null
   try {
-    const res = await surveyApi.getDetail(effectiveProjectId.value, { silentError: true })
-    if (res?.data) {
-      surveyDetail.value = res.data
+    const res = await surveyApi.getDetail(reqPid, { silentError: true })
+    if (seq !== surveyLoadSeq || Number(reqPid) !== Number(effectiveProjectId.value)) {
+      return
+    }
+    surveyDetail.value = res?.data || null
+  } catch (_) {
+    if (seq === surveyLoadSeq) {
+      surveyDetail.value = null
     }
   } finally {
-    loading.value = false
+    if (seq === surveyLoadSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -232,7 +247,7 @@ const fmtNum = (v) => {
   return Number.isFinite(n) ? n.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '-'
 }
 
-watch([effectiveProjectId, retrofitType], () => {
+watch(effectiveProjectId, () => {
   loadSurvey()
 })
 

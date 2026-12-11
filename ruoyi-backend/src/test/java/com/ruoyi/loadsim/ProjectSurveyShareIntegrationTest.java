@@ -174,8 +174,9 @@ public class ProjectSurveyShareIntegrationTest {
         Assertions.assertEquals("业主:李主任", dbSurvey.getUpdateBy());
 
         // 5. 匿名上传附件、预览下载、跨项目隔离与仅删己方附件
+        byte[] pngA = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 9, 8, 7};
         MockMultipartFile internalFile = new MockMultipartFile(
-                "file", "internal_plan.png", "image/png", new byte[]{9, 8, 7});
+                "file", "internal_plan.png", "image/png", pngA);
         MvcResult internalUpload = mockMvc.perform(multipart("/api/loadsim/survey/files/upload")
                         .file(internalFile)
                         .param("projectId", String.valueOf(pid))
@@ -186,8 +187,9 @@ public class ProjectSurveyShareIntegrationTest {
         long internalFileId = objectMapper.readTree(internalUpload.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .path("data").path("fileId").asLong();
 
+        byte[] pngB = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 4, 5, 6};
         MockMultipartFile otherFile = new MockMultipartFile(
-                "file", "other_proj.png", "image/png", new byte[]{4, 5, 6});
+                "file", "other_proj.png", "image/png", pngB);
         MvcResult otherUpload = mockMvc.perform(multipart("/api/loadsim/survey/files/upload")
                         .file(otherFile)
                         .param("projectId", String.valueOf(otherPid))
@@ -198,8 +200,9 @@ public class ProjectSurveyShareIntegrationTest {
         long otherFileId = objectMapper.readTree(otherUpload.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .path("data").path("fileId").asLong();
 
+        byte[] pngOwner = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4};
         MockMultipartFile ownerPhoto = new MockMultipartFile(
-                "file", "meter_plate.png", "image/png", new byte[]{1, 2, 3, 4});
+                "file", "meter_plate.png", "image/png", pngOwner);
         MvcResult ownerUpload = mockMvc.perform(multipart("/api/public/survey-share/" + shareToken + "/files/upload")
                         .file(ownerPhoto)
                         .param("sectionCode", "ELECTRICITY")
@@ -216,7 +219,7 @@ public class ProjectSurveyShareIntegrationTest {
         // 预览己方上传附件成功
         mockMvc.perform(get("/api/public/survey-share/" + shareToken + "/files/" + ownerFileId + "/content"))
                 .andExpect(status().isOk())
-                .andExpect(content().bytes(new byte[]{1, 2, 3, 4}));
+                .andExpect(content().bytes(pngOwner));
 
         // 跨项目访问附件被拒绝
         mockMvc.perform(get("/api/public/survey-share/" + shareToken + "/files/" + otherFileId + "/content"))

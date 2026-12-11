@@ -71,39 +71,49 @@ public class DataSeedInitializer implements CommandLineRunner {
     @Override
     public void run(String... args) {
         try {
+            // 第一阶段：确保所有业务与系统表存在 (CREATE TABLE IF NOT EXISTS)
             ensureManualDayTableExists();
             ensureModuleConfigTableExists();
             ensureCategorizedDatasetTableExists();
             ensureAuditLogTablesExist();
             ensureMapConfigTableExists();
+            ensureQualityIssueTableExists();
+            ensureSecurityPolicyTableExists();
+            ensureProjectDataScopeTablesExist();
             ensureSurveyTablesExist();
+            ensureStreetlightTablesExist();
+
+            // 第二阶段：存量 MySQL 字段、长度扩容与索引升级 (ALTER TABLE)
             ensureSceneAndCalendarSchemaUpgrades();
-            ensureProjectTreeSchemaUpgrades();
+            boolean parentColNewlyAdded = ensureProjectTreeColumnsAndIndexUpgrades();
             ensureProjectLocationSchemaUpgrades();
             ensureLogicalDeleteSchemaUpgrades();
-            ensureProjectDataScopeAndAuditUpgrade();
-            ensureSecurityPolicyAndUserProfileUpgrades();
+            ensureProjectDataScopeAndAuditColumnUpgrades();
+            ensureUserProfileColumnUpgrades();
+            ensureSecondaryIndexesExist();
+
+            // 第三阶段：数据迁移与种子初始化（此时所有表结构与字段已完整就绪）
+            migratePreTreeProjectsIfNeeded(parentColNewlyAdded);
             initMenusAndRolesAndUsers();
             calendarService.ensureAndGetYearCalendarMap(2026);
 
             List<LoadProject> projects = projectService.listProjects();
-            Long proj1Id;
             if (projects.isEmpty()) {
                 LoadProject p1 = new LoadProject();
                 p1.setProjectCode("PROJ-2026-001");
                 p1.setProjectName("默认示范项目 - 1号台区负荷工程");
                 p1.setRegionName("中心城区配网");
                 p1.setProvinceName("内蒙古自治区");
-                p1.setCityName("呼和浩特市");
-                p1.setDistrictName("新城区");
-                p1.setLocationAddress("内蒙古自治区呼和浩特市");
-                p1.setLongitude(111.7492);
-                p1.setLatitude(40.8426);
+                p1.setCityName("巴彦淖尔市");
+                p1.setDistrictName("乌拉特后旗");
+                p1.setLocationAddress("内蒙古自治区巴彦淖尔市乌拉特后旗中心城区");
+                p1.setLongitude(107.0714);
+                p1.setLatitude(41.0846);
                 p1.setVoltageLevel("10kV");
                 p1.setDefaultYear(2026);
                 p1.setOrderNum(1);
                 p1.setRemark("预置2026-07-21真实表计采样数据与8760小时模拟");
-                proj1Id = projectService.createProject(p1).getProjectId();
+                Long proj1Id = projectService.createProject(p1).getProjectId();
 
                 LoadProject p2 = new LoadProject();
                 p2.setProjectCode("PROJ-2026-002");
@@ -112,9 +122,9 @@ public class DataSeedInitializer implements CommandLineRunner {
                 p2.setProvinceName("内蒙古自治区");
                 p2.setCityName("巴彦淖尔市");
                 p2.setDistrictName("乌拉特后旗");
-                p2.setLocationAddress("内蒙古自治区巴彦淖尔市乌拉特后旗");
-                p2.setLongitude(107.0714);
-                p2.setLatitude(41.0846);
+                p2.setLocationAddress("内蒙古自治区巴彦淖尔市乌拉特后旗东部产业园");
+                p2.setLongitude(107.0950);
+                p2.setLatitude(41.0920);
                 p2.setVoltageLevel("35kV");
                 p2.setDefaultYear(2026);
                 p2.setOrderNum(2);
@@ -128,65 +138,69 @@ public class DataSeedInitializer implements CommandLineRunner {
                 rootGroup.setParentId(0L);
                 rootGroup.setOrderNum(1);
                 rootGroup.setRegionName("乌拉特后旗");
+                rootGroup.setProvinceName("内蒙古自治区");
+                rootGroup.setCityName("巴彦淖尔市");
+                rootGroup.setDistrictName("乌拉特后旗");
+                rootGroup.setLocationAddress("内蒙古自治区巴彦淖尔市乌拉特后旗");
+                rootGroup.setLongitude(107.0714);
+                rootGroup.setLatitude(41.0846);
                 rootGroup.setVoltageLevel("全旗汇总");
                 rootGroup.setDefaultYear(2026);
                 rootGroup.setRemark("乌拉特后旗全域负荷与光伏测算项目汇总根节点");
                 Long rootGroupId = projectService.createProject(rootGroup).getProjectId();
                 projectService.batchMoveProjects(Arrays.asList(proj1Id, proj2Id), rootGroupId);
-            } else {
-                proj1Id = projects.get(0).getProjectId();
-            }
 
-            if (rawImportService.listBatches(proj1Id).isEmpty()) {
-                log.info("正在为项目 [{}] 导入用户提供的 2026-07-21 标准表计采样数据...", proj1Id);
+                if (rawImportService.listBatches(proj1Id).isEmpty()) {
+                    log.info("正在为项目 [{}] 导入用户提供的 2026-07-21 标准表计采样数据...", proj1Id);
 
-                String userJuly21Csv =
-                        "数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)\n" +
-                        "2026-07-21,表计采样,00:00,0.3507,0.0504\n" +
-                        "2026-07-21,表计采样,01:00,0.3623,0.0536\n" +
-                        "2026-07-21,表计采样,02:00,0.2761,0.0537\n" +
-                        "2026-07-21,表计采样,03:00,0.2717,0.0521\n" +
-                        "2026-07-21,表计采样,04:00,0.3117,0.0535\n" +
-                        "2026-07-21,表计采样,05:00,0.2783,0.0569\n" +
-                        "2026-07-21,表计采样,06:00,0.2824,0.0509\n" +
-                        "2026-07-21,表计采样,07:00,0.3021,0.051\n" +
-                        "2026-07-21,表计采样,08:00,0.3266,0.0512\n" +
-                        "2026-07-21,表计采样,09:00,0.5061,-0.0639\n" +
-                        "2026-07-21,表计采样,10:00,0.6145,0.0274\n" +
-                        "2026-07-21,表计采样,11:00,0.6118,0.0301\n" +
-                        "2026-07-21,表计采样,12:00,0.5536,0.0294\n" +
-                        "2026-07-21,表计采样,13:00,0.4055,0.0378\n" +
-                        "2026-07-21,表计采样,14:00,0.375,0.0445\n" +
-                        "2026-07-21,表计采样,15:00,0.6629,0.0428\n" +
-                        "2026-07-21,表计采样,16:00,0.7591,0.0636\n" +
-                        "2026-07-21,表计采样,17:00,0.7287,0.0332\n" +
-                        "2026-07-21,表计采样,18:00,0.5257,0.0358\n" +
-                        "2026-07-21,表计采样,19:00,0.4084,0.05\n" +
-                        "2026-07-21,表计采样,20:00,0.3694,0.0491\n" +
-                        "2026-07-21,表计采样,21:00,0.3611,0.0465\n" +
-                        "2026-07-21,表计采样,22:00,0.3429,0.0524\n" +
-                        "2026-07-21,表计采样,23:00,0.3264,0.0493";
+                    String userJuly21Csv =
+                            "数据日期,采样方式,时间,总有功功率(kW),总无功功率(kW)\n" +
+                            "2026-07-21,表计采样,00:00,0.3507,0.0504\n" +
+                            "2026-07-21,表计采样,01:00,0.3623,0.0536\n" +
+                            "2026-07-21,表计采样,02:00,0.2761,0.0537\n" +
+                            "2026-07-21,表计采样,03:00,0.2717,0.0521\n" +
+                            "2026-07-21,表计采样,04:00,0.3117,0.0535\n" +
+                            "2026-07-21,表计采样,05:00,0.2783,0.0569\n" +
+                            "2026-07-21,表计采样,06:00,0.2824,0.0509\n" +
+                            "2026-07-21,表计采样,07:00,0.3021,0.051\n" +
+                            "2026-07-21,表计采样,08:00,0.3266,0.0512\n" +
+                            "2026-07-21,表计采样,09:00,0.5061,-0.0639\n" +
+                            "2026-07-21,表计采样,10:00,0.6145,0.0274\n" +
+                            "2026-07-21,表计采样,11:00,0.6118,0.0301\n" +
+                            "2026-07-21,表计采样,12:00,0.5536,0.0294\n" +
+                            "2026-07-21,表计采样,13:00,0.4055,0.0378\n" +
+                            "2026-07-21,表计采样,14:00,0.375,0.0445\n" +
+                            "2026-07-21,表计采样,15:00,0.6629,0.0428\n" +
+                            "2026-07-21,表计采样,16:00,0.7591,0.0636\n" +
+                            "2026-07-21,表计采样,17:00,0.7287,0.0332\n" +
+                            "2026-07-21,表计采样,18:00,0.5257,0.0358\n" +
+                            "2026-07-21,表计采样,19:00,0.4084,0.05\n" +
+                            "2026-07-21,表计采样,20:00,0.3694,0.0491\n" +
+                            "2026-07-21,表计采样,21:00,0.3611,0.0465\n" +
+                            "2026-07-21,表计采样,22:00,0.3429,0.0524\n" +
+                            "2026-07-21,表计采样,23:00,0.3264,0.0493";
 
-                rawImportService.importCsvText(
-                        proj1Id,
-                        userJuly21Csv,
-                        "2026-07-21_1号表计原始负荷表.csv",
-                        "1号主变表计",
-                        "用户提供的标准24小时电力负荷采样数据");
-            }
+                    rawImportService.importCsvText(
+                            proj1Id,
+                            userJuly21Csv,
+                            "2026-07-21_1号表计原始负荷表.csv",
+                            "1号主变表计",
+                            "用户提供的标准24小时电力负荷采样数据");
+                }
 
-            if (simulationService.listTasks(proj1Id).isEmpty()) {
-                SimulationRequestDto defaultReq = new SimulationRequestDto();
-                defaultReq.setProjectId(proj1Id);
-                defaultReq.setTaskName("默认示范项目 - 2026全年8760小时基准模拟");
-                defaultReq.setSimYear(2026);
-                defaultReq.setAlgorithmCode("STL_FOURIER_AR");
-                defaultReq.setNeighborK(3);
-                defaultReq.setArRho(0.55);
-                defaultReq.setNoiseSigma(0.0);
-                defaultReq.setStrict8760(true);
-                simulationService.generate8760Simulation(defaultReq);
-                log.info("已完成初始项目 8760 小时全年负荷模拟任务创建！");
+                if (simulationService.listTasks(proj1Id).isEmpty()) {
+                    SimulationRequestDto defaultReq = new SimulationRequestDto();
+                    defaultReq.setProjectId(proj1Id);
+                    defaultReq.setTaskName("默认示范项目 - 2026全年8760小时基准模拟");
+                    defaultReq.setSimYear(2026);
+                    defaultReq.setAlgorithmCode("STL_FOURIER_AR");
+                    defaultReq.setNeighborK(3);
+                    defaultReq.setArRho(0.55);
+                    defaultReq.setNoiseSigma(0.0);
+                    defaultReq.setStrict8760(true);
+                    simulationService.generate8760Simulation(defaultReq);
+                    log.info("已完成初始项目 8760 小时全年负荷模拟任务创建！");
+                }
             }
         } catch (Exception e) {
             log.warn("初始化默认数据时提示: {}", e.getMessage());
@@ -337,14 +351,87 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "  CONSTRAINT uk_map_provider UNIQUE (provider, del_token)" +
                     ")"
             );
-            try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
-                String product = conn.getMetaData().getDatabaseProductName();
-                if (product != null && product.toLowerCase().contains("mysql")) {
-                    ensureColumnExists("sys_map_config", "config_json", "TEXT COMMENT '扩展配置JSON(如GIS_HOME大屏配置)'");
-                }
-            }
         } catch (Exception e) {
             log.warn("检查或创建 sys_map_config 表时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureQualityIssueTableExists() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS load_quality_issue (" +
+                    "  issue_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  data_date DATE DEFAULT NULL," +
+                    "  rule_code VARCHAR(64) NOT NULL," +
+                    "  severity VARCHAR(16) NOT NULL DEFAULT 'MEDIUM'," +
+                    "  status VARCHAR(32) NOT NULL DEFAULT 'PENDING'," +
+                    "  summary VARCHAR(1000) NOT NULL," +
+                    "  day_avg_power DECIMAL(16, 6) DEFAULT NULL," +
+                    "  night_avg_power DECIMAL(16, 6) DEFAULT NULL," +
+                    "  daily_energy DECIMAL(20, 6) DEFAULT NULL," +
+                    "  handle_action VARCHAR(32) DEFAULT NULL," +
+                    "  handle_by VARCHAR(64) DEFAULT NULL," +
+                    "  handle_time TIMESTAMP DEFAULT NULL," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建 load_quality_issue 表时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureSecurityPolicyTableExists() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_security_policy (" +
+                    "  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  policy_key VARCHAR(32) NOT NULL DEFAULT 'DEFAULT'," +
+                    "  login_lock_enabled INT NOT NULL DEFAULT 1," +
+                    "  max_login_attempts INT NOT NULL DEFAULT 5," +
+                    "  lock_mode VARCHAR(16) NOT NULL DEFAULT 'TIMED'," +
+                    "  lock_duration_minutes INT NOT NULL DEFAULT 10," +
+                    "  ip_lock_enabled INT NOT NULL DEFAULT 1," +
+                    "  ip_max_attempts INT NOT NULL DEFAULT 30," +
+                    "  ip_lock_minutes INT NOT NULL DEFAULT 5," +
+                    "  pwd_min_length INT NOT NULL DEFAULT 6," +
+                    "  pwd_require_uppercase INT NOT NULL DEFAULT 0," +
+                    "  pwd_require_lowercase INT NOT NULL DEFAULT 0," +
+                    "  pwd_require_digit INT NOT NULL DEFAULT 0," +
+                    "  pwd_require_special INT NOT NULL DEFAULT 0," +
+                    "  force_pwd_change_on_reset INT NOT NULL DEFAULT 0," +
+                    "  remark VARCHAR(500) DEFAULT ''," +
+                    "  update_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_sec_policy_key UNIQUE (policy_key, del_token)" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建 sys_security_policy 表时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureProjectDataScopeTablesExist() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_role_project (" +
+                    "  role_id BIGINT NOT NULL," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  PRIMARY KEY (role_id, project_id)" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_user_project (" +
+                    "  user_id BIGINT NOT NULL," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  PRIMARY KEY (user_id, project_id)" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查项目数据权限关联表时提示: {}", e.getMessage());
         }
     }
 
@@ -428,6 +515,216 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
+    private void ensureStreetlightTablesExist() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sl_cabinet (" +
+                    "  cabinet_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  client_uuid VARCHAR(36) NOT NULL," +
+                    "  lifecycle_stage VARCHAR(24) NOT NULL DEFAULT 'SURVEY'," +
+                    "  temp_code VARCHAR(64) NOT NULL," +
+                    "  existing_code VARCHAR(64) DEFAULT ''," +
+                    "  asset_code VARCHAR(64) DEFAULT ''," +
+                    "  district VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  road_name VARCHAR(128) NOT NULL," +
+                    "  cabinet_ownership VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  phase_type VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  main_breaker_amp INT DEFAULT NULL," +
+                    "  ct_ratio VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  loop_count INT DEFAULT NULL," +
+                    "  contactor_spec VARCHAR(64) DEFAULT ''," +
+                    "  control_mode VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  current_schedule VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  meter_account_no VARCHAR(64) DEFAULT ''," +
+                    "  meter_asset_no VARCHAR(64) DEFAULT ''," +
+                    "  meter_reading DECIMAL(12, 2) DEFAULT NULL," +
+                    "  has_rcd INT DEFAULT NULL," +
+                    "  space_status VARCHAR(24) NOT NULL DEFAULT 'ENOUGH'," +
+                    "  signal_level INT DEFAULT NULL," +
+                    "  has_mixed_load INT DEFAULT NULL," +
+                    "  mixed_load_types_json VARCHAR(512) NOT NULL DEFAULT '[]'," +
+                    "  est_lamp_count INT DEFAULT NULL," +
+                    "  longitude DECIMAL(10, 6) NOT NULL," +
+                    "  latitude DECIMAL(10, 6) NOT NULL," +
+                    "  gps_accuracy DECIMAL(6, 1) DEFAULT NULL," +
+                    "  is_coord_adjusted INT NOT NULL DEFAULT 0," +
+                    "  need_map_fix INT NOT NULL DEFAULT 0," +
+                    "  iot_device_uid VARCHAR(64) DEFAULT ''," +
+                    "  comm_protocol VARCHAR(24) DEFAULT ''," +
+                    "  audit_status VARCHAR(16) NOT NULL DEFAULT 'SUBMITTED'," +
+                    "  audit_remark VARCHAR(500) DEFAULT ''," +
+                    "  remark VARCHAR(1000) DEFAULT ''," +
+                    "  surveyor_name VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  create_device_id VARCHAR(64) DEFAULT ''," +
+                    "  share_id BIGINT DEFAULT NULL," +
+                    "  create_by VARCHAR(64) DEFAULT 'share'," +
+                    "  update_by VARCHAR(64) DEFAULT 'share'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_sl_cab_uuid UNIQUE (client_uuid, del_token)," +
+                    "  CONSTRAINT uk_sl_cab_proj_code UNIQUE (project_id, temp_code, del_token)" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sl_road (" +
+                    "  road_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  client_uuid VARCHAR(36) NOT NULL," +
+                    "  lifecycle_stage VARCHAR(24) NOT NULL DEFAULT 'SURVEY'," +
+                    "  road_code VARCHAR(64) NOT NULL," +
+                    "  district VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  road_name VARCHAR(128) NOT NULL," +
+                    "  road_grade VARCHAR(24) NOT NULL DEFAULT 'SECONDARY'," +
+                    "  default_cabinet_uuid VARCHAR(36) DEFAULT NULL," +
+                    "  survey_granularity VARCHAR(16) NOT NULL DEFAULT 'FULL'," +
+                    "  est_pole_count INT DEFAULT NULL," +
+                    "  road_width DECIMAL(5, 1) DEFAULT NULL," +
+                    "  pole_spacing DECIMAL(5, 1) DEFAULT NULL," +
+                    "  layout_type VARCHAR(24) NOT NULL DEFAULT 'DOUBLE_SYM'," +
+                    "  typical_fixture_style VARCHAR(24) NOT NULL DEFAULT 'STANDARD_ARM'," +
+                    "  arm_diameter_mm INT DEFAULT NULL," +
+                    "  mount_type VARCHAR(16) NOT NULL DEFAULT 'SIDE'," +
+                    "  led_dimming_cap VARCHAR(24) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  ballast_type VARCHAR(24) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  lift_truck_access VARCHAR(24) NOT NULL DEFAULT 'EASY'," +
+                    "  planned_strategy VARCHAR(32) NOT NULL DEFAULT 'TBD'," +
+                    "  remark VARCHAR(1000) DEFAULT ''," +
+                    "  surveyor_name VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  create_device_id VARCHAR(64) DEFAULT ''," +
+                    "  share_id BIGINT DEFAULT NULL," +
+                    "  create_by VARCHAR(64) DEFAULT 'share'," +
+                    "  update_by VARCHAR(64) DEFAULT 'share'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_sl_road_uuid UNIQUE (client_uuid, del_token)," +
+                    "  CONSTRAINT uk_sl_road_proj_code UNIQUE (project_id, road_code, del_token)" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sl_pole (" +
+                    "  pole_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  client_uuid VARCHAR(36) NOT NULL," +
+                    "  lifecycle_stage VARCHAR(24) NOT NULL DEFAULT 'SURVEY'," +
+                    "  road_uuid VARCHAR(36) DEFAULT NULL," +
+                    "  cabinet_uuid VARCHAR(36) DEFAULT NULL," +
+                    "  district VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  road_name VARCHAR(128) NOT NULL," +
+                    "  pole_no VARCHAR(64) DEFAULT ''," +
+                    "  existing_code VARCHAR(64) DEFAULT ''," +
+                    "  asset_code VARCHAR(64) DEFAULT ''," +
+                    "  point_role VARCHAR(24) NOT NULL DEFAULT 'SINGLE'," +
+                    "  rep_pole_count INT NOT NULL DEFAULT 1," +
+                    "  fixture_style VARCHAR(24) NOT NULL DEFAULT 'STANDARD_ARM'," +
+                    "  lamp_type VARCHAR(24) NOT NULL," +
+                    "  main_head_count INT NOT NULL DEFAULT 1," +
+                    "  main_power_w INT NOT NULL DEFAULT 0," +
+                    "  sub_head_count INT NOT NULL DEFAULT 0," +
+                    "  sub_power_w INT NOT NULL DEFAULT 0," +
+                    "  led_dimming_cap VARCHAR(24) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  retrofit_power_w INT DEFAULT NULL," +
+                    "  power_mode VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  socket_type VARCHAR(16) NOT NULL DEFAULT 'NONE'," +
+                    "  pole_material VARCHAR(16) NOT NULL DEFAULT 'STEEL'," +
+                    "  pole_height_band VARCHAR(16) NOT NULL DEFAULT '10M'," +
+                    "  access_door_status VARCHAR(24) NOT NULL DEFAULT 'GOOD'," +
+                    "  has_pole_breaker INT DEFAULT NULL," +
+                    "  tree_occlusion VARCHAR(16) NOT NULL DEFAULT 'NONE'," +
+                    "  attachments_json VARCHAR(512) NOT NULL DEFAULT '[]'," +
+                    "  lamp_status VARCHAR(24) NOT NULL DEFAULT 'UNKNOWN'," +
+                    "  pole_issues_json VARCHAR(512) NOT NULL DEFAULT '[]'," +
+                    "  longitude DECIMAL(10, 6) NOT NULL," +
+                    "  latitude DECIMAL(10, 6) NOT NULL," +
+                    "  gps_accuracy DECIMAL(6, 1) DEFAULT NULL," +
+                    "  is_coord_adjusted INT NOT NULL DEFAULT 0," +
+                    "  need_map_fix INT NOT NULL DEFAULT 0," +
+                    "  iot_device_uid VARCHAR(64) DEFAULT ''," +
+                    "  comm_protocol VARCHAR(24) DEFAULT ''," +
+                    "  audit_status VARCHAR(16) NOT NULL DEFAULT 'SUBMITTED'," +
+                    "  audit_remark VARCHAR(500) DEFAULT ''," +
+                    "  remark VARCHAR(1000) DEFAULT ''," +
+                    "  surveyor_name VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  create_device_id VARCHAR(64) DEFAULT ''," +
+                    "  share_id BIGINT DEFAULT NULL," +
+                    "  create_by VARCHAR(64) DEFAULT 'share'," +
+                    "  update_by VARCHAR(64) DEFAULT 'share'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_sl_pole_uuid UNIQUE (client_uuid, del_token)" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sl_survey_file (" +
+                    "  file_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  file_uuid VARCHAR(36) NOT NULL," +
+                    "  target_type VARCHAR(16) NOT NULL," +
+                    "  target_uuid VARCHAR(36) NOT NULL," +
+                    "  photo_tag VARCHAR(32) NOT NULL DEFAULT 'general'," +
+                    "  original_name VARCHAR(255) NOT NULL," +
+                    "  storage_path VARCHAR(512) NOT NULL," +
+                    "  content_type VARCHAR(128) NOT NULL DEFAULT 'image/jpeg'," +
+                    "  file_size BIGINT NOT NULL DEFAULT 0," +
+                    "  taken_time TIMESTAMP DEFAULT NULL," +
+                    "  surveyor_name VARCHAR(64) DEFAULT ''," +
+                    "  create_device_id VARCHAR(64) DEFAULT ''," +
+                    "  upload_by VARCHAR(64) DEFAULT 'share'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_sl_file_uuid UNIQUE (file_uuid, del_token)" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sl_survey_share (" +
+                    "  share_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  share_name VARCHAR(128) NOT NULL DEFAULT '默认普查二维码'," +
+                    "  share_token VARCHAR(64) NOT NULL," +
+                    "  enabled INT NOT NULL DEFAULT 1," +
+                    "  expire_time DATETIME DEFAULT NULL," +
+                    "  allow_upload INT NOT NULL DEFAULT 1," +
+                    "  default_district VARCHAR(64) DEFAULT ''," +
+                    "  remark VARCHAR(500) DEFAULT ''," +
+                    "  create_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  update_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  last_sync_time DATETIME DEFAULT NULL," +
+                    "  sync_count INT NOT NULL DEFAULT 0," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_sl_share_token UNIQUE (share_token)" +
+                    ")"
+            );
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sl_export_task (" +
+                    "  task_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  project_id BIGINT NOT NULL," +
+                    "  export_type VARCHAR(32) NOT NULL DEFAULT 'PHOTO_ZIP'," +
+                    "  scope_filter VARCHAR(256) DEFAULT ''," +
+                    "  task_status VARCHAR(16) NOT NULL DEFAULT 'PENDING'," +
+                    "  progress_pct INT NOT NULL DEFAULT 0," +
+                    "  file_path VARCHAR(512) DEFAULT ''," +
+                    "  file_size BIGINT NOT NULL DEFAULT 0," +
+                    "  error_msg VARCHAR(500) DEFAULT ''," +
+                    "  create_by VARCHAR(64) DEFAULT 'admin'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  finish_time DATETIME DEFAULT NULL" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建路灯普查建档表时提示: {}", e.getMessage());
+        }
+    }
+
     private void ensureSceneAndCalendarSchemaUpgrades() {
         try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
             String product = conn.getMetaData().getDatabaseProductName();
@@ -463,17 +760,18 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
-    private void ensureProjectTreeSchemaUpgrades() {
+    private boolean ensureProjectTreeColumnsAndIndexUpgrades() {
+        boolean parentColNewlyAdded = false;
         try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
             String product = conn.getMetaData().getDatabaseProductName();
             if (product == null || !product.toLowerCase().contains("mysql")) {
-                return;
+                return false;
             }
             Integer parentCol = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS " +
                     "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'load_project' AND COLUMN_NAME = 'parent_id'",
                     Integer.class);
-            boolean parentColNewlyAdded = (parentCol != null && parentCol == 0);
+            parentColNewlyAdded = (parentCol != null && parentCol == 0);
             if (parentColNewlyAdded) {
                 jdbcTemplate.execute(
                         "ALTER TABLE load_project " +
@@ -486,41 +784,48 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "VARCHAR(16) NOT NULL DEFAULT 'PROJECT' COMMENT '节点类型: GROUP-区域/分组目录, PROJECT-独立测算项目'");
             ensureColumnExists("load_project", "order_num",
                     "INT NOT NULL DEFAULT 0 COMMENT '同级显示排序'");
-
-            Integer idxCnt = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS " +
-                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'load_project' AND INDEX_NAME = 'idx_proj_parent'",
-                    Integer.class);
-            if (idxCnt != null && idxCnt == 0) {
-                jdbcTemplate.execute("ALTER TABLE load_project ADD INDEX idx_proj_parent (parent_id, order_num)");
-            }
-
-            if (parentColNewlyAdded) {
-                Integer activeCnt = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(*) FROM load_project WHERE del_flag = '0'", Integer.class);
-                if (activeCnt != null && activeCnt > 0) {
-                    List<Long> existingRootIds = jdbcTemplate.queryForList(
-                            "SELECT project_id FROM load_project WHERE del_flag = '0' AND parent_id = 0 ORDER BY project_id ASC",
-                            Long.class);
-                    LoadProject rootGroup = new LoadProject();
-                    rootGroup.setProjectCode("AREA-WLTHQ");
-                    rootGroup.setProjectName("乌拉特后旗");
-                    rootGroup.setNodeType(LoadProject.NODE_TYPE_GROUP);
-                    rootGroup.setParentId(0L);
-                    rootGroup.setOrderNum(1);
-                    rootGroup.setRegionName("乌拉特后旗");
-                    rootGroup.setVoltageLevel("全旗汇总");
-                    rootGroup.setDefaultYear(2026);
-                    rootGroup.setRemark("乌拉特后旗全域负荷与光伏测算项目汇总根节点");
-                    Long rootGroupId = projectService.createProject(rootGroup).getProjectId();
-                    if (!existingRootIds.isEmpty()) {
-                        projectService.batchMoveProjects(existingRootIds, rootGroupId);
-                    }
-                    log.info("已自动建立「乌拉特后旗」树形根节点(#{}) 并归集 {} 个存量项目", rootGroupId, existingRootIds.size());
-                }
-            }
+            ensureIndexExists(true, "load_project", "idx_proj_parent", "parent_id, order_num");
         } catch (Exception e) {
             log.warn("检查项目树形结构升级时提示: {}", e.getMessage());
+        }
+        return parentColNewlyAdded;
+    }
+
+    private void migratePreTreeProjectsIfNeeded(boolean parentColNewlyAdded) {
+        if (!parentColNewlyAdded) {
+            return;
+        }
+        try {
+            Integer activeCnt = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM load_project WHERE del_flag = '0'", Integer.class);
+            if (activeCnt != null && activeCnt > 0) {
+                List<Long> existingRootIds = jdbcTemplate.queryForList(
+                        "SELECT project_id FROM load_project WHERE del_flag = '0' AND parent_id = 0 ORDER BY project_id ASC",
+                        Long.class);
+                LoadProject rootGroup = new LoadProject();
+                rootGroup.setProjectCode("AREA-WLTHQ");
+                rootGroup.setProjectName("乌拉特后旗");
+                rootGroup.setNodeType(LoadProject.NODE_TYPE_GROUP);
+                rootGroup.setParentId(0L);
+                rootGroup.setOrderNum(1);
+                rootGroup.setRegionName("乌拉特后旗");
+                rootGroup.setProvinceName("内蒙古自治区");
+                rootGroup.setCityName("巴彦淖尔市");
+                rootGroup.setDistrictName("乌拉特后旗");
+                rootGroup.setLocationAddress("内蒙古自治区巴彦淖尔市乌拉特后旗");
+                rootGroup.setLongitude(107.0714);
+                rootGroup.setLatitude(41.0846);
+                rootGroup.setVoltageLevel("全旗汇总");
+                rootGroup.setDefaultYear(2026);
+                rootGroup.setRemark("乌拉特后旗全域负荷与光伏测算项目汇总根节点");
+                Long rootGroupId = projectService.createProject(rootGroup).getProjectId();
+                if (!existingRootIds.isEmpty()) {
+                    projectService.batchMoveProjects(existingRootIds, rootGroupId);
+                }
+                log.info("已自动建立「乌拉特后旗」树形根节点(#{}) 并归集 {} 个存量项目", rootGroupId, existingRootIds.size());
+            }
+        } catch (Exception e) {
+            log.warn("迁移历史无树形结构项目时提示: {}", e.getMessage());
         }
     }
 
@@ -591,25 +896,7 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
-    private void ensureProjectDataScopeAndAuditUpgrade() {
-        try {
-            jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS sys_role_project (" +
-                    "  role_id BIGINT NOT NULL," +
-                    "  project_id BIGINT NOT NULL," +
-                    "  PRIMARY KEY (role_id, project_id)" +
-                    ")"
-            );
-            jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS sys_user_project (" +
-                    "  user_id BIGINT NOT NULL," +
-                    "  project_id BIGINT NOT NULL," +
-                    "  PRIMARY KEY (user_id, project_id)" +
-                    ")"
-            );
-        } catch (Exception e) {
-            log.warn("检查项目数据权限关联表时提示: {}", e.getMessage());
-        }
+    private void ensureProjectDataScopeAndAuditColumnUpgrades() {
         try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
             String product = conn.getMetaData().getDatabaseProductName();
             if (product == null || !product.toLowerCase().contains("mysql")) {
@@ -629,41 +916,27 @@ public class DataSeedInitializer implements CommandLineRunner {
                     "INT NOT NULL DEFAULT 0 COMMENT '过期失效标志(0最新有效 1上游变更待重算)'");
             ensureColumnExists("load_project_module_config", "stale_reason",
                     "VARCHAR(255) DEFAULT NULL COMMENT '过期失效原因说明'");
+            ensureColumnExists("sys_map_config", "config_json",
+                    "TEXT COMMENT '扩展配置JSON(如GIS_HOME大屏配置)'");
+            ensureRolePermissionsColumnLengthUpgrade();
         } catch (Exception e) {
             log.warn("检查权限与审计字段升级时提示: {}", e.getMessage());
         }
     }
 
-    private void ensureSecurityPolicyAndUserProfileUpgrades() {
-        try {
+    private void ensureRolePermissionsColumnLengthUpgrade() {
+        Long maxLen = jdbcTemplate.queryForObject(
+                "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS " +
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_role' AND COLUMN_NAME = 'permissions'",
+                Long.class);
+        if (maxLen != null && maxLen < 4000L) {
             jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS sys_security_policy (" +
-                    "  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
-                    "  policy_key VARCHAR(32) NOT NULL DEFAULT 'DEFAULT'," +
-                    "  login_lock_enabled INT NOT NULL DEFAULT 1," +
-                    "  max_login_attempts INT NOT NULL DEFAULT 5," +
-                    "  lock_mode VARCHAR(16) NOT NULL DEFAULT 'TIMED'," +
-                    "  lock_duration_minutes INT NOT NULL DEFAULT 10," +
-                    "  ip_lock_enabled INT NOT NULL DEFAULT 1," +
-                    "  ip_max_attempts INT NOT NULL DEFAULT 30," +
-                    "  ip_lock_minutes INT NOT NULL DEFAULT 5," +
-                    "  pwd_min_length INT NOT NULL DEFAULT 6," +
-                    "  pwd_require_uppercase INT NOT NULL DEFAULT 0," +
-                    "  pwd_require_lowercase INT NOT NULL DEFAULT 0," +
-                    "  pwd_require_digit INT NOT NULL DEFAULT 0," +
-                    "  pwd_require_special INT NOT NULL DEFAULT 0," +
-                    "  force_pwd_change_on_reset INT NOT NULL DEFAULT 0," +
-                    "  remark VARCHAR(500) DEFAULT ''," +
-                    "  update_by VARCHAR(64) DEFAULT 'admin'," +
-                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
-                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
-                    "  del_token BIGINT NOT NULL DEFAULT 0," +
-                    "  CONSTRAINT uk_sec_policy_key UNIQUE (policy_key, del_token)" +
-                    ")"
-            );
-        } catch (Exception e) {
-            log.warn("检查或创建 sys_security_policy 表时提示: {}", e.getMessage());
+                    "ALTER TABLE `sys_role` MODIFY COLUMN `permissions` VARCHAR(4000) NOT NULL DEFAULT '' COMMENT '权限标识缓存'");
+            log.info("已自动将 sys_role.permissions 从 {} 扩容至 VARCHAR(4000)", maxLen);
         }
+    }
+
+    private void ensureUserProfileColumnUpgrades() {
         try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
             String product = conn.getMetaData().getDatabaseProductName();
             if (product == null || !product.toLowerCase().contains("mysql")) {
@@ -690,7 +963,62 @@ public class DataSeedInitializer implements CommandLineRunner {
         }
     }
 
+    private void ensureSecondaryIndexesExist() {
+        try (Connection conn = Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            boolean isMySql = product != null && product.toLowerCase().contains("mysql");
+            ensureIndexExists(isMySql, "load_categorized_dataset", "idx_cat_ds_proj_cat", "project_id, category");
+            ensureIndexExists(isMySql, "sys_logininfor", "idx_login_user_time", "user_name, login_time");
+            ensureIndexExists(isMySql, "sys_logininfor", "idx_login_status_time", "status, login_time");
+            ensureIndexExists(isMySql, "sys_logininfor", "idx_login_time", "login_time");
+            ensureIndexExists(isMySql, "sys_oper_log", "idx_oper_name_time", "oper_name, oper_time");
+            ensureIndexExists(isMySql, "sys_oper_log", "idx_oper_proj_time", "project_id, oper_time");
+            ensureIndexExists(isMySql, "sys_oper_log", "idx_oper_btype_time", "business_type, oper_time");
+            ensureIndexExists(isMySql, "sys_oper_log", "idx_oper_time", "oper_time");
+            ensureIndexExists(isMySql, "load_quality_issue", "idx_qual_proj_date", "project_id, data_date");
+            ensureIndexExists(isMySql, "load_quality_issue", "idx_qual_proj_status", "project_id, status");
+            ensureIndexExists(isMySql, "load_project_survey", "idx_survey_type_status", "template_type, survey_status");
+            ensureIndexExists(isMySql, "load_project_survey_file", "idx_survey_file_proj_sec", "project_id, section_code");
+        } catch (Exception e) {
+            log.warn("检查二级索引补齐时提示: {}", e.getMessage());
+        }
+    }
+
+    private boolean mysqlTableExists(String table) {
+        Integer tblCnt = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES " +
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+                Integer.class, table);
+        return tblCnt != null && tblCnt > 0;
+    }
+
+    private void ensureIndexExists(boolean isMySql, String table, String indexName, String columns) {
+        try {
+            if (!isMySql) {
+                jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS " + indexName + " ON " + table + " (" + columns + ")");
+                return;
+            }
+            if (!mysqlTableExists(table)) {
+                return;
+            }
+            Integer idxCnt = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS " +
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?",
+                    Integer.class, table, indexName);
+            if (idxCnt != null && idxCnt == 0) {
+                jdbcTemplate.execute("ALTER TABLE `" + table + "` ADD INDEX `" + indexName + "` (" + columns + ")");
+                log.info("已自动为 {} 表补建索引 {} ({})", table, indexName, columns);
+            }
+        } catch (Exception e) {
+            log.warn("补建 {} 表索引 {} 时提示: {}", table, indexName, e.getMessage());
+        }
+    }
+
     private void ensureColumnExists(String table, String column, String columnDef) {
+        if (!mysqlTableExists(table)) {
+            log.warn("跳过表 {} 字段 {} 升级：目标表不存在", table, column);
+            return;
+        }
         Integer cnt = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS " +
                 "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
@@ -702,6 +1030,10 @@ public class DataSeedInitializer implements CommandLineRunner {
     }
 
     private void ensureUniqueIndexIncludesDelToken(String table, String indexName, String indexCols) {
+        if (!mysqlTableExists(table)) {
+            log.warn("跳过表 {} 唯一索引 {} 升级：目标表不存在", table, indexName);
+            return;
+        }
         Integer hasTokenInIdx = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS " +
                 "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? AND COLUMN_NAME = 'del_token'",
@@ -791,6 +1123,15 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(70021L, "照明方案保存", 7002L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
             seeds.add(buildMenu(7003L, "其他改造计算", 7000L, 5, "/retrofit/other", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "MagicStick"));
             seeds.add(buildMenu(70031L, "其他改造保存", 7003L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
+            // 3.6 路灯普查与智慧照明（为二期正式路灯模块预留独立三级目录）
+            seeds.add(buildMenu(7100L, "路灯普查与智慧照明", 7000L, 6, "/streetlight-center", null, "M", "", "Sunny"));
+            seeds.add(buildMenu(7101L, "路灯普查与地图台账", 7100L, 1, "/streetlight/survey-manage", "loadsim/streetlight/StreetlightSurveyManageView", "C", "loadsim:streetlight:view", "MapLocation"));
+            seeds.add(buildMenu(71011L, "路灯数据编辑纠偏", 7101L, 1, "", "", "F", "loadsim:streetlight:edit", "#"));
+            seeds.add(buildMenu(71012L, "路灯数据审核转正", 7101L, 2, "", "", "F", "loadsim:streetlight:audit", "#"));
+            seeds.add(buildMenu(71013L, "路灯数据删除", 7101L, 3, "", "", "F", "loadsim:streetlight:remove", "#"));
+            seeds.add(buildMenu(71014L, "台账与照片包导出", 7101L, 4, "", "", "F", "loadsim:streetlight:export", "#"));
+            seeds.add(buildMenu(71015L, "扫码二维码管理", 7101L, 5, "", "", "F", "loadsim:streetlight:share", "#"));
+            seeds.add(buildMenu(7102L, "路灯普查统计与功率看板", 7100L, 2, "/streetlight/dashboard", "loadsim/streetlight/StreetlightDashboardView", "C", "loadsim:streetlight:view", "DataBoard"));
 
             // 一级菜单 4：综合仿真与汇总
             seeds.add(buildMenu(8000L, "综合仿真与汇总", 0L, 4, "/comprehensive-center", null, "M", "", "DataAnalysis"));
@@ -833,24 +1174,31 @@ public class DataSeedInitializer implements CommandLineRunner {
                 menuMapper.insert(m);
             }
         } else {
+            // 仅当尚未完成 Plan A 菜单体系重组时，一次性调整历史菜单的父级/排序/名称，避免每次重启覆盖管理员自定义修改
+            boolean applyPlanARestructure = !menuExistsInDbIncludingDeleted(7000L)
+                    || !menuExistsInDbIncludingDeleted(8000L)
+                    || !menuExistsInDbIncludingDeleted(1001L);
+
             // 增量升级：全域地图首页 (900L) 与 Plan A 全生命周期一级目录重组与历史命名正名
             if (!menuExistsInDbIncludingDeleted(900L)) {
                 menuMapper.insert(buildMenu(900L, "全域地图首页", 0L, 0, "/home", "home/HomeView", "C", "loadsim:home:view", "Compass"));
                 grantMenuIfRoleHasAnyRequired(900L, "loadsim:home:view", Arrays.asList(2001L, 1000L, 2000L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(900L, 0L, 0, "全域地图首页");
             }
             if (!menuExistsInDbIncludingDeleted(1000L)) {
                 menuMapper.insert(buildMenu(1000L, "项目与前期管理", 0L, 1, "/project-center", null, "M", "", "FolderOpened"));
                 grantMenuIfRoleHasAnyRequired(1000L, "", Arrays.asList(2000L, 2001L, 2009L, 2005L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(1000L, 0L, 1, "项目与前期管理");
             }
-            updateMenuParentAndOrderIfPresent(2001L, 1000L, 1, "项目树形管理");
+            if (applyPlanARestructure) {
+                updateMenuParentAndOrderIfPresent(2001L, 1000L, 1, "项目树形管理");
+            }
             if (!menuExistsInDbIncludingDeleted(1001L)) {
                 menuMapper.insert(buildMenu(1001L, "项目收资情况表", 1000L, 2, "/project/survey", "loadsim/ProjectSurveyView", "C", "loadsim:survey:view", "DocumentChecked"));
                 grantMenuIfRoleHasAnyRequired(1001L, "loadsim:survey:view", Arrays.asList(2001L, 1000L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(1001L, 1000L, 2, "项目收资情况表");
             }
             if (!menuExistsInDbIncludingDeleted(10011L)) {
@@ -864,18 +1212,19 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(10013L)) {
                 menuMapper.insert(buildMenu(10013L, "收资附件删除", 1001L, 3, "", "", "F", "loadsim:survey:remove", "#"));
             }
-            updateMenuParentAndOrderIfPresent(2005L, 1000L, 3, null);
-
-            // 2. 电力负荷分析 (2000L)
-            updateMenuParentAndOrderIfPresent(2000L, 0L, 2, "电力负荷分析");
-            updateMenuParentAndOrderIfPresent(2002L, 2000L, 1, "电力负荷数据管理");
-            updateMenuParentAndOrderIfPresent(2003L, 2000L, 2, null);
-            updateMenuParentAndOrderIfPresent(2006L, 2000L, 3, null);
-            updateMenuParentAndOrderIfPresent(2004L, 2000L, 4, null);
+            if (applyPlanARestructure) {
+                updateMenuParentAndOrderIfPresent(2005L, 1000L, 3, null);
+                // 2. 电力负荷分析 (2000L)
+                updateMenuParentAndOrderIfPresent(2000L, 0L, 2, "电力负荷分析");
+                updateMenuParentAndOrderIfPresent(2002L, 2000L, 1, "电力负荷数据管理");
+                updateMenuParentAndOrderIfPresent(2003L, 2000L, 2, null);
+                updateMenuParentAndOrderIfPresent(2006L, 2000L, 3, null);
+                updateMenuParentAndOrderIfPresent(2004L, 2000L, 4, null);
+            }
             if (!menuExistsInDbIncludingDeleted(4002L)) {
                 menuMapper.insert(buildMenu(4002L, "通用基准曲线配置", 2000L, 5, "/pv/builtin-curves", "loadsim/BuiltinCurveConfigView", "C", "loadsim:pvstorage:view", "SetUp"));
                 grantMenuIfRoleHasAnyRequired(4002L, "loadsim:pvstorage:view", Arrays.asList(2007L, 4000L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(4002L, 2000L, 5, "通用基准曲线配置");
             }
 
@@ -883,19 +1232,19 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(7000L)) {
                 menuMapper.insert(buildMenu(7000L, "专项改造计算", 0L, 3, "/retrofit-center", null, "M", "", "Operation"));
                 grantMenuIfRoleHasAnyRequired(7000L, "", Arrays.asList(2000L, 4000L, 5000L, 2007L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(7000L, 0L, 3, "专项改造计算");
             }
             if (!menuExistsInDbIncludingDeleted(5000L)) {
                 menuMapper.insert(buildMenu(5000L, "热泵改造", 7000L, 1, "/heatpump-center", null, "M", "", "Odometer"));
                 grantMenuIfRoleHasAnyRequired(5000L, "", Arrays.asList(2000L, 4000L, 2007L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(5000L, 7000L, 1, "热泵改造");
             }
             if (!menuExistsInDbIncludingDeleted(5003L)) {
                 menuMapper.insert(buildMenu(5003L, "热泵选型与改造计算", 5000L, 1, "/retrofit/heatpump-calc", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Cpu"));
                 grantMenuIfRoleHasAnyRequired(5003L, "loadsim:retrofit:view", Arrays.asList(5001L, 5002L, 2001L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(5003L, 5000L, 1, "热泵选型与改造计算");
             }
             if (!menuExistsInDbIncludingDeleted(50031L)) {
@@ -905,7 +1254,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(5001L)) {
                 menuMapper.insert(buildMenu(5001L, "热泵负荷数据管理", 5000L, 2, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
                 grantMenuIfRoleHasAnyRequired(5001L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(5001L, 5000L, 2, null);
             }
             if (!menuExistsInDbIncludingDeleted(50011L)) {
@@ -919,7 +1268,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(5002L)) {
                 menuMapper.insert(buildMenu(5002L, "热泵策略与电费测算", 5000L, 3, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
                 grantMenuIfRoleHasAnyRequired(5002L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(5002L, 5000L, 3, null);
             }
             if (!menuExistsInDbIncludingDeleted(50021L)) {
@@ -930,13 +1279,13 @@ public class DataSeedInitializer implements CommandLineRunner {
             // 光伏改造 (4000L)
             if (!menuExistsInDbIncludingDeleted(4000L)) {
                 menuMapper.insert(buildMenu(4000L, "光伏改造", 7000L, 2, "/pv-center", null, "M", "", "Sunny"));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(4000L, 7000L, 2, "光伏改造");
             }
             if (!menuExistsInDbIncludingDeleted(2008L)) {
                 menuMapper.insert(buildMenu(2008L, "屋面光伏排布评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
                 grantRooftopPvMenusToExistingRoles();
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(2008L, 4000L, 1, "屋面光伏排布评估");
             }
             if (!menuExistsInDbIncludingDeleted(20081L)) {
@@ -946,13 +1295,13 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(4003L)) {
                 menuMapper.insert(buildMenu(4003L, "光伏发电量计算", 4000L, 2, "/pv/generation-estimate", "loadsim/PvGenerationEstimateView", "C", "loadsim:pvestimate:view", "Sunny"));
                 grantMenuIfRoleHasAnyRequired(4003L, "loadsim:pvestimate:view", Arrays.asList(2007L, 4000L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(4003L, 4000L, 2, "光伏发电量计算");
             }
             if (!menuExistsInDbIncludingDeleted(4001L)) {
                 menuMapper.insert(buildMenu(4001L, "光伏出力数据管理", 4000L, 3, "/pv/baseline-data", "loadsim/PvBaselineDataManageView", "C", "loadsim:pvdata:view", "Upload"));
                 grantMenuIfRoleHasAnyRequired(4001L, "loadsim:pvdata:view", Arrays.asList(2007L, 2008L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(4001L, 4000L, 3, null);
             }
             if (!menuExistsInDbIncludingDeleted(40011L)) {
@@ -989,12 +1338,43 @@ public class DataSeedInitializer implements CommandLineRunner {
                 menuMapper.insert(buildMenu(70031L, "其他改造保存", 7003L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
                 grantEditMenuToExistingNonViewerRoles(7003L, 70031L, "loadsim:retrofit:edit");
             }
+            // 路灯普查与智慧照明 (7100L / 7101L / 7102L)
+            if (!menuExistsInDbIncludingDeleted(7100L)) {
+                menuMapper.insert(buildMenu(7100L, "路灯普查与智慧照明", 7000L, 6, "/streetlight-center", null, "M", "", "Sunny"));
+                grantMenuIfRoleHasAnyRequired(7100L, "", Arrays.asList(7000L, 7002L, 2001L));
+            }
+            if (!menuExistsInDbIncludingDeleted(7101L)) {
+                menuMapper.insert(buildMenu(7101L, "路灯普查与地图台账", 7100L, 1, "/streetlight/survey-manage", "loadsim/streetlight/StreetlightSurveyManageView", "C", "loadsim:streetlight:view", "MapLocation"));
+                grantMenuIfRoleHasAnyRequired(7101L, "loadsim:streetlight:view", Arrays.asList(7002L, 2001L));
+            }
+            if (!menuExistsInDbIncludingDeleted(71011L)) {
+                menuMapper.insert(buildMenu(71011L, "路灯数据编辑纠偏", 7101L, 1, "", "", "F", "loadsim:streetlight:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(7101L, 71011L, "loadsim:streetlight:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(71012L)) {
+                menuMapper.insert(buildMenu(71012L, "路灯数据审核转正", 7101L, 2, "", "", "F", "loadsim:streetlight:audit", "#"));
+            }
+            if (!menuExistsInDbIncludingDeleted(71013L)) {
+                menuMapper.insert(buildMenu(71013L, "路灯数据删除", 7101L, 3, "", "", "F", "loadsim:streetlight:remove", "#"));
+            }
+            if (!menuExistsInDbIncludingDeleted(71014L)) {
+                menuMapper.insert(buildMenu(71014L, "台账与照片包导出", 7101L, 4, "", "", "F", "loadsim:streetlight:export", "#"));
+                grantMenuIfRoleHasAnyRequired(71014L, "loadsim:streetlight:export", Arrays.asList(7101L, 10012L));
+            }
+            if (!menuExistsInDbIncludingDeleted(71015L)) {
+                menuMapper.insert(buildMenu(71015L, "扫码二维码管理", 7101L, 5, "", "", "F", "loadsim:streetlight:share", "#"));
+                grantEditMenuToExistingNonViewerRoles(7101L, 71015L, "loadsim:streetlight:share");
+            }
+            if (!menuExistsInDbIncludingDeleted(7102L)) {
+                menuMapper.insert(buildMenu(7102L, "路灯普查统计与功率看板", 7100L, 2, "/streetlight/dashboard", "loadsim/streetlight/StreetlightDashboardView", "C", "loadsim:streetlight:view", "DataBoard"));
+                grantMenuIfRoleHasAnyRequired(7102L, "loadsim:streetlight:view", Arrays.asList(7002L, 2001L));
+            }
 
             // 4. 综合仿真与汇总 (8000L)
             if (!menuExistsInDbIncludingDeleted(8000L)) {
                 menuMapper.insert(buildMenu(8000L, "综合仿真与汇总", 0L, 4, "/comprehensive-center", null, "M", "", "DataAnalysis"));
                 grantMenuIfRoleHasAnyRequired(8000L, "", Arrays.asList(2007L, 2009L, 2000L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(8000L, 0L, 4, "综合仿真与汇总");
             }
             SysMenu pvMenu = menuMapper.selectById(2007L);
@@ -1007,14 +1387,13 @@ public class DataSeedInitializer implements CommandLineRunner {
                     menuMapper.insert(buildMenu(20072L, "导出光储8760报表", 2007L, 2, "", "", "F", "loadsim:pvstorage:export", "#"));
                 }
                 grantPvStorageMenusToExistingRoles();
-            } else if (pvMenu != null) {
+            } else if (pvMenu != null && applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(2007L, 8000L, 1, "源网荷储联合测算");
-                grantPvStorageMenusToExistingRoles();
             }
             if (!menuExistsInDbIncludingDeleted(2009L)) {
                 menuMapper.insert(buildMenu(2009L, "项目综合汇总与总表", 8000L, 2, "/loadsim/tree-summary", "loadsim/ProjectTreeSummaryView", "C", "loadsim:project:summary", "DataAnalysis"));
                 grantMenuIfRoleHasAnyRequired(2009L, "loadsim:project:summary", Arrays.asList(2001L, 2007L));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(2009L, 8000L, 2, "项目综合汇总与总表");
             }
             if (!menuExistsInDbIncludingDeleted(20091L)) {
@@ -1025,7 +1404,8 @@ public class DataSeedInitializer implements CommandLineRunner {
             // 5. 组态画布中心
             if (!menuExistsInDbIncludingDeleted(3000L)) {
                 menuMapper.insert(buildMenu(3000L, "组态画布中心", 0L, 5, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
-            } else {
+                grantMenuIfRoleHasAnyRequired(3000L, "loadsim:scada:view", Arrays.asList(2001L, 2007L));
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(3000L, 0L, 5, null);
             }
             if (!menuExistsInDbIncludingDeleted(3001L)) {
@@ -1039,18 +1419,20 @@ public class DataSeedInitializer implements CommandLineRunner {
             // 6. 运维管理 & 7. 系统管理
             if (!menuExistsInDbIncludingDeleted(6000L)) {
                 menuMapper.insert(buildMenu(6000L, "运维管理", 0L, 6, "/ops", null, "M", "", "Tools"));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(6000L, 0L, 6, "运维管理");
             }
             if (!menuExistsInDbIncludingDeleted(6001L)) {
                 menuMapper.insert(buildMenu(6001L, "地图管理", 6000L, 1, "/ops/map-manage", "ops/MapManageView", "C", "ops:map:view", "MapLocation"));
-            } else {
+            } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(6001L, 6000L, 1, "地图管理");
             }
             if (!menuExistsInDbIncludingDeleted(60011L)) {
                 menuMapper.insert(buildMenu(60011L, "地图配置修改", 6001L, 1, "", "", "F", "ops:map:edit", "#"));
             }
-            updateMenuParentAndOrderIfPresent(100L, 0L, 7, null);
+            if (applyPlanARestructure) {
+                updateMenuParentAndOrderIfPresent(100L, 0L, 7, null);
+            }
             if (!menuExistsInDbIncludingDeleted(1022L)) {
                 menuMapper.insert(buildMenu(1022L, "角色删除", 102L, 2, "", "", "F", "system:role:remove", "#"));
             }
@@ -1101,6 +1483,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     7000L, 5000L, 5003L, 50031L, 5001L, 50011L, 5002L, 50021L,
                     4000L, 2008L, 20081L, 4003L, 4001L, 40011L,
                     7001L, 70011L, 7002L, 70021L, 7003L, 70031L,
+                    7100L, 7101L, 71011L, 71014L, 71015L, 7102L,
                     8000L, 2007L, 20071L, 20072L, 2009L, 20091L,
                     3000L, 3001L
             ));
@@ -1118,6 +1501,7 @@ public class DataSeedInitializer implements CommandLineRunner {
                     7000L, 5000L, 5003L, 5001L, 5002L,
                     4000L, 2008L, 4003L, 4001L,
                     7001L, 7002L, 7003L,
+                    7100L, 7101L, 71014L, 7102L,
                     8000L, 2007L, 20072L, 2009L, 20091L,
                     3000L
             ));
@@ -1210,8 +1594,10 @@ public class DataSeedInitializer implements CommandLineRunner {
                 roleMenuMapper.insert(new SysRoleMenu(r.getRoleId(), editMenuId));
                 if (editPerm != null && !editPerm.isEmpty()) {
                     String current = r.getPermissions() != null ? r.getPermissions().trim() : "";
-                    r.setPermissions(current.isEmpty() ? editPerm : (current + "," + editPerm));
-                    roleMapper.updateById(r);
+                    if (!Arrays.asList(current.split(",")).contains(editPerm)) {
+                        r.setPermissions(current.isEmpty() ? editPerm : (current + "," + editPerm));
+                        roleMapper.updateById(r);
+                    }
                 }
             }
         } catch (Exception e) {

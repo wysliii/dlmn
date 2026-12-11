@@ -45,6 +45,9 @@
       <span class="legend-item">
         <i class="legend-dot" style="background: #10b981"></i>医院24h
       </span>
+      <span class="legend-item">
+        <i class="legend-dot" style="background: #a855f7"></i>市政路灯
+      </span>
     </div>
   </div>
 </template>
@@ -212,9 +215,10 @@ function handleFocus(item) {
   padding-top: 9px;
   border-top: 1px solid rgba(96, 165, 250, 0.2);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 4px 8px;
   font-size: 12px;
   color: #cbd5e1;
 }
