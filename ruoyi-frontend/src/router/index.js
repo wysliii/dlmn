@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/store/authStore'
+import { aiRoutes } from '@/router/aiRoutes'
 
 const routes = [
   {
@@ -85,6 +86,12 @@ const routes = [
     meta: { title: '8760小时时序模拟', icon: 'TrendCharts', perm: 'loadsim:sim:list' }
   },
   {
+    path: '/heatpump/heat-load',
+    name: 'HeatLoadCalc',
+    component: () => import('@/views/loadsim/heatload/HeatLoadCalcView.vue'),
+    meta: { title: '供暖设计热负荷计算', icon: 'HotWater', perm: ['loadsim:heatload:view', 'loadsim:heatpump:view'] }
+  },
+  {
     path: '/heatpump/data-manage',
     name: 'HeatPumpDataManage',
     component: () => import('@/views/loadsim/HeatPumpDataManageView.vue'),
@@ -101,12 +108,6 @@ const routes = [
     name: 'PvBaselineDataManage',
     component: () => import('@/views/loadsim/PvBaselineDataManageView.vue'),
     meta: { title: '光伏出力数据管理', icon: 'Upload', perm: ['loadsim:pvdata:view', 'loadsim:pvstorage:view'] }
-  },
-  {
-    path: '/pv/builtin-curves',
-    name: 'BuiltinCurveConfig',
-    component: () => import('@/views/loadsim/BuiltinCurveConfigView.vue'),
-    meta: { title: '通用基准曲线配置', icon: 'SetUp', perm: 'loadsim:pvstorage:view' }
   },
   {
     path: '/pv/generation-estimate',
@@ -211,11 +212,18 @@ const routes = [
     component: () => import('@/views/loadsim/ScadaCanvasView.vue'),
     meta: { title: '组态画布编辑与展示', icon: 'Cpu', perm: 'loadsim:scada:view' }
   },
+  ...aiRoutes,
   {
     path: '/ops/map-manage',
     name: 'MapManage',
     component: () => import('@/views/ops/MapManageView.vue'),
     meta: { title: '地图管理', icon: 'MapLocation', perm: 'ops:map:view' }
+  },
+  {
+    path: '/ops/weather-param',
+    name: 'WeatherParamManage',
+    component: () => import('@/views/ops/WeatherParamManageView.vue'),
+    meta: { title: '气象参数管理', icon: 'PartlyCloudy', perm: 'ops:weather:view' }
   },
   {
     path: '/system/user',

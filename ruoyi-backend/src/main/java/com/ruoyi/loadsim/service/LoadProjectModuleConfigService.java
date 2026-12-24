@@ -98,8 +98,7 @@ public class LoadProjectModuleConfigService {
             throw new IllegalArgumentException("序列化保存参数失败: " + e.getMessage(), e);
         }
 
-        boolean configOnly = "PV_BUILTIN_CURVES".equals(cleanKey)
-                || "SCADA_CANVAS".equals(cleanKey)
+        boolean configOnly = "SCADA_CANVAS".equals(cleanKey)
                 || "GROUP_SHARED_CONFIG".equals(cleanKey)
                 || "SIM_CALIBRATION_CONFIG".equals(cleanKey);
         boolean hasResult = (resStr != null && !resStr.trim().isEmpty());

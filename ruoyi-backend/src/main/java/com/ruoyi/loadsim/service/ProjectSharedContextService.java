@@ -100,7 +100,7 @@ public class ProjectSharedContextService {
             navCtx.put("rooftopPv", Collections.singletonMap("exists", false));
             navCtx.put("pvStorage", Collections.singletonMap("exists", false));
             navCtx.put("pvEstimate", Collections.singletonMap("exists", false));
-            navCtx.put("builtinCurves", Collections.singletonMap("exists", false));
+            navCtx.put("heatPump", Collections.singletonMap("exists", false));
             navCtx.put("scadaCanvas", Collections.singletonMap("exists", false));
             navCtx.put("survey", Collections.singletonMap("exists", false));
             navCtx.put("categorizedDatasets", Collections.emptyMap());
@@ -211,10 +211,10 @@ public class ProjectSharedContextService {
         Map<String, Object> rooftopSummary = buildRooftopSummary(pid);
         Map<String, Object> pvStorageSummary = buildPvStorageSummary(pid);
         Map<String, Object> pvEstimateSummary = buildPvEstimateSummary(pid);
-        Map<String, Object> builtinCurvesSummary = buildBuiltinCurvesSummary(pid);
+        Map<String, Object> datasetSummary = buildCategorizedDatasetSummary(pid);
+        Map<String, Object> heatPumpSummary = buildHeatPumpSummary(pid, datasetSummary);
         Map<String, Object> scadaSummary = buildScadaSummary(pid);
         Map<String, Object> surveySummary = buildSurveySummary(pid);
-        Map<String, Object> datasetSummary = buildCategorizedDatasetSummary(pid);
 
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("projectId", pid);
@@ -230,7 +230,7 @@ public class ProjectSharedContextService {
         context.put("rooftopPv", rooftopSummary);
         context.put("pvStorage", pvStorageSummary);
         context.put("pvEstimate", pvEstimateSummary);
-        context.put("builtinCurves", builtinCurvesSummary);
+        context.put("heatPump", heatPumpSummary);
         context.put("scadaCanvas", scadaSummary);
         context.put("survey", surveySummary);
         context.put("categorizedDatasets", datasetSummary);
@@ -357,11 +357,15 @@ public class ProjectSharedContextService {
 
         Map<String, Object> baseSrc = asMap(form.get("baseLoadSource"));
         Map<String, Object> hpSrc = asMap(form.get("heatPumpSource"));
+        Map<String, Object> pvBaseSrc = asMap(form.get("pvBaselineSource"));
         List<?> otherSources = form.get("otherLoadSources") instanceof List ? (List<?>) form.get("otherLoadSources") : Collections.emptyList();
         out.put("baseLoadSourceMode", baseSrc.get("sourceMode"));
         out.put("baseLoadSimTaskId", baseSrc.get("simTaskId"));
         out.put("baseLoadScaleFactor", baseSrc.get("scaleFactor"));
         out.put("heatPumpSourceMode", hpSrc.get("sourceMode"));
+        out.put("heatPumpDatasetId", hpSrc.get("datasetId"));
+        out.put("pvBaselineSourceMode", pvBaseSrc.get("sourceMode"));
+        out.put("pvBaselineDatasetId", pvBaseSrc.get("datasetId"));
         out.put("otherLoadCount", otherSources.size());
         out.put("hasCustomTariff", cfg.get("tariffConfig") != null);
         out.put("hasCustomHpConfig", cfg.get("hpConfig") != null);
@@ -418,21 +422,61 @@ public class ProjectSharedContextService {
         return out;
     }
 
-    private Map<String, Object> buildBuiltinCurvesSummary(Long pid) {
-        Map<String, Object> saved = moduleConfigService.getSavedPayload(pid, "PV_BUILTIN_CURVES");
-        Map<String, Object> out = new LinkedHashMap<>();
-        boolean exists = Boolean.TRUE.equals(saved.get("exists"));
-        out.put("exists", exists);
-        if (!exists) {
-            return out;
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> buildHeatPumpSummary(Long pid, Map<String, Object> datasetSummary) {
+        Map<String, Object> saved = moduleConfigService.getSavedPayload(pid, "HEAT_PUMP_CONFIG");
+        boolean strategyExists = Boolean.TRUE.equals(saved.get("exists"));
+
+        List<LoadCategorizedDataset> hpList = Collections.emptyList();
+        if (datasetSummary != null && datasetSummary.get("heatPumpList") instanceof List) {
+            hpList = (List<LoadCategorizedDataset>) datasetSummary.get("heatPumpList");
         }
-        out.put("updateTime", saved.get("updateTime"));
-        out.put("stale", Boolean.TRUE.equals(saved.get("stale")));
-        out.put("staleReason", saved.get("staleReason"));
-        Map<String, Object> cfg = asMap(saved.get("config"));
-        out.put("savedAt", cfg.get("savedAt"));
-        out.put("pvBaseCapRef", cfg.get("pvBaseCapRef"));
-        out.put("calibrations", cfg.get("calibrations"));
+        LoadCategorizedDataset activeDs = null;
+        for (LoadCategorizedDataset ds : hpList) {
+            if (Integer.valueOf(1).equals(ds.getIsDefault())) {
+                activeDs = ds;
+                break;
+            }
+        }
+        if (activeDs == null && !hpList.isEmpty()) {
+            activeDs = hpList.get(0);
+        }
+        boolean datasetExists = activeDs != null;
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("exists", strategyExists || datasetExists);
+        out.put("strategyExists", strategyExists);
+        out.put("datasetExists", datasetExists);
+        out.put("datasetCount", hpList.size());
+        out.put("readySourceMode", datasetExists ? "DATASET_8760" : (strategyExists ? "STRATEGY" : "NONE"));
+
+        if (datasetExists) {
+            out.put("activeDatasetId", activeDs.getDatasetId());
+            out.put("activeDatasetName", activeDs.getDatasetName());
+            out.put("activeDatasetPointCount", activeDs.getPointCount());
+            out.put("activeDatasetSeriesMode", activeDs.getSeriesMode());
+            out.put("activeDatasetTotalKwh", activeDs.getTotalEnergyKwh());
+            out.put("activeDatasetPeakKw", activeDs.getPeakPowerKw());
+        }
+        if (strategyExists) {
+            out.put("updateTime", saved.get("updateTime"));
+            out.put("stale", Boolean.TRUE.equals(saved.get("stale")));
+            out.put("staleReason", saved.get("staleReason"));
+            Map<String, Object> cfg = asMap(saved.get("config"));
+            Map<String, Object> hpCfg = asMap(cfg.get("hpConfig"));
+            if (hpCfg.isEmpty()) {
+                hpCfg = asMap(cfg.get("heatPumpConfig"));
+            }
+            Map<String, Object> res = asMap(saved.get("result"));
+            out.put("simYear", cfg.get("simYear"));
+            out.put("pumpBasePower", hpCfg.get("pumpBasePower"));
+            out.put("unitPower", hpCfg.get("unitPower"));
+            List<?> periods = hpCfg.get("periods") instanceof List ? (List<?>) hpCfg.get("periods") : Collections.emptyList();
+            out.put("periodCount", periods.size());
+            out.put("annualTotalKwh", res.get("annualTotalKwh"));
+            out.put("annualTotalCostYuan", res.get("annualTotalCostYuan"));
+            out.put("avgPriceYuanPerKwh", res.get("avgPriceYuanPerKwh"));
+        }
         return out;
     }
 

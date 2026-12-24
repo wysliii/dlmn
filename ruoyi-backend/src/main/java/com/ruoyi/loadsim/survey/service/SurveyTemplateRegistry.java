@@ -134,6 +134,63 @@ public final class SurveyTemplateRegistry {
         return Arrays.asList(currentYear - 3, currentYear - 2, currentYear - 1, currentYear);
     }
 
+    public static List<Integer> getPastThreeYears() {
+        return getPastThreeYears(LocalDate.now().getYear());
+    }
+
+    public static List<Integer> getPastThreeYears(int currentYear) {
+        return Arrays.asList(currentYear - 3, currentYear - 2, currentYear - 1);
+    }
+
+    public static List<Map<String, Object>> computePastThreeYearEnergyFees(Map<String, Object> surveyData) {
+        return computePastThreeYearEnergyFees(surveyData, LocalDate.now().getYear());
+    }
+
+    public static List<Map<String, Object>> computePastThreeYearEnergyFees(Map<String, Object> surveyData, int currentYear) {
+        Map<String, Object> data = asMap(surveyData);
+        Map<String, Object> elec = asMap(data.get("electricity"));
+        Map<String, Object> water = asMap(data.get("water"));
+        Map<String, Object> gas = asMap(data.get("gas"));
+        Map<String, Object> heating = asMap(data.get("heating"));
+        return computePastThreeYearEnergyFees(elec, water, gas, heating, currentYear);
+    }
+
+    private static List<Map<String, Object>> computePastThreeYearEnergyFees(
+            Map<String, Object> elec,
+            Map<String, Object> water,
+            Map<String, Object> gas,
+            Map<String, Object> heating,
+            int currentYear) {
+        boolean hasGas = !Boolean.FALSE.equals(gas.get("hasGas"));
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (Integer y : getPastThreeYears(currentYear)) {
+            String k = String.valueOf(y);
+            Double e = extractYearValuePreferAnnual(elec, "annualFees", "monthlyFees", y);
+            Double w = extractYearValuePreferAnnual(water, "annualFees", "monthlyFees", y);
+            Double g = hasGas ? toDouble(asMap(gas.get("annualFees")).get(k)) : null;
+            Double h = toDouble(asMap(heating.get("annualFees")).get(k));
+
+            double total = 0.0;
+            if (e != null && e > 0) total += e;
+            if (w != null && w > 0) total += w;
+            if (g != null && g > 0) total += g;
+            if (h != null && h > 0) total += h;
+            if (total <= 0) {
+                continue;
+            }
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("year", y);
+            row.put("elecWan", (e != null && e > 0) ? round4(e) : null);
+            row.put("waterWan", (w != null && w > 0) ? round4(w) : null);
+            row.put("gasWan", (g != null && g > 0) ? round4(g) : null);
+            row.put("heatingWan", (h != null && h > 0) ? round4(h) : null);
+            row.put("totalWan", round4(total));
+            list.add(row);
+        }
+        return list;
+    }
+
     public static Map<String, Object> createDefaultSurveyData(String templateType, String defaultUnitName) {
         String tpl = normalizeTemplateType(templateType);
         Map<String, Object> root = new LinkedHashMap<>();
@@ -782,17 +839,18 @@ public final class SurveyTemplateRegistry {
 
         // 费用汇总（优先取最近完整年度；当年若仅填部分月账单或标记 ytdMonths，单独核算为当年已产生 YTD）
         int currentYear = LocalDate.now().getYear();
+        boolean hasGasFlag = !Boolean.FALSE.equals(gas.get("hasGas"));
         Double latestElecFee = extractLatestYearFee(elec, currentYear);
         Double latestElecKwh = extractLatestYearMetric(elec, "annualKwhs", "monthlyKwhs", currentYear);
         Double latestWaterFee = extractLatestYearFee(water, currentYear);
-        Double latestGasFee = Boolean.FALSE.equals(gas.get("hasGas")) ? Double.valueOf(0.0) : extractLatestYearFee(gas, currentYear);
+        Double latestGasFee = hasGasFlag ? extractLatestYearFee(gas, currentYear) : Double.valueOf(0.0);
         Double latestHeatingFee = extractLatestYearFee(heating, currentYear);
 
         Double ytdElecFee = extractYearValuePreferMonthly(elec, "annualFees", "monthlyFees", currentYear);
         Double ytdElecKwh = extractYearValuePreferMonthly(elec, "annualKwhs", "monthlyKwhs", currentYear);
         int ytdElecMonths = resolveYtdMonthCount(elec, currentYear);
         Double ytdWaterFee = extractYearValuePreferMonthly(water, "annualFees", "monthlyFees", currentYear);
-        Double ytdGasFee = Boolean.FALSE.equals(gas.get("hasGas")) ? null : extractYearValuePreferMonthly(gas, "annualFees", null, currentYear);
+        Double ytdGasFee = hasGasFlag ? extractYearValuePreferMonthly(gas, "annualFees", null, currentYear) : null;
         Double ytdHeatingFee = extractYearValuePreferMonthly(heating, "annualFees", null, currentYear);
 
         Double avgElecPriceYuanPerKwh = null;
@@ -804,12 +862,33 @@ public final class SurveyTemplateRegistry {
 
         double totalEnergyFee = 0.0;
         boolean hasAnyFee = false;
-        for (Double f : Arrays.asList(latestElecFee, latestWaterFee, latestGasFee, latestHeatingFee)) {
-            if (f != null) {
-                totalEnergyFee += f;
-                hasAnyFee = true;
+        if (latestElecFee != null) {
+            totalEnergyFee += latestElecFee;
+            hasAnyFee = true;
+        }
+        if (latestWaterFee != null) {
+            totalEnergyFee += latestWaterFee;
+            hasAnyFee = true;
+        }
+        if (hasGasFlag && latestGasFee != null) {
+            totalEnergyFee += latestGasFee;
+            hasAnyFee = true;
+        }
+        if (latestHeatingFee != null) {
+            totalEnergyFee += latestHeatingFee;
+            hasAnyFee = true;
+        }
+
+        double ytdTotalFee = 0.0;
+        boolean hasYtdPositiveFee = false;
+        for (Double f : Arrays.asList(ytdElecFee, ytdWaterFee, ytdGasFee, ytdHeatingFee)) {
+            if (f != null && f > 0) {
+                ytdTotalFee += f;
+                hasYtdPositiveFee = true;
             }
         }
+        Double ytdTotalEnergyFee = hasYtdPositiveFee ? round4(ytdTotalFee) : null;
+        List<Map<String, Object>> pastThreeYearFees = computePastThreeYearEnergyFees(elec, water, gas, heating, currentYear);
 
         Double feePerM2Yuan = null;
         if (hasAnyFee && buildingArea != null && buildingArea > 0) {
@@ -900,6 +979,8 @@ public final class SurveyTemplateRegistry {
         metrics.put("latestHeatingFeeWan", latestHeatingFee != null ? round4(latestHeatingFee) : null);
         metrics.put("ytdHeatingFeeWan", ytdHeatingFee != null ? round4(ytdHeatingFee) : null);
         metrics.put("totalEnergyFeeWan", hasAnyFee ? round4(totalEnergyFee) : null);
+        metrics.put("ytdTotalEnergyFeeWan", ytdTotalEnergyFee);
+        metrics.put("pastThreeYearFees", pastThreeYearFees);
         metrics.put("feePerM2Yuan", feePerM2Yuan);
         metrics.put("oldLampCount", oldLampCount);
         metrics.put("oldLampPowerKw", round2(oldLampPowerKw));
@@ -935,20 +1016,29 @@ public final class SurveyTemplateRegistry {
             years.addAll(getDefaultBillYears());
         }
 
+        boolean hasGas = !Boolean.FALSE.equals(gas.get("hasGas"));
         List<Map<String, Object>> list = new ArrayList<>();
         for (Integer y : years) {
             String k = String.valueOf(y);
             Double e = extractYearValuePreferAnnual(elec, "annualFees", "monthlyFees", y);
             Double w = extractYearValuePreferAnnual(water, "annualFees", "monthlyFees", y);
-            Double g = Boolean.FALSE.equals(gas.get("hasGas")) ? Double.valueOf(0.0) : toDouble(asMap(gas.get("annualFees")).get(k));
+            Double g = hasGas ? toDouble(asMap(gas.get("annualFees")).get(k)) : null;
             Double h = toDouble(asMap(heating.get("annualFees")).get(k));
+            double eVal = (e != null && e > 0) ? e : 0.0;
+            double wVal = (w != null && w > 0) ? w : 0.0;
+            double gVal = (g != null && g > 0) ? g : 0.0;
+            double hVal = (h != null && h > 0) ? h : 0.0;
+            double total = round4(eVal + wVal + gVal + hVal);
+            if (total <= 0) {
+                continue;
+            }
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("year", k);
-            row.put("elecWan", e != null ? round4(e) : 0.0);
-            row.put("waterWan", w != null ? round4(w) : 0.0);
-            row.put("gasWan", g != null ? round4(g) : 0.0);
-            row.put("heatingWan", h != null ? round4(h) : 0.0);
-            row.put("totalWan", round4((e != null ? e : 0.0) + (w != null ? w : 0.0) + (g != null ? g : 0.0) + (h != null ? h : 0.0)));
+            row.put("elecWan", round4(eVal));
+            row.put("waterWan", round4(wVal));
+            row.put("gasWan", round4(gVal));
+            row.put("heatingWan", round4(hVal));
+            row.put("totalWan", total);
             list.add(row);
         }
         return list;
@@ -1015,13 +1105,16 @@ public final class SurveyTemplateRegistry {
 
     private static Double extractYearValuePreferAnnual(Map<String, Object> sec, String annualKey, String monthlyKey, int year) {
         Double annual = toDouble(asMap(sec.get(annualKey)).get(String.valueOf(year)));
-        if (annual != null) {
+        if (annual != null && annual > 0) {
             return annual;
         }
         if (monthlyKey != null && countFilledMonths(sec, monthlyKey, year) > 0) {
-            return sumMonthlyValues(sec, monthlyKey, year);
+            double monthlySum = sumMonthlyValues(sec, monthlyKey, year);
+            if (monthlySum > 0) {
+                return monthlySum;
+            }
         }
-        return null;
+        return annual;
     }
 
     private static Double extractYearValuePreferMonthly(Map<String, Object> sec, String annualKey, String monthlyKey, int year) {

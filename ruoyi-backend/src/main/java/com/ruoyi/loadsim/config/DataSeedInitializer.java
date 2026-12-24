@@ -15,6 +15,7 @@ import com.ruoyi.system.mapper.SysRoleMapper;
 import com.ruoyi.system.mapper.SysRoleMenuMapper;
 import com.ruoyi.system.service.SysMenuService;
 import com.ruoyi.system.service.SysUserService;
+import com.ruoyi.system.service.SysWeatherParamService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
@@ -43,6 +44,7 @@ public class DataSeedInitializer implements CommandLineRunner {
     private final SysRoleMenuMapper roleMenuMapper;
     private final SysMenuService menuService;
     private final SysUserService userService;
+    private final SysWeatherParamService weatherParamService;
     private final JdbcTemplate jdbcTemplate;
 
     public DataSeedInitializer(
@@ -55,6 +57,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             SysRoleMenuMapper roleMenuMapper,
             SysMenuService menuService,
             SysUserService userService,
+            SysWeatherParamService weatherParamService,
             JdbcTemplate jdbcTemplate) {
         this.calendarService = calendarService;
         this.projectService = projectService;
@@ -65,6 +68,7 @@ public class DataSeedInitializer implements CommandLineRunner {
         this.roleMenuMapper = roleMenuMapper;
         this.menuService = menuService;
         this.userService = userService;
+        this.weatherParamService = weatherParamService;
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -77,6 +81,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             ensureCategorizedDatasetTableExists();
             ensureAuditLogTablesExist();
             ensureMapConfigTableExists();
+            ensureWeatherParamTableExists();
             ensureQualityIssueTableExists();
             ensureSecurityPolicyTableExists();
             ensureProjectDataScopeTablesExist();
@@ -95,6 +100,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             // 第三阶段：数据迁移与种子初始化（此时所有表结构与字段已完整就绪）
             migratePreTreeProjectsIfNeeded(parentColNewlyAdded);
             initMenusAndRolesAndUsers();
+            weatherParamService.seedDefaultIfEmpty();
             calendarService.ensureAndGetYearCalendarMap(2026);
 
             List<LoadProject> projects = projectService.listProjects();
@@ -353,6 +359,68 @@ public class DataSeedInitializer implements CommandLineRunner {
             );
         } catch (Exception e) {
             log.warn("检查或创建 sys_map_config 表时提示: {}", e.getMessage());
+        }
+    }
+
+    private void ensureWeatherParamTableExists() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS sys_weather_param (" +
+                    "  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
+                    "  city_key VARCHAR(64) NOT NULL," +
+                    "  province_name VARCHAR(64) NOT NULL DEFAULT '内蒙古自治区'," +
+                    "  league_city VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  city_name VARCHAR(64) NOT NULL," +
+                    "  station_name VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "  station_id VARCHAR(32) NOT NULL DEFAULT ''," +
+                    "  is_estimated INT NOT NULL DEFAULT 0," +
+                    "  source_desc VARCHAR(128) NOT NULL DEFAULT ''," +
+                    "  statistics_years VARCHAR(32) NOT NULL DEFAULT '1971-2000'," +
+                    "  latitude_dms VARCHAR(32) DEFAULT ''," +
+                    "  longitude_dms VARCHAR(32) DEFAULT ''," +
+                    "  latitude DECIMAL(10, 6) DEFAULT NULL," +
+                    "  longitude DECIMAL(10, 6) DEFAULT NULL," +
+                    "  elevation_m DECIMAL(8, 2) DEFAULT NULL," +
+                    "  heating_outdoor_temp_c DECIMAL(6, 2) NOT NULL," +
+                    "  winter_ventilation_temp_c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  winter_ac_temp_c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  winter_ac_rh_pct INT DEFAULT NULL," +
+                    "  winter_avg_wind_speed DECIMAL(6, 2) DEFAULT NULL," +
+                    "  winter_prevailing_dir VARCHAR(32) DEFAULT ''," +
+                    "  winter_pressure_hpa DECIMAL(8, 2) DEFAULT NULL," +
+                    "  winter_sunshine_pct INT DEFAULT NULL," +
+                    "  max_frost_depth_cm INT DEFAULT NULL," +
+                    "  annual_mean_temp_c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  summer_ac_dry_bulb_c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  summer_ac_wet_bulb_c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  summer_ac_daily_mean_c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  summer_ventilation_temp_c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  summer_ventilation_rh_pct INT DEFAULT NULL," +
+                    "  summer_avg_wind_speed DECIMAL(6, 2) DEFAULT NULL," +
+                    "  summer_pressure_hpa DECIMAL(8, 2) DEFAULT NULL," +
+                    "  days_le_5c INT DEFAULT NULL," +
+                    "  period_le_5c VARCHAR(32) DEFAULT ''," +
+                    "  avg_temp_le_5c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  days_le_8c INT DEFAULT NULL," +
+                    "  period_le_8c VARCHAR(32) DEFAULT ''," +
+                    "  avg_temp_le_8c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  extreme_max_temp_c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  extreme_min_temp_c DECIMAL(6, 2) DEFAULT NULL," +
+                    "  aliases VARCHAR(500) DEFAULT ''," +
+                    "  sort_order INT NOT NULL DEFAULT 0," +
+                    "  status CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  remark VARCHAR(500) DEFAULT ''," +
+                    "  create_by VARCHAR(64) DEFAULT 'system'," +
+                    "  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  update_by VARCHAR(64) DEFAULT 'system'," +
+                    "  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP," +
+                    "  del_flag CHAR(1) NOT NULL DEFAULT '0'," +
+                    "  del_token BIGINT NOT NULL DEFAULT 0," +
+                    "  CONSTRAINT uk_weather_city_key UNIQUE (city_key, del_token)" +
+                    ")"
+            );
+        } catch (Exception e) {
+            log.warn("检查或创建 sys_weather_param 表时提示: {}", e.getMessage());
         }
     }
 
@@ -1095,18 +1163,20 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(2004L, "8760小时时序模拟", 2000L, 4, "/loadsim/simulation-8760", "loadsim/Simulation8760View", "C", "loadsim:sim:list", "TrendCharts"));
             seeds.add(buildMenu(20041L, "执行8760模拟", 2004L, 1, "", "", "F", "loadsim:sim:exec", "#"));
             seeds.add(buildMenu(20042L, "导出8760负荷表", 2004L, 2, "", "", "F", "loadsim:sim:export", "#"));
-            seeds.add(buildMenu(4002L, "通用基准曲线配置", 2000L, 5, "/pv/builtin-curves", "loadsim/BuiltinCurveConfigView", "C", "loadsim:pvstorage:view", "SetUp"));
 
             // 一级菜单 3：专项改造计算（三级分组）
             seeds.add(buildMenu(7000L, "专项改造计算", 0L, 3, "/retrofit-center", null, "M", "", "Operation"));
-            // 3.1 热泵改造
-            seeds.add(buildMenu(5000L, "热泵改造", 7000L, 1, "/heatpump-center", null, "M", "", "Odometer"));
-            seeds.add(buildMenu(5003L, "热泵选型与改造计算", 5000L, 1, "/retrofit/heatpump-calc", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Cpu"));
+            // 3.1 供暖与热泵改造
+            seeds.add(buildMenu(5000L, "供暖与热泵改造", 7000L, 1, "/heatpump-center", null, "M", "", "Odometer"));
+            seeds.add(buildMenu(5004L, "供暖设计热负荷计算", 5000L, 1, "/heatpump/heat-load", "loadsim/heatload/HeatLoadCalcView", "C", "loadsim:heatload:view", "HotWater"));
+            seeds.add(buildMenu(50041L, "热负荷导入与保存", 5004L, 1, "", "", "F", "loadsim:heatload:edit", "#"));
+            seeds.add(buildMenu(50042L, "热负荷报告导出", 5004L, 2, "", "", "F", "loadsim:heatload:export", "#"));
+            seeds.add(buildMenu(5003L, "热泵选型与改造计算", 5000L, 2, "/retrofit/heatpump-calc", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Cpu"));
             seeds.add(buildMenu(50031L, "热泵选型保存", 5003L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
-            seeds.add(buildMenu(5001L, "热泵负荷数据管理", 5000L, 2, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
+            seeds.add(buildMenu(5001L, "热泵负荷数据管理", 5000L, 3, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
             seeds.add(buildMenu(50011L, "热泵数据导入与维护", 5001L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
             seeds.add(buildMenu(50012L, "热泵数据删除", 5001L, 2, "", "", "F", "loadsim:heatpump:remove", "#"));
-            seeds.add(buildMenu(5002L, "热泵策略与电费测算", 5000L, 3, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
+            seeds.add(buildMenu(5002L, "热泵策略与电费测算", 5000L, 4, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
             seeds.add(buildMenu(50021L, "热泵策略保存与测算", 5002L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
             // 3.2 光伏改造
             seeds.add(buildMenu(4000L, "光伏改造", 7000L, 2, "/pv-center", null, "M", "", "Sunny"));
@@ -1150,6 +1220,9 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(6000L, "运维管理", 0L, 6, "/ops", null, "M", "", "Tools"));
             seeds.add(buildMenu(6001L, "地图管理", 6000L, 1, "/ops/map-manage", "ops/MapManageView", "C", "ops:map:view", "MapLocation"));
             seeds.add(buildMenu(60011L, "地图配置修改", 6001L, 1, "", "", "F", "ops:map:edit", "#"));
+            seeds.add(buildMenu(6002L, "气象参数管理", 6000L, 2, "/ops/weather-param", "ops/WeatherParamManageView", "C", "ops:weather:view", "PartlyCloudy"));
+            seeds.add(buildMenu(60021L, "气象参数维护", 6002L, 1, "", "", "F", "ops:weather:edit", "#"));
+            seeds.add(buildMenu(60022L, "气象参数删除", 6002L, 2, "", "", "F", "ops:weather:remove", "#"));
 
             // 一级菜单 7：系统管理
             seeds.add(buildMenu(100L, "系统管理", 0L, 7, "/system", null, "M", "", "Setting"));
@@ -1221,12 +1294,8 @@ public class DataSeedInitializer implements CommandLineRunner {
                 updateMenuParentAndOrderIfPresent(2006L, 2000L, 3, null);
                 updateMenuParentAndOrderIfPresent(2004L, 2000L, 4, null);
             }
-            if (!menuExistsInDbIncludingDeleted(4002L)) {
-                menuMapper.insert(buildMenu(4002L, "通用基准曲线配置", 2000L, 5, "/pv/builtin-curves", "loadsim/BuiltinCurveConfigView", "C", "loadsim:pvstorage:view", "SetUp"));
-                grantMenuIfRoleHasAnyRequired(4002L, "loadsim:pvstorage:view", Arrays.asList(2007L, 4000L));
-            } else if (applyPlanARestructure) {
-                updateMenuParentAndOrderIfPresent(4002L, 2000L, 5, "通用基准曲线配置");
-            }
+            // 下线已废弃的「通用基准曲线配置」(4002)，负荷与光伏均统一走 8760 模拟链路
+            retireDeprecatedBuiltinCurveMenu();
 
             // 3. 专项改造计算 (7000L)
             if (!menuExistsInDbIncludingDeleted(7000L)) {
@@ -1236,26 +1305,40 @@ public class DataSeedInitializer implements CommandLineRunner {
                 updateMenuParentAndOrderIfPresent(7000L, 0L, 3, "专项改造计算");
             }
             if (!menuExistsInDbIncludingDeleted(5000L)) {
-                menuMapper.insert(buildMenu(5000L, "热泵改造", 7000L, 1, "/heatpump-center", null, "M", "", "Odometer"));
+                menuMapper.insert(buildMenu(5000L, "供暖与热泵改造", 7000L, 1, "/heatpump-center", null, "M", "", "Odometer"));
                 grantMenuIfRoleHasAnyRequired(5000L, "", Arrays.asList(2000L, 4000L, 2007L));
             } else if (applyPlanARestructure) {
-                updateMenuParentAndOrderIfPresent(5000L, 7000L, 1, "热泵改造");
+                updateMenuParentAndOrderIfPresent(5000L, 7000L, 1, "供暖与热泵改造");
+            }
+            boolean firstSeedHeatLoad = !menuExistsInDbIncludingDeleted(5004L);
+            if (firstSeedHeatLoad) {
+                updateMenuParentAndOrderIfPresent(5000L, 7000L, 1, "供暖与热泵改造");
+                menuMapper.insert(buildMenu(5004L, "供暖设计热负荷计算", 5000L, 1, "/heatpump/heat-load", "loadsim/heatload/HeatLoadCalcView", "C", "loadsim:heatload:view", "HotWater"));
+                grantMenuIfRoleHasAnyRequired(5004L, "loadsim:heatload:view", Arrays.asList(5001L, 5002L, 5003L));
+            }
+            if (!menuExistsInDbIncludingDeleted(50041L)) {
+                menuMapper.insert(buildMenu(50041L, "热负荷导入与保存", 5004L, 1, "", "", "F", "loadsim:heatload:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(5004L, 50041L, "loadsim:heatload:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(50042L)) {
+                menuMapper.insert(buildMenu(50042L, "热负荷报告导出", 5004L, 2, "", "", "F", "loadsim:heatload:export", "#"));
+                grantMenuIfRoleHasAnyRequired(50042L, "loadsim:heatload:export", Arrays.asList(5004L, 5001L, 5002L));
             }
             if (!menuExistsInDbIncludingDeleted(5003L)) {
-                menuMapper.insert(buildMenu(5003L, "热泵选型与改造计算", 5000L, 1, "/retrofit/heatpump-calc", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Cpu"));
+                menuMapper.insert(buildMenu(5003L, "热泵选型与改造计算", 5000L, 2, "/retrofit/heatpump-calc", "loadsim/RetrofitWorkspaceView", "C", "loadsim:retrofit:view", "Cpu"));
                 grantMenuIfRoleHasAnyRequired(5003L, "loadsim:retrofit:view", Arrays.asList(5001L, 5002L, 2001L));
-            } else if (applyPlanARestructure) {
-                updateMenuParentAndOrderIfPresent(5003L, 5000L, 1, "热泵选型与改造计算");
+            } else if (applyPlanARestructure || firstSeedHeatLoad) {
+                updateMenuParentAndOrderIfPresent(5003L, 5000L, 2, "热泵选型与改造计算");
             }
             if (!menuExistsInDbIncludingDeleted(50031L)) {
                 menuMapper.insert(buildMenu(50031L, "热泵选型保存", 5003L, 1, "", "", "F", "loadsim:retrofit:edit", "#"));
                 grantEditMenuToExistingNonViewerRoles(5003L, 50031L, "loadsim:retrofit:edit");
             }
             if (!menuExistsInDbIncludingDeleted(5001L)) {
-                menuMapper.insert(buildMenu(5001L, "热泵负荷数据管理", 5000L, 2, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
+                menuMapper.insert(buildMenu(5001L, "热泵负荷数据管理", 5000L, 3, "/heatpump/data-manage", "loadsim/HeatPumpDataManageView", "C", "loadsim:heatpump:view", "Upload"));
                 grantMenuIfRoleHasAnyRequired(5001L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
-            } else if (applyPlanARestructure) {
-                updateMenuParentAndOrderIfPresent(5001L, 5000L, 2, null);
+            } else if (applyPlanARestructure || firstSeedHeatLoad) {
+                updateMenuParentAndOrderIfPresent(5001L, 5000L, 3, null);
             }
             if (!menuExistsInDbIncludingDeleted(50011L)) {
                 menuMapper.insert(buildMenu(50011L, "热泵数据导入与维护", 5001L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
@@ -1266,10 +1349,10 @@ public class DataSeedInitializer implements CommandLineRunner {
                 grantMenuIfRoleHasAnyRequired(50012L, "loadsim:heatpump:remove", Arrays.asList(20022L, 20013L));
             }
             if (!menuExistsInDbIncludingDeleted(5002L)) {
-                menuMapper.insert(buildMenu(5002L, "热泵策略与电费测算", 5000L, 3, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
+                menuMapper.insert(buildMenu(5002L, "热泵策略与电费测算", 5000L, 4, "/heatpump/strategy-calc", "loadsim/HeatPumpStrategyView", "C", "loadsim:heatpump:view", "SetUp"));
                 grantMenuIfRoleHasAnyRequired(5002L, "loadsim:heatpump:view", Arrays.asList(2002L, 2007L));
-            } else if (applyPlanARestructure) {
-                updateMenuParentAndOrderIfPresent(5002L, 5000L, 3, null);
+            } else if (applyPlanARestructure || firstSeedHeatLoad) {
+                updateMenuParentAndOrderIfPresent(5002L, 5000L, 4, null);
             }
             if (!menuExistsInDbIncludingDeleted(50021L)) {
                 menuMapper.insert(buildMenu(50021L, "热泵策略保存与测算", 5002L, 1, "", "", "F", "loadsim:heatpump:edit", "#"));
@@ -1430,6 +1513,18 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(60011L)) {
                 menuMapper.insert(buildMenu(60011L, "地图配置修改", 6001L, 1, "", "", "F", "ops:map:edit", "#"));
             }
+            if (!menuExistsInDbIncludingDeleted(6002L)) {
+                menuMapper.insert(buildMenu(6002L, "气象参数管理", 6000L, 2, "/ops/weather-param", "ops/WeatherParamManageView", "C", "ops:weather:view", "PartlyCloudy"));
+                grantMenuIfRoleHasAnyRequired(6002L, "ops:weather:view", Collections.singletonList(6001L));
+            }
+            if (!menuExistsInDbIncludingDeleted(60021L)) {
+                menuMapper.insert(buildMenu(60021L, "气象参数维护", 6002L, 1, "", "", "F", "ops:weather:edit", "#"));
+                grantMenuIfRoleHasAnyRequired(60021L, "ops:weather:edit", Collections.singletonList(60011L));
+            }
+            if (!menuExistsInDbIncludingDeleted(60022L)) {
+                menuMapper.insert(buildMenu(60022L, "气象参数删除", 6002L, 2, "", "", "F", "ops:weather:remove", "#"));
+                grantMenuIfRoleHasAnyRequired(60022L, "ops:weather:remove", Collections.singletonList(60011L));
+            }
             if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(100L, 0L, 7, null);
             }
@@ -1479,8 +1574,8 @@ public class DataSeedInitializer implements CommandLineRunner {
             menuService.saveRoleWithMenus(operatorRole, Arrays.asList(
                     900L,
                     1000L, 2001L, 20011L, 20012L, 1001L, 10011L, 10012L, 2005L, 20051L,
-                    2000L, 2002L, 20021L, 2003L, 20031L, 2006L, 20061L, 2004L, 20041L, 20042L, 4002L,
-                    7000L, 5000L, 5003L, 50031L, 5001L, 50011L, 5002L, 50021L,
+                    2000L, 2002L, 20021L, 2003L, 20031L, 2006L, 20061L, 2004L, 20041L, 20042L,
+                    7000L, 5000L, 5004L, 50041L, 50042L, 5003L, 50031L, 5001L, 50011L, 5002L, 50021L,
                     4000L, 2008L, 20081L, 4003L, 4001L, 40011L,
                     7001L, 70011L, 7002L, 70021L, 7003L, 70031L,
                     7100L, 7101L, 71011L, 71014L, 71015L, 7102L,
@@ -1497,8 +1592,8 @@ public class DataSeedInitializer implements CommandLineRunner {
             menuService.saveRoleWithMenus(viewerRole, Arrays.asList(
                     900L,
                     1000L, 2001L, 1001L, 10012L, 2005L,
-                    2000L, 2002L, 2003L, 2006L, 2004L, 20042L, 4002L,
-                    7000L, 5000L, 5003L, 5001L, 5002L,
+                    2000L, 2002L, 2003L, 2006L, 2004L, 20042L,
+                    7000L, 5000L, 5004L, 50042L, 5003L, 5001L, 5002L,
                     4000L, 2008L, 4003L, 4001L,
                     7001L, 7002L, 7003L,
                     7100L, 7101L, 71014L, 7102L,
@@ -1664,6 +1759,22 @@ public class DataSeedInitializer implements CommandLineRunner {
             }
         } catch (Exception e) {
             log.warn("更新已有菜单 #{} 层级时提示: {}", menuId, e.getMessage());
+        }
+    }
+
+    private void retireDeprecatedBuiltinCurveMenu() {
+        try {
+            Integer cnt = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_menu WHERE menu_id = 4002 AND (path = '/pv/builtin-curves' OR component = 'loadsim/BuiltinCurveConfigView')",
+                    Integer.class);
+            if (cnt != null && cnt > 0) {
+                jdbcTemplate.update("DELETE FROM sys_role_menu WHERE menu_id = 4002");
+                jdbcTemplate.update(
+                        "DELETE FROM sys_menu WHERE menu_id = 4002 AND (path = '/pv/builtin-curves' OR component = 'loadsim/BuiltinCurveConfigView')");
+                log.info("已清理废弃菜单 #4002 (通用基准曲线配置 /pv/builtin-curves)");
+            }
+        } catch (Exception e) {
+            log.warn("清理废弃菜单 #4002 时提示: {}", e.getMessage());
         }
     }
 

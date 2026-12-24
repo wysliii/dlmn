@@ -39,7 +39,6 @@ import java.util.Map;
 public class PvStorageSimulationController {
 
     private static final String MODULE_KEY = "PV_STORAGE";
-    private static final String MODULE_KEY_BUILTIN = "PV_BUILTIN_CURVES";
 
     private final PvEss8760EngineService engineService;
     private final HourlySeriesProviderRegistry providerRegistry;
@@ -296,49 +295,6 @@ public class PvStorageSimulationController {
         String username = auth != null ? auth.getName() : "admin";
         moduleConfigService.savePayload(projectId, MODULE_KEY, config, result, username);
         return AjaxResult.success("源网荷储联合测算方案已保存");
-    }
-
-    /**
-     * 读取指定项目已保存的各分组内置曲线参数配置
-     */
-    @GetMapping("/builtin-curves")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
-    public AjaxResult getBuiltinCurves(@RequestParam(value = "projectId", required = false) Long projectId) {
-        Long pid = resolveReadableProjectId(projectId);
-        return AjaxResult.success(moduleConfigService.getSavedPayload(pid, MODULE_KEY_BUILTIN));
-    }
-
-    /**
-     * 保存指定项目的各分组内置曲线参数配置
-     */
-    @PostMapping("/builtin-curves/save")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec')")
-    @Log(title = "内置曲线参数管理", businessType = BusinessType.UPDATE)
-    public AjaxResult saveBuiltinCurves(@RequestBody Map<String, Object> body) {
-        Long rawPid = body != null && body.get("projectId") != null
-                ? Long.valueOf(String.valueOf(body.get("projectId")))
-                : null;
-        Long projectId = resolveExecutableLeafProjectId(rawPid);
-        Object config = body != null ? body.get("config") : null;
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String username = auth != null ? auth.getName() : "admin";
-        moduleConfigService.savePayload(projectId, MODULE_KEY_BUILTIN, config, null, username);
-        return AjaxResult.success("内置曲线参数已保存");
-    }
-
-    /**
-     * 预览内置曲线 8760 汇总与典型日曲线（支持按目标年总电量等比例校准）
-     */
-    @PostMapping("/builtin-curves/preview")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:view')")
-    public AjaxResult previewBuiltinCurve(
-            @RequestParam(value = "category", defaultValue = "BASE_LOAD") String category,
-            @RequestParam(value = "targetAnnualEnergyKwh", required = false) Double targetAnnualEnergyKwh,
-            @RequestBody(required = false) PvStorageSimulationRequest request) {
-        if (request != null && request.getProjectId() != null) {
-            projectAccessService.checkProjectReadable(request.getProjectId());
-        }
-        return AjaxResult.success(engineService.previewBuiltinSeries(request, category, targetAnnualEnergyKwh));
     }
 
     private Long resolveReadableProjectId(Long projectId) {

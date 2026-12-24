@@ -585,6 +585,13 @@ public class ProjectSurveyService {
             }
         }
 
+        int currentYear = LocalDate.now().getYear();
+        List<Integer> pastThreeYears = SurveyTemplateRegistry.getPastThreeYears(currentYear);
+        Map<Integer, YearFeeAccumulator> yearAccMap = new LinkedHashMap<>();
+        for (Integer y : pastThreeYears) {
+            yearAccMap.put(y, new YearFeeAccumulator(y));
+        }
+
         List<Map<String, Object>> items = new ArrayList<>();
         int completedCount = 0;
         int startedCount = 0;
@@ -606,12 +613,32 @@ public class ProjectSurveyService {
             if ("COMPLETED".equals(status) || "REVIEWED".equals(status)) completedCount++;
             sumPct += pct;
 
+            Map<String, Object> rawSurveyData = null;
             if (sv != null) {
                 if (sv.getBuildingAreaM2() != null) sumBuildArea += sv.getBuildingAreaM2().doubleValue();
                 if (sv.getRoofAreaM2() != null) sumRoofArea += sv.getRoofAreaM2().doubleValue();
                 if (sv.getHeatingAreaM2() != null) sumHeatArea += sv.getHeatingAreaM2().doubleValue();
                 if (sv.getTransformerTotalKva() != null) sumTransformerKva += sv.getTransformerTotalKva().doubleValue();
                 if (sv.getTotalEnergyFeeWan() != null) sumEnergyFeeWan += sv.getTotalEnergyFeeWan().doubleValue();
+                if (sv.getSurveyJson() != null && !sv.getSurveyJson().trim().isEmpty()) {
+                    try {
+                        rawSurveyData = objectMapper.readValue(sv.getSurveyJson(), new TypeReference<Map<String, Object>>() {});
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+
+            List<Map<String, Object>> projectYearList = SurveyTemplateRegistry.computePastThreeYearEnergyFees(rawSurveyData, currentYear);
+            Map<String, Object> projectYearMap = new LinkedHashMap<>();
+            for (Map<String, Object> yf : projectYearList) {
+                Integer yr = SurveyTemplateRegistry.toInt(yf.get("year"));
+                if (yr != null) {
+                    projectYearMap.put(String.valueOf(yr), yf);
+                    YearFeeAccumulator acc = yearAccMap.get(yr);
+                    if (acc != null) {
+                        acc.add(yf);
+                    }
+                }
             }
 
             Map<String, Object> row = new LinkedHashMap<>();
@@ -637,6 +664,8 @@ public class ProjectSurveyService {
             row.put("annualGasFeeWan", sv != null ? sv.getAnnualGasFeeWan() : null);
             row.put("annualHeatingFeeWan", sv != null ? sv.getAnnualHeatingFeeWan() : null);
             row.put("totalEnergyFeeWan", sv != null ? sv.getTotalEnergyFeeWan() : null);
+            row.put("pastThreeYearFees", projectYearMap);
+            row.put("pastThreeYearFeeList", projectYearList);
             row.put("completenessPct", pct);
             row.put("filledItemCount", sv != null ? sv.getFilledItemCount() : 0);
             row.put("totalItemCount", sv != null ? sv.getTotalItemCount() : 0);
@@ -645,6 +674,15 @@ public class ProjectSurveyService {
             row.put("surveyorName", sv != null ? sv.getSurveyorName() : "");
             row.put("updateTime", sv != null ? sv.getUpdateTime() : null);
             items.add(row);
+        }
+
+        List<Integer> activePastYears = new ArrayList<>();
+        List<Map<String, Object>> summaryPastThreeYearFees = new ArrayList<>();
+        for (YearFeeAccumulator acc : yearAccMap.values()) {
+            if (acc.projectCount > 0 && acc.totalSum > 0) {
+                activePastYears.add(acc.year);
+                summaryPastThreeYearFees.add(acc.toSummaryMap());
+            }
         }
 
         Map<String, Object> summary = new LinkedHashMap<>();
@@ -657,6 +695,8 @@ public class ProjectSurveyService {
         summary.put("totalHeatingAreaM2", SurveyTemplateRegistry.round2(sumHeatArea));
         summary.put("totalTransformerKva", SurveyTemplateRegistry.round2(sumTransformerKva));
         summary.put("totalEnergyFeeWan", SurveyTemplateRegistry.round4(sumEnergyFeeWan));
+        summary.put("pastThreeYears", activePastYears);
+        summary.put("pastThreeYearFees", summaryPastThreeYearFees);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("rootProjectId", rootProjectId);
@@ -664,6 +704,65 @@ public class ProjectSurveyService {
         out.put("summary", summary);
         out.put("items", items);
         return out;
+    }
+
+    private static final class YearFeeAccumulator {
+        final int year;
+        double elecSum = 0.0;
+        double waterSum = 0.0;
+        double gasSum = 0.0;
+        double heatingSum = 0.0;
+        double totalSum = 0.0;
+        boolean hasElec = false;
+        boolean hasWater = false;
+        boolean hasGas = false;
+        boolean hasHeating = false;
+        int projectCount = 0;
+
+        YearFeeAccumulator(int year) {
+            this.year = year;
+        }
+
+        void add(Map<String, Object> item) {
+            Double total = SurveyTemplateRegistry.toDouble(item.get("totalWan"));
+            if (total == null || total <= 0) {
+                return;
+            }
+            Double e = SurveyTemplateRegistry.toDouble(item.get("elecWan"));
+            Double w = SurveyTemplateRegistry.toDouble(item.get("waterWan"));
+            Double g = SurveyTemplateRegistry.toDouble(item.get("gasWan"));
+            Double h = SurveyTemplateRegistry.toDouble(item.get("heatingWan"));
+            if (e != null && e > 0) {
+                elecSum += e;
+                hasElec = true;
+            }
+            if (w != null && w > 0) {
+                waterSum += w;
+                hasWater = true;
+            }
+            if (g != null && g > 0) {
+                gasSum += g;
+                hasGas = true;
+            }
+            if (h != null && h > 0) {
+                heatingSum += h;
+                hasHeating = true;
+            }
+            totalSum += total;
+            projectCount++;
+        }
+
+        Map<String, Object> toSummaryMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("year", year);
+            m.put("elecWan", hasElec ? SurveyTemplateRegistry.round4(elecSum) : null);
+            m.put("waterWan", hasWater ? SurveyTemplateRegistry.round4(waterSum) : null);
+            m.put("gasWan", hasGas ? SurveyTemplateRegistry.round4(gasSum) : null);
+            m.put("heatingWan", hasHeating ? SurveyTemplateRegistry.round4(heatingSum) : null);
+            m.put("totalWan", SurveyTemplateRegistry.round4(totalSum));
+            m.put("projectCount", projectCount);
+            return m;
+        }
     }
 
     // ==================== 附件上传、鉴权预览下载与逻辑删除 ====================

@@ -67,13 +67,15 @@ public class LoadSimulationController {
     }
 
     /**
-     * 获取当前项目的电量校准配置、最近一次校准摘要及收资表月度电量账单
+     * 获取当前项目的电量校准配置（分月 + 典型日）、最近一次校准摘要、收资表月度电量账单与工作日历预检信息
      */
     @GetMapping("/calibration-config")
     @PreAuthorize("@ss.hasPermi('loadsim:sim:list') or @ss.hasPermi('loadsim:sim:exec')")
-    public AjaxResult getCalibrationConfig(@RequestParam(required = false) Long projectId) {
+    public AjaxResult getCalibrationConfig(
+            @RequestParam(required = false) Long projectId,
+            @RequestParam(required = false) Integer simYear) {
         Long pid = resolveSimulationReadProjectId(projectId, null);
-        return AjaxResult.success(simulationService.getCalibrationConfig(pid));
+        return AjaxResult.success(simulationService.getCalibrationConfig(pid, simYear));
     }
 
     /**
@@ -287,6 +289,47 @@ public class LoadSimulationController {
             }
             if (!monthlyMap.isEmpty()) {
                 req.setMonthlyTargetEnergies(monthlyMap);
+            }
+        }
+        if (body != null && body.get("historicalMonthlyEnergies") instanceof Map) {
+            Map<Integer, Map<Integer, Double>> histMap =
+                    simulationService.parseHistoricalMonthlyTargetMap(body.get("historicalMonthlyEnergies"));
+            if (!histMap.isEmpty()) {
+                req.setHistoricalMonthlyEnergies(histMap);
+            }
+        }
+        String aggRule = resolveStringParam(null, body, "monthlyAggregationRule");
+        if (aggRule != null && !aggRule.trim().isEmpty()) {
+            req.setMonthlyAggregationRule(aggRule.trim().toUpperCase());
+        }
+        Integer srcYear = resolveIntParam(body, "monthlySourceYear");
+        if (srcYear != null && srcYear >= 2000 && srcYear <= 2100) {
+            req.setMonthlySourceYear(srcYear);
+        }
+        String calAdjust = resolveStringParam(null, body, "crossYearCalendarAdjust");
+        if (calAdjust != null && !calAdjust.trim().isEmpty()) {
+            req.setCrossYearCalendarAdjust(calAdjust.trim().toUpperCase());
+        }
+        if (body != null && body.get("typicalDayEnergies") instanceof List) {
+            List<com.ruoyi.loadsim.domain.TypicalDayEnergyAnchor> typicals =
+                    simulationService.parseTypicalDayAnchorList(body.get("typicalDayEnergies"));
+            if (!typicals.isEmpty()) {
+                req.setTypicalDayEnergies(typicals);
+            }
+        }
+        String recStrategy = resolveStringParam(null, body, "reconciliationStrategy");
+        if (recStrategy != null && !recStrategy.trim().isEmpty()) {
+            req.setReconciliationStrategy(recStrategy.trim().toUpperCase());
+        }
+        Boolean multiCal = resolveBooleanParam(body, "multiMeterCalibrationEnabled");
+        if (multiCal != null) {
+            req.setMultiMeterCalibrationEnabled(multiCal);
+        }
+        if (body != null && body.get("meterCalibrations") instanceof List) {
+            List<com.ruoyi.loadsim.domain.MeterCalibrationConfig> meters =
+                    simulationService.parseMeterCalibrationList(body.get("meterCalibrations"));
+            if (!meters.isEmpty()) {
+                req.setMeterCalibrations(meters);
             }
         }
         return req;

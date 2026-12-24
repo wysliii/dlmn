@@ -110,11 +110,25 @@
         <span style="font-weight: 600; font-size: 13px; color: #303133">
           <el-icon><DataLine /></el-icon> 单日 24 小时负荷曲线实时预览 ({{ formData.date || '未选日期' }})
         </span>
-        <div style="display: flex; gap: 10px 14px; flex-wrap: wrap; font-size: 13px; color: #606266">
+        <div style="display: flex; gap: 10px 14px; flex-wrap: wrap; align-items: center; font-size: 13px; color: #606266">
           <span>日总电量：<strong style="color: #409EFF">{{ calcStats.energy.toFixed(4) }} kWh</strong></span>
           <span>最高峰值：<strong style="color: #F56C6C">{{ calcStats.peak.toFixed(4) }} kW</strong></span>
           <span>最低谷值：<strong style="color: #67C23A">{{ calcStats.valley.toFixed(4) }} kW</strong></span>
           <span>峰谷差：<strong>{{ calcStats.diff.toFixed(4) }} kW</strong></span>
+          <span style="display: inline-flex; align-items: center; gap: 6px">
+            <el-input-number
+              v-model="targetDailyEnergyInput"
+              :min="0"
+              :precision="2"
+              :controls="false"
+              size="small"
+              placeholder="目标单日电量(kWh)"
+              style="width: 135px"
+            />
+            <el-button size="small" type="primary" plain @click="scaleCurveToDailyEnergy">
+              按日电量缩放
+            </el-button>
+          </span>
         </div>
       </div>
       <div ref="previewChartRef" style="width: 100%; height: 210px"></div>
@@ -208,6 +222,7 @@ const formData = reactive({
 
 const pasteText = ref('')
 const hourlyList = ref(new Array(24).fill(0.35))
+const targetDailyEnergyInput = ref(undefined)
 const manualDaysList = ref([])
 const rawParsedCount = ref(24)
 
@@ -307,6 +322,25 @@ const clearValues = () => {
   hourlyList.value = new Array(24).fill(0)
   rawParsedCount.value = 0
   nextTick(initOrUpdateChart)
+}
+
+const scaleCurveToDailyEnergy = () => {
+  const target = Number(targetDailyEnergyInput.value)
+  if (!Number.isFinite(target) || target <= 0) {
+    ElMessage.warning('请先输入大于 0 的目标单日总电量 (kWh)')
+    return
+  }
+  const curSum = calcStats.value.energy
+  if (curSum <= 1e-9) {
+    ElMessage.warning('当前 24 小时曲线总电量为 0，请先选择预设曲线或粘贴波形')
+    return
+  }
+  const ratio = target / curSum
+  hourlyList.value = hourlyList.value.map((v) => Number((Number(v || 0) * ratio).toFixed(4)))
+  pasteText.value = hourlyList.value.map((v) => Number(v || 0).toFixed(4)).join(', ')
+  rawParsedCount.value = 24
+  nextTick(initOrUpdateChart)
+  ElMessage.success(`已按目标单日总电量 ${target.toFixed(2)} kWh 等比缩放 24 点负荷曲线`)
 }
 
 // 解析粘贴文本为 24 点（严格匹配纯数值，自动跳过粘贴进来的日期 YYYY-MM-DD 或时间 HH:mm 标识）

@@ -2,19 +2,18 @@ package com.ruoyi.security;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.PostConstruct;
 import javax.crypto.SecretKey;
-import javax.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
- * 无状态 JWT Token 签发、解析与校验服务
+ * 无状态 JWT Token 签发、解析与校验服务（JJWT 0.13 + Jakarta EE）
  */
 @Component
 public class JwtTokenService {
@@ -54,21 +53,21 @@ public class JwtTokenService {
         Date expiration = new Date(now + expireMinutes * 60 * 1000L);
 
         return Jwts.builder()
-                .setClaims(claims)
-                .setId(UUID.randomUUID().toString())
-                .setSubject(loginUser.getUsername())
-                .setIssuedAt(issuedAt)
-                .setExpiration(expiration)
-                .signWith(secretKey, SignatureAlgorithm.HS256)
+                .claims(claims)
+                .id(UUID.randomUUID().toString())
+                .subject(loginUser.getUsername())
+                .issuedAt(issuedAt)
+                .expiration(expiration)
+                .signWith(secretKey, Jwts.SIG.HS256)
                 .compact();
     }
 
     public Claims parseToken(String token) {
-        return Jwts.parserBuilder()
-                .setSigningKey(secretKey)
+        return Jwts.parser()
+                .verifyWith(secretKey)
                 .build()
-                .parseClaimsJws(token)
-                .getBody();
+                .parseSignedClaims(token)
+                .getPayload();
     }
 
     public String extractToken(HttpServletRequest request) {

@@ -31,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.ContentCachingRequestWrapper;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -333,7 +333,7 @@ public class SysAuditLogService {
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
-        int rows = logininforMapper.deleteBatchIds(ids);
+        int rows = logininforMapper.deleteByIds(ids);
         loginStatsCache = null;
         return rows;
     }
@@ -537,7 +537,7 @@ public class SysAuditLogService {
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
-        int rows = operLogMapper.deleteBatchIds(ids);
+        int rows = operLogMapper.deleteByIds(ids);
         operStatsCache = null;
         return rows;
     }

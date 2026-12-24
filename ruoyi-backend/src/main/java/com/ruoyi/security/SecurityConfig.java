@@ -3,30 +3,34 @@ package com.ruoyi.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.system.service.SysAuditLogService;
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.security.config.annotation.method.configuration.EnableGlobalMethodSecurity;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.XXssProtectionHeaderWriter;
 
 import java.nio.charset.StandardCharsets;
 
 /**
- * Spring Security 安全配置：
+ * Spring Security 6 安全配置：
  * - 无状态 JWT 认证
  * - 开启 @PreAuthorize("@ss.hasPermi(...)") 方法级 RBAC 权限校验
  * - 统一 401 未登录 / 403 无权限 JSON 响应
  */
 @Configuration
 @EnableWebSecurity
-@EnableGlobalMethodSecurity(prePostEnabled = true)
+@EnableMethodSecurity(prePostEnabled = true)
 public class SecurityConfig {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -43,15 +47,14 @@ public class SecurityConfig {
             JwtAuthenticationFilter jwtFilter,
             SysAuditLogService auditLogService) throws Exception {
         http
-            .cors().and()
-            .csrf().disable()
-            .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-            .and()
-            .headers()
-                .frameOptions().sameOrigin()
-                .xssProtection().block(true)
-            .and().and()
-            .exceptionHandling()
+            .cors(Customizer.withDefaults())
+            .csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .headers(headers -> headers
+                .frameOptions(frame -> frame.sameOrigin())
+                .xssProtection(xss -> xss.headerValue(XXssProtectionHeaderWriter.HeaderValue.ENABLED_MODE_BLOCK))
+            )
+            .exceptionHandling(ex -> ex
                 .authenticationEntryPoint((request, response, authException) -> {
                     response.setStatus(401);
                     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -67,14 +70,16 @@ public class SecurityConfig {
                     AjaxResult body = AjaxResult.error(403, "当前账号权限不足，无法执行该操作！");
                     response.getWriter().write(objectMapper.writeValueAsString(body));
                 })
-            .and()
-            .authorizeRequests()
-                .antMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .antMatchers("/api/auth/login", "/api/auth/logout").permitAll()
-                .antMatchers("/api/public/survey-share/**").permitAll()
-                .antMatchers("/api/public/streetlight-share/**").permitAll()
-                .antMatchers("/api/**").authenticated()
-                .anyRequest().permitAll();
+            )
+            .authorizeHttpRequests(auth -> auth
+                .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
+                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .requestMatchers("/api/auth/login", "/api/auth/logout").permitAll()
+                .requestMatchers("/api/public/survey-share/**").permitAll()
+                .requestMatchers("/api/public/streetlight-share/**").permitAll()
+                .requestMatchers("/api/**").authenticated()
+                .anyRequest().permitAll()
+            );
 
         http.addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
         http.addFilterBefore(auditRequestCachingFilter, JwtAuthenticationFilter.class);

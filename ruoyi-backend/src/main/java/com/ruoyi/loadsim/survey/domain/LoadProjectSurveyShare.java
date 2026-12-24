@@ -27,7 +27,7 @@ public class LoadProjectSurveyShare implements Serializable {
     private String shareToken;
     private Integer enabled;
 
-    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date expireTime;
 

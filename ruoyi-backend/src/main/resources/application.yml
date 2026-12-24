@@ -14,15 +14,19 @@ spring:
     multipart:
       max-file-size: 50MB
       max-request-size: 200MB
+  threads:
+    virtual:
+      enabled: ${SPRING_THREADS_VIRTUAL_ENABLED:true}
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
-  redis:
-    host: ${REDIS_HOST:127.0.0.1}
-    port: ${REDIS_PORT:6379}
-    password: ${REDIS_PASSWORD:}
-    database: ${REDIS_DB:0}
-    timeout: 2000ms
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DB:0}
+      timeout: 2000ms
 
 pv:
   estimate:
@@ -51,6 +55,12 @@ loadsim:
   license:
     path: ${LOADSIM_LICENSE_PATH:/etc/loadsim/license.lic}
     state-path: ${LOADSIM_LICENSE_STATE_PATH:/var/lib/loadsim/license.state}
+  calendar:
+    online-sync-enabled: ${LOADSIM_CALENDAR_ONLINE_SYNC:true}
+    connect-timeout-ms: ${LOADSIM_CALENDAR_CONNECT_TIMEOUT_MS:4000}
+    read-timeout-ms: ${LOADSIM_CALENDAR_READ_TIMEOUT_MS:6000}
+    cache-ttl-minutes: ${LOADSIM_CALENDAR_CACHE_TTL_MINUTES:360}
+    custom-source-urls: ${LOADSIM_CALENDAR_HOLIDAY_URLS:}
 
 cors:
   # 生产环境建议在外部配置文件 /etc/loadsim/application-prod.yml 中按需追加域名（逗号分隔）
@@ -110,3 +120,7 @@ spring:
 pv:
   estimate:
     cache-enabled: ${PV_CACHE_ENABLED:false}
+
+loadsim:
+  calendar:
+    online-sync-enabled: ${LOADSIM_CALENDAR_ONLINE_SYNC:false}

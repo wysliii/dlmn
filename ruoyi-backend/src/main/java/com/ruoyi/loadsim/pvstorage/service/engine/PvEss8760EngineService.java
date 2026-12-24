@@ -42,7 +42,7 @@ public class PvEss8760EngineService {
             "^(?:\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?|\\d{1,2}[-/]\\d{1,2}|\\d{1,2}月\\d{1,2}日)$");
     private static final Pattern TIME_ONLY_PATTERN = Pattern.compile(
             "^(?:\\d{1,2}:\\d{1,2}(?::\\d{1,2})?|\\d{1,2}时(?:\\d{1,2}分?)?)$");
-    private static final String MODULE_KEY_BUILTIN = "PV_BUILTIN_CURVES";
+    private static final String MODULE_KEY_HEATPUMP = "HEAT_PUMP_CONFIG";
     private static final ObjectMapper LENIENT_MAPPER = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
@@ -82,12 +82,10 @@ public class PvEss8760EngineService {
         Long projectId = req.getProjectId() != null && req.getProjectId() > 0 ? req.getProjectId() : 1L;
         int simYear = req.getSimYear() != null ? req.getSimYear() : 2026;
 
-        applySavedBuiltinDefaultsIfAbsent(req, projectId);
-
         TouTariffConfig tariffConfig = req.getTariffConfig() != null
                 ? req.getTariffConfig() : buildProjectDefaultTariff(projectId);
         HeatPumpStrategyConfig hpConfig = req.getHeatPumpConfig() != null
-                ? req.getHeatPumpConfig() : HeatPumpStrategyConfig.createDefault();
+                ? req.getHeatPumpConfig() : buildProjectDefaultHeatPumpConfig(projectId);
 
         Map<LocalDate, String> calendarMap = loadCalendarMap(projectId, simYear, req.getHolidayOverrides());
         List<LocalDateTime> timeSlots = buildTimeSlots(simYear, req.getTimestamps());
@@ -730,122 +728,26 @@ public class PvEss8760EngineService {
         }
     }
 
-    /**
-     * 预览指定分类的 8760 内置曲线，并支持按目标年总电量 (kWh) 等比例校准
-     */
-    public Map<String, Object> previewBuiltinSeries(
-            PvStorageSimulationRequest req,
-            String category,
-            Double targetAnnualEnergyKwh) {
-        if (req == null) {
-            req = new PvStorageSimulationRequest();
-        }
-        Long projectId = req.getProjectId() != null && req.getProjectId() > 0 ? req.getProjectId() : 1L;
-        int simYear = req.getSimYear() != null ? req.getSimYear() : 2026;
-        TouTariffConfig tariffConfig = req.getTariffConfig() != null
-                ? req.getTariffConfig() : buildProjectDefaultTariff(projectId);
-        HeatPumpStrategyConfig hpConfig = req.getHeatPumpConfig() != null
-                ? req.getHeatPumpConfig() : HeatPumpStrategyConfig.createDefault();
-        Map<LocalDate, String> calendarMap = loadCalendarMap(projectId, simYear, req.getHolidayOverrides());
-        List<LocalDateTime> timeSlots = buildTimeSlots(simYear, req.getTimestamps());
-
-        SimulationRequestContext ctx = new SimulationRequestContext(
-                req, projectId, simYear, timeSlots, calendarMap, tariffConfig, hpConfig);
-
-        String cat = category != null ? category.trim().toUpperCase() : "BASE_LOAD";
-        double[] rawSeries;
-        if ("HEAT_PUMP_LOAD".equals(cat)) {
-            rawSeries = providerRegistry.resolveHeatPumpLoad(ctx);
-        } else if ("PV_BASELINE".equals(cat)) {
-            rawSeries = providerRegistry.resolvePvBaseline(ctx);
-        } else if ("OTHER_LOAD".equals(cat)) {
-            List<PvStorageSimulationRequest.ExtLoadSource> exts = req.getOtherLoadSources();
-            List<Double> savedTargets = new ArrayList<>();
-            if (exts != null) {
-                for (PvStorageSimulationRequest.ExtLoadSource ext : exts) {
-                    savedTargets.add(ext != null ? ext.getTargetAnnualEnergyKwh() : null);
-                    if (ext != null) {
-                        ext.setTargetAnnualEnergyKwh(null);
-                    }
+    private HeatPumpStrategyConfig buildProjectDefaultHeatPumpConfig(Long projectId) {
+        if (moduleConfigService != null && projectId != null) {
+            Map<String, Object> hpCfgMap = moduleConfigService.getSavedConfigMap(projectId, MODULE_KEY_HEATPUMP);
+            if (hpCfgMap != null && !hpCfgMap.isEmpty()) {
+                Object rawHp = hpCfgMap.get("hpConfig");
+                if (rawHp == null) {
+                    rawHp = hpCfgMap.get("heatPumpConfig");
                 }
-            }
-            try {
-                rawSeries = providerRegistry.resolveOtherLoad(ctx);
-            } finally {
-                if (exts != null) {
-                    for (int i = 0; i < exts.size() && i < savedTargets.size(); i++) {
-                        if (exts.get(i) != null) {
-                            exts.get(i).setTargetAnnualEnergyKwh(savedTargets.get(i));
+                if (rawHp != null) {
+                    try {
+                        HeatPumpStrategyConfig parsed = LENIENT_MAPPER.convertValue(rawHp, HeatPumpStrategyConfig.class);
+                        if (parsed != null && parsed.getPeriods() != null && !parsed.getPeriods().isEmpty()) {
+                            return parsed;
                         }
+                    } catch (Exception ignored) {
                     }
                 }
             }
-        } else {
-            rawSeries = providerRegistry.resolveBaseLoad(ctx);
         }
-
-        double rawAnnualKwh = 0.0;
-        double rawPeakKw = 0.0;
-        for (double v : rawSeries) {
-            rawAnnualKwh += v;
-            if (v > rawPeakKw) rawPeakKw = v;
-        }
-
-        Double effectiveTarget = targetAnnualEnergyKwh != null
-                ? targetAnnualEnergyKwh
-                : resolveSourceTargetKwh(req, cat);
-        double calibrationRatio = 1.0;
-        if (effectiveTarget != null && effectiveTarget > 0 && rawAnnualKwh > 1e-9) {
-            calibrationRatio = effectiveTarget / rawAnnualKwh;
-        }
-
-        double[] calibrated = new double[rawSeries.length];
-        double calibratedAnnualKwh = 0.0;
-        double calibratedPeakKw = 0.0;
-        double[] monthlyKwh = new double[12];
-        double[] typical24h = new double[24];
-        int[] typicalCnt = new int[24];
-
-        for (int i = 0; i < rawSeries.length; i++) {
-            double val = rawSeries[i] * calibrationRatio;
-            calibrated[i] = val;
-            calibratedAnnualKwh += val;
-            if (val > calibratedPeakKw) calibratedPeakKw = val;
-            if (i < timeSlots.size()) {
-                LocalDateTime dt = timeSlots.get(i);
-                monthlyKwh[dt.getMonthValue() - 1] += val;
-                int h = dt.getHour();
-                typical24h[h] += val;
-                typicalCnt[h]++;
-            }
-        }
-        for (int h = 0; h < 24; h++) {
-            if (typicalCnt[h] > 0) {
-                typical24h[h] /= typicalCnt[h];
-            }
-        }
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("category", cat);
-        out.put("totalHours", rawSeries.length);
-        out.put("rawAnnualKwh", rawAnnualKwh);
-        out.put("rawPeakKw", rawPeakKw);
-        out.put("calibrationRatio", calibrationRatio);
-        out.put("calibratedAnnualKwh", calibratedAnnualKwh);
-        out.put("calibratedPeakKw", calibratedPeakKw);
-        out.put("monthlyKwh", monthlyKwh);
-        out.put("typical24h", typical24h);
-
-        double pvBaseRef = val(req.getPvBaseCapRef(), 187.0);
-        if (pvBaseRef <= 1e-9) {
-            pvBaseRef = 187.0;
-        }
-        double rawEquivalentHours = pvBaseRef > 0 ? (rawAnnualKwh / pvBaseRef) : 0.0;
-        double calibratedEquivalentHours = pvBaseRef > 0 ? (calibratedAnnualKwh / pvBaseRef) : 0.0;
-        out.put("pvBaseCapRef", pvBaseRef);
-        out.put("rawEquivalentHours", rawEquivalentHours);
-        out.put("calibratedEquivalentHours", calibratedEquivalentHours);
-        return out;
+        return HeatPumpStrategyConfig.createDefault();
     }
 
     private TouTariffConfig buildProjectDefaultTariff(Long projectId) {
@@ -960,111 +862,6 @@ public class PvEss8760EngineService {
         return slots;
     }
 
-    @SuppressWarnings("unchecked")
-    private void applySavedBuiltinDefaultsIfAbsent(PvStorageSimulationRequest req, Long projectId) {
-        if (moduleConfigService == null || projectId == null) {
-            return;
-        }
-        Map<String, Object> saved = moduleConfigService.getSavedConfigMap(projectId, MODULE_KEY_BUILTIN);
-        if (saved == null || saved.isEmpty()) {
-            for (Long ancId : resolveAncestorIdsNearestFirst(projectId)) {
-                Map<String, Object> ancBuiltin = moduleConfigService.getSavedConfigMap(ancId, MODULE_KEY_BUILTIN);
-                if (ancBuiltin != null && !ancBuiltin.isEmpty()) {
-                    saved = ancBuiltin;
-                    break;
-                }
-                Map<String, Object> groupCfg = moduleConfigService.getSavedConfigMap(ancId, "GROUP_SHARED_CONFIG");
-                if (groupCfg != null && groupCfg.get("builtinCurves") instanceof Map) {
-                    saved = (Map<String, Object>) groupCfg.get("builtinCurves");
-                    if (saved != null && !saved.isEmpty()) {
-                        break;
-                    }
-                }
-            }
-        }
-        if (saved == null || saved.isEmpty()) {
-            return;
-        }
-        Map<?, ?> calibrationsMap = (saved.get("calibrations") instanceof Map)
-                ? (Map<?, ?>) saved.get("calibrations") : null;
-
-        PvStorageSimulationRequest.SourceConfig pvSrc = req.getPvBaselineSource();
-        boolean pvModeIsBuiltin = pvSrc == null || pvSrc.getSourceMode() == null
-                || "BUILTIN_STRATEGY".equalsIgnoreCase(pvSrc.getSourceMode());
-        boolean pvReqHasExplicit = pvSrc != null
-                && (pvSrc.getBuiltinParams() != null || pvSrc.getTargetAnnualEnergyKwh() != null);
-        Double savedBaseCap = toDouble(saved.get("pvBaseCapRef"));
-        if (pvModeIsBuiltin && savedBaseCap != null && savedBaseCap > 0
-                && (req.getPvBaseCapRef() == null || (!pvReqHasExplicit && Math.abs(req.getPvBaseCapRef() - 187.0) < 1e-6))) {
-            req.setPvBaseCapRef(savedBaseCap);
-        }
-
-        if (req.getBaseLoadSource() != null
-                && "BUILTIN_STRATEGY".equalsIgnoreCase(req.getBaseLoadSource().getSourceMode())) {
-            applySourceConfigDefaults(req.getBaseLoadSource(), saved.get("baseLoadSource"), calibrationsMap, "BASE_LOAD");
-        }
-        if (req.getHeatPumpSource() != null
-                && "BUILTIN_STRATEGY".equalsIgnoreCase(req.getHeatPumpSource().getSourceMode())) {
-            if (req.getHeatPumpConfig() == null && saved.get("heatPumpConfig") != null) {
-                try {
-                    HeatPumpStrategyConfig parsed = LENIENT_MAPPER.convertValue(
-                            saved.get("heatPumpConfig"), HeatPumpStrategyConfig.class);
-                    if (parsed != null && parsed.getPeriods() != null && !parsed.getPeriods().isEmpty()) {
-                        req.setHeatPumpConfig(parsed);
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-            applySourceConfigDefaults(req.getHeatPumpSource(), saved.get("heatPumpSource"), calibrationsMap, "HEAT_PUMP_LOAD");
-        }
-        if (pvSrc != null && "BUILTIN_STRATEGY".equalsIgnoreCase(pvSrc.getSourceMode())) {
-            applySourceConfigDefaults(pvSrc, saved.get("pvBaselineSource"), calibrationsMap, "PV_BASELINE");
-        }
-    }
-
-    private void applySourceConfigDefaults(
-            PvStorageSimulationRequest.SourceConfig target,
-            Object savedSourceObj,
-            Map<?, ?> calibrationsMap,
-            String calKey) {
-        if (target == null) {
-            return;
-        }
-        boolean hadExplicit = target.getBuiltinParams() != null || target.getTargetAnnualEnergyKwh() != null;
-        PvStorageSimulationRequest.SourceConfig savedCfg = null;
-        if (savedSourceObj != null) {
-            try {
-                savedCfg = LENIENT_MAPPER.convertValue(savedSourceObj, PvStorageSimulationRequest.SourceConfig.class);
-            } catch (Exception ignored) {
-            }
-        }
-        if (target.getBuiltinParams() == null && savedCfg != null && savedCfg.getBuiltinParams() != null) {
-            target.setBuiltinParams(savedCfg.getBuiltinParams());
-        }
-
-        Map<?, ?> calItem = (calibrationsMap != null && calibrationsMap.get(calKey) instanceof Map)
-                ? (Map<?, ?>) calibrationsMap.get(calKey) : null;
-
-        if (target.getTargetAnnualEnergyKwh() == null) {
-            Double t = savedCfg != null ? savedCfg.getTargetAnnualEnergyKwh() : null;
-            if (t == null && calItem != null) {
-                t = toDouble(calItem.get("targetAnnualKwh"));
-            }
-            if (t != null && t > 0) {
-                target.setTargetAnnualEnergyKwh(t);
-            }
-        }
-        if (target.getScaleFactor() == null || (!hadExplicit && Math.abs(target.getScaleFactor() - 1.0) < 1e-9)) {
-            Double sf = savedCfg != null ? savedCfg.getScaleFactor() : null;
-            if (sf == null && calItem != null) {
-                sf = toDouble(calItem.get("scaleFactor"));
-            }
-            if (sf != null && sf >= 0) {
-                target.setScaleFactor(sf);
-            }
-        }
-    }
-
     private void applyTargetAnnualCalibration(double[] series, PvStorageSimulationRequest.SourceConfig cfg) {
         if (series == null || series.length < 8700 || cfg == null) {
             return;
@@ -1086,37 +883,6 @@ public class PvEss8760EngineService {
                 series[i] *= ratio;
             }
         }
-    }
-
-    private Double resolveSourceTargetKwh(PvStorageSimulationRequest req, String cat) {
-        if (req == null) {
-            return null;
-        }
-        if ("HEAT_PUMP_LOAD".equals(cat)) {
-            return req.getHeatPumpSource() != null ? req.getHeatPumpSource().getTargetAnnualEnergyKwh() : null;
-        } else if ("PV_BASELINE".equals(cat)) {
-            return req.getPvBaselineSource() != null ? req.getPvBaselineSource().getTargetAnnualEnergyKwh() : null;
-        } else if ("OTHER_LOAD".equals(cat)) {
-            if (req.getOtherLoadSources() != null && !req.getOtherLoadSources().isEmpty()
-                    && req.getOtherLoadSources().get(0) != null) {
-                return req.getOtherLoadSources().get(0).getTargetAnnualEnergyKwh();
-            }
-            return null;
-        }
-        return req.getBaseLoadSource() != null ? req.getBaseLoadSource().getTargetAnnualEnergyKwh() : null;
-    }
-
-    private static Double toDouble(Object val) {
-        if (val instanceof Number) {
-            return ((Number) val).doubleValue();
-        }
-        if (val != null) {
-            try {
-                return Double.parseDouble(val.toString().trim());
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return null;
     }
 
     private static double val(Double v, double def) {

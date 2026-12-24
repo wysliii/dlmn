@@ -328,6 +328,20 @@ public class ProjectTreeSummaryService {
                             req.setPvBaseCapRef(pvDs.getReferenceCapKw().doubleValue());
                         }
                     }
+                    List<LoadCategorizedDataset> directHpList = categorizedDatasetService != null
+                            ? categorizedDatasetService.listDatasets(pid, LoadCategorizedDataset.CAT_HEAT_PUMP, false)
+                            : Collections.emptyList();
+                    if (!directHpList.isEmpty()) {
+                        LoadCategorizedDataset hpDs = directHpList.stream()
+                                .filter(d -> Integer.valueOf(1).equals(d.getIsDefault()))
+                                .findFirst()
+                                .orElse(directHpList.get(0));
+                        PvStorageSimulationRequest.SourceConfig hpSrc = new PvStorageSimulationRequest.SourceConfig("EXISTING_SERVICE");
+                        hpSrc.setDatasetId(hpDs.getDatasetId());
+                        req.setHeatPumpSource(hpSrc);
+                    } else if (Boolean.TRUE.equals(moduleConfigService.getSavedPayload(pid, "HEAT_PUMP_CONFIG").get("exists"))) {
+                        req.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("EXISTING_SERVICE"));
+                    }
                     PvStorageSimulationResult res = pvEssEngineService.simulate(req);
                     Map<String, Object> autoForm = new LinkedHashMap<>();
                     autoForm.put("projectId", pid);
@@ -336,6 +350,9 @@ public class ProjectTreeSummaryService {
                     autoForm.put("pvBaseCapRef", req.getPvBaseCapRef());
                     if (req.getPvBaselineSource() != null) {
                         autoForm.put("pvBaselineSource", req.getPvBaselineSource());
+                    }
+                    if (req.getHeatPumpSource() != null) {
+                        autoForm.put("heatPumpSource", req.getHeatPumpSource());
                     }
                     autoForm.put("essMaxCapacity", req.getEssMaxCapacity());
                     autoForm.put("transformerPower", req.getTransformerPower());

@@ -682,6 +682,62 @@ CREATE TABLE IF NOT EXISTS sl_export_task (
 );
 CREATE INDEX IF NOT EXISTS idx_sl_export_proj ON sl_export_task (project_id, create_time);
 
+CREATE TABLE IF NOT EXISTS sys_weather_param (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  city_key VARCHAR(64) NOT NULL,
+  province_name VARCHAR(64) NOT NULL DEFAULT '内蒙古自治区',
+  league_city VARCHAR(64) NOT NULL DEFAULT '',
+  city_name VARCHAR(64) NOT NULL,
+  station_name VARCHAR(64) NOT NULL DEFAULT '',
+  station_id VARCHAR(32) NOT NULL DEFAULT '',
+  is_estimated INT NOT NULL DEFAULT 0,
+  source_desc VARCHAR(128) NOT NULL DEFAULT '',
+  statistics_years VARCHAR(32) NOT NULL DEFAULT '1971-2000',
+  latitude_dms VARCHAR(32) DEFAULT '',
+  longitude_dms VARCHAR(32) DEFAULT '',
+  latitude DECIMAL(10, 6) DEFAULT NULL,
+  longitude DECIMAL(10, 6) DEFAULT NULL,
+  elevation_m DECIMAL(8, 2) DEFAULT NULL,
+  heating_outdoor_temp_c DECIMAL(6, 2) NOT NULL,
+  winter_ventilation_temp_c DECIMAL(6, 2) DEFAULT NULL,
+  winter_ac_temp_c DECIMAL(6, 2) DEFAULT NULL,
+  winter_ac_rh_pct INT DEFAULT NULL,
+  winter_avg_wind_speed DECIMAL(6, 2) DEFAULT NULL,
+  winter_prevailing_dir VARCHAR(32) DEFAULT '',
+  winter_pressure_hpa DECIMAL(8, 2) DEFAULT NULL,
+  winter_sunshine_pct INT DEFAULT NULL,
+  max_frost_depth_cm INT DEFAULT NULL,
+  annual_mean_temp_c DECIMAL(6, 2) DEFAULT NULL,
+  summer_ac_dry_bulb_c DECIMAL(6, 2) DEFAULT NULL,
+  summer_ac_wet_bulb_c DECIMAL(6, 2) DEFAULT NULL,
+  summer_ac_daily_mean_c DECIMAL(6, 2) DEFAULT NULL,
+  summer_ventilation_temp_c DECIMAL(6, 2) DEFAULT NULL,
+  summer_ventilation_rh_pct INT DEFAULT NULL,
+  summer_avg_wind_speed DECIMAL(6, 2) DEFAULT NULL,
+  summer_pressure_hpa DECIMAL(8, 2) DEFAULT NULL,
+  days_le_5c INT DEFAULT NULL,
+  period_le_5c VARCHAR(32) DEFAULT '',
+  avg_temp_le_5c DECIMAL(6, 2) DEFAULT NULL,
+  days_le_8c INT DEFAULT NULL,
+  period_le_8c VARCHAR(32) DEFAULT '',
+  avg_temp_le_8c DECIMAL(6, 2) DEFAULT NULL,
+  extreme_max_temp_c DECIMAL(6, 2) DEFAULT NULL,
+  extreme_min_temp_c DECIMAL(6, 2) DEFAULT NULL,
+  aliases VARCHAR(500) DEFAULT '',
+  sort_order INT NOT NULL DEFAULT 0,
+  status CHAR(1) NOT NULL DEFAULT '0',
+  remark VARCHAR(500) DEFAULT '',
+  create_by VARCHAR(64) DEFAULT 'system',
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  update_by VARCHAR(64) DEFAULT 'system',
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  del_flag CHAR(1) NOT NULL DEFAULT '0',
+  del_token BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_weather_city_key ON sys_weather_param (city_key, del_token);
+CREATE INDEX IF NOT EXISTS idx_weather_prov_status ON sys_weather_param (province_name, status, sort_order);
+
+
 
 
 

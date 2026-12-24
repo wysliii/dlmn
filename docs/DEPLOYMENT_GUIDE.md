@@ -1,9 +1,11 @@
 # 综合能源负荷模拟与光储荷评估系统 — 全量部署文档
 
-本文档基于系统截至 **3.8.8（2026-12）全功能版本**编写（涵盖 **7 大一级业务中心、26 个前端路由、Spring Boot 2.7 + `loadsim-core` 多模块后端、Vue 3 + Three.js 前端、Python FastAPI + `pvlib` 光伏物理计算微服务 `pv-calc-service`、RSA-3072 商业授权体系、MySQL 8.0+ 数据库、Redis 缓存与离线气象下载脚本**），提供可直接落地的 **Docker Compose 容器化部署（推荐）**、**Linux 原生 Systemd + Nginx 部署**、**本地开发 / H2 零依赖体验**、**数据库初始化与增量升级**、**License 指纹采集与配置**、**气象数据准备**、**验收清单**及**故障排查**。
+本文档基于系统截至 **3.8.8（2026-12）全功能版本**编写（涵盖 **8 大一级业务中心、Spring Boot 3.5 (JDK 21) + `loadsim-core` 多模块后端、Vue 3.5 + Vite 6 + Three.js 前端、Python FastAPI + `pvlib` 光伏物理计算微服务 `pv-calc-service`、RSA-3072 商业授权体系、MySQL 8.0+ 数据库、Redis 缓存与离线气象下载脚本**），提供可直接落地的 **Docker Compose 容器化部署（推荐）**、**Linux 原生 Systemd + Nginx 部署**、**本地开发 / H2 零依赖体验**、**数据库初始化与增量升级**、**License 指纹采集与配置**、**气象数据准备**、**验收清单**及**故障排查**。
 
 > **配套文档导航**：
 > - 整体架构与运行逻辑说明书：[SYSTEM_ARCHITECTURE_AND_LOGIC.md](./SYSTEM_ARCHITECTURE_AND_LOGIC.md)
+> - AI 智能中心架构设计、实现详解与使用手册：[AI_CENTER_DESIGN_AND_GUIDE.md](./AI_CENTER_DESIGN_AND_GUIDE.md)
+> - 全栈依赖与运行时升级说明书（JDK 21 / Spring Boot 3.5 / Vue 3.5 / Vite 6）：[DEPENDENCY_UPGRADE_GUIDE.md](./DEPENDENCY_UPGRADE_GUIDE.md)
 > - 市政路灯前期普查建档与二期智慧照明模块手册：[STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md](./STREETLIGHT_SURVEY_AND_MODULE_GUIDE.md)
 > - 纯光伏物理仿真微服务专项说明：[PV_GENERATION_ESTIMATION.md](./PV_GENERATION_ESTIMATION.md)
 > - 商业软件授权（License）部署与续期指南：[LICENSE_DEPLOYMENT_AND_USAGE.md](./LICENSE_DEPLOYMENT_AND_USAGE.md)
@@ -17,7 +19,7 @@
 | 一级业务中心 | 包含页面 / 路由 | 依赖组件 | 关键部署要求说明 |
 | :--- | :--- | :--- | :--- |
 | **1. 项目与前期管理** | 项目树形管理 (`/loadsim/project-manage`)<br/>项目收资情况表 (`/project/survey`)<br/>业主免登录收资外链 (`/survey-share/:token`)<br/>工作日历与节假日 (`/loadsim/calendar-config`) | 前端 + 后端 + MySQL + **本地附件目录 (`LOADSIM_UPLOAD_DIR`)** | 收资表支持学校/医院/机关三模板与 20MB 现场资料上传，必须持久化挂载或保护 `LOADSIM_UPLOAD_DIR`；`/survey-share/:token` 对应 `/api/public/survey-share/**` 免登录公开接口。 |
-| **2. 电力负荷分析** | 电力负荷数据管理 (`/loadsim/raw-import`)<br/>同一时刻负荷累加 (`/loadsim/aggregation`)<br/>数据质量检查 (`/loadsim/data-quality`)<br/>8760小时时序模拟 (`/loadsim/simulation-8760`)<br/>通用基准曲线配置 (`/pv/builtin-curves`) | 前端 + 后端 + MySQL | 支持多表 CSV/Excel 上传（单文件上限 `50MB`、单次请求上限 `200MB`）；8760 模拟受 License `loadsim` 模块控制。 |
+| **2. 电力负荷分析** | 电力负荷数据管理 (`/loadsim/raw-import`)<br/>同一时刻负荷累加 (`/loadsim/aggregation`)<br/>数据质量检查 (`/loadsim/data-quality`)<br/>8760小时时序模拟 (`/loadsim/simulation-8760`) | 前端 + 后端 + MySQL | 支持多表 CSV/Excel 上传（单文件上限 `50MB`、单次请求上限 `200MB`）；8760 模拟受 License `loadsim` 模块控制。 |
 | **3. 专项改造计算 → 热泵改造** | 热泵选型与改造计算 (`/retrofit/heatpump-calc`)<br/>热泵负荷数据管理 (`/heatpump/data-manage`)<br/>热泵策略与电费测算 (`/heatpump/strategy-calc`) | 前端 + 后端 + MySQL | 热泵选型自动联动收资表供暖基线；12 时段电费测算受 License `pvstorage` 模块控制。 |
 | **3. 专项改造计算 → 光伏改造（排布与数据）** | 屋面光伏排布评估 (`/loadsim/rooftop-pv`)<br/>光伏出力数据管理 (`/pv/baseline-data`) | 前端 + 后端 + MySQL | 支持标准矩形、**异形多边形 (`roofPolygon`)** 排布、1:1 CAD SVG 生成及**谷歌地球屋顶测量悬浮窗**；屋面评估受 License `rooftop` 模块控制。 |
 | **3. 专项改造计算 → 光伏改造（物理仿真）** | **光伏发电量计算 (`/pv/generation-estimate`)** | 前端 + 后端 + MySQL (`weather_grid_index`) + **Python `pv-calc-service` + 本地气象 CSV** + Redis（可选） | **强依赖** `pv-calc-service`、标准 8760h UTC+8 气象 CSV 与 `weather_grid_index`；受 License `pvestimate` 模块（Java 与 Python 双端校验）控制；Redis 不可用时自动 Fail-Open 降级。 |
@@ -27,6 +29,7 @@
 | **5. 组态画布中心** | 组态画布编辑与展示 (`/scada-canvas`) | 前端（含 Three.js 3D）+ 后端 + MySQL | 带背景裁剪图片的画布 JSON 体积较大，MySQL 须配置 `max_allowed_packet >= 128M`；3D 场景需浏览器支持 WebGL 2。 |
 | **6. 运维管理** | 地图管理 (`/ops/map-manage`) | 前端 + 后端 + MySQL (`sys_map_config`) | 在线配置/启停高德 Web JS API Key 与安全密钥，实时控制全站高德在线地图显隐（未配置时默认使用免 Key 离线中国经纬图）。 |
 | **7. 系统管理** | 用户管理 (`/system/user`)<br/>角色管理 (`/system/role`)<br/>菜单管理 (`/system/menu`)<br/>登录日志 (`/system/loginlog`)<br/>操作日志 (`/system/operlog`) | 前端 + 后端 + MySQL | RBAC + 单子项目级数据权限 (`data_scope`) + 持久化安全策略 (`sys_security_policy`) + `SHA-256` 防篡改操作审计 (`record_hash`)。 |
+| **8. AI 智能中心** | 网关与模型 (`/ai/gateway`)<br/>场景与提示词 (`/ai/scenes`)<br/>在线调测台 (`/ai/playground`)<br/>调用日志与统计 (`/ai/logs`) | 前端 + 后端 + MySQL (`ai_*` 4表) + 外部/内网 Magpie 或 OpenAI 兼容网关 | 零额外中间件依赖；**生产必须固定 `LOADSIM_AI_CRYPTO_KEY` 或持久化 `./data/ai-secret.key`**；Nginx 对 `/api/ai/.*/stream$` 须关闭缓冲并延长读超时至 `600s`（详见 [AI_CENTER_DESIGN_AND_GUIDE.md](./AI_CENTER_DESIGN_AND_GUIDE.md)）。 |
 
 ### 1.2 全功能部署拓扑图
 
@@ -73,10 +76,10 @@ flowchart LR
 
 | 组件 | 要求版本 | 说明 |
 | :--- | :--- | :--- |
-| **JDK & Maven** | **OpenJDK 8 (`1.8`)** + **Maven 3.8+** | 编译需 JDK 8，运行需 JRE 8+（镜像 `maven:3.8.8-eclipse-temurin-8` / `eclipse-temurin:8-jre`） |
-| **Node.js** | **Node.js 20 LTS** | 构建 Vue 3.4 + Vite 5.2 + Element Plus 2.7 + ECharts 5.5 + Three.js 0.187（镜像 `node:20-alpine`） |
+| **JDK & Maven** | **OpenJDK 21 LTS** + **Maven 3.9+** | 编译与运行均需 JDK/JRE 21（镜像 `maven:3.9.9-eclipse-temurin-21` / `eclipse-temurin:21-jre`） |
+| **Node.js** | **Node.js 22 LTS** | 构建 Vue 3.5 + Vite 6 + Element Plus 2.14 + ECharts 5.5 + Three.js 0.187（镜像 `node:22-alpine`） |
 | **Python** | **Python 3.11+** | 运行 `pv-calc-service`（镜像 `python:3.11-slim`）及离线气象脚本（核心依赖见 [requirements.txt](../pv-calc-service/requirements.txt)） |
-| **MySQL / Redis / Nginx** | MySQL `8.0+`（兼容 `8.4`）/ Redis `6.2+` / Nginx `1.24+` | MySQL 8.4 注意移除 `--default-authentication-plugin` 参数 |
+| **MySQL / Redis / Nginx** | MySQL `8.0+`（兼容 `8.4`）/ Redis `6.2+` / Nginx `1.27+` | MySQL 8.4 注意移除 `--default-authentication-plugin` 参数 |
 | **Docker** | Docker `24+` & Compose `v2` | 容器化部署环境 |
 
 **注意区分项目交付形态（决定 Maven 与 Docker 构建命令）**：
@@ -110,10 +113,19 @@ flowchart LR
 | `LOADSIM_UPLOAD_DIR` | `loadsim.upload-dir` | `./data/uploads` | **新增**：收资表照片与资料附件存储根目录（生产建议设为独立持久化目录如 `/opt/dlmn/uploads` 或容器 `/app/data/uploads`） |
 | `LOADSIM_LICENSE_PATH` | `loadsim.license.path` | `/etc/loadsim/license.lic` | **新增**：RSA-3072 授权证书路径（只读） |
 | `LOADSIM_LICENSE_STATE_PATH` | `loadsim.license.state-path` | `/var/lib/loadsim/license.state` | **新增**：防时间回拨状态文件路径（服务运行账号须有读写权限） |
-| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` / `REDIS_DB` | `spring.redis.*` | `127.0.0.1` / `6379` / 空 / `0` | Redis 连接参数 |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` / `REDIS_DB` | `spring.data.redis.*` | `127.0.0.1` / `6379` / 空 / `0` | Redis 连接参数（Spring Boot 3 新配置键） |
+| `SPRING_THREADS_VIRTUAL_ENABLED` | `spring.threads.virtual.enabled` | `true` | Java 21 虚拟线程开关（遇第三方驱动兼容问题可设为 `false` 回退） |
 | `PV_CALC_SERVICE_URL` | `pv.estimate.python-service-url` | `http://127.0.0.1:8001` | Python 微服务地址（Docker 内设为 `http://pv-calc-service:8000`） |
 | `PV_CALC_CONNECT_TIMEOUT_MS` / `PV_CALC_READ_TIMEOUT_MS` / `PV_CALC_MAX_RETRIES` | `pv.estimate.*` | `5000` / `30000` / `1` | 微服务超时与瞬时重试次数 |
 | `PV_CACHE_ENABLED` / `PV_CACHE_TTL_HOURS` | `pv.estimate.*` | `true`（`h2` 下 `false`）/ `24` | 光伏仿真 Redis 缓存开关与有效期（小时） |
+| `LOADSIM_CALENDAR_ONLINE_SYNC` | `loadsim.calendar.online-sync-enabled` | `true`（`h2` 下 `false`） | 全局年度工作日历初始化时是否优先联网同步中国法定节假日（离线自动回退内置规则） |
+| `LOADSIM_CALENDAR_CONNECT_TIMEOUT_MS` / `LOADSIM_CALENDAR_READ_TIMEOUT_MS` | `loadsim.calendar.*` | `4000` / `6000` | 法定节假日联网抓取连接与读取超时（毫秒） |
+| `LOADSIM_CALENDAR_CACHE_TTL_MINUTES` | `loadsim.calendar.cache-ttl-minutes` | `360` | 节假日联网响应内存缓存有效时长（分钟） |
+| `LOADSIM_CALENDAR_HOLIDAY_URLS` | `loadsim.calendar.custom-source-urls` | 空 | 自定义内网/私有法定节假日 JSON 源 URL（逗号分隔，支持 `{year}` 占位符，详见 [LOAD_CALIBRATION_AND_CALENDAR_GUIDE.md](./LOAD_CALIBRATION_AND_CALENDAR_GUIDE.md)） |
+| `LOADSIM_AI_CRYPTO_KEY` | `loadsim.ai.crypto-key` | 空 | **AI 模块生产推荐**：AES-256-GCM 主密钥种子（与 JWT 密钥解耦；未配置时自动派生文件密钥） |
+| `LOADSIM_AI_SECRET_KEY_PATH` | `loadsim.ai.secret-key-path` | `./data/ai-secret.key` | 未配置 `LOADSIM_AI_CRYPTO_KEY` 时自动生成并持久化的 32B 密钥文件路径（容器部署须持久化挂载） |
+| `LOADSIM_AI_ALLOWED_HOSTS` | `loadsim.ai.allowed-hosts` | 空 | 可选 AI 网关主机白名单（逗号分隔，支持 `*.example.com`）；留空时默认拦截云元数据/链路本地段 |
+| `LOADSIM_AI_MAX_DEBUG_SNAPSHOT_CHARS` | `loadsim.ai.max-debug-snapshot-chars` | `2000` | 开启 `debug_log_snapshot` 时请求/响应脱敏快照最大保留字符数 |
 
 ### 3.2 Python 光伏计算微服务环境变量（[config.py](../pv-calc-service/app/config.py) & [license_guard.py](../pv-calc-service/app/license_guard.py)）
 
@@ -192,8 +204,9 @@ FLUSH PRIVILEGES;
    mysql -u root -p ry_loadsim < /opt/dlmn/sql/migrate_202612_gis_homepage.sql
    mysql -u root -p ry_loadsim < /opt/dlmn/sql/migrate_202612_p0_p1_hardening.sql
    mysql -u root -p ry_loadsim < /opt/dlmn/sql/migrate_202612_streetlight_survey.sql
+   mysql -u root -p ry_loadsim < /opt/dlmn/sql/migrate_202612_ai_center.sql
    ```
-   > 执行完毕后数据库即完整拥有全部 **32 张核心表**（含路灯普查 6 表）及完整 7 大一级菜单。
+   > 执行完毕后数据库即完整拥有全部 **36 张核心表**（含路灯普查 6 表与 AI 智能中心 4 表）及完整 8 大一级菜单（`AiDataInitializer` 启动时亦可幂等自建 AI 表/菜单/P0 场景种子，生产推荐先执行 SQL 以建全索引）。
 2. 后端首次启动时，`DataSeedInitializer` 会幂等核验并自动初始化 3 个角色（`admin` / `operator` / `viewer`）、3 个默认账号（`admin/admin123`、`operator/123456`、`viewer/123456`）、2026 年度日历与默认示范项目。
 
 ### 5.3 场景 B：存量老库升级迁移（19 个幂等脚本）
@@ -226,6 +239,7 @@ FLUSH PRIVILEGES;
 | 17 | `sql/migrate_202612_gis_homepage.sql` | 全域 3D GIS 地图首页菜单 (`900`) 与 `sys_map_config` 扩展配置 | 是 |
 | 18 | `sql/migrate_202612_p0_p1_hardening.sql` | P0/P1 安全审计与权限加固补丁 | 是 |
 | 19 | `sql/migrate_202612_streetlight_survey.sql` | **路灯普查建档与二期智慧照明 6 张表 (`sl_*`)** 及菜单 `7100/7101/7102` | 是 |
+| 20 | `sql/migrate_202612_ai_center.sql` | **AI 智能中心 4 张表 (`ai_*`)**（含查询索引）及菜单 `9000`–`90041` | 是（`AiDataInitializer` 可幂等自建，但生产建议执行 SQL 以补齐辅助索引） |
 
 > **重要提示**：升级完成后，所有在线用户须**退出并重新登录**以刷新角色路由菜单与权限缓存。
 
@@ -412,7 +426,7 @@ services:
       LOADSIM_UPLOAD_DIR: /app/data/uploads
       LOADSIM_LICENSE_PATH: /app/license/license.lic
       LOADSIM_LICENSE_STATE_PATH: /app/license-state/license.state
-      JAVA_OPTS: "-Xms512m -Xmx1024m -Dfile.encoding=UTF-8"
+      JAVA_OPTS: "-Xms512m -Xmx1024m -XX:+UseG1GC -XX:+UseStringDeduplication -Dfile.encoding=UTF-8"
     volumes:
       - ./license:/app/license:ro
       - ./license-state:/app/license-state
@@ -458,9 +472,9 @@ docker logs -f --tail 100 ry-loadsim-backend
 **Ubuntu / Debian**：
 ```bash
 sudo apt-get update
-sudo apt-get install -y openjdk-8-jdk maven nodejs npm python3 python3-venv nginx mysql-server redis-server curl openssl
+sudo apt-get install -y openjdk-21-jdk maven nodejs npm python3 python3-venv nginx mysql-server redis-server curl openssl
 ```
-> RHEL / CentOS / Rocky / openEuler 使用 `dnf install -y java-1.8.0-openjdk-devel maven nodejs python3 nginx mysql-server redis curl openssl`。
+> RHEL / CentOS / Rocky / openEuler 使用 `dnf install -y java-21-openjdk-devel maven nodejs python3 nginx mysql-server redis curl openssl`。
 
 按 [5.1 节](#51-mysql-参数调优与建库账号)与 [5.2 节](#52-场景-a全新空库初始化)完成 MySQL 初始化；配置 `/etc/redis/redis.conf`（`bind 127.0.0.1 ::1`、`requirepass <REDIS_STRONG_PASSWORD>`、`maxmemory 256mb`、`maxmemory-policy allkeys-lru`）并执行 `sudo systemctl enable --now redis-server`。
 
@@ -549,7 +563,7 @@ Environment="LOADSIM_UPLOAD_DIR=/opt/dlmn/uploads"
 Environment="LOADSIM_LICENSE_PATH=/etc/loadsim/license.lic"
 Environment="LOADSIM_LICENSE_STATE_PATH=/var/lib/loadsim/license.state"
 Environment="JWT_SECRET=${JWT_SEC}"
-ExecStart=/usr/bin/java -Xms512m -Xmx1024m -Dfile.encoding=UTF-8 -jar /opt/dlmn/ruoyi-backend/target/ruoyi-loadsim-backend.jar
+ExecStart=/usr/bin/java -Xms512m -Xmx1024m -XX:+UseG1GC -XX:+UseStringDeduplication -Dfile.encoding=UTF-8 -jar /opt/dlmn/ruoyi-backend/target/ruoyi-loadsim-backend.jar
 Restart=on-failure
 RestartSec=10
 RestartPreventExitStatus=78
@@ -588,6 +602,21 @@ server {
     location /assets/ {
         expires 30d;
         add_header Cache-Control "public, immutable";
+    }
+
+    location ~ ^/api/ai/.*/stream$ {
+        proxy_pass               http://127.0.0.1:8080;
+        proxy_http_version       1.1;
+        proxy_set_header         Host              $host;
+        proxy_set_header         X-Real-IP         $remote_addr;
+        proxy_set_header         X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header         X-Forwarded-Proto $scheme;
+        proxy_set_header         Connection        "";
+        proxy_buffering          off;
+        proxy_cache              off;
+        proxy_read_timeout       600s;
+        proxy_send_timeout       600s;
+        add_header               X-Accel-Buffering no;
     }
 
     location /api/ {
@@ -695,7 +724,7 @@ curl -fsS http://127.0.0.1/api/pv/weather-grids -H "Authorization: Bearer $TOKEN
 | :--- | :--- | :--- | :--- |
 | 1 | **授权与安全策略** | 登录查看顶部横幅；用 `operator` / `viewer` 验证权限；测试项目级 `data_scope` | 授权状态正常或按规则展示预警横幅；项目数据严格隔离；改密后旧 Token 立即失效。 |
 | 2 | **项目前期收资与外链** | 编辑学校/医院/机关收资表、上传照片附件、生成业主外链并在无登录态浏览器打开填报 | 附件持久化落盘且可预览下载；外链自动保存草稿并回显；一键同步项目与寒暑假日历成功。 |
-| 3 | **电力负荷分析** | 导入 `sample_data/2026-07-21_表计1/2`、累加、质量扫描、8760 模拟与通用基准曲线继承 | 同刻相加精准；异常日可处置；8760 模拟及导出 CSV 完整无缺时。 |
+| 3 | **电力负荷分析** | 导入 `sample_data/2026-07-21_表计1/2`、累加、质量扫描、8760 模拟与下游联动同步 | 同刻相加精准；异常日可处置；8760 模拟及导出 CSV 完整无缺时，下游光储与屋面自动感知更新。 |
 | 4 | **专项改造计算** | 打开热泵/节水/照明/其他工作台；测试热泵 12 时段电费测算 | 自动显示收资摸底指标；12 时段能耗电费计算与光储联动同步。 |
 | 5 | **屋面排布与卫星测量** | 测试矩形、异形多边形排布及多栋楼合并；打开谷歌地球测量窗描点回填 | 生成 1:1 CAD SVG 排布图；测量窗口可拖拽缩放且尺寸/坐标正确回填。 |
 | 6 | **光伏物理计算与联动** | 在 `/pv/generation-estimate` 选点仿真并点击「同步至基准库」；二次同参重算 | 第二次请求 Redis 命中 (`cacheHit=true`)；`PV_BASELINE` 自动入库且 `PV_STORAGE` 同步更新。 |
@@ -738,3 +767,5 @@ curl -fsS http://127.0.0.1/api/pv/weather-grids -H "Authorization: Bearer $TOKEN
 | **光伏计算报 `503` 无法连接微服务** | `pv-calc-service` 未启动或 `8000`/`8001` 端口错配 | 检查 `/health` 接口，对齐 `PV_CALC_SERVICE_URL`（原生 `8001` / Docker `http://pv-calc-service:8000`）。 |
 | **未启用 Redis 是否会崩溃？** | 已内置 Fail-Open 降级 | 不会崩溃，日志提示降级后直连计算；恢复 Redis 后自动恢复 24h 缓存。 |
 | **升级后看不到新菜单或高德地图不显示** | 前端菜单缓存未刷新 / 未在运维管理启用地图 | 退出重新登录刷新菜单；管理员前往「运维管理 → 地图管理」配置并启用高德 Key。 |
+| **AI 网关管理页提示 `decryptWarning` 且密钥解密失败** | 容器重建或密钥变更导致 `api_key_enc` 与主密钥不匹配 | 固定 `LOADSIM_AI_CRYPTO_KEY` 或持久化挂载 `./data/ai-secret.key`；若旧密钥丢失请在「AI 智能中心 → 网关与模型」重填并保存 `API Key`。 |
+| **AI 在线调测台整段卡顿不逐字流式输出** | Nginx 启用了代理缓冲或缺少 SSE 专属匹配段 | 确认 Nginx（含 HTTPS 443 模板及原生配置）已在 `location /api/` 前添加 `location ~ ^/api/ai/.*/stream$`（`proxy_buffering off`、`proxy_cache off`、`read_timeout 600s`）。 |

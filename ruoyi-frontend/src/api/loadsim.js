@@ -294,8 +294,17 @@ export const triggerBlobDownload = (response, fallbackName) => {
 export const simApi = {
   generate8760: (data) => http.post('/loadsim/simulate/generate8760', data),
   validateSimulation: (data, config = {}) => http.post('/loadsim/simulate/validate', data, config),
-  getCalibrationConfig: (projectId, config = {}) =>
-    http.get('/loadsim/simulate/calibration-config', { params: { projectId }, ...config }),
+  getCalibrationConfig: (projectId, config = {}) => {
+    const { simYear, ...axiosConfig } = config || {}
+    return http.get('/loadsim/simulate/calibration-config', {
+      ...axiosConfig,
+      params: {
+        projectId,
+        ...(simYear ? { simYear } : {}),
+        ...(axiosConfig.params || {})
+      }
+    })
+  },
   saveCalibrationConfig: (data) => http.post('/loadsim/simulate/calibration-config', data),
   simulateDay: (projectIdOrPayload, date, extra = {}) => {
     const payload =
@@ -337,10 +346,24 @@ export const simApi = {
 export const calendarApi = {
   list: (year, month, projectId = null) =>
     http.get('/loadsim/calendar/list', {
-      params: { year, month, ...(projectId ? { projectId } : {}) }
+      params: {
+        year,
+        ...(month ? { month } : {}),
+        ...(projectId ? { projectId } : {})
+      }
+    }),
+  summary: (year, projectId = null) =>
+    http.get('/loadsim/calendar/summary', {
+      params: { year, ...(projectId ? { projectId } : {}) }
     }),
   update: (data) => http.post('/loadsim/calendar/update', data),
   markVacationRange: (data) => http.post('/loadsim/calendar/vacation-range', data),
+  saveVacationRanges: (data) => http.post('/loadsim/calendar/vacation-ranges', data),
+  clearDateRange: (data) => http.post('/loadsim/calendar/clear-range', data),
+  syncOnlineHolidays: (year, fallbackToBuiltin = false) =>
+    http.post('/loadsim/calendar/sync-holidays', null, {
+      params: { year, fallbackToBuiltin }
+    }),
   reset: (year, projectId = null) =>
     http.post('/loadsim/calendar/reset', null, {
       params: { year, ...(projectId ? { projectId } : {}) }
@@ -379,15 +402,6 @@ export const pvStorageApi = {
   },
   getDataSources: (projectId) => http.get('/pv-storage/data-sources', { params: { projectId } }),
   getDefaultConfig: () => http.get('/pv-storage/default-config'),
-  getBuiltinCurves: (projectId) => http.get('/pv-storage/builtin-curves', { params: { projectId } }),
-  saveBuiltinCurves: (data) => http.post('/pv-storage/builtin-curves/save', data),
-  previewBuiltinCurve: (category, targetAnnualEnergyKwh, data) =>
-    http.post('/pv-storage/builtin-curves/preview', data, {
-      params: {
-        category,
-        ...(targetAnnualEnergyKwh ? { targetAnnualEnergyKwh } : {})
-      }
-    }),
   getSaved: (projectId, config = {}) =>
     http.get('/pv-storage/saved', { params: { projectId }, ...config }),
   save: (data, config = {}) => http.post('/pv-storage/save', data, config)
@@ -530,7 +544,16 @@ export const surveyApi = {
   saveShareConfig: (data) =>
     http.post('/loadsim/survey/share/save', data),
   resetShareToken: (projectId) =>
-    http.post('/loadsim/survey/share/reset-token', { projectId })
+    http.post('/loadsim/survey/share/reset-token', { projectId }),
+  aiExtract: (formData) =>
+    http.post('/loadsim/survey/ai/extract', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 240000
+    }),
+  aiApply: (data) =>
+    http.post('/loadsim/survey/ai/apply', data, { timeout: 60000 }),
+  aiValidate: (data) =>
+    http.post('/loadsim/survey/ai/validate', data, { timeout: 120000 })
 }
 
 export const publicSurveyShareApi = {
@@ -555,4 +578,44 @@ export const publicSurveyShareApi = {
     }),
   deleteFile: (shareToken, fileId) =>
     publicHttp.delete(`/public/survey-share/${encodeURIComponent(shareToken)}/files/${fileId}`)
+}
+
+export const heatLoadApi = {
+  getParams: () => http.get('/loadsim/heat-load/params'),
+  getDetail: (projectId) =>
+    http.get('/loadsim/heat-load/detail', { params: projectId ? { projectId } : {} }),
+  getPrefillDiff: (projectId, scenarioKey = 'BASELINE') =>
+    http.get('/loadsim/heat-load/prefill-diff', { params: { projectId, scenarioKey } }),
+  calculate: (config) => http.post('/loadsim/heat-load/calculate', config),
+  save: (projectId, config) => http.post('/loadsim/heat-load/save', { projectId, config }),
+  ackUpstreamChange: (projectId) => http.post('/loadsim/heat-load/prefill-ack', { projectId }),
+  importExcel: (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return http.post('/loadsim/heat-load/import/excel', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
+  exportPdf: (payload) =>
+    http.post('/loadsim/heat-load/export/pdf', payload, { responseType: 'blob' }),
+  exportExcel: (projectId, scenarioKey = '') =>
+    http.get('/loadsim/heat-load/export/excel', {
+      params: scenarioKey ? { projectId, scenarioKey } : { projectId },
+      responseType: 'blob'
+    }),
+  exportCsv: (projectId, scenarioKey = '') =>
+    http.get('/loadsim/heat-load/export/csv', {
+      params: scenarioKey ? { projectId, scenarioKey } : { projectId },
+      responseType: 'blob'
+    })
+}
+
+export const weatherParamApi = {
+  listActive: () => http.get('/ops/weather-param/active'),
+  list: (params = {}) => http.get('/ops/weather-param/list', { params }),
+  getDetail: (id) => http.get(`/ops/weather-param/${id}`),
+  create: (data) => http.post('/ops/weather-param', data),
+  update: (id, data) => http.put(`/ops/weather-param/${id}`, data),
+  remove: (id) => http.delete(`/ops/weather-param/${id}`),
+  resetDefaults: () => http.post('/ops/weather-param/reset-defaults')
 }

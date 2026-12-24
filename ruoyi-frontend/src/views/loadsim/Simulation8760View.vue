@@ -43,6 +43,81 @@
       </template>
     </PageHeader>
 
+    <!-- 上下游工程联动状态条 -->
+    <div class="sim-linkage-strip">
+      <div class="sim-linkage-info">
+        <span class="sim-linkage-label">上下游工程联动：</span>
+        <span>
+          实测日 <b>{{ calibrationMeta.cleanHourlyDayCount }}</b> 天
+          <template v-if="surveyMonthlyBills.length > 0"> · 收资月账单 <b>{{ surveyMonthlyBills.length }}</b> 个月</template>
+        </span>
+        <span class="sim-linkage-sep">|</span>
+        <span>
+          最新 8760 任务：
+          <b v-if="currentTask">#{{ currentTask.taskId }} ({{ currentTask.simYear }}年 · {{ (Number(currentTask.totalActiveEnergy || 0) / 10000).toFixed(2) }} 万kWh)</b>
+          <span v-else class="sim-linkage-muted">未生成</span>
+        </span>
+        <template v-if="downstreamPvStorage?.exists">
+          <span class="sim-linkage-sep">|</span>
+          <span>
+            下游源网荷储：
+            <span
+              class="es-dot-badge"
+              :class="downstreamPvStorage.stale ? 'is-warning' : 'is-success'"
+              :title="downstreamPvStorage.staleReason || ''"
+            >
+              {{ downstreamPvStorage.stale ? '8760已更新 · 待重算' : '已同步最新' }}
+            </span>
+          </span>
+        </template>
+        <template v-if="downstreamRooftop?.exists">
+          <span class="sim-linkage-sep">|</span>
+          <span>
+            屋面光伏：
+            <span
+              class="es-dot-badge"
+              :class="downstreamRooftop.stale ? 'is-warning' : 'is-success'"
+              :title="downstreamRooftop.staleReason || ''"
+            >
+              {{ downstreamRooftop.stale ? '待刷新' : `${Number(downstreamRooftop.recommendedCapacityKw || 0).toFixed(1)} kW` }}
+            </span>
+          </span>
+        </template>
+      </div>
+      <div class="sim-linkage-nav">
+        <el-button link type="info" size="small" @click="$router.push('/loadsim/calendar-config')">
+          工作日历 →
+        </el-button>
+        <el-button
+          v-if="authStore.hasPermi(['loadsim:rooftop:view', 'loadsim:pvstorage:view'])"
+          link
+          type="primary"
+          size="small"
+          @click="$router.push('/loadsim/rooftop-pv')"
+        >
+          屋面光伏评估 →
+        </el-button>
+        <el-button
+          v-if="authStore.hasPermi(['loadsim:pvestimate:view', 'loadsim:pvstorage:view'])"
+          link
+          type="warning"
+          size="small"
+          @click="$router.push('/pv/generation-estimate')"
+        >
+          光伏 8760 测算 →
+        </el-button>
+        <el-button
+          v-if="authStore.hasPermi('loadsim:pvstorage:view')"
+          link
+          type="success"
+          size="small"
+          @click="$router.push('/loadsim/pv-storage')"
+        >
+          带入源网荷储测算 →
+        </el-button>
+      </div>
+    </div>
+
     <!-- 1. 规整网格化时序模型配置面板 -->
     <el-card class="box-card" shadow="never">
       <template #header>
@@ -89,18 +164,18 @@
         <el-form-item label="跨日 AR(1) 平滑系数 ρ">
           <el-input-number v-model="simForm.arRho" :min="0" :max="0.85" :step="0.05" :precision="2" controls-position="right" style="width: 100%" />
         </el-form-item>
-        <el-form-item label="电量校准（年总量 / 月度目标与基荷保留）" class="es-span-2">
+        <el-form-item label="电量校准（分月账单 / 典型日单日电量 / 年总量）" class="es-span-2">
           <div class="calib-inline-row">
             <el-input-number
               v-model="simForm.targetAnnualEnergy"
               :min="0"
               :precision="2"
               :controls="false"
-              placeholder="年总量（选填 kWh）"
+              placeholder="年总量兜底（选填 kWh）"
               style="flex: 1; min-width: 150px"
             />
-            <el-button @click="openCalibrationDialog">
-              <el-icon><Setting /></el-icon> 配置月度校准
+            <el-button type="primary" plain @click="openCalibrationDialog">
+              <el-icon><Setting /></el-icon> 配置分月 / 典型日校准
             </el-button>
           </div>
         </el-form-item>
@@ -219,6 +294,7 @@
               <template #default="{ row }">
                 <span v-if="row.dataSourceType === 'MANUAL'" class="es-dot-badge is-warning">手动录入优先</span>
                 <span v-else-if="row.dataSourceType === 'ORIGINAL'" class="es-dot-badge is-success">实测原值填入</span>
+                <span v-else-if="row.dataSourceType === 'TEMPLATE_CALIBRATED'" class="es-dot-badge is-cyan">模板校准合成</span>
                 <span v-else-if="row.dataSourceType === 'SAME_MONTH_SIM'" class="es-dot-badge is-primary">同月同类型模拟</span>
                 <span v-else class="es-dot-badge is-muted">跨月季节补全</span>
               </template>
@@ -255,11 +331,16 @@
     <!-- 若当前项目尚未生成 8760 数据的引导提示 -->
     <el-empty
       v-if="!currentTask"
-      description="当前项目暂未生成 8760 小时模拟表，请先导入 24 小时负荷表并点击右上角【生成 8760 负荷表】"
+      description="当前项目暂未生成 8760 小时模拟表：可导入 24 小时表计负荷表，或直接填报分月电量与典型日单日总用电量一键生成 8760"
     >
-      <el-button type="primary" @click="$router.push('/loadsim/raw-import')">
-        前往导入 24 小时负荷表
-      </el-button>
+      <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap">
+        <el-button v-if="authStore.hasPermi('loadsim:sim:exec')" type="primary" @click="openCalibrationDialog">
+          填报分月 + 典型日电量直接生成
+        </el-button>
+        <el-button @click="$router.push('/loadsim/raw-import')">
+          前往导入 24 小时负荷表
+        </el-button>
+      </div>
     </el-empty>
 
     <template v-else>
@@ -267,7 +348,11 @@
       <KpiMetricStrip :items="kpiItems" :columns="4">
         <template #sub-energy>
           <span>
-            模型 {{ currentTask.algorithmCode }} (K={{ currentTask.neighborK }})
+            {{ currentTask.algorithmCode === 'MULTI_METER_CALIBRATION'
+              ? '多表号分表校准 → 逐时合表'
+              : currentTask.algorithmCode === 'TEMPLATE_CALIBRATION'
+                ? '场景模板 + 电量联合校准'
+                : `模型 ${currentTask.algorithmCode} (K=${currentTask.neighborK})` }}
             <el-link
               v-if="lastCalibrationSummary && lastCalibrationSummary.calibrationType && lastCalibrationSummary.calibrationType !== 'NONE'"
               type="primary"
@@ -356,6 +441,7 @@
               <el-select v-model="queryParams.dataSourceType" placeholder="数据来源" clearable size="small" style="width: 145px" @change="handleSearch">
                 <el-option label="实测填入" value="ORIGINAL" />
                 <el-option label="手动录入" value="MANUAL" />
+                <el-option label="模板校准合成" value="TEMPLATE_CALIBRATED" />
                 <el-option label="同月同类型模拟" value="SAME_MONTH_SIM" />
                 <el-option label="跨月季节补全" value="ADJACENT_MONTH_FALLBACK" />
               </el-select>
@@ -399,6 +485,7 @@
             <template #default="{ row }">
               <span v-if="row.dataSourceType === 'ORIGINAL'" class="es-dot-badge is-success">有数据原值填入</span>
               <span v-else-if="row.dataSourceType === 'MANUAL'" class="es-dot-badge is-warning">手动录入基准日</span>
+              <span v-else-if="row.dataSourceType === 'TEMPLATE_CALIBRATED'" class="es-dot-badge is-cyan">模板校准合成</span>
               <span v-else-if="row.dataSourceType === 'SAME_MONTH_SIM'" class="es-dot-badge is-primary">同月同类型替代</span>
               <span v-else class="es-dot-badge is-muted">跨月季节补全</span>
             </template>
@@ -423,12 +510,20 @@
     <!-- 手动录入单日 24 点负荷数据弹窗 -->
     <ManualDayDialog ref="manualDayDialogRef" @saved="handleManualDaySaved" />
 
-    <!-- 月度电量校准与基荷保留配置弹窗 -->
+    <!-- 分月 + 典型日联合电量校准与基荷保留配置弹窗（支持多表号分表合算与多年度历史单月数据） -->
     <MonthlyCalibrationDialog
       ref="calibrationDialogRef"
       :can-edit="authStore.hasPermi('loadsim:sim:exec')"
+      :sim-year="simForm.simYear"
+      :has-clean-hourly-data="calibrationMeta.hasCleanHourlyData"
+      :clean-hourly-day-count="calibrationMeta.cleanHourlyDayCount"
+      :raw-data-years="calibrationMeta.rawDataYears"
+      :known-meters="calibrationMeta.knownMeters"
       :survey-monthly-bills="surveyMonthlyBills"
       :last-calibration-summary="lastCalibrationSummary"
+      :calendar-month-day-counts="calibrationMeta.calendarMonthDayCounts"
+      :calendar-month-day-counts-by-year="calibrationMeta.calendarMonthDayCountsByYear"
+      :calendar-day-types="calibrationMeta.calendarDayTypes"
       @save-config="handleSaveCalibrationConfig"
       @save-and-generate="handleSaveAndGenerateCalibration"
     />
@@ -447,7 +542,13 @@ import KpiMetricStrip from '@/components/KpiMetricStrip.vue'
 import ManualDayDialog from './components/ManualDayDialog.vue'
 import SimulationValidationCard from './components/SimulationValidationCard.vue'
 import MonthlyCalibrationDialog from './components/MonthlyCalibrationDialog.vue'
-import { formatCalibrationBadgeText, sumMonthlyTargets } from '@/utils/monthlyCalibrationUtils'
+import {
+  formatCalibrationBadgeText,
+  sumMonthlyTargets,
+  normalizeHistoricalMonthlyMap,
+  normalizeTypicalDayList,
+  normalizeMeterCalibrationList
+} from '@/utils/monthlyCalibrationUtils'
 
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
@@ -469,8 +570,19 @@ const validationCardRef = ref(null)
 const calibrationDialogRef = ref(null)
 const surveyMonthlyBills = ref([])
 const lastCalibrationSummary = ref(null)
+const calibrationMeta = reactive({
+  hasCleanHourlyData: true,
+  cleanHourlyDayCount: 0,
+  rawDataYears: [],
+  knownMeters: [],
+  calendarMonthDayCounts: [],
+  calendarMonthDayCountsByYear: {},
+  calendarDayTypes: {}
+})
 
 const defaultYear = computed(() => projectStore.defaultProjectYear || 2026)
+const downstreamPvStorage = computed(() => projectStore.sharedContext?.pvStorage || null)
+const downstreamRooftop = computed(() => projectStore.sharedContext?.rooftopPv || null)
 
 // 按日 / 按月直接模拟的目标选择器绑定值
 const targetSimDate = ref(`${defaultYear.value}-08-15`)
@@ -531,7 +643,12 @@ const kpiItems = computed(() => {
       value: `${currentTask.value.knownDaysCount ?? 0} / ${currentTask.value.simulatedDaysCount ?? 0}`,
       unit: '天',
       tone: 'success',
-      sub: '同月 + 工作日/非工作日 + 相近日期替代'
+      sub:
+        currentTask.value.algorithmCode === 'MULTI_METER_CALIBRATION'
+          ? '按表号独立生成并校准 8760 后逐时累加合成总表'
+          : currentTask.value.algorithmCode === 'TEMPLATE_CALIBRATION'
+            ? '无24h实测曲线，由场景模板 + 分月/典型日联合校准'
+            : '同月 + 工作日/非工作日 + 相近日期替代'
     },
     {
       key: 'energy',
@@ -624,44 +741,92 @@ const simForm = ref({
   multiMeterMode: 'BY_DATE_DIRECT',
   targetAnnualEnergy: undefined,
   monthlyTargetEnergies: {},
+  historicalMonthlyEnergies: {},
+  monthlyAggregationRule: 'LATEST_AVAILABLE',
+  monthlySourceYear: null,
+  crossYearCalendarAdjust: 'EXACT_HISTORY',
+  typicalDayEnergies: [],
+  reconciliationStrategy: 'MONTHLY_STRICT',
   calibrationMode: 'BASELOAD_PRESERVING',
-  fixedBaseloadKw: undefined
+  fixedBaseloadKw: undefined,
+  multiMeterCalibrationEnabled: false,
+  meterCalibrations: []
 })
 
 const calibrationBadgeText = computed(() => formatCalibrationBadgeText(simForm.value))
 const hasCalibrationEnabled = computed(() => {
+  if (simForm.value.multiMeterCalibrationEnabled) {
+    return normalizeMeterCalibrationList(simForm.value.meterCalibrations).some((m) => m.enabled !== false)
+  }
   const { filledCount } = sumMonthlyTargets(simForm.value.monthlyTargetEnergies)
-  return filledCount > 0 || Number(simForm.value.targetAnnualEnergy) > 0
+  const histYears = Object.keys(normalizeHistoricalMonthlyMap(simForm.value.historicalMonthlyEnergies)).length
+  const typicalCount = normalizeTypicalDayList(simForm.value.typicalDayEnergies).length
+  return filledCount > 0 || histYears > 0 || typicalCount > 0 || Number(simForm.value.targetAnnualEnergy) > 0
 })
 
 const fetchCalibrationConfig = async () => {
   const pid = projectStore.currentProjectId || 1
   try {
-    const res = await simApi.getCalibrationConfig(pid, { silentError: true })
+    const res = await simApi.getCalibrationConfig(pid, {
+      simYear: simForm.value.simYear,
+      silentError: true
+    })
     const data = res.data || {}
     const cfg = data.config || {}
     simForm.value.monthlyTargetEnergies = cfg.monthlyTargetEnergies || {}
+    simForm.value.historicalMonthlyEnergies = normalizeHistoricalMonthlyMap(cfg.historicalMonthlyEnergies)
+    simForm.value.monthlyAggregationRule = cfg.monthlyAggregationRule || 'LATEST_AVAILABLE'
+    simForm.value.monthlySourceYear = cfg.monthlySourceYear ? Number(cfg.monthlySourceYear) : null
+    simForm.value.crossYearCalendarAdjust = cfg.crossYearCalendarAdjust || 'EXACT_HISTORY'
+    simForm.value.typicalDayEnergies = normalizeTypicalDayList(cfg.typicalDayEnergies)
+    simForm.value.reconciliationStrategy = cfg.reconciliationStrategy || 'MONTHLY_STRICT'
     simForm.value.targetAnnualEnergy = cfg.targetAnnualEnergy > 0 ? Number(cfg.targetAnnualEnergy) : undefined
     simForm.value.calibrationMode = cfg.calibrationMode || 'BASELOAD_PRESERVING'
     simForm.value.fixedBaseloadKw =
       cfg.fixedBaseloadKw !== null && cfg.fixedBaseloadKw !== undefined ? Number(cfg.fixedBaseloadKw) : undefined
+    simForm.value.multiMeterCalibrationEnabled = Boolean(cfg.multiMeterCalibrationEnabled)
+    simForm.value.meterCalibrations = normalizeMeterCalibrationList(cfg.meterCalibrations, {
+      rule: simForm.value.monthlyAggregationRule,
+      sourceYear: simForm.value.monthlySourceYear,
+      simYear: simForm.value.simYear
+    })
     surveyMonthlyBills.value = data.surveyMonthlyBills || []
     lastCalibrationSummary.value = data.lastCalibrationSummary || null
+    calibrationMeta.hasCleanHourlyData = data.hasCleanHourlyData !== false
+    calibrationMeta.cleanHourlyDayCount = Number(data.cleanHourlyDayCount || 0)
+    calibrationMeta.rawDataYears = data.rawDataYears || []
+    calibrationMeta.knownMeters = data.knownMeters || []
+    calibrationMeta.calendarMonthDayCounts = data.calendarMonthDayCounts || []
+    calibrationMeta.calendarMonthDayCountsByYear = data.calendarMonthDayCountsByYear || {}
+    calibrationMeta.calendarDayTypes = data.calendarDayTypes || {}
   } catch (_) {
     surveyMonthlyBills.value = []
   }
 }
 
-const openCalibrationDialog = () => {
+const openCalibrationDialog = async () => {
+  await fetchCalibrationConfig()
   calibrationDialogRef.value?.open(simForm.value)
 }
 
 const applyCalibrationPayloadToForm = (payload) => {
   simForm.value.monthlyTargetEnergies = payload.monthlyTargetEnergies || {}
+  simForm.value.historicalMonthlyEnergies = normalizeHistoricalMonthlyMap(payload.historicalMonthlyEnergies)
+  simForm.value.monthlyAggregationRule = payload.monthlyAggregationRule || 'LATEST_AVAILABLE'
+  simForm.value.monthlySourceYear = payload.monthlySourceYear ? Number(payload.monthlySourceYear) : null
+  simForm.value.crossYearCalendarAdjust = payload.crossYearCalendarAdjust || 'EXACT_HISTORY'
+  simForm.value.typicalDayEnergies = normalizeTypicalDayList(payload.typicalDayEnergies)
+  simForm.value.reconciliationStrategy = payload.reconciliationStrategy || 'MONTHLY_STRICT'
   simForm.value.targetAnnualEnergy = payload.targetAnnualEnergy > 0 ? Number(payload.targetAnnualEnergy) : undefined
   simForm.value.calibrationMode = payload.calibrationMode || 'BASELOAD_PRESERVING'
   simForm.value.fixedBaseloadKw =
     payload.fixedBaseloadKw !== null && payload.fixedBaseloadKw !== undefined ? Number(payload.fixedBaseloadKw) : undefined
+  simForm.value.multiMeterCalibrationEnabled = Boolean(payload.multiMeterCalibrationEnabled)
+  simForm.value.meterCalibrations = normalizeMeterCalibrationList(payload.meterCalibrations, {
+    rule: simForm.value.monthlyAggregationRule,
+    sourceYear: simForm.value.monthlySourceYear,
+    simYear: simForm.value.simYear
+  })
 }
 
 const handleSaveCalibrationConfig = async (payload) => {
@@ -672,7 +837,13 @@ const handleSaveCalibrationConfig = async (payload) => {
   if (data.lastCalibrationSummary !== undefined) {
     lastCalibrationSummary.value = data.lastCalibrationSummary
   }
-  ElMessage.success('月度电量校准配置已保存！')
+  if (data.calendarMonthDayCounts) {
+    calibrationMeta.calendarMonthDayCounts = data.calendarMonthDayCounts
+  }
+  if (data.calendarDayTypes) {
+    calibrationMeta.calendarDayTypes = data.calendarDayTypes
+  }
+  ElMessage.success('分月与典型日联合电量校准配置已保存！')
 }
 
 const handleSaveAndGenerateCalibration = async (payload) => {
@@ -722,7 +893,12 @@ const handleGenerate8760 = async () => {
     queryParams.value.projectId = pid
     queryParams.value.taskId = res.data.taskId
     await fetchTaskList()
-    await Promise.all([fetchAnalytics(), fetchTablePage(), projectStore.fetchProjects()])
+    await Promise.all([
+      fetchAnalytics(),
+      fetchTablePage(),
+      projectStore.fetchProjects(),
+      projectStore.fetchSharedContext(pid)
+    ])
     validationCardRef.value?.runValidation()
   } finally {
     generating.value = false
@@ -747,8 +923,16 @@ const handleSimulateDay = async () => {
       multiMeterMode: simForm.value.multiMeterMode,
       targetAnnualEnergy: simForm.value.targetAnnualEnergy,
       monthlyTargetEnergies: simForm.value.monthlyTargetEnergies,
+      historicalMonthlyEnergies: simForm.value.historicalMonthlyEnergies,
+      monthlyAggregationRule: simForm.value.monthlyAggregationRule,
+      monthlySourceYear: simForm.value.monthlySourceYear,
+      crossYearCalendarAdjust: simForm.value.crossYearCalendarAdjust,
+      typicalDayEnergies: simForm.value.typicalDayEnergies,
+      reconciliationStrategy: simForm.value.reconciliationStrategy,
       calibrationMode: simForm.value.calibrationMode,
-      fixedBaseloadKw: simForm.value.fixedBaseloadKw
+      fixedBaseloadKw: simForm.value.fixedBaseloadKw,
+      multiMeterCalibrationEnabled: simForm.value.multiMeterCalibrationEnabled,
+      meterCalibrations: simForm.value.meterCalibrations
     })
     const rows = res.data || []
     partialSimResult.mode = 'DAY'
@@ -771,7 +955,12 @@ const handleSimulateDay = async () => {
     queryParams.value.monthNum = null
     queryParams.value.pageNum = 1
     await fetchTaskList()
-    await Promise.all([fetchAnalytics(), fetchTablePage(), projectStore.fetchProjects()])
+    await Promise.all([
+      fetchAnalytics(),
+      fetchTablePage(),
+      projectStore.fetchProjects(),
+      projectStore.fetchSharedContext(pid)
+    ])
   } finally {
     simulatingDay.value = false
   }
@@ -795,8 +984,16 @@ const handleSimulateMonth = async () => {
       multiMeterMode: simForm.value.multiMeterMode,
       targetAnnualEnergy: simForm.value.targetAnnualEnergy,
       monthlyTargetEnergies: simForm.value.monthlyTargetEnergies,
+      historicalMonthlyEnergies: simForm.value.historicalMonthlyEnergies,
+      monthlyAggregationRule: simForm.value.monthlyAggregationRule,
+      monthlySourceYear: simForm.value.monthlySourceYear,
+      crossYearCalendarAdjust: simForm.value.crossYearCalendarAdjust,
+      typicalDayEnergies: simForm.value.typicalDayEnergies,
+      reconciliationStrategy: simForm.value.reconciliationStrategy,
       calibrationMode: simForm.value.calibrationMode,
-      fixedBaseloadKw: simForm.value.fixedBaseloadKw
+      fixedBaseloadKw: simForm.value.fixedBaseloadKw,
+      multiMeterCalibrationEnabled: simForm.value.multiMeterCalibrationEnabled,
+      meterCalibrations: simForm.value.meterCalibrations
     })
     const rows = res.data || []
     partialSimResult.mode = 'MONTH'
@@ -818,7 +1015,12 @@ const handleSimulateMonth = async () => {
     }
     queryParams.value.dataDate = ''
     queryParams.value.pageNum = 1
-    await Promise.all([fetchAnalytics(), fetchTablePage(), projectStore.fetchProjects()])
+    await Promise.all([
+      fetchAnalytics(),
+      fetchTablePage(),
+      projectStore.fetchProjects(),
+      projectStore.fetchSharedContext(pid)
+    ])
   } finally {
     simulatingMonth.value = false
   }
@@ -878,7 +1080,9 @@ const renderPartialSimChart = () => {
               ? '手动录入优先 (MANUAL)'
               : raw.sourceType === 'ORIGINAL'
                 ? '实测原值 (ORIGINAL)'
-                : '时序模型模拟'
+                : raw.sourceType === 'TEMPLATE_CALIBRATED'
+                  ? '场景模板联合校准 (TEMPLATE_CALIBRATED)'
+                  : '时序模型模拟'
           return [
             `<strong>${pItem.axisValue}</strong>`,
             `数据来源：<strong>${srcLabel}</strong>`,
@@ -1128,7 +1332,11 @@ watch(
     disposeAnalyticsCharts()
     await fetchTaskList()
     await fetchCalibrationConfig()
-    await Promise.all([fetchAnalytics(), fetchTablePage()])
+    await Promise.all([
+      fetchAnalytics(),
+      fetchTablePage(),
+      projectStore.fetchSharedContext(projectStore.currentProjectId || 1)
+    ])
   }
 )
 
@@ -1136,7 +1344,11 @@ onMounted(async () => {
   syncYearDefaults()
   await fetchTaskList()
   await fetchCalibrationConfig()
-  await Promise.all([fetchAnalytics(), fetchTablePage()])
+  await Promise.all([
+    fetchAnalytics(),
+    fetchTablePage(),
+    projectStore.fetchSharedContext(projectStore.currentProjectId || 1)
+  ])
 })
 
 onBeforeUnmount(() => {
@@ -1157,6 +1369,43 @@ onBeforeUnmount(() => {
   font-weight: 600;
   flex-wrap: wrap;
   gap: 10px;
+}
+.sim-linkage-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 9px 14px;
+  margin-bottom: 14px;
+  background: var(--es-primary-soft);
+  border: 1px solid var(--es-primary-soft-border);
+  border-radius: 10px;
+  font-size: 12px;
+  color: #334155;
+}
+.sim-linkage-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sim-linkage-label {
+  font-weight: 600;
+  color: var(--es-primary-active);
+}
+.sim-linkage-sep {
+  color: #cbd5e1;
+  margin: 0 2px;
+}
+.sim-linkage-muted {
+  color: #94a3b8;
+}
+.sim-linkage-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .calib-inline-row {
   display: flex;

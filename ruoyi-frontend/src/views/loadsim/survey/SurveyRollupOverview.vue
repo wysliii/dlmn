@@ -23,13 +23,28 @@
         </el-button>
       </div>
 
-      <div class="rollup-stat-grid">
+      <div class="rollup-stat-grid" :class="{ 'has-fallback': hasFallbackEnergyFee }">
         <div class="stat-pill"><div class="lbl">覆盖项目数</div><div class="val">{{ overview.summary?.projectCount ?? 0 }}</div></div>
         <div class="stat-pill"><div class="lbl">已建档 / 已完备</div><div class="val">{{ overview.summary?.startedCount ?? 0 }} / {{ overview.summary?.completedCount ?? 0 }}</div></div>
         <div class="stat-pill"><div class="lbl">平均完备率</div><div class="val">{{ overview.summary?.avgCompletenessPct ?? 0 }}%</div></div>
         <div class="stat-pill"><div class="lbl">合计建筑面积</div><div class="val">{{ fmtNum(overview.summary?.totalBuildingAreaM2) }} ㎡</div></div>
         <div class="stat-pill"><div class="lbl">合计变压器</div><div class="val">{{ fmtNum(overview.summary?.totalTransformerKva) }} kVA</div></div>
-        <div class="stat-pill"><div class="lbl">年能源总费用</div><div class="val">{{ fmtNum(overview.summary?.totalEnergyFeeWan) }} 万元</div></div>
+        <div v-if="hasFallbackEnergyFee" class="stat-pill"><div class="lbl">年能源总费用</div><div class="val">{{ fmtNum(overview.summary?.totalEnergyFeeWan) }} 万元</div></div>
+      </div>
+
+      <div
+        v-if="summaryPastThreeYearFees.length > 0"
+        class="rollup-year-fee-grid"
+        :class="`cols-${summaryPastThreeYearFees.length}`"
+      >
+        <div v-for="yf in summaryPastThreeYearFees" :key="yf.year" class="year-fee-pill">
+          <div class="yf-head">
+            <span class="lbl">{{ yf.year }}年水电气暖总费用</span>
+            <el-tag size="small" type="warning" effect="plain">{{ yf.projectCount }} 个项目</el-tag>
+          </div>
+          <div class="val text-amber">{{ fmtNum(yf.totalWan) }} <small>万元</small></div>
+          <div v-if="formatYearFeeBreakdown(yf)" class="yf-sub">{{ formatYearFeeBreakdown(yf) }}</div>
+        </div>
       </div>
     </el-card>
 
@@ -75,7 +90,24 @@
         <el-table-column label="变压器(kVA)" width="105" align="right">
           <template #default="{ row }">{{ fmtNum(row.transformerTotalKva) }}</template>
         </el-table-column>
-        <el-table-column label="年能源费(万元)" width="115" align="right">
+        <el-table-column
+          v-for="yf in summaryPastThreeYearFees"
+          :key="'col-' + yf.year"
+          :label="`${yf.year}年水电气暖(万元)`"
+          width="150"
+          align="right"
+        >
+          <template #default="{ row }">
+            <el-tooltip
+              v-if="getRowYearFee(row, yf.year)"
+              placement="top"
+              :content="formatYearFeeBreakdown(getRowYearFee(row, yf.year)) || `合计 ${fmtNum(getRowYearFee(row, yf.year).totalWan)} 万元`"
+            >
+              <span class="fee-cell-val">{{ fmtNum(getRowYearFee(row, yf.year).totalWan) }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="hasFallbackEnergyFee" label="年能源费(万元)" width="115" align="right">
           <template #default="{ row }">{{ fmtNum(row.totalEnergyFeeWan) }}</template>
         </el-table-column>
         <el-table-column prop="attachmentCount" label="附件" width="65" align="center" />
@@ -102,6 +134,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { surveyApi } from '@/api/loadsim'
 import { useProjectStore } from '@/store/projectStore'
+import { formatYearFeeBreakdown } from './surveyFieldOptions'
 
 defineProps({
   canEdit: { type: Boolean, default: false }
@@ -116,6 +149,24 @@ const exporting = ref(false)
 const overview = ref({ summary: {}, items: [] })
 
 const treeOptions = computed(() => projectStore.projectTree || [])
+
+const summaryPastThreeYearFees = computed(() => {
+  const list = overview.value.summary?.pastThreeYearFees
+  if (!Array.isArray(list)) return []
+  return list.filter((item) => Number(item?.totalWan || 0) > 0)
+})
+
+const hasFallbackEnergyFee = computed(() => {
+  if (summaryPastThreeYearFees.value.length > 0) return false
+  if (Number(overview.value.summary?.totalEnergyFeeWan || 0) > 0) return true
+  const items = Array.isArray(overview.value.items) ? overview.value.items : []
+  return items.some((r) => Number(r?.totalEnergyFeeWan || 0) > 0)
+})
+
+const getRowYearFee = (row, year) => {
+  const entry = row?.pastThreeYearFees?.[String(year)]
+  return Number(entry?.totalWan || 0) > 0 ? entry : null
+}
 
 const fetchOverview = async () => {
   loading.value = true
@@ -164,9 +215,12 @@ onMounted(() => {
 }
 .rollup-stat-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   margin-top: 14px;
+}
+.rollup-stat-grid.has-fallback {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 .stat-pill {
   background: rgba(255, 255, 255, 0.56);
@@ -176,14 +230,83 @@ onMounted(() => {
   padding: 10px 12px;
   min-width: 0;
 }
+.rollup-year-fee-grid {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+.rollup-year-fee-grid.cols-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rollup-year-fee-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rollup-year-fee-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.year-fee-pill {
+  background: rgba(255, 251, 235, 0.72);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 12px -4px rgba(15, 23, 42, 0.05);
+  border-radius: 12px;
+  padding: 10px 14px;
+  min-width: 0;
+}
+.yf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yf-head .lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+.year-fee-pill .val {
+  font-family: var(--es-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 17px;
+  font-weight: 700;
+  margin-top: 4px;
+}
+.year-fee-pill .val small {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+}
+.text-amber {
+  color: #d97706;
+}
+.yf-sub {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fee-cell-val {
+  font-family: var(--es-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #0f172a;
+  cursor: default;
+}
 @media (max-width: 1439px) {
-  .rollup-stat-grid {
+  .rollup-stat-grid,
+  .rollup-stat-grid.has-fallback {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 768px) {
-  .rollup-stat-grid {
+  .rollup-stat-grid,
+  .rollup-stat-grid.has-fallback {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rollup-year-fee-grid.cols-2,
+  .rollup-year-fee-grid.cols-3 {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .stat-pill .lbl {

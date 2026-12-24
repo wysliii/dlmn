@@ -176,15 +176,33 @@
           <el-col :xs="12" :sm="8" :md="4">
             <div class="kpi-card">
               <div class="kpi-title">年度水电气暖总费用</div>
-              <div class="kpi-num text-amber">{{ fmtNum(survey.metrics?.totalEnergyFeeWan) }} <small>万元</small></div>
-              <div class="kpi-foot">
-                <template v-if="survey.metrics?.ytdElecMonths">
-                  今年已产生({{ survey.metrics.ytdElecMonths }}月)：{{ fmtNum(survey.metrics.ytdElecFeeWan) }}万 / {{ fmtNum(survey.metrics.ytdElecKwhWan) }}万kWh
-                </template>
-                <template v-else>
-                  单方能耗费：{{ survey.metrics?.feePerM2Yuan != null ? `${survey.metrics.feePerM2Yuan} 元/㎡·年` : '自动保存后核算' }}
-                </template>
+              <el-tooltip
+                v-if="livePastThreeYearFees.length === 1"
+                placement="top"
+                :content="formatYearFeeBreakdown(livePastThreeYearFees[0]) || `${livePastThreeYearFees[0].year}年合计 ${fmtNum(livePastThreeYearFees[0].totalWan)} 万元`"
+              >
+                <div class="kpi-num text-amber">
+                  {{ fmtNum(livePastThreeYearFees[0].totalWan) }} <small>万元 ({{ livePastThreeYearFees[0].year }})</small>
+                </div>
+              </el-tooltip>
+              <div v-else-if="livePastThreeYearFees.length > 1" class="kpi-year-list">
+                <el-tooltip
+                  v-for="yf in livePastThreeYearFees"
+                  :key="yf.year"
+                  placement="top"
+                  :content="formatYearFeeBreakdown(yf) || `${yf.year}年合计 ${fmtNum(yf.totalWan)} 万元`"
+                >
+                  <div class="kpi-year-row">
+                    <span class="ky-yr">{{ yf.year }}年</span>
+                    <span class="ky-val text-amber">{{ fmtNum(yf.totalWan) }} <small>万</small></span>
+                  </div>
+                </el-tooltip>
               </div>
+              <div v-else-if="liveCurrentYearTotalFee" class="kpi-num text-amber">
+                {{ fmtNum(liveCurrentYearTotalFee) }} <small>万元 ({{ currentYearLabel }})</small>
+              </div>
+              <div v-else class="kpi-num text-amber">- <small>万元</small></div>
+              <div class="kpi-foot">{{ liveEnergyFootText }}</div>
             </div>
           </el-col>
           <el-col :xs="12" :sm="8" :md="4">
@@ -259,7 +277,13 @@ import { SHOW_ENTERPRISE_BRAND } from '@/config/brand'
 import { useViewport } from '@/composables/useViewport'
 import SurveyFormWorkspace from './survey/SurveyFormWorkspace.vue'
 import SurveyStandardTablePreview from './survey/SurveyStandardTablePreview.vue'
-import { getDefaultBillYears } from './survey/surveyFieldOptions'
+import {
+  getDefaultBillYears,
+  getCurrentYear,
+  computePastThreeYearFeesFromSurveyData,
+  computeCurrentYearTotalFeeFromSurveyData,
+  formatYearFeeBreakdown
+} from './survey/surveyFieldOptions'
 
 const EnergyLogo = defineAsyncComponent(() => import('@/components/EnergyLogo.vue'))
 
@@ -384,6 +408,46 @@ const liveHpAdvice = computed(() => {
   const area = Number(h.hpBasisAreaM2 || h.heatingAreaM2 || survey.value.surveyData?.general?.buildingAreaM2 || 0)
   if (area > 0) return area < 6000 ? '30匹' : '60匹'
   return ''
+})
+
+const currentYearLabel = getCurrentYear()
+
+const livePastThreeYearFees = computed(() => {
+  const live = computePastThreeYearFeesFromSurveyData(survey.value.surveyData)
+  const rawList = live.length > 0
+    ? live
+    : (Array.isArray(survey.value.metrics?.pastThreeYearFees) ? survey.value.metrics.pastThreeYearFees : [])
+  return rawList
+    .filter((item) => Number(item?.totalWan || 0) > 0)
+    .slice()
+    .sort((a, b) => Number(b.year) - Number(a.year))
+})
+
+const liveCurrentYearTotalFee = computed(() => {
+  const live = computeCurrentYearTotalFeeFromSurveyData(survey.value.surveyData)
+  if (live !== null) return live
+  const saved = Number(survey.value.metrics?.ytdTotalEnergyFeeWan || 0)
+  return saved > 0 ? saved : null
+})
+
+const liveEnergyFootText = computed(() => {
+  const m = survey.value.metrics || {}
+  if (m.ytdElecMonths) {
+    return `今年已产生(${m.ytdElecMonths}月)：${fmtNum(m.ytdElecFeeWan)}万 / ${fmtNum(m.ytdElecKwhWan)}万kWh`
+  }
+  if (liveCurrentYearTotalFee.value) {
+    return `${currentYearLabel}年已产生：${fmtNum(liveCurrentYearTotalFee.value)} 万元`
+  }
+  const latestPast = livePastThreeYearFees.value[0]
+  const area = Number(survey.value.surveyData?.general?.buildingAreaM2 || 0)
+  if (latestPast && area > 0) {
+    const perM2 = Math.round(((Number(latestPast.totalWan) * 10000) / area) * 100) / 100
+    return `单方能耗(${latestPast.year})：${perM2} 元/㎡`
+  }
+  if (m.feePerM2Yuan != null) {
+    return `单方能耗费：${m.feePerM2Yuan} 元/㎡·年`
+  }
+  return '自动保存后核算'
 })
 
 const serializeDraftState = (statusOverride) => {
@@ -798,6 +862,9 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .kpi-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   background: #ffffff;
   border: 1px solid #dbe4f0;
   border-radius: 10px;
@@ -825,6 +892,36 @@ onBeforeUnmount(() => {
 }
 .kpi-num small {
   font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+}
+.kpi-year-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0;
+}
+.kpi-year-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1.25;
+  cursor: default;
+}
+.ky-yr {
+  font-size: 11.5px;
+  color: #64748b;
+  font-weight: 500;
+}
+.ky-val {
+  font-family: var(--es-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 700;
+}
+.ky-val small {
+  font-size: 11px;
   font-weight: 500;
   color: #64748b;
 }

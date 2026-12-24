@@ -431,6 +431,157 @@ public class SurveyTemplateAndExcelCsvUnitTest {
         }
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    public void testPastThreeYearsEnergyFeesFilteringAndRollupExport() throws Exception {
+        int currentYear = LocalDate.now().getYear();
+        int y1 = currentYear - 3;
+        int y2 = currentYear - 2;
+        int y3 = currentYear - 1;
+
+        // 1. 空白收资表且无燃气时，不应伪造 0.0 年度费用或总费用
+        Map<String, Object> blankNoGas = SurveyTemplateRegistry.createDefaultSurveyData(
+                SurveyTemplateRegistry.TPL_GOV_AGENCY, "空白无气单位");
+        SurveyTemplateRegistry.asMap(blankNoGas.get("gas")).put("hasGas", false);
+        Map<String, Object> blankEval = SurveyTemplateRegistry.computeCompletenessAndMetrics(
+                SurveyTemplateRegistry.TPL_GOV_AGENCY, blankNoGas, 0);
+        Map<String, Object> blankMetrics = SurveyTemplateRegistry.asMap(blankEval.get("metrics"));
+        Assertions.assertTrue(SurveyTemplateRegistry.asListOfMap(blankMetrics.get("pastThreeYearFees")).isEmpty());
+        Assertions.assertTrue(SurveyTemplateRegistry.asListOfMap(blankMetrics.get("annualTrend")).isEmpty());
+        Assertions.assertNull(blankMetrics.get("totalEnergyFeeWan"));
+        Assertions.assertNull(blankMetrics.get("ytdTotalEnergyFeeWan"));
+
+        // 2. 过去三年部分年份有数据、部分为空，且逐月回退、无燃气忽略残留气费、当年数据分离到 YTD
+        Map<String, Object> patch = new LinkedHashMap<>();
+        Map<String, Object> elec = new LinkedHashMap<>();
+        Map<String, Object> elecAnnual = new LinkedHashMap<>();
+        elecAnnual.put(String.valueOf(y3), 45.1234);
+        elecAnnual.put(String.valueOf(currentYear), 18.0);
+        elec.put("annualFees", elecAnnual);
+        Map<String, Object> elecMonthly = new LinkedHashMap<>();
+        List<Double> y2Months = new ArrayList<>(Collections.nCopies(12, (Double) null));
+        y2Months.set(0, 4.0);
+        y2Months.set(1, 6.0);
+        elecMonthly.put(String.valueOf(y2), y2Months);
+        elec.put("monthlyFees", elecMonthly);
+        patch.put("electricity", elec);
+
+        Map<String, Object> water = new LinkedHashMap<>();
+        Map<String, Object> waterAnnual = new LinkedHashMap<>();
+        waterAnnual.put(String.valueOf(y2), 0.0);
+        waterAnnual.put(String.valueOf(y3), 5.5);
+        waterAnnual.put(String.valueOf(currentYear), 2.0);
+        water.put("annualFees", waterAnnual);
+        patch.put("water", water);
+
+        Map<String, Object> gas = new LinkedHashMap<>();
+        gas.put("hasGas", false);
+        gas.put("annualFees", Collections.singletonMap(String.valueOf(y3), 99.0)); // hasGas=false 时必须忽略
+        patch.put("gas", gas);
+
+        Map<String, Object> heating = new LinkedHashMap<>();
+        heating.put("annualFees", Collections.singletonMap(String.valueOf(y2), 22.5));
+        patch.put("heating", heating);
+
+        Map<String, Object> merged = SurveyTemplateRegistry.mergeWithDefaults(
+                SurveyTemplateRegistry.TPL_SCHOOL, patch, "实验小学");
+        Map<String, Object> eval = SurveyTemplateRegistry.computeCompletenessAndMetrics(
+                SurveyTemplateRegistry.TPL_SCHOOL, merged, 0);
+        Map<String, Object> metrics = SurveyTemplateRegistry.asMap(eval.get("metrics"));
+
+        List<Map<String, Object>> pastList = SurveyTemplateRegistry.asListOfMap(metrics.get("pastThreeYearFees"));
+        Assertions.assertEquals(2, pastList.size(), "无数据的 " + y1 + " 年不应出现在 pastThreeYearFees 中");
+
+        Assertions.assertEquals(y2, ((Number) pastList.get(0).get("year")).intValue());
+        Assertions.assertEquals(10.0, ((Number) pastList.get(0).get("elecWan")).doubleValue(), 0.0001);
+        Assertions.assertNull(pastList.get(0).get("waterWan"));
+        Assertions.assertEquals(22.5, ((Number) pastList.get(0).get("heatingWan")).doubleValue(), 0.0001);
+        Assertions.assertEquals(32.5, ((Number) pastList.get(0).get("totalWan")).doubleValue(), 0.0001);
+
+        Assertions.assertEquals(y3, ((Number) pastList.get(1).get("year")).intValue());
+        Assertions.assertEquals(45.1234, ((Number) pastList.get(1).get("elecWan")).doubleValue(), 0.0001);
+        Assertions.assertEquals(5.5, ((Number) pastList.get(1).get("waterWan")).doubleValue(), 0.0001);
+        Assertions.assertNull(pastList.get(1).get("gasWan"));
+        Assertions.assertEquals(50.6234, ((Number) pastList.get(1).get("totalWan")).doubleValue(), 0.0001);
+
+        Assertions.assertEquals(20.0, ((Number) metrics.get("ytdTotalEnergyFeeWan")).doubleValue(), 0.0001);
+
+        List<Map<String, Object>> trend = SurveyTemplateRegistry.asListOfMap(metrics.get("annualTrend"));
+        Assertions.assertEquals(3, trend.size(), "annualTrend 仅包含有数据的年份 " + y2 + "/" + y3 + "/" + currentYear);
+
+        // 3. 验证汇总总表导出仅输出有数据的过去年度列
+        ProjectSurveyService mockSurveyService = Mockito.mock(ProjectSurveyService.class);
+        LoadProjectService mockProjectService = Mockito.mock(LoadProjectService.class);
+        SurveyExcelCsvService excelCsvService = new SurveyExcelCsvService(mockSurveyService, mockProjectService);
+
+        Map<String, Object> overview = new LinkedHashMap<>();
+        overview.put("rootProjectName", "旗片区");
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("projectCount", 2);
+        summary.put("startedCount", 2);
+        summary.put("completedCount", 1);
+        summary.put("avgCompletenessPct", 60);
+        summary.put("totalBuildingAreaM2", 18000.0);
+        List<Map<String, Object>> sumYears = new ArrayList<>();
+        Map<String, Object> sy2 = new LinkedHashMap<>();
+        sy2.put("year", y2);
+        sy2.put("totalWan", 32.5);
+        sy2.put("projectCount", 1);
+        Map<String, Object> sy3 = new LinkedHashMap<>();
+        sy3.put("year", y3);
+        sy3.put("totalWan", 70.6234);
+        sy3.put("projectCount", 2);
+        sumYears.add(sy2);
+        sumYears.add(sy3);
+        summary.put("pastThreeYearFees", sumYears);
+        overview.put("summary", summary);
+
+        Map<String, Object> row1 = new LinkedHashMap<>();
+        row1.put("projectName", "实验小学");
+        row1.put("surveyStatus", "COMPLETED");
+        row1.put("completenessPct", 70);
+        Map<String, Object> r1Years = new LinkedHashMap<>();
+        r1Years.put(String.valueOf(y2), Collections.singletonMap("totalWan", 32.5));
+        r1Years.put(String.valueOf(y3), Collections.singletonMap("totalWan", 50.6234));
+        row1.put("pastThreeYearFees", r1Years);
+        row1.put("attachmentCount", 2);
+
+        Map<String, Object> row2 = new LinkedHashMap<>();
+        row2.put("projectName", "机关办公楼");
+        row2.put("surveyStatus", "DRAFT");
+        row2.put("completenessPct", 50);
+        row2.put("pastThreeYearFees", Collections.singletonMap(String.valueOf(y3), Collections.singletonMap("totalWan", 20.0)));
+        row2.put("attachmentCount", 0);
+
+        overview.put("items", Arrays.asList(row1, row2));
+        Mockito.when(mockSurveyService.getTreeSurveyOverview(any())).thenReturn(overview);
+
+        byte[] rollupBytes = excelCsvService.exportRollupExcel(null);
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(rollupBytes))) {
+            Sheet sh = wb.getSheetAt(0);
+            String meta = sh.getRow(1).getCell(0).getStringCellValue();
+            Assertions.assertTrue(meta.contains(y2 + "年水电气暖总费用：32.5 万元"));
+            Assertions.assertTrue(meta.contains(y3 + "年水电气暖总费用：70.6234 万元"));
+            Assertions.assertFalse(meta.contains(y1 + "年"));
+
+            List<String> headers = new ArrayList<>();
+            for (int c = 0; c < sh.getRow(2).getLastCellNum(); c++) {
+                headers.add(sh.getRow(2).getCell(c).getStringCellValue());
+            }
+            Assertions.assertTrue(headers.contains(y2 + "年水电气暖总费用(万元)"));
+            Assertions.assertTrue(headers.contains(y3 + "年水电气暖总费用(万元)"));
+            Assertions.assertFalse(headers.contains(y1 + "年水电气暖总费用(万元)"));
+            Assertions.assertFalse(headers.contains("能源总费用(万元)"));
+
+            int y2Idx = headers.indexOf(y2 + "年水电气暖总费用(万元)");
+            int y3Idx = headers.indexOf(y3 + "年水电气暖总费用(万元)");
+            Assertions.assertEquals("32.5", sh.getRow(3).getCell(y2Idx).getStringCellValue());
+            Assertions.assertEquals("50.6234", sh.getRow(3).getCell(y3Idx).getStringCellValue());
+            Assertions.assertEquals("", sh.getRow(4).getCell(y2Idx).getStringCellValue());
+            Assertions.assertEquals("20", sh.getRow(4).getCell(y3Idx).getStringCellValue());
+        }
+    }
+
     private boolean containsLabel(List<Map<String, Object>> rows, String keyword) {
         for (Map<String, Object> r : rows) {
             if (String.valueOf(r.get("itemLabel")).contains(keyword)) {

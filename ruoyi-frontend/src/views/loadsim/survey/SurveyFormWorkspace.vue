@@ -175,51 +175,43 @@
               </el-col>
               <el-col :xs="24" :xl="12">
                 <el-form-item label="寒假时间">
-                  <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%">
+                  <div class="survey-vac-range-row">
                     <el-date-picker
-                      v-model="survey.surveyData.general.winterVacationStart"
-                      type="date"
+                      v-model="winterVacationRange"
+                      type="daterange"
+                      unlink-panels
+                      clearable
+                      range-separator="至"
+                      start-placeholder="寒假开始日期"
+                      end-placeholder="寒假结束日期"
                       value-format="YYYY-MM-DD"
                       format="YYYY-MM-DD"
-                      placeholder="开始日期"
-                      clearable
-                      style="flex: 1; min-width: 130px"
+                      style="flex: 1; min-width: 220px"
                     />
-                    <span>至</span>
-                    <el-date-picker
-                      v-model="survey.surveyData.general.winterVacationEnd"
-                      type="date"
-                      value-format="YYYY-MM-DD"
-                      format="YYYY-MM-DD"
-                      placeholder="结束日期"
-                      clearable
-                      style="flex: 1; min-width: 130px"
-                    />
+                    <el-tag v-if="winterVacationDays > 0" size="small" type="primary" effect="plain">
+                      {{ winterVacationDays }}天
+                    </el-tag>
                   </div>
                 </el-form-item>
               </el-col>
               <el-col :xs="24" :xl="12">
                 <el-form-item label="暑假时间">
-                  <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%">
+                  <div class="survey-vac-range-row">
                     <el-date-picker
-                      v-model="survey.surveyData.general.summerVacationStart"
-                      type="date"
+                      v-model="summerVacationRange"
+                      type="daterange"
+                      unlink-panels
+                      clearable
+                      range-separator="至"
+                      start-placeholder="暑假开始日期"
+                      end-placeholder="暑假结束日期"
                       value-format="YYYY-MM-DD"
                       format="YYYY-MM-DD"
-                      placeholder="开始日期"
-                      clearable
-                      style="flex: 1; min-width: 130px"
+                      style="flex: 1; min-width: 220px"
                     />
-                    <span>至</span>
-                    <el-date-picker
-                      v-model="survey.surveyData.general.summerVacationEnd"
-                      type="date"
-                      value-format="YYYY-MM-DD"
-                      format="YYYY-MM-DD"
-                      placeholder="结束日期"
-                      clearable
-                      style="flex: 1; min-width: 130px"
-                    />
+                    <el-tag v-if="summerVacationDays > 0" size="small" type="danger" effect="plain">
+                      {{ summerVacationDays }}天
+                    </el-tag>
                   </div>
                 </el-form-item>
               </el-col>
@@ -899,6 +891,7 @@
         @attachments-changed="$emit('attachments-changed')"
         @attachment-uploaded="$emit('attachment-uploaded', $event)"
         @attachment-deleted="$emit('attachment-deleted', $event)"
+        @ai-extract-attachments="$emit('ai-extract-attachments')"
       />
     </div>
   </div>
@@ -936,7 +929,7 @@ const props = defineProps({
   loading: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['update:activeSection', 'attachments-changed', 'attachment-uploaded', 'attachment-deleted'])
+const emit = defineEmits(['update:activeSection', 'attachments-changed', 'attachment-uploaded', 'attachment-deleted', 'ai-extract-attachments'])
 
 const currentYear = getCurrentYear()
 const addYearDraft = ref({ electricity: null, gas: null, water: null })
@@ -1251,6 +1244,77 @@ const fmtNum = (v) => {
   const n = Number(v)
   return Number.isFinite(n) ? n.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '-'
 }
+
+const normalizeSurveyVacDate = (raw, fallbackYear) => {
+  if (!raw) return ''
+  const s = String(raw).trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  const m = s.match(/^(\d{1,2})[-/.月](\d{1,2})日?$/)
+  if (m) {
+    return `${fallbackYear}-${String(Number(m[1])).padStart(2, '0')}-${String(Number(m[2])).padStart(2, '0')}`
+  }
+  return ''
+}
+
+const buildSurveyVacRange = (startRaw, endRaw, preferCrossYearPrev = false) => {
+  const baseYear = currentYear
+  let s = normalizeSurveyVacDate(startRaw, baseYear)
+  let e = normalizeSurveyVacDate(endRaw, baseYear)
+  if (!s || !e) return null
+  if (e < s) {
+    if (preferCrossYearPrev && !/^\d{4}/.test(String(startRaw || '').trim())) {
+      s = `${baseYear - 1}${s.slice(4)}`
+    } else if (!/^\d{4}/.test(String(endRaw || '').trim())) {
+      e = `${Number(s.slice(0, 4)) + 1}${e.slice(4)}`
+    }
+  }
+  return e >= s ? [s, e] : null
+}
+
+const calcSurveyVacDays = (range) => {
+  if (!Array.isArray(range) || range.length !== 2 || !range[0] || !range[1]) return 0
+  const s = new Date(`${range[0]}T00:00:00`)
+  const e = new Date(`${range[1]}T00:00:00`)
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e < s) return 0
+  return Math.round((e.getTime() - s.getTime()) / 86400000) + 1
+}
+
+const winterVacationRange = computed({
+  get() {
+    const g = props.survey?.surveyData?.general || {}
+    return buildSurveyVacRange(g.winterVacationStart, g.winterVacationEnd, true)
+  },
+  set(val) {
+    if (!props.survey?.surveyData?.general) return
+    if (Array.isArray(val) && val.length === 2) {
+      props.survey.surveyData.general.winterVacationStart = val[0]
+      props.survey.surveyData.general.winterVacationEnd = val[1]
+    } else {
+      props.survey.surveyData.general.winterVacationStart = ''
+      props.survey.surveyData.general.winterVacationEnd = ''
+    }
+  }
+})
+
+const summerVacationRange = computed({
+  get() {
+    const g = props.survey?.surveyData?.general || {}
+    return buildSurveyVacRange(g.summerVacationStart, g.summerVacationEnd, false)
+  },
+  set(val) {
+    if (!props.survey?.surveyData?.general) return
+    if (Array.isArray(val) && val.length === 2) {
+      props.survey.surveyData.general.summerVacationStart = val[0]
+      props.survey.surveyData.general.summerVacationEnd = val[1]
+    } else {
+      props.survey.surveyData.general.summerVacationStart = ''
+      props.survey.surveyData.general.summerVacationEnd = ''
+    }
+  }
+})
+
+const winterVacationDays = computed(() => calcSurveyVacDays(winterVacationRange.value))
+const summerVacationDays = computed(() => calcSurveyVacDays(summerVacationRange.value))
 </script>
 
 <style scoped>
@@ -1296,6 +1360,13 @@ const fmtNum = (v) => {
   color: #1d4ed8;
   font-weight: 700;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.survey-vac-range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
 }
 .sub-card {
   margin-bottom: 14px;

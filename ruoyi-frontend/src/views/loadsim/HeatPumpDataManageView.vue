@@ -13,7 +13,7 @@
               <el-tag size="small" type="primary" effect="plain">{{ projectStore.currentProject.projectCode }}</el-tag>
             </h3>
             <p class="es-banner-desc">
-              在此上传或在【源网荷储联合测算】中手动上传的 E 列热泵负荷数据均自动归档保存在本模块下，供热泵策略与综合仿真统一调用。
+              统一归档本项目的 E 列热泵负荷数据（支持手工上传、热泵策略导出的 8760h 曲线及后续接入的热泵 8760 模拟成果），设为默认后将直接联动至【源网荷储联合测算】E 列计算。
             </p>
           </div>
         </div>

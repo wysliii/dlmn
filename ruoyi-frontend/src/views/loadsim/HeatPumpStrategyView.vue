@@ -468,7 +468,7 @@ const saveStrategy = async () => {
     })
     lastSaveTime.value = new Date().toLocaleTimeString()
     ElMessage.success('热泵 12 时段策略与电费测算方案已保存，并已同步至光储测算中心！')
-    projectStore.fetchSharedContext()
+    projectStore.fetchSharedContext(pid)
   } finally {
     saving.value = false
   }
@@ -495,7 +495,7 @@ const saveGeneratedCurveAsDataset = async () => {
       series: calcResult.value.hourlySeries8760
     })
     ElMessage.success(`已将当前策略 8760h 曲线保存至【热泵负荷数据管理】并设为默认数据集！`)
-    projectStore.fetchSharedContext()
+    projectStore.fetchSharedContext(pid)
   } finally {
     exportingDataset.value = false
   }

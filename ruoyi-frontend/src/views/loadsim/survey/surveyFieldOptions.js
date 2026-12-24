@@ -190,3 +190,114 @@ export const formatTimeRangeArr = (arr) => {
   if (!Array.isArray(arr) || arr.length !== 2 || !arr[0] || !arr[1]) return ''
   return `${arr[0]}-${arr[1]}`
 }
+
+const toPositiveNum = (v) => {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+const round4 = (v) => Math.round(Number(v || 0) * 10000) / 10000
+
+export const getPastThreeYears = (currentYear = getCurrentYear()) => [
+  currentYear - 3,
+  currentYear - 2,
+  currentYear - 1
+]
+
+export const extractYearFeePreferAnnual = (sec, year) => {
+  if (!sec || typeof sec !== 'object') return null
+  const k = String(year)
+  const annual = toPositiveNum(sec.annualFees?.[k])
+  if (annual !== null) return annual
+  const monthly = sec.monthlyFees?.[k]
+  if (Array.isArray(monthly)) {
+    let sum = 0
+    let hasPositive = false
+    for (let i = 0; i < Math.min(12, monthly.length); i++) {
+      const m = toPositiveNum(monthly[i])
+      if (m !== null) {
+        sum += m
+        hasPositive = true
+      }
+    }
+    if (hasPositive) return round4(sum)
+  }
+  return null
+}
+
+const extractYearFeePreferMonthly = (sec, year) => {
+  if (!sec || typeof sec !== 'object') return null
+  const k = String(year)
+  const monthly = sec.monthlyFees?.[k]
+  if (Array.isArray(monthly)) {
+    let sum = 0
+    let hasPositive = false
+    for (let i = 0; i < Math.min(12, monthly.length); i++) {
+      const m = toPositiveNum(monthly[i])
+      if (m !== null) {
+        sum += m
+        hasPositive = true
+      }
+    }
+    if (hasPositive) return round4(sum)
+  }
+  return toPositiveNum(sec.annualFees?.[k])
+}
+
+export const computePastThreeYearFeesFromSurveyData = (surveyData, currentYear = getCurrentYear()) => {
+  const data = surveyData || {}
+  const elec = data.electricity || {}
+  const water = data.water || {}
+  const gas = data.gas || {}
+  const heating = data.heating || {}
+  const hasGas = gas.hasGas !== false
+
+  const list = []
+  for (const yr of getPastThreeYears(currentYear)) {
+    const k = String(yr)
+    const e = extractYearFeePreferAnnual(elec, yr)
+    const w = extractYearFeePreferAnnual(water, yr)
+    const g = hasGas ? toPositiveNum(gas.annualFees?.[k]) : null
+    const h = toPositiveNum(heating.annualFees?.[k])
+    const total = (e || 0) + (w || 0) + (g || 0) + (h || 0)
+    if (total <= 0) continue
+    list.push({
+      year: yr,
+      elecWan: e !== null ? round4(e) : null,
+      waterWan: w !== null ? round4(w) : null,
+      gasWan: g !== null ? round4(g) : null,
+      heatingWan: h !== null ? round4(h) : null,
+      totalWan: round4(total)
+    })
+  }
+  return list
+}
+
+export const computeCurrentYearTotalFeeFromSurveyData = (surveyData, currentYear = getCurrentYear()) => {
+  const data = surveyData || {}
+  const elec = data.electricity || {}
+  const water = data.water || {}
+  const gas = data.gas || {}
+  const heating = data.heating || {}
+  const hasGas = gas.hasGas !== false
+  const k = String(currentYear)
+
+  const e = extractYearFeePreferMonthly(elec, currentYear)
+  const w = extractYearFeePreferMonthly(water, currentYear)
+  const g = hasGas ? toPositiveNum(gas.annualFees?.[k]) : null
+  const h = toPositiveNum(heating.annualFees?.[k])
+  const total = (e || 0) + (w || 0) + (g || 0) + (h || 0)
+  return total > 0 ? round4(total) : null
+}
+
+export const formatYearFeeBreakdown = (item) => {
+  if (!item || typeof item !== 'object') return ''
+  const parts = []
+  const fmt = (v) => Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  if (Number(item.elecWan) > 0) parts.push(`电 ${fmt(item.elecWan)}万`)
+  if (Number(item.waterWan) > 0) parts.push(`水 ${fmt(item.waterWan)}万`)
+  if (Number(item.gasWan) > 0) parts.push(`气 ${fmt(item.gasWan)}万`)
+  if (Number(item.heatingWan) > 0) parts.push(`暖 ${fmt(item.heatingWan)}万`)
+  return parts.join(' · ')
+}

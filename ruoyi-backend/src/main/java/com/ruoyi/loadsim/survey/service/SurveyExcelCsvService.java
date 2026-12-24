@@ -347,13 +347,34 @@ public class SurveyExcelCsvService {
         Map<String, Object> summary = SurveyTemplateRegistry.asMap(overview.get("summary"));
         String rootName = SurveyTemplateRegistry.str(overview.get("rootProjectName"));
 
+        List<Map<String, Object>> pastThreeYearFees = SurveyTemplateRegistry.asListOfMap(summary.get("pastThreeYearFees"));
+        boolean hasPastThreeYears = !pastThreeYearFees.isEmpty();
+
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
             Styles st = new Styles(wb);
             Sheet s = wb.createSheet("区域收资进度汇总总表");
-            String[] cols = {"序号", "项目名称", "所属分组", "收资模板", "状态", "完备率(%)", "单位全称", "联系人", "联系方式",
-                    "建筑面积(㎡)", "屋顶面积(㎡)", "供暖面积(㎡)", "变压器(kVA)", "年电费(万元)", "年水费(万元)", "年燃气费(万元)", "年供暖费(万元)", "能源总费用(万元)", "附件数"};
+            List<String> colList = new ArrayList<>(Arrays.asList(
+                    "序号", "项目名称", "所属分组", "收资模板", "状态", "完备率(%)", "单位全称", "联系人", "联系方式",
+                    "建筑面积(㎡)", "屋顶面积(㎡)", "供暖面积(㎡)", "变压器(kVA)"));
+            int yearColStartIdx = colList.size();
+            if (hasPastThreeYears) {
+                for (Map<String, Object> yf : pastThreeYearFees) {
+                    colList.add(str(yf.get("year")) + "年水电气暖总费用(万元)");
+                }
+            } else {
+                colList.addAll(Arrays.asList("年电费(万元)", "年水费(万元)", "年燃气费(万元)", "年供暖费(万元)", "能源总费用(万元)"));
+            }
+            int yearColEndIdx = colList.size() - 1;
+            colList.add("附件数");
+            String[] cols = colList.toArray(new String[0]);
             for (int i = 0; i < cols.length; i++) {
-                s.setColumnWidth(i, (i == 1 || i == 6) ? 24 * 256 : 14 * 256);
+                int w = 14 * 256;
+                if (i == 1 || i == 6) {
+                    w = 24 * 256;
+                } else if (hasPastThreeYears && i >= yearColStartIdx && i <= yearColEndIdx) {
+                    w = 20 * 256;
+                }
+                s.setColumnWidth(i, w);
             }
 
             Row rt = s.createRow(0);
@@ -365,9 +386,21 @@ public class SurveyExcelCsvService {
 
             Row rm = s.createRow(1);
             Cell cm = rm.createCell(0);
-            cm.setCellValue(String.format("项目总数：%s | 已建档：%s | 已完备/审核：%s | 平均完备率：%s%% | 合计建筑面积：%s ㎡ | 合计能源费：%s 万元",
+            StringBuilder metaSb = new StringBuilder(String.format(
+                    "项目总数：%s | 已建档：%s | 已完备/审核：%s | 平均完备率：%s%% | 合计建筑面积：%s ㎡",
                     summary.get("projectCount"), summary.get("startedCount"), summary.get("completedCount"),
-                    summary.get("avgCompletenessPct"), summary.get("totalBuildingAreaM2"), summary.get("totalEnergyFeeWan")));
+                    summary.get("avgCompletenessPct"), summary.get("totalBuildingAreaM2")));
+            if (hasPastThreeYears) {
+                for (Map<String, Object> yf : pastThreeYearFees) {
+                    metaSb.append(String.format(" | %s年水电气暖总费用：%s 万元", str(yf.get("year")), fmt(yf.get("totalWan"))));
+                }
+            } else {
+                Double fallbackTotal = SurveyTemplateRegistry.toDouble(summary.get("totalEnergyFeeWan"));
+                if (fallbackTotal != null && fallbackTotal > 0) {
+                    metaSb.append(String.format(" | 合计能源费：%s 万元", summary.get("totalEnergyFeeWan")));
+                }
+            }
+            cm.setCellValue(metaSb.toString());
             cm.setCellStyle(st.meta);
             s.addMergedRegion(new CellRangeAddress(1, 1, 0, cols.length - 1));
 
@@ -375,7 +408,7 @@ public class SurveyExcelCsvService {
             int rIdx = 3;
             int seq = 1;
             for (Map<String, Object> it : items) {
-                writeRow(s, rIdx++, new String[]{
+                List<String> rowVals = new ArrayList<>(Arrays.asList(
                         String.valueOf(seq++),
                         str(it.get("projectName")),
                         str(it.get("parentName")),
@@ -388,14 +421,24 @@ public class SurveyExcelCsvService {
                         fmt(it.get("buildingAreaM2")),
                         fmt(it.get("roofAreaM2")),
                         fmt(it.get("heatingAreaM2")),
-                        fmt(it.get("transformerTotalKva")),
-                        fmt(it.get("annualElecFeeWan")),
-                        fmt(it.get("annualWaterFeeWan")),
-                        fmt(it.get("annualGasFeeWan")),
-                        fmt(it.get("annualHeatingFeeWan")),
-                        fmt(it.get("totalEnergyFeeWan")),
-                        str(it.get("attachmentCount"))
-                }, st.bodyLeft);
+                        fmt(it.get("transformerTotalKva"))
+                ));
+                if (hasPastThreeYears) {
+                    Map<String, Object> projYearsMap = SurveyTemplateRegistry.asMap(it.get("pastThreeYearFees"));
+                    for (Map<String, Object> yf : pastThreeYearFees) {
+                        Map<String, Object> projYf = SurveyTemplateRegistry.asMap(projYearsMap.get(str(yf.get("year"))));
+                        Double totalWan = SurveyTemplateRegistry.toDouble(projYf.get("totalWan"));
+                        rowVals.add((totalWan != null && totalWan > 0) ? fmt(totalWan) : "");
+                    }
+                } else {
+                    rowVals.add(fmt(it.get("annualElecFeeWan")));
+                    rowVals.add(fmt(it.get("annualWaterFeeWan")));
+                    rowVals.add(fmt(it.get("annualGasFeeWan")));
+                    rowVals.add(fmt(it.get("annualHeatingFeeWan")));
+                    rowVals.add(fmt(it.get("totalEnergyFeeWan")));
+                }
+                rowVals.add(str(it.get("attachmentCount")));
+                writeRow(s, rIdx++, rowVals.toArray(new String[0]), st.bodyLeft);
             }
             wb.write(bos);
             return bos.toByteArray();

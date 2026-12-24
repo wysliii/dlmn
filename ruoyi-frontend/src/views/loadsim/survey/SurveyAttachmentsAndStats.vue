@@ -5,7 +5,8 @@
       <el-col v-if="showChart" :xs="24" :lg="15">
         <el-card shadow="never" class="sub-card">
           <template #header><span class="es-sec-title"><el-icon><TrendCharts /></el-icon>近三年水电气暖费用趋势对比 (万元)</span></template>
-          <div ref="trendChartRef" style="width: 100%; height: 270px"></div>
+          <div v-show="hasTrendData" ref="trendChartRef" style="width: 100%; height: 270px"></div>
+          <el-empty v-if="!hasTrendData" :image-size="64" description="暂未填写年度水电气暖费用，填写后自动生成年度对比图" />
         </el-card>
       </el-col>
       <el-col :xs="24" :lg="showChart ? 9 : 24">
@@ -42,6 +43,12 @@
               <el-option v-for="c in sectionOptions" :key="c.value" :label="c.label" :value="c.value" />
             </el-select>
             <el-input v-model="uploadForm.itemLabel" size="small" placeholder="对应条目(如屋顶防水/铭牌)" style="width: 185px" />
+            <AiAssistButton
+              v-if="canEdit && !shareToken && attachments.length > 0"
+              scene-code="SURVEY_EXTRACT"
+              label="AI 抽取已有附件"
+              @click="$emit('ai-extract-attachments')"
+            />
             <el-upload
               v-if="canEdit"
               :show-file-list="false"
@@ -100,6 +107,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import echarts from '@/utils/echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { surveyApi, publicSurveyShareApi } from '@/api/loadsim'
+import AiAssistButton from '@/components/ai/AiAssistButton.vue'
 
 const props = defineProps({
   projectId: { type: Number, default: 0 },
@@ -114,7 +122,7 @@ const props = defineProps({
   canRemove: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['jump-section', 'attachments-changed', 'attachment-uploaded', 'attachment-deleted'])
+const emit = defineEmits(['jump-section', 'attachments-changed', 'attachment-uploaded', 'attachment-deleted', 'ai-extract-attachments'])
 
 const canDeleteItem = (item) => {
   if (props.shareToken) {
@@ -260,7 +268,15 @@ const formatSize = (sz) => {
   return `${(n / (1024 * 1024)).toFixed(2)} MB`
 }
 
+const validTrend = computed(() => {
+  const raw = Array.isArray(props.metrics?.annualTrend) ? props.metrics.annualTrend : []
+  return raw.filter((t) => Number(t?.totalWan || 0) > 0)
+})
+
+const hasTrendData = computed(() => validTrend.value.length > 0)
+
 const handleChartResize = () => {
+  if (!hasTrendData.value) return
   const el = trendChartRef.value
   if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return
   if (!chartInst) {
@@ -272,12 +288,13 @@ const handleChartResize = () => {
 
 const renderTrendChart = async () => {
   await nextTick()
+  if (!hasTrendData.value) return
   const el = trendChartRef.value
   if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return
   if (!chartInst) {
     chartInst = echarts.init(el)
   }
-  const trend = Array.isArray(props.metrics?.annualTrend) ? props.metrics.annualTrend : []
+  const trend = validTrend.value
   const years = trend.map((t) => `${t.year}年`)
   chartInst.setOption({
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },

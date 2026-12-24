@@ -171,7 +171,7 @@ public class SysMapConfigController {
             byte[] errJson = ("{\"code\":400,\"msg\":\"" + escapeJson(ex.getMessage()) + "\"}")
                     .getBytes(StandardCharsets.UTF_8);
             return ResponseEntity.badRequest()
-                    .contentType(MediaType.APPLICATION_JSON_UTF8)
+                    .contentType(MediaType.APPLICATION_JSON)
                     .body(errJson);
         }
 
@@ -196,7 +196,7 @@ public class SysMapConfigController {
                 .getBytes(StandardCharsets.UTF_8);
         return ResponseEntity.status(code)
                 .headers(headers)
-                .contentType(MediaType.APPLICATION_JSON_UTF8)
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(errJson);
     }
 

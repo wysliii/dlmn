@@ -1,14 +1,14 @@
-FROM maven:3.8.8-eclipse-temurin-8 AS builder
+FROM maven:3.9.9-eclipse-temurin-21 AS builder
 WORKDIR /build
 COPY pom.xml .
 COPY local-repo ./local-repo
 COPY src ./src
 RUN mvn clean package -DskipTests
 
-FROM eclipse-temurin:8-jre
+FROM eclipse-temurin:21-jre
 WORKDIR /app
 ENV TZ=Asia/Shanghai
-ENV JAVA_OPTS="-Xms512m -Xmx1024m -Dfile.encoding=UTF-8"
+ENV JAVA_OPTS="-Xms512m -Xmx1024m -XX:+UseG1GC -XX:+UseStringDeduplication -Dfile.encoding=UTF-8"
 ENV LOADSIM_LICENSE_PATH=/app/license/license.lic
 ENV LOADSIM_LICENSE_STATE_PATH=/app/license-state/license.state
 COPY --from=builder /build/target/ruoyi-loadsim-backend.jar /app/ruoyi-loadsim-backend.jar

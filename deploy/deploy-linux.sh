@@ -26,7 +26,7 @@ export MYSQL_PORT="${MYSQL_PORT:-3306}"
 export MYSQL_DB="${MYSQL_DB:-ry_loadsim}"
 export MYSQL_USER="${MYSQL_USER:-root}"
 export MYSQL_PASS="${MYSQL_PASS:-root}"
-export JAVA_OPTS="-Xms512m -Xmx1024m -Dfile.encoding=UTF-8"
+export JAVA_OPTS="-Xms512m -Xmx1024m -XX:+UseG1GC -XX:+UseStringDeduplication -Dfile.encoding=UTF-8"
 
 build_all() {
     echo ">>> [1/2] 正在编译打包 Spring Boot 后端 (${BACKEND_DIR})..."

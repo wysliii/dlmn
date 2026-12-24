@@ -4,7 +4,9 @@ import com.ruoyi.loadsim.pvstorage.domain.*;
 import com.ruoyi.loadsim.pvstorage.service.engine.PvEss8760EngineService;
 import com.ruoyi.loadsim.pvstorage.service.provider.HourlySeriesProviderRegistry;
 import com.ruoyi.loadsim.service.CalendarService;
+import com.ruoyi.loadsim.service.CategorizedDatasetService;
 import com.ruoyi.loadsim.service.LoadProjectModuleConfigService;
+import com.ruoyi.loadsim.service.ProjectSharedContextService;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Assertions;
@@ -36,6 +38,12 @@ public class PvEss8760EngineTest {
 
     @Autowired
     private LoadProjectModuleConfigService moduleConfigService;
+
+    @Autowired
+    private CategorizedDatasetService categorizedDatasetService;
+
+    @Autowired
+    private ProjectSharedContextService sharedContextService;
 
     @Test
     public void testHeatPump12PeriodStrategyAnd365Consistency() {
@@ -384,78 +392,103 @@ public class PvEss8760EngineTest {
         Assertions.assertEquals(1139.34, res2.getKpi().getPvBaselineEquivalentHours(), 0.5);
         Assertions.assertEquals(res.getKpi().getTotalPvGenKwh() * 2.0, res2.getKpi().getTotalPvGenKwh(), 1.0);
 
-        // 3. 验证 previewBuiltinSeries 返回的原始与校准等效利用小时数
-        Map<String, Object> pvPreview = engineService.previewBuiltinSeries(req, "PV_BASELINE", null);
-        Assertions.assertNotNull(pvPreview.get("rawEquivalentHours"));
-        Assertions.assertEquals(1139.34, ((Number) pvPreview.get("rawEquivalentHours")).doubleValue(), 0.5);
-
-        // 设定目标年发电量 200,000 kWh 等比例校准
-        Map<String, Object> pvPreviewCalib = engineService.previewBuiltinSeries(req, "PV_BASELINE", 200000.0);
+        // 3. 验证显式目标年发电量等比例校准后的等效利用小时数
+        PvStorageSimulationRequest calibReq = new PvStorageSimulationRequest();
+        calibReq.setProjectId(1L);
+        calibReq.setSimYear(2026);
+        calibReq.setPvInstalledCap(187.0);
+        calibReq.setPvBaseCapRef(187.0);
+        calibReq.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        calibReq.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+        PvStorageSimulationRequest.SourceConfig pvCalibSrc = new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY");
+        pvCalibSrc.setTargetAnnualEnergyKwh(200000.0);
+        calibReq.setPvBaselineSource(pvCalibSrc);
+        PvStorageSimulationResult resCalib = engineService.simulate(calibReq);
         double expectedCalibHours = 200000.0 / 187.0; // 1069.52 h
-        Assertions.assertEquals(expectedCalibHours, ((Number) pvPreviewCalib.get("calibratedEquivalentHours")).doubleValue(), 0.1);
+        Assertions.assertEquals(200000.0, resCalib.getKpi().getTotalPvGenKwh(), 1.0);
+        Assertions.assertEquals(expectedCalibHours, resCalib.getKpi().getPvBaselineEquivalentHours(), 0.1);
     }
 
     @Test
-    public void testBuiltinCurvesLinkageAndAnnualCalibration() {
-        long testPid = 999L;
+    public void testUpstream8760AndHeatPumpSharedContextLinkage() {
+        long testPid = 1L;
+        Long createdHpDatasetId = null;
         try {
-            Map<String, Object> builtinCfg = new LinkedHashMap<>();
-            builtinCfg.put("pvBaseCapRef", 187.0);
+            // 1. 保存项目热泵 12 时段策略，并验证引擎在 req.heatPumpConfig 为空时自动继承
+            HeatPumpStrategyConfig customHp = HeatPumpStrategyConfig.createDefault();
+            customHp.setPumpBasePower(20.0);
+            customHp.setUnitPower(25.0);
+            Map<String, Object> hpPayload = new LinkedHashMap<>();
+            hpPayload.put("simYear", 2026);
+            hpPayload.put("hpConfig", customHp);
+            Map<String, Object> hpResSummary = new LinkedHashMap<>();
+            hpResSummary.put("annualTotalKwh", 480000.0);
+            hpResSummary.put("annualTotalCostYuan", 220000.0);
+            moduleConfigService.savePayload(testPid, "HEAT_PUMP_CONFIG", hpPayload, hpResSummary, "test");
 
-            Map<String, Object> baseSrc = new LinkedHashMap<>();
-            baseSrc.put("sourceMode", "BUILTIN_STRATEGY");
-            baseSrc.put("scaleFactor", 1.0);
-            baseSrc.put("targetAnnualEnergyKwh", 600000.0);
-            builtinCfg.put("baseLoadSource", baseSrc);
+            PvStorageSimulationRequest strategyReq = new PvStorageSimulationRequest();
+            strategyReq.setProjectId(testPid);
+            strategyReq.setSimYear(2026);
+            strategyReq.setPvInstalledCap(187.0);
+            strategyReq.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+            strategyReq.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("EXISTING_SERVICE"));
+            strategyReq.setPvBaselineSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+            PvStorageSimulationResult strategyRes = engineService.simulate(strategyReq);
+            Assertions.assertEquals(8760, strategyRes.getTotalHours());
+            // 自定义泵功 20 + 单机 25 明显小于默认 54 + 50 (1,025,226 kWh)
+            Assertions.assertTrue(strategyRes.getKpi().getTotalHeatPumpKwh() < 600000.0,
+                    "应自动采用项目保存的 HEAT_PUMP_CONFIG 策略");
 
-            Map<String, Object> hpSrc = new LinkedHashMap<>();
-            hpSrc.put("sourceMode", "BUILTIN_STRATEGY");
-            hpSrc.put("scaleFactor", 1.0);
-            hpSrc.put("targetAnnualEnergyKwh", 900000.0);
-            builtinCfg.put("heatPumpSource", hpSrc);
+            // 2. 入库一条 24 点热泵负荷数据集（模拟未来 8760/时序热泵入库），验证优先于策略生效且透传共享上下文
+            List<Double> constantHp24 = Collections.nCopies(24, 100.0);
+            com.ruoyi.loadsim.domain.LoadCategorizedDataset hpDs = categorizedDatasetService.saveDataset(
+                    testPid,
+                    com.ruoyi.loadsim.domain.LoadCategorizedDataset.CAT_HEAT_PUMP,
+                    "测试热泵8760联动曲线",
+                    "hp_test.csv",
+                    "kW",
+                    1.0,
+                    null,
+                    "test linkage",
+                    true,
+                    constantHp24,
+                    null);
+            createdHpDatasetId = hpDs.getDatasetId();
 
-            Map<String, Object> pvSrc = new LinkedHashMap<>();
-            pvSrc.put("sourceMode", "BUILTIN_STRATEGY");
-            pvSrc.put("scaleFactor", 1.0);
-            pvSrc.put("targetAnnualEnergyKwh", 200000.0);
-            builtinCfg.put("pvBaselineSource", pvSrc);
+            PvStorageSimulationRequest dsReq = new PvStorageSimulationRequest();
+            dsReq.setProjectId(testPid);
+            dsReq.setSimYear(2026);
+            dsReq.setPvInstalledCap(187.0);
+            dsReq.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+            PvStorageSimulationRequest.SourceConfig hpSrc = new PvStorageSimulationRequest.SourceConfig("EXISTING_SERVICE");
+            hpSrc.setDatasetId(createdHpDatasetId);
+            dsReq.setHeatPumpSource(hpSrc);
+            dsReq.setPvBaselineSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
+            PvStorageSimulationResult dsRes = engineService.simulate(dsReq);
+            Assertions.assertEquals(876000.0, dsRes.getKpi().getTotalHeatPumpKwh(), 1.0,
+                    "E列 EXISTING_SERVICE 绑定热泵数据集后应严格按 100kW × 8760h = 876,000 kWh 计算");
 
-            moduleConfigService.savePayload(testPid, "PV_BUILTIN_CURVES", builtinCfg, null, "test");
-
-            // 构造仅指定 projectId 与 BUILTIN_STRATEGY 的请求（不显式传 targetAnnualEnergyKwh）
-            PvStorageSimulationRequest req = new PvStorageSimulationRequest();
-            req.setProjectId(testPid);
-            req.setSimYear(2026);
-            req.setPvInstalledCap(187.0);
-            req.setBaseLoadSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
-            req.setHeatPumpSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
-            req.setPvBaselineSource(new PvStorageSimulationRequest.SourceConfig("BUILTIN_STRATEGY"));
-
-            // 挂载带目标年电量校准的 F 列扩展负荷
-            PvStorageSimulationRequest.ExtLoadSource ext = new PvStorageSimulationRequest.ExtLoadSource();
-            ext.setProviderCode("BUILTIN_OTHER");
-            ext.setName("内置扩展负荷");
-            ext.setSourceMode("BUILTIN_STRATEGY");
-            ext.setEnabled(true);
-            ext.setScaleFactor(1.0);
-            ext.setTargetAnnualEnergyKwh(100000.0);
-            PvStorageSimulationRequest.BuiltinCurveParams extBp = new PvStorageSimulationRequest.BuiltinCurveParams();
-            double[] profile24 = new double[24];
-            Arrays.fill(profile24, 10.0);
-            extBp.setWorkdayProfile24h(profile24);
-            extBp.setNonWorkdayProfile24h(profile24);
-            ext.setBuiltinParams(extBp);
-            req.setOtherLoadSources(Collections.singletonList(ext));
-
-            PvStorageSimulationResult res = engineService.simulate(req);
-            Assertions.assertEquals(8760, res.getTotalHours());
-            Assertions.assertEquals(200000.0, res.getKpi().getTotalPvGenKwh(), 1.0);
-            Assertions.assertEquals(200000.0 / 187.0, res.getKpi().getPvBaselineEquivalentHours(), 0.1);
-            Assertions.assertEquals(600000.0, res.getKpi().getTotalBaseLoadKwh(), 1.0);
-            Assertions.assertEquals(900000.0, res.getKpi().getTotalHeatPumpKwh(), 1.0);
-            Assertions.assertEquals(100000.0, res.getKpi().getTotalOtherLoadKwh(), 1.0);
+            // 3. 验证 ProjectSharedContextService 已移除 builtinCurves 并暴露完整 heatPump 联动摘要
+            Map<String, Object> ctx = sharedContextService.getSharedContext(testPid);
+            Assertions.assertFalse(ctx.containsKey("builtinCurves"), "共享上下文不应再包含已废弃的 builtinCurves");
+            Object hpObj = ctx.get("heatPump");
+            Assertions.assertInstanceOf(Map.class, hpObj);
+            Map<?, ?> hpCtx = (Map<?, ?>) hpObj;
+            Assertions.assertEquals(Boolean.TRUE, hpCtx.get("exists"));
+            Assertions.assertEquals(Boolean.TRUE, hpCtx.get("datasetExists"));
+            Assertions.assertEquals(Boolean.TRUE, hpCtx.get("strategyExists"));
+            Assertions.assertEquals("DATASET_8760", hpCtx.get("readySourceMode"));
+            Assertions.assertEquals(createdHpDatasetId, hpCtx.get("activeDatasetId"));
         } finally {
-            moduleConfigService.deleteByProjectId(testPid);
+            if (createdHpDatasetId != null) {
+                categorizedDatasetService.deleteDataset(createdHpDatasetId);
+            }
+            com.ruoyi.loadsim.domain.LoadProjectModuleConfig hpEntity =
+                    moduleConfigService.getEntity(testPid, "HEAT_PUMP_CONFIG");
+            if (hpEntity != null) {
+                moduleConfigService.savePayload(testPid, "HEAT_PUMP_CONFIG",
+                        Collections.singletonMap("hpConfig", HeatPumpStrategyConfig.createDefault()), null, "test");
+            }
         }
     }
 

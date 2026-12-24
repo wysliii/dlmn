@@ -33,6 +33,17 @@
           <el-button v-if="canEdit" type="primary" :loading="saving" @click="handleSave">
             <el-icon><FolderChecked /></el-icon> 保存收资表
           </el-button>
+          <AiAssistButton
+            v-if="canEdit"
+            scene-code="SURVEY_EXTRACT"
+            label="AI 资料抽取预填"
+            :plain="false"
+            size="default"
+            @click="openAiDrawer('extract', false)"
+          />
+          <el-button plain @click="openAiDrawer('validate', false)">
+            <el-icon><CircleCheck /></el-icon> 逻辑体检
+          </el-button>
           <el-button
             v-if="canEdit"
             type="primary"
@@ -131,15 +142,33 @@
       </div>
       <div class="kpi-card">
         <div class="kpi-title">年度水电气暖总费用</div>
-        <div class="kpi-num text-amber">{{ fmtNum(survey.metrics?.totalEnergyFeeWan) }} <small>万元</small></div>
-        <div class="kpi-foot">
-          <template v-if="survey.metrics?.ytdElecMonths">
-            今年已产生({{ survey.metrics.ytdElecMonths }}月)：{{ fmtNum(survey.metrics.ytdElecFeeWan) }}万 / {{ fmtNum(survey.metrics.ytdElecKwhWan) }}万kWh
-          </template>
-          <template v-else>
-            单方能耗费：{{ survey.metrics?.feePerM2Yuan != null ? `${survey.metrics.feePerM2Yuan} 元/㎡·年` : '待保存核算' }}
-          </template>
+        <el-tooltip
+          v-if="livePastThreeYearFees.length === 1"
+          placement="top"
+          :content="formatYearFeeBreakdown(livePastThreeYearFees[0]) || `${livePastThreeYearFees[0].year}年合计 ${fmtNum(livePastThreeYearFees[0].totalWan)} 万元`"
+        >
+          <div class="kpi-num text-amber">
+            {{ fmtNum(livePastThreeYearFees[0].totalWan) }} <small>万元 ({{ livePastThreeYearFees[0].year }})</small>
+          </div>
+        </el-tooltip>
+        <div v-else-if="livePastThreeYearFees.length > 1" class="kpi-year-list">
+          <el-tooltip
+            v-for="yf in livePastThreeYearFees"
+            :key="yf.year"
+            placement="top"
+            :content="formatYearFeeBreakdown(yf) || `${yf.year}年合计 ${fmtNum(yf.totalWan)} 万元`"
+          >
+            <div class="kpi-year-row">
+              <span class="ky-yr">{{ yf.year }}年</span>
+              <span class="ky-val text-amber">{{ fmtNum(yf.totalWan) }} <small>万</small></span>
+            </div>
+          </el-tooltip>
         </div>
+        <div v-else-if="liveCurrentYearTotalFee" class="kpi-num text-amber">
+          {{ fmtNum(liveCurrentYearTotalFee) }} <small>万元 ({{ currentYearLabel }})</small>
+        </div>
+        <div v-else class="kpi-num text-amber">- <small>万元</small></div>
+        <div class="kpi-foot">{{ liveEnergyFootText }}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-title">热泵匹数初判建议</div>
@@ -165,6 +194,7 @@
       :loading="loading"
       @attachment-uploaded="handleAttachmentUploaded"
       @attachment-deleted="handleAttachmentDeleted"
+      @ai-extract-attachments="openAiDrawer('extract', true)"
     />
 
     <!-- 视图 2：标准 4 列对照预览 -->
@@ -186,14 +216,25 @@
     />
 
     <!-- 缺失项定位抽屉 -->
-    <el-drawer v-model="missingDrawerVisible" title="待补齐调研条目清单" :size="isPhone ? '94vw' : '460px'">
+    <el-drawer v-model="missingDrawerVisible" title="待补齐调研条目清单" :size="isPhone ? '94vw' : '480px'">
       <el-alert
         type="info"
         :closable="false"
-        style="margin-bottom: 12px"
+        style="margin-bottom: 10px"
         :title="`当前完备率 ${liveCompleteness.pct}%（${liveCompleteness.filled}/${liveCompleteness.total} 项），点击任意条目可直达对应表单填写。`"
       />
-      <el-table :data="survey.completeness?.missingItems || []" border size="small" max-height="620">
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px">
+        <el-button size="small" type="primary" plain @click="copyMissingChecklistQuick">
+          <el-icon><CopyDocument /></el-icon> 一键复制发给业主
+        </el-button>
+        <AiAssistButton
+          v-if="canEdit"
+          scene-code="SURVEY_EXTRACT"
+          label="用 AI 从资料补齐"
+          @click="openAiDrawerFromMissing"
+        />
+      </div>
+      <el-table :data="survey.completeness?.missingItems || []" border size="small" max-height="600">
         <el-table-column prop="section" label="类别" width="85" />
         <el-table-column prop="itemLabel" label="缺失条目" min-width="150" />
         <el-table-column label="定位" width="70" align="center">
@@ -203,6 +244,20 @@
         </el-table-column>
       </el-table>
     </el-drawer>
+
+    <!-- AI 资料抽取、矛盾体检与补数清单抽屉（仅内部收资页挂载） -->
+    <SurveyAiExtractDrawer
+      v-model="aiDrawerVisible"
+      :project-id="effectiveProjectId"
+      :project-name="projectStore.currentProject?.projectName || ''"
+      :survey="survey"
+      :can-edit="canEdit"
+      :initial-tab="aiDrawerInitialTab"
+      :preselect-attachments="aiDrawerPreselectAttachments"
+      @applied="handleAiApplied"
+      @attachments-saved="handleAiAttachmentsSaved"
+      @jump-section="jumpToSection"
+    />
 
     <!-- 同步至项目与工作日历弹窗 -->
     <el-dialog v-model="syncDialogVisible" title="将收资表基础信息同步至项目及日历" width="480px">
@@ -247,7 +302,16 @@ import SurveyFormWorkspace from './survey/SurveyFormWorkspace.vue'
 import SurveyShareDialog from './survey/SurveyShareDialog.vue'
 import SurveyStandardTablePreview from './survey/SurveyStandardTablePreview.vue'
 import SurveyRollupOverview from './survey/SurveyRollupOverview.vue'
-import { getDefaultBillYears } from './survey/surveyFieldOptions'
+import SurveyAiExtractDrawer from './survey/SurveyAiExtractDrawer.vue'
+import AiAssistButton from '@/components/ai/AiAssistButton.vue'
+import { formatOwnerMissingChecklistText } from '@/utils/surveyAiUtils'
+import {
+  getDefaultBillYears,
+  getCurrentYear,
+  computePastThreeYearFeesFromSurveyData,
+  computeCurrentYearTotalFeeFromSurveyData,
+  formatYearFeeBreakdown
+} from './survey/surveyFieldOptions'
 
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
@@ -284,6 +348,64 @@ const syncDialogVisible = ref(false)
 const syncForm = ref({ year: 2026, syncSceneType: true, syncVoltageLevel: true, syncVacations: true })
 const shareDialogVisible = ref(false)
 const shareTarget = ref({ projectId: 0, projectName: '' })
+const aiDrawerVisible = ref(false)
+const aiDrawerInitialTab = ref('extract')
+const aiDrawerPreselectAttachments = ref(false)
+
+const openAiDrawer = (tab = 'extract', preselect = false) => {
+  aiDrawerInitialTab.value = tab
+  aiDrawerPreselectAttachments.value = preselect
+  aiDrawerVisible.value = true
+}
+
+const openAiDrawerFromMissing = () => {
+  missingDrawerVisible.value = false
+  openAiDrawer('extract', false)
+}
+
+const handleAiApplied = async (updatedSurvey) => {
+  if (updatedSurvey) {
+    survey.value = updatedSurvey
+  } else {
+    await loadDetail()
+  }
+  await Promise.all([projectStore.fetchProjects(), projectStore.fetchSharedContext(effectiveProjectId.value)])
+}
+
+const handleAiAttachmentsSaved = (newFiles) => {
+  if (!Array.isArray(newFiles) || newFiles.length === 0) return
+  const current = Array.isArray(survey.value.attachments) ? survey.value.attachments : []
+  const existingIds = new Set(current.map((f) => Number(f.fileId)))
+  const toAdd = newFiles.filter((f) => f && f.fileId && !existingIds.has(Number(f.fileId)))
+  if (toAdd.length > 0) {
+    survey.value.attachments = [...toAdd, ...current]
+  }
+}
+
+const copyMissingChecklistQuick = async () => {
+  const text = formatOwnerMissingChecklistText({
+    projectName: projectStore.currentProject?.projectName || survey.value.surveyData?.general?.unitName || '贵单位',
+    templateShortLabel: currentTemplateShort.value,
+    missingItems: survey.value.completeness?.missingItems || [],
+    conflicts: [],
+    includeConflicts: false
+  })
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    ElMessage.success('补数清单已复制，可直接粘贴发送给业主！')
+  } catch (_) {
+    ElMessage.error('复制失败，请手动在「逻辑体检」面板中复制')
+  }
+}
 
 const openShareDialog = (projectId, projectName) => {
   shareTarget.value = {
@@ -366,6 +488,46 @@ const liveHpAdvice = computed(() => {
   const area = Number(h.hpBasisAreaM2 || h.heatingAreaM2 || survey.value.surveyData?.general?.buildingAreaM2 || 0)
   if (area > 0) return area < 6000 ? '30匹' : '60匹'
   return ''
+})
+
+const currentYearLabel = getCurrentYear()
+
+const livePastThreeYearFees = computed(() => {
+  const live = computePastThreeYearFeesFromSurveyData(survey.value.surveyData)
+  const rawList = live.length > 0
+    ? live
+    : (Array.isArray(survey.value.metrics?.pastThreeYearFees) ? survey.value.metrics.pastThreeYearFees : [])
+  return rawList
+    .filter((item) => Number(item?.totalWan || 0) > 0)
+    .slice()
+    .sort((a, b) => Number(b.year) - Number(a.year))
+})
+
+const liveCurrentYearTotalFee = computed(() => {
+  const live = computeCurrentYearTotalFeeFromSurveyData(survey.value.surveyData)
+  if (live !== null) return live
+  const saved = Number(survey.value.metrics?.ytdTotalEnergyFeeWan || 0)
+  return saved > 0 ? saved : null
+})
+
+const liveEnergyFootText = computed(() => {
+  const m = survey.value.metrics || {}
+  if (m.ytdElecMonths) {
+    return `今年已产生(${m.ytdElecMonths}月)：${fmtNum(m.ytdElecFeeWan)}万 / ${fmtNum(m.ytdElecKwhWan)}万kWh`
+  }
+  if (liveCurrentYearTotalFee.value) {
+    return `${currentYearLabel}年已产生：${fmtNum(liveCurrentYearTotalFee.value)} 万元`
+  }
+  const latestPast = livePastThreeYearFees.value[0]
+  const area = Number(survey.value.surveyData?.general?.buildingAreaM2 || 0)
+  if (latestPast && area > 0) {
+    const perM2 = Math.round(((Number(latestPast.totalWan) * 10000) / area) * 100) / 100
+    return `单方能耗(${latestPast.year})：${perM2} 元/㎡`
+  }
+  if (m.feePerM2Yuan != null) {
+    return `单方能耗费：${m.feePerM2Yuan} 元/㎡·年`
+  }
+  return '填写近三年账单后自动核算'
 })
 
 let detailLoadSeq = 0
@@ -640,6 +802,36 @@ onMounted(() => {
 }
 .kpi-num small {
   font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+}
+.kpi-year-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0;
+}
+.kpi-year-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1.25;
+  cursor: default;
+}
+.ky-yr {
+  font-size: 11.5px;
+  color: #64748b;
+  font-weight: 500;
+}
+.ky-val {
+  font-family: var(--es-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 700;
+}
+.ky-val small {
+  font-size: 11px;
   font-weight: 500;
   color: #64748b;
 }

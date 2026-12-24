@@ -47,7 +47,10 @@
             已关联 8760 任务 #{{ latestProjectSimTask.taskId }} ({{ latestProjectSimTask.simYear }}年 · {{ latestProjectSimTask.algorithmCode }})
           </template>
           <template v-else>
-            当前项目暂无 8760 负荷任务（开启 8760 模式时将使用内置典型负荷兜底）
+            当前项目暂无 8760 负荷任务（开启 8760 模式时将使用内置典型负荷兜底，
+            <el-button link type="primary" size="small" style="padding: 0; height: auto" @click="$router.push('/loadsim/simulation-8760')">
+              前往 8760 负荷模拟 →
+            </el-button>）
           </template>
           <span style="margin: 0 8px; color: #cbd5e1">|</span>
           <template v-if="projectPvStorageSummary?.exists">
@@ -585,8 +588,8 @@
 
                   <el-form-item label="8760 负荷数据源">
                     <el-select v-model="form.hourlySeriesSource" style="width: 100%" @change="runEvaluation()">
-                      <el-option label="当前项目实测/8760模拟曲线 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
-                      <el-option label="内置典型公共建筑负荷曲线 (BUILTIN_STRATEGY)" value="BUILTIN_STRATEGY" />
+                      <el-option label="当前项目 8760 模拟 / 实测负荷曲线 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
+                      <el-option label="内置典型公共建筑负荷兜底 (BUILTIN_STRATEGY)" value="BUILTIN_STRATEGY" />
                     </el-select>
                   </el-form-item>
 
@@ -2579,14 +2582,18 @@ const loadSavedForProject = async (pid: number) => {
     if (seq !== loadProjectSeq) return
     let loaded = false
     let needFreshEval = true
+    let serverStale = false
+    let serverStaleReason = ''
     try {
       const res = await rooftopPvApi.getSaved(pid, { silentError: true })
       if (seq !== loadProjectSeq) return
+      serverStale = Boolean(res.data?.stale)
+      serverStaleReason = res.data?.staleReason || ''
       if (res.data?.exists && res.data?.config) {
         applyConfigSnapshot(res.data.config)
         form.projectId = pid
         loaded = true
-        if (res.data.result && form.loadDataMode !== 'SERIES_8760') {
+        if (!serverStale && res.data.result && form.loadDataMode !== 'SERIES_8760') {
           evalResult.value = res.data.result
           needFreshEval = false
         }
@@ -2615,8 +2622,11 @@ const loadSavedForProject = async (pid: number) => {
     if (needFreshEval) {
       const evalOk = await runEvaluation(false, pid)
       if (seq !== loadProjectSeq) return
-      if (evalOk && loaded && form.loadDataMode === 'SERIES_8760' && canEditRooftop.value) {
+      if (evalOk && loaded && (form.loadDataMode === 'SERIES_8760' || serverStale) && canEditRooftop.value) {
         await saveToProject(true, pid, true)
+      }
+      if (evalOk && serverStale && serverStaleReason) {
+        ElMessage.success(`已自动同步上游变更（${serverStaleReason}）并刷新屋面光伏评估`)
       }
     }
   } finally {

@@ -109,21 +109,25 @@ public class ProjectSurveyAndMenuIntegrationTest {
             Assertions.assertEquals("项目与前期管理", m1000.path("menuName").asText());
             Assertions.assertNotNull(findMenuById(m1000.path("children"), 1001L), user + " 应可见项目收资情况表");
 
-            // 2. 电力负荷分析 -> 通用基准曲线配置 (4002)
+            // 2. 电力负荷分析 -> 2002 / 2003 / 2006 / 2004（已下线 4002 通用基准曲线配置）
             JsonNode m2000 = findMenuById(menus, 2000L);
             Assertions.assertNotNull(m2000);
             Assertions.assertEquals("电力负荷分析", m2000.path("menuName").asText());
-            JsonNode m4002 = findMenuById(m2000.path("children"), 4002L);
-            Assertions.assertNotNull(m4002, user + " 电力负荷分析下应包含通用基准曲线配置");
-            Assertions.assertEquals("通用基准曲线配置", m4002.path("menuName").asText());
+            Assertions.assertNotNull(findMenuById(m2000.path("children"), 2002L));
+            Assertions.assertNotNull(findMenuById(m2000.path("children"), 2003L));
+            Assertions.assertNotNull(findMenuById(m2000.path("children"), 2006L));
+            Assertions.assertNotNull(findMenuById(m2000.path("children"), 2004L));
+            Assertions.assertNull(findMenuById(m2000.path("children"), 4002L), user + " 电力负荷分析下不应再包含已下线的通用基准曲线配置");
 
-            // 3. 专项改造计算 (7000) -> 3级目录 (热泵改造5000 / 光伏改造4000 / 水7001 / 照明7002 / 其他7003)
+            // 3. 专项改造计算 (7000) -> 3级目录 (供暖与热泵改造5000 / 光伏改造4000 / 水7001 / 照明7002 / 其他7003)
             JsonNode m7000 = findMenuById(menus, 7000L);
             Assertions.assertNotNull(m7000);
             Assertions.assertEquals("专项改造计算", m7000.path("menuName").asText());
             JsonNode m5000 = findMenuById(m7000.path("children"), 5000L);
             Assertions.assertNotNull(m5000);
-            Assertions.assertEquals("热泵改造", m5000.path("menuName").asText());
+            Assertions.assertEquals("供暖与热泵改造", m5000.path("menuName").asText());
+            Assertions.assertNotNull(findMenuById(m5000.path("children"), 5004L));
+            Assertions.assertEquals("供暖设计热负荷计算", findMenuById(m5000.path("children"), 5004L).path("menuName").asText());
             Assertions.assertNotNull(findMenuById(m5000.path("children"), 5003L));
             Assertions.assertNotNull(findMenuById(m5000.path("children"), 5001L));
             Assertions.assertNotNull(findMenuById(m5000.path("children"), 5002L));
@@ -495,6 +499,169 @@ public class ProjectSurveyAndMenuIntegrationTest {
         Assertions.assertEquals("呼和浩特市", updatedChild.getCityName());
         Assertions.assertEquals(111.7492, updatedChild.getLongitude(), 0.0001);
         Assertions.assertEquals(40.8426, updatedChild.getLatitude(), 0.0001);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void testTreeSurveyOverviewAndRollupPastThreeYearsAggregation() throws Exception {
+        String operatorToken = tokenFor("operator");
+        String suffix = String.valueOf(System.currentTimeMillis());
+        int currentYear = LocalDate.now().getYear();
+        int y1 = currentYear - 3;
+        int y2 = currentYear - 2;
+        int y3 = currentYear - 1;
+
+        LoadProject grp = new LoadProject();
+        grp.setNodeType("GROUP");
+        grp.setParentId(0L);
+        grp.setProjectName("三年汇总测试分组-" + suffix);
+        grp.setProjectCode("GRP-3Y-" + suffix);
+        Long grpId = projectService.createProject(grp).getProjectId();
+
+        LoadProject pA = new LoadProject();
+        pA.setNodeType("PROJECT");
+        pA.setParentId(grpId);
+        pA.setProjectName("项目A-" + suffix);
+        pA.setProjectCode("PA-3Y-" + suffix);
+        pA.setSceneType("SCHOOL");
+        Long pidA = projectService.createProject(pA).getProjectId();
+
+        LoadProject pB = new LoadProject();
+        pB.setNodeType("PROJECT");
+        pB.setParentId(grpId);
+        pB.setProjectName("项目B-" + suffix);
+        pB.setProjectCode("PB-3Y-" + suffix);
+        pB.setSceneType("GENERAL");
+        Long pidB = projectService.createProject(pB).getProjectId();
+
+        // 项目A：填写 y2（电+水+暖 = 60.0）与 y3（电+气 = 50.0），y1 不填
+        Map<String, Object> dataA = new LinkedHashMap<>();
+        dataA.put("general", Collections.singletonMap("unitName", "实验小学A"));
+        Map<String, Object> elecA = new LinkedHashMap<>();
+        Map<String, Object> elecFeesA = new LinkedHashMap<>();
+        elecFeesA.put(String.valueOf(y2), 30.0);
+        elecFeesA.put(String.valueOf(y3), 40.0);
+        elecA.put("annualFees", elecFeesA);
+        dataA.put("electricity", elecA);
+        dataA.put("water", Collections.singletonMap("annualFees", Collections.singletonMap(String.valueOf(y2), 5.0)));
+        dataA.put("gas", Collections.singletonMap("annualFees", Collections.singletonMap(String.valueOf(y3), 10.0)));
+        dataA.put("heating", Collections.singletonMap("annualFees", Collections.singletonMap(String.valueOf(y2), 25.0)));
+
+        Map<String, Object> saveA = new LinkedHashMap<>();
+        saveA.put("projectId", pidA);
+        saveA.put("templateType", "SCHOOL");
+        saveA.put("surveyStatus", "COMPLETED");
+        saveA.put("surveyData", dataA);
+        mockMvc.perform(post("/api/loadsim/survey/save")
+                        .header("Authorization", "Bearer " + operatorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(saveA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+
+        // 项目B：仅填 y3（逐月电费之和 15.0 + 水费 3.5，hasGas=false 忽略残留气费），y1/y2 均不填
+        Map<String, Object> dataB = new LinkedHashMap<>();
+        dataB.put("general", Collections.singletonMap("unitName", "机关楼B"));
+        List<Double> bMonths = new ArrayList<>(Collections.nCopies(12, (Double) null));
+        bMonths.set(0, 10.0);
+        bMonths.set(1, 5.0);
+        dataB.put("electricity", Collections.singletonMap("monthlyFees", Collections.singletonMap(String.valueOf(y3), bMonths)));
+        dataB.put("water", Collections.singletonMap("annualFees", Collections.singletonMap(String.valueOf(y3), 3.5)));
+        Map<String, Object> gasB = new LinkedHashMap<>();
+        gasB.put("hasGas", false);
+        gasB.put("annualFees", Collections.singletonMap(String.valueOf(y3), 99.0));
+        dataB.put("gas", gasB);
+
+        Map<String, Object> saveB = new LinkedHashMap<>();
+        saveB.put("projectId", pidB);
+        saveB.put("templateType", "GOV_AGENCY");
+        saveB.put("surveyStatus", "DRAFT");
+        saveB.put("surveyData", dataB);
+        mockMvc.perform(post("/api/loadsim/survey/save")
+                        .header("Authorization", "Bearer " + operatorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(saveB)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+
+        // 校验 /api/loadsim/survey/overview 仅返回有数据的 y2 和 y3，省略无数据的 y1
+        MvcResult ovRes = mockMvc.perform(get("/api/loadsim/survey/overview")
+                        .param("rootProjectId", String.valueOf(grpId))
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.summary.pastThreeYears.length()").value(2))
+                .andExpect(jsonPath("$.data.summary.pastThreeYears[0]").value(y2))
+                .andExpect(jsonPath("$.data.summary.pastThreeYears[1]").value(y3))
+                .andReturn();
+
+        JsonNode ovData = objectMapper.readTree(ovRes.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
+        JsonNode sumYears = ovData.path("summary").path("pastThreeYearFees");
+        Assertions.assertEquals(2, sumYears.size());
+        Assertions.assertEquals(y2, sumYears.get(0).path("year").asInt());
+        Assertions.assertEquals(30.0, sumYears.get(0).path("elecWan").asDouble(), 0.0001);
+        Assertions.assertEquals(5.0, sumYears.get(0).path("waterWan").asDouble(), 0.0001);
+        Assertions.assertTrue(sumYears.get(0).path("gasWan").isNull());
+        Assertions.assertEquals(25.0, sumYears.get(0).path("heatingWan").asDouble(), 0.0001);
+        Assertions.assertEquals(60.0, sumYears.get(0).path("totalWan").asDouble(), 0.0001);
+        Assertions.assertEquals(1, sumYears.get(0).path("projectCount").asInt());
+
+        Assertions.assertEquals(y3, sumYears.get(1).path("year").asInt());
+        Assertions.assertEquals(55.0, sumYears.get(1).path("elecWan").asDouble(), 0.0001);
+        Assertions.assertEquals(3.5, sumYears.get(1).path("waterWan").asDouble(), 0.0001);
+        Assertions.assertEquals(10.0, sumYears.get(1).path("gasWan").asDouble(), 0.0001);
+        Assertions.assertTrue(sumYears.get(1).path("heatingWan").isNull());
+        Assertions.assertEquals(68.5, sumYears.get(1).path("totalWan").asDouble(), 0.0001);
+        Assertions.assertEquals(2, sumYears.get(1).path("projectCount").asInt());
+
+        JsonNode rowA = null;
+        JsonNode rowB = null;
+        for (JsonNode item : ovData.path("items")) {
+            if (item.path("projectId").asLong() == pidA) rowA = item;
+            if (item.path("projectId").asLong() == pidB) rowB = item;
+        }
+        Assertions.assertNotNull(rowA);
+        Assertions.assertNotNull(rowB);
+        Assertions.assertFalse(rowA.path("pastThreeYearFees").has(String.valueOf(y1)));
+        Assertions.assertEquals(60.0, rowA.path("pastThreeYearFees").path(String.valueOf(y2)).path("totalWan").asDouble(), 0.0001);
+        Assertions.assertEquals(50.0, rowA.path("pastThreeYearFees").path(String.valueOf(y3)).path("totalWan").asDouble(), 0.0001);
+        Assertions.assertFalse(rowB.path("pastThreeYearFees").has(String.valueOf(y1)));
+        Assertions.assertFalse(rowB.path("pastThreeYearFees").has(String.valueOf(y2)));
+        Assertions.assertEquals(18.5, rowB.path("pastThreeYearFees").path(String.valueOf(y3)).path("totalWan").asDouble(), 0.0001);
+
+        // 校验分组汇总总表 Excel 导出动态列与数值
+        MvcResult rollupRes = mockMvc.perform(get("/api/loadsim/survey/export/rollup")
+                        .param("rootProjectId", String.valueOf(grpId))
+                        .header("Authorization", "Bearer " + operatorToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(rollupRes.getResponse().getContentAsByteArray()))) {
+            Sheet sh = wb.getSheetAt(0);
+            String meta = sh.getRow(1).getCell(0).getStringCellValue();
+            Assertions.assertTrue(meta.contains(y2 + "年水电气暖总费用：60 万元"));
+            Assertions.assertTrue(meta.contains(y3 + "年水电气暖总费用：68.5 万元"));
+            Assertions.assertFalse(meta.contains(y1 + "年"));
+
+            List<String> headers = new ArrayList<>();
+            for (int c = 0; c < sh.getRow(2).getLastCellNum(); c++) {
+                headers.add(sh.getRow(2).getCell(c).getStringCellValue());
+            }
+            int y2Idx = headers.indexOf(y2 + "年水电气暖总费用(万元)");
+            int y3Idx = headers.indexOf(y3 + "年水电气暖总费用(万元)");
+            Assertions.assertTrue(y2Idx > 0 && y3Idx > 0);
+            Assertions.assertEquals(-1, headers.indexOf(y1 + "年水电气暖总费用(万元)"));
+
+            for (int r = 3; r <= sh.getLastRowNum(); r++) {
+                String pName = sh.getRow(r).getCell(1).getStringCellValue();
+                if (pName.startsWith("项目A-")) {
+                    Assertions.assertEquals("60", sh.getRow(r).getCell(y2Idx).getStringCellValue());
+                    Assertions.assertEquals("50", sh.getRow(r).getCell(y3Idx).getStringCellValue());
+                } else if (pName.startsWith("项目B-")) {
+                    Assertions.assertEquals("", sh.getRow(r).getCell(y2Idx).getStringCellValue());
+                    Assertions.assertEquals("18.5", sh.getRow(r).getCell(y3Idx).getStringCellValue());
+                }
+            }
+        }
     }
 
     private JsonNode findMenuById(JsonNode menus, long targetId) {
