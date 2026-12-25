@@ -99,7 +99,7 @@ public class ProjectSurveyController {
     }
 
     @PostMapping("/import")
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:edit')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:edit') and @ss.hasPermi('loadsim:survey:export')")
     @Log(title = "导入项目调研收资表", businessType = BusinessType.IMPORT)
     public AjaxResult importSurveyFile(
             @RequestParam("projectId") Long projectId,
@@ -110,7 +110,7 @@ public class ProjectSurveyController {
     }
 
     @GetMapping("/export/excel")
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:export') or @ss.hasPermi('loadsim:survey:view')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:export')")
     @Log(title = "导出项目调研收资表", businessType = BusinessType.EXPORT)
     public ResponseEntity<byte[]> exportExcel(
             @RequestParam(value = "projectId", required = false) Long projectId,
@@ -130,7 +130,7 @@ public class ProjectSurveyController {
     }
 
     @GetMapping("/export/csv")
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:export') or @ss.hasPermi('loadsim:survey:view')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:export')")
     @Log(title = "导出项目调研收资表CSV", businessType = BusinessType.EXPORT)
     public ResponseEntity<byte[]> exportCsv(
             @RequestParam(value = "projectId", required = false) Long projectId,
@@ -150,7 +150,7 @@ public class ProjectSurveyController {
     }
 
     @GetMapping("/export/rollup")
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:export') or @ss.hasPermi('loadsim:survey:view')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:export')")
     @Log(title = "导出区域收资汇总总表", businessType = BusinessType.EXPORT)
     public ResponseEntity<byte[]> exportRollup(@RequestParam(value = "rootProjectId", required = false) Long rootProjectId) throws IOException {
         byte[] bytes = excelCsvService.exportRollupExcel(rootProjectId);
@@ -205,13 +205,13 @@ public class ProjectSurveyController {
     // ==================== 免登录分享链接管理 ====================
 
     @GetMapping("/share")
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:edit')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:share')")
     public AjaxResult getShareConfig(@RequestParam("projectId") Long projectId) {
         return AjaxResult.success(surveyShareService.getShareConfig(projectId));
     }
 
     @PostMapping("/share/save")
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:edit')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:share')")
     @Log(title = "项目收资分享配置", businessType = BusinessType.UPDATE, isSaveResponseData = false, excludeParamNames = {"shareToken"})
     public AjaxResult saveShareConfig(@RequestBody Map<String, Object> body) {
         Long projectId = body != null && body.get("projectId") != null
@@ -222,7 +222,7 @@ public class ProjectSurveyController {
     }
 
     @PostMapping("/share/reset-token")
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:edit')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:share')")
     @Log(title = "重置项目收资分享链接", businessType = BusinessType.UPDATE, isSaveResponseData = false, excludeParamNames = {"shareToken"})
     public AjaxResult resetShareToken(@RequestBody Map<String, Object> body) {
         Long projectId = body != null && body.get("projectId") != null

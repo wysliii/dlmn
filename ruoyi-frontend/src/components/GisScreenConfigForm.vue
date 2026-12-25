@@ -126,7 +126,7 @@
                 size="small"
                 @click="viewportPickerVisible = true"
               >
-                📍 地图可视化选定视角
+                <el-icon style="margin-right: 4px"><Location /></el-icon>地图可视化选定视角
               </el-button>
             </div>
           </el-form-item>
@@ -134,7 +134,7 @@
           <template v-if="!draft.autoFitProjects">
             <div v-if="allowCaptureView" class="capture-bar">
               <el-button type="primary" plain size="small" @click="$emit('capture-view')">
-                📍 拾取当前地图视角作为默认视角
+                <el-icon style="margin-right: 4px"><Location /></el-icon>拾取当前地图视角作为默认视角
               </el-button>
             </div>
             <el-row :gutter="8">

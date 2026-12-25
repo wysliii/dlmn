@@ -38,7 +38,13 @@
                 <el-tag size="small" :type="gisHomeMeta.customized ? 'success' : 'info'" effect="light">
                   {{ gisHomeMeta.customized ? '已自定义配置' : '当前使用默认配置' }}
                 </el-tag>
-                <el-button size="small" type="primary" plain @click="router.push('/home')">
+                <el-button
+                  v-if="authStore.canNavigate('/home', 'loadsim:home:view')"
+                  size="small"
+                  type="primary"
+                  plain
+                  @click="router.push('/home')"
+                >
                   前往首页查看效果 →
                 </el-button>
               </div>
@@ -339,6 +345,17 @@
                 </button>
               </div>
 
+              <AmapLocateButton
+                v-if="previewReady"
+                class="preview-locate-btn"
+                theme="light"
+                size="md"
+                :loading="previewLocating"
+                :located="previewLocated"
+                title="查看当前位置"
+                @click="handleLocatePreviewPosition"
+              />
+
               <div v-if="!previewReady" class="preview-placeholder">
                 <p style="margin: 0 0 8px 0; font-weight: 600; color: #303133">
                   高德地图已启用，可按需测试连通性
@@ -534,10 +551,13 @@ import { mapConfigApi } from '@/api/loadsim'
 import { useAuthStore } from '@/store/authStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
 import GisScreenConfigForm from '@/components/GisScreenConfigForm.vue'
+import AmapLocateButton from '@/components/map/AmapLocateButton.vue'
 import { clearClientTileCache } from '@/gis/sources/tileFetcher'
 import { normalizeGisHomeConfig } from '@/utils/mapConfigUtils'
 import { DEFAULT_AMAP_PLUGINS, ensureAmapPlugins, loadAmapSdk } from '@/utils/amapLoader'
 import { formatAmapSearchError, normalizeAmapCityList, normalizeAmapPoiList } from '@/utils/amapSearchUtils'
+import { locateCurrentPosition } from '@/utils/mapGeolocation'
+import { createAmapTeardropMarkerContent, createAmapUserLocationOverlay } from '@/utils/amapLocationOverlay'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -646,6 +666,8 @@ const previewContainerRef = ref(null)
 const previewLoading = ref(false)
 const previewReady = ref(false)
 const previewError = ref('')
+const previewLocating = ref(false)
+const previewLocated = ref(false)
 const previewLayerType = ref('standard')
 const previewSearchKeyword = ref('')
 const previewSearching = ref(false)
@@ -655,6 +677,7 @@ const previewSearchError = ref('')
 const previewDropdownVisible = ref(false)
 let previewMapInstance = null
 let previewMarkerInstance = null
+let previewUserLocOverlay = null
 let previewDefaultLayer = null
 let previewSatelliteLayer = null
 let previewRoadNetLayer = null
@@ -694,6 +717,10 @@ function clearPreviewSearch() {
 
 function destroyPreviewMap() {
   clearPreviewSearch()
+  if (previewUserLocOverlay) {
+    previewUserLocOverlay.destroy()
+    previewUserLocOverlay = null
+  }
   if (previewMapInstance) {
     previewMapInstance.destroy()
     previewMapInstance = null
@@ -706,6 +733,7 @@ function destroyPreviewMap() {
   previewGeocoder = null
   previewLayerType.value = 'standard'
   previewReady.value = false
+  previewLocated.value = false
   previewError.value = ''
 }
 
@@ -1105,7 +1133,12 @@ async function loadPreviewMap() {
     if (AMap.Geocoder) {
       previewGeocoder = new AMap.Geocoder({ city: '全国' })
     }
-    previewMarkerInstance = new AMap.Marker({ position: [116.397428, 39.90923] })
+    previewUserLocOverlay = createAmapUserLocationOverlay(AMap, previewMapInstance)
+    previewMarkerInstance = new AMap.Marker({
+      position: [116.397428, 39.90923],
+      content: createAmapTeardropMarkerContent({ variant: 'red' }),
+      anchor: 'bottom-center'
+    })
     previewMapInstance.add(previewMarkerInstance)
     previewMapInstance.on('click', () => {
       previewDropdownVisible.value = false
@@ -1304,7 +1337,45 @@ function focusPreviewPoi(item, closeDropdown = true) {
   }
 }
 
+async function handleLocatePreviewPosition() {
+  if (!previewMapInstance || previewLocating.value) return
+  previewLocating.value = true
+  try {
+    const res = await locateCurrentPosition({
+      allowAmapIpFallback: true,
+      amapKey: serverConfig.amapKey,
+      securityJsCode: serverConfig.amapSecurityCode
+    })
+    if (!res.ok) {
+      ElMessage.warning(res.message)
+      return
+    }
+    if (!previewUserLocOverlay && window.AMap) {
+      previewUserLocOverlay = createAmapUserLocationOverlay(window.AMap, previewMapInstance)
+    }
+    previewUserLocOverlay?.update({
+      gcjLng: res.gcjLng,
+      gcjLat: res.gcjLat,
+      accuracy: res.accuracy,
+      isApproximate: res.isApproximate
+    })
+    previewMapInstance.setZoomAndCenter(res.zoomHint, [res.gcjLng, res.gcjLat])
+    previewLocated.value = true
+    if (res.isApproximate) {
+      ElMessage.info(res.message)
+    } else {
+      ElMessage.success(res.message)
+    }
+  } finally {
+    previewLocating.value = false
+  }
+}
+
 function destroyPreviewMapKeepReady() {
+  if (previewUserLocOverlay) {
+    previewUserLocOverlay.destroy()
+    previewUserLocOverlay = null
+  }
   if (previewMapInstance) {
     previewMapInstance.destroy()
     previewMapInstance = null
@@ -1315,6 +1386,7 @@ function destroyPreviewMapKeepReady() {
   previewRoadNetLayer = null
   previewPlaceSearch = null
   previewGeocoder = null
+  previewLocated.value = false
 }
 
 onMounted(() => {
@@ -1554,6 +1626,13 @@ onBeforeUnmount(() => {
 .layer-btn.active {
   background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
   color: #ffffff;
+}
+
+.preview-locate-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 116px;
+  z-index: 500;
 }
 
 .preview-placeholder {

@@ -67,16 +67,16 @@
               无网区可直接记录 GPS 坐标并离线存图，点位将自动标为“待纠偏”，回 PC 端可一键拖点复核。
             </div>
             <el-button type="primary" size="large" style="width: 100%; margin-top: 10px" :loading="locating" @click="locateGps">
-              <el-icon><Aim /></el-icon> 刷新手机 GPS 定位
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="margin-right: 6px; vertical-align: -3px" aria-hidden="true">
+                <path d="M20.2 3.8L3.6 10.6c-.7.3-.6 1.3.1 1.5l6.6 1.9 1.9 6.6c.2.7 1.2.8 1.5.1L20.2 3.8z" />
+              </svg>
+              刷新手机 GPS 定位
             </el-button>
           </div>
         </div>
 
-        <!-- 中心准星（地图模式支持拖动地图微调落点） -->
-        <div v-if="mapReady" class="m-crosshair" aria-hidden="true">
-          <div class="cross-ring"></div>
-          <div class="cross-dot"></div>
-        </div>
+        <!-- 中心高德风格水滴定位针（支持拖动地图微调落点） -->
+        <AmapCenterPin v-if="mapReady" variant="red" :lifting="isMapMoving" />
 
         <!-- 地图右下角图例 + 定位按钮 -->
         <div v-if="mapReady" class="m-map-float-tools">
@@ -84,9 +84,14 @@
             <span>{{ fmtCoord(currentCoords.lng) }}, {{ fmtCoord(currentCoords.lat) }}</span>
             <span v-if="currentCoords.accuracy" class="acc-tag">±{{ Math.round(currentCoords.accuracy) }}m</span>
           </div>
-          <button type="button" class="m-locate-fab" :disabled="locating" @click="locateGps">
-            <el-icon :size="20"><Aim /></el-icon>
-          </button>
+          <AmapLocateButton
+            size="lg"
+            theme="light"
+            :loading="locating"
+            :located="hasLocatedUser"
+            title="定位当前位置"
+            @click="locateGps"
+          />
         </div>
 
         <!-- 图例与搜路定位条 -->
@@ -116,7 +121,7 @@
       </main>
 
       <!-- 底部户外大按钮悬浮操作栏 -->
-      <footer class="m-bottom-dock">
+      <footer v-if="canEditField" class="m-bottom-dock">
         <button type="button" class="dock-btn btn-cabinet" @click="openCabinetDrawer(null)">
           <el-icon :size="20"><Box /></el-icon>
           <span>+ 记配电箱</span>
@@ -680,7 +685,7 @@
               </el-form-item>
             </el-collapse-item>
           </el-collapse>
-          <el-button type="success" size="large" style="width: 100%; margin-top: 10px" @click="submitRoad">
+          <el-button v-if="canEditField" type="success" size="large" style="width: 100%; margin-top: 10px" @click="submitRoad">
             保存并设为当前工作路段
           </el-button>
         </el-form>
@@ -729,7 +734,7 @@
               </div>
               <div v-if="canModifyRecord(p)" class="m-rec-actions">
                 <el-button link type="primary" size="small" @click="openPoleDrawer(p, true)">编辑</el-button>
-                <el-button link type="danger" size="small" @click="handleDeleteRecord('POLE', p)">删除</el-button>
+                <el-button v-if="canDeleteRecord(p)" link type="danger" size="small" @click="handleDeleteRecord('POLE', p)">删除</el-button>
               </div>
             </div>
           </el-tab-pane>
@@ -745,7 +750,7 @@
               </div>
               <div v-if="canModifyRecord(c)" class="m-rec-actions">
                 <el-button link type="primary" size="small" @click="openCabinetDrawer(c)">编辑</el-button>
-                <el-button link type="danger" size="small" @click="handleDeleteRecord('CABINET', c)">删除</el-button>
+                <el-button v-if="canDeleteRecord(c)" link type="danger" size="small" @click="handleDeleteRecord('CABINET', c)">删除</el-button>
               </div>
             </div>
           </el-tab-pane>
@@ -766,6 +771,10 @@ import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { loadAmapSdk } from '@/utils/amapLoader'
 import { gcj02ToWgs84Exact, wgs84ToGcj02 } from '@/utils/coordTransform'
+import { isBrowserSecureContext, locateCurrentPosition } from '@/utils/mapGeolocation'
+import { createAmapUserLocationOverlay } from '@/utils/amapLocationOverlay'
+import AmapCenterPin from '@/components/map/AmapCenterPin.vue'
+import AmapLocateButton from '@/components/map/AmapLocateButton.vue'
 import { compressAndWatermarkPhoto } from '@/utils/streetlightPhotoUtils'
 import {
   getOrCreateDeviceId,
@@ -881,8 +890,13 @@ const mapFallbackReason = ref('正在初始化地图...')
 const httpGeoHint = ref('')
 const mapSearchText = ref('')
 const searchingPlace = ref(false)
+const isMapMoving = ref(false)
+const hasLocatedUser = ref(false)
 let amapInstance = null
 let amapMarkers = []
+let userLocOverlay = null
+let mobileAmapKey = ''
+let mobileAmapSecurityCode = ''
 
 // 抽屉与表单状态
 const poleDrawerVisible = ref(false)
@@ -995,15 +1009,24 @@ const toggleArrayItem = (arr, val) => {
   else arr.push(val)
 }
 
+const canEditField = computed(() => isShareMode.value || authStore.hasPermi('loadsim:streetlight:edit'))
+const canDeleteField = computed(() => isShareMode.value || authStore.hasPermi('loadsim:streetlight:remove'))
+
 const canModifyRecord = (rec) => {
   if (!rec) return false
-  if (rec._offline) return true
+  if (rec._offline) return canEditField.value
   if (rec.auditStatus === 'APPROVED') return false
-  if (!isShareMode.value) return true
+  if (!isShareMode.value) return canEditField.value
   if (rec.createDeviceId && deviceId.value) {
     return rec.createDeviceId === deviceId.value
   }
   return !rec.surveyorName || rec.surveyorName === surveyorName.value
+}
+
+const canDeleteRecord = (rec) => {
+  if (!canModifyRecord(rec)) return false
+  if (rec._offline) return true
+  return canDeleteField.value
 }
 
 const refreshOfflineState = async () => {
@@ -1066,37 +1089,6 @@ const handlePickPhoto = async (ev, targetType, formObj, photoTag, tagLabel) => {
   }
 }
 
-const isBrowserSecureContext = () => {
-  if (typeof window === 'undefined') return true
-  if (window.isSecureContext) return true
-  const h = window.location?.hostname || ''
-  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]'
-}
-
-const fallbackCityLocate = (silent = true) => {
-  if (!amapInstance || !window.AMap) return
-  window.AMap.plugin('AMap.CitySearch', () => {
-    try {
-      const cs = new window.AMap.CitySearch()
-      cs.getLocalCity((status, result) => {
-        if (status === 'complete' && result?.bounds) {
-          amapInstance.setBounds(result.bounds)
-          const center = amapInstance.getCenter()
-          if (center) {
-            const [wLng, wLat] = gcj02ToWgs84Exact(center.getLng(), center.getLat())
-            currentCoords.lng = Number(wLng.toFixed(6))
-            currentCoords.lat = Number(wLat.toFixed(6))
-            currentCoords.isAdjusted = 1
-          }
-          if (!silent) {
-            ElMessage.info(`已通过 IP 定位至 ${result.city || '当前城市'}，请拖动地图红圈精准落点`)
-          }
-        }
-      })
-    } catch (_) {}
-  })
-}
-
 const searchMapPlace = () => {
   const kw = mapSearchText.value.trim()
   if (!kw) return
@@ -1119,7 +1111,7 @@ const searchMapPlace = () => {
           currentCoords.lng = Number(wLng.toFixed(6))
           currentCoords.lat = Number(wLat.toFixed(6))
           currentCoords.isAdjusted = 1
-          ElMessage.success(`已定位至：${poi.name}，可微调地图中心红圈`)
+          ElMessage.success(`已定位至：${poi.name}，可微调地图中心定位针`)
         } else {
           ElMessage.warning(`未找到“${kw}”，请尝试输入城市+道路名`)
         }
@@ -1130,57 +1122,72 @@ const searchMapPlace = () => {
   })
 }
 
-const locateGps = (opts = null) => {
+const locateGps = async (opts = null) => {
   const silentIfInsecure = Boolean(opts && opts.silentIfInsecure)
-  if (!isBrowserSecureContext()) {
-    httpGeoHint.value = '当前为 HTTP 地址，手机浏览器已禁用 GPS（上线配 HTTPS 域名即可自动定位）；可搜路名或拖动地图中心红圈落点。'
-    fallbackCityLocate(silentIfInsecure)
-    if (!silentIfInsecure) {
-      ElMessage.warning('HTTP 地址下浏览器禁止调用 GPS，请改用 HTTPS 域名或 localhost；当前可搜路名或拖动地图选点')
-    }
-    return Promise.resolve(null)
+  const secure = isBrowserSecureContext()
+  if (!secure) {
+    httpGeoHint.value = '当前为 HTTP 地址，手机浏览器已禁用 GPS（上线配 HTTPS 域名即可自动定位）；可搜路名或拖动地图中心定位针落点。'
+  } else {
+    httpGeoHint.value = ''
   }
-  httpGeoHint.value = ''
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    ElMessage.warning('当前浏览器不支持 GPS 定位，请在地图上手动微调落点')
-    return Promise.resolve(null)
-  }
+
   locating.value = true
-  return new Promise((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        locating.value = false
-        const wgsLng = Number(pos.coords.longitude.toFixed(6))
-        const wgsLat = Number(pos.coords.latitude.toFixed(6))
-        const acc = pos.coords.accuracy ? Number(pos.coords.accuracy.toFixed(1)) : null
-        currentCoords.lng = wgsLng
-        currentCoords.lat = wgsLat
-        currentCoords.accuracy = acc
-        currentCoords.isAdjusted = 0
-        if (amapInstance) {
-          const [gcjLng, gcjLat] = wgs84ToGcj02(wgsLng, wgsLat)
-          amapInstance.setZoomAndCenter(17, [gcjLng, gcjLat])
-        }
-        ElMessage.success(`定位成功（精度 ±${Math.round(pos.coords.accuracy || 0)}m）`)
-        resolve({ lng: wgsLng, lat: wgsLat, accuracy: acc, isAdjusted: 0 })
-      },
-      (err) => {
-        locating.value = false
-        const rawMsg = err?.message || ''
-        const friendly = /secure origins/i.test(rawMsg)
-          ? '当前为 HTTP 非安全地址，浏览器禁止 GPS 定位，请配置 HTTPS 域名'
-          : err?.code === 1
-            ? '未授予定位权限，请在手机/微信设置中允许位置访问'
-            : err?.code === 3
-              ? 'GPS 搜星超时，请移步室外开阔处重试'
-              : rawMsg || '定位服务暂不可用'
-        ElMessage.warning(`${friendly}，当前可搜路名或拖动地图选点`)
-        fallbackCityLocate(true)
-        resolve(null)
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
-    )
-  })
+  try {
+    const res = await locateCurrentPosition({
+      timeoutMs: 10000,
+      maximumAgeMs: 5000,
+      allowAmapIpFallback: true,
+      amapKey: mobileAmapKey,
+      securityJsCode: mobileAmapSecurityCode
+    })
+
+    if (!res.ok) {
+      if (!silentIfInsecure || secure) {
+        ElMessage.warning(`${res.message}，当前可搜路名或拖动地图选点`)
+      }
+      return null
+    }
+
+    currentCoords.lng = res.wgsLng
+    currentCoords.lat = res.wgsLat
+    currentCoords.accuracy = res.accuracy
+    currentCoords.isAdjusted = res.isApproximate ? 1 : 0
+    hasLocatedUser.value = true
+
+    if (amapInstance) {
+      if (!userLocOverlay && window.AMap) {
+        userLocOverlay = createAmapUserLocationOverlay(window.AMap, amapInstance)
+      }
+      userLocOverlay?.update({
+        gcjLng: res.gcjLng,
+        gcjLat: res.gcjLat,
+        accuracy: res.accuracy,
+        isApproximate: res.isApproximate
+      })
+      if (res.isApproximate && res.bounds) {
+        amapInstance.setBounds(res.bounds)
+      } else {
+        amapInstance.setZoomAndCenter(res.isApproximate ? 12 : 17, [res.gcjLng, res.gcjLat])
+      }
+    }
+
+    if (res.isApproximate) {
+      if (!silentIfInsecure) {
+        ElMessage.info(`已通过 IP 定位至 ${res.city || '当前城市'}，请拖动地图定位针精准落点`)
+      }
+    } else {
+      ElMessage.success(res.message)
+    }
+
+    return {
+      lng: res.wgsLng,
+      lat: res.wgsLat,
+      accuracy: res.accuracy,
+      isAdjusted: res.isApproximate ? 1 : 0
+    }
+  } finally {
+    locating.value = false
+  }
 }
 
 const refreshFormCoord = async (targetForm) => {
@@ -1201,6 +1208,8 @@ const initAmap = async (mapConfig) => {
   }
   const key = mapConfig?.amapKey || ''
   const sec = mapConfig?.amapSecurityCode || ''
+  mobileAmapKey = key
+  mobileAmapSecurityCode = sec
   if (!key || mapConfig?.configured === false) {
     mapReady.value = false
     mapFallbackReason.value = '系统尚未配置高德地图 Key，已自动切至坐标盲采模式（可在运维管理-地图管理配置）'
@@ -1221,7 +1230,12 @@ const initAmap = async (mapConfig) => {
       viewMode: '2D',
       resizeEnable: true
     })
+    userLocOverlay = createAmapUserLocationOverlay(AMap, amapInstance)
+    amapInstance.on('movestart', () => {
+      isMapMoving.value = true
+    })
     amapInstance.on('moveend', () => {
+      isMapMoving.value = false
       const center = amapInstance.getCenter()
       if (center) {
         const [wLng, wLat] = gcj02ToWgs84Exact(center.getLng(), center.getLat())
@@ -1743,6 +1757,10 @@ onUnmounted(() => {
   window.removeEventListener('online', onOnlineChange)
   window.removeEventListener('offline', onOnlineChange)
   activePhotoThumbs.value.forEach((t) => URL.revokeObjectURL(t.url))
+  if (userLocOverlay) {
+    userLocOverlay.destroy()
+    userLocOverlay = null
+  }
   if (amapInstance) {
     amapInstance.destroy()
     amapInstance = null
@@ -1756,15 +1774,15 @@ onUnmounted(() => {
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: #0f172a;
+  background: #e8f0fb;
   color: #0f172a;
   overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 .m-topbar {
-  height: 54px;
-  padding: 0 12px;
-  background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+  min-height: 54px;
+  padding: env(safe-area-inset-top, 0px) 12px 0;
+  background: linear-gradient(135deg, #0b1936 0%, #16376b 100%);
   color: #fff;
   display: flex;
   align-items: center;
@@ -1891,16 +1909,19 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
-  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  padding: 16px;
+  background:
+    radial-gradient(circle at 18% 15%, rgba(56, 189, 248, 0.2) 0%, rgba(56, 189, 248, 0) 45%),
+    linear-gradient(180deg, #eaf2fc 0%, #dce8f8 100%);
 }
 .m-blind-card {
   width: 100%;
   max-width: 420px;
-  background: #ffffff;
-  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 16px;
   padding: 18px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 12px 30px -10px rgba(15, 23, 42, 0.16);
 }
 .m-blind-title {
   display: flex;
@@ -1925,31 +1946,6 @@ onUnmounted(() => {
   color: #64748b;
   line-height: 1.5;
 }
-.m-crosshair {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  z-index: 10;
-}
-.cross-ring {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid #ef4444;
-  background: rgba(239, 68, 68, 0.12);
-}
-.cross-dot {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #ef4444;
-  transform: translate(-50%, -50%);
-}
 .m-map-float-tools {
   position: absolute;
   right: 12px;
@@ -1972,19 +1968,6 @@ onUnmounted(() => {
 .acc-tag {
   color: #38bdf8;
   font-weight: 700;
-}
-.m-locate-fab {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: none;
-  background: #ffffff;
-  color: #0f172a;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
 }
 .m-map-top-overlay {
   position: absolute;
@@ -2340,6 +2323,11 @@ onUnmounted(() => {
 @media (max-width: 480px) {
   .m-grid-2 {
     grid-template-columns: 1fr;
+  }
+  .m-mode-row,
+  .m-loc-banner {
+    flex-wrap: wrap;
+    gap: 6px;
   }
 }
 </style>

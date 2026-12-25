@@ -535,9 +535,9 @@ onBeforeUnmount(() => {
   margin-bottom: 12px;
 }
 .warnings-box {
-  background: rgba(217, 119, 6, 0.07);
-  border: 1px solid rgba(217, 119, 6, 0.28);
-  border-radius: 8px;
+  background: rgba(255, 251, 235, 0.72);
+  border: 1px solid rgba(252, 211, 77, 0.52);
+  border-radius: 10px;
   padding: 10px 14px;
   margin-bottom: 12px;
   font-size: 12.5px;
@@ -551,12 +551,35 @@ onBeforeUnmount(() => {
   line-height: 1.6;
 }
 .key-reminder {
-  background: #fffbeb;
-  border: 1px solid #fcd34d;
-  border-radius: 8px;
+  background: rgba(241, 246, 253, 0.78);
+  border: 1px solid rgba(147, 197, 253, 0.5);
+  border-radius: 10px;
   padding: 10px 14px;
   font-size: 12.5px;
-  color: #92400e;
+  color: #1e3a8a;
   line-height: 1.6;
+}
+@media (max-width: 768px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpi-tile {
+    padding: 9px 11px;
+  }
+  .k-val {
+    font-size: 16px;
+  }
+  .cmp-metrics {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .cmp-arrow {
+    display: none;
+  }
+  .chart-canvas {
+    height: 205px;
+  }
 }
 </style>

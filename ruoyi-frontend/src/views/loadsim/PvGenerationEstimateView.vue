@@ -16,10 +16,10 @@
         </div>
 
         <div class="toolbar-actions">
-          <el-button type="primary" :loading="estimating" @click="runEstimate(false)">
+          <el-button v-if="canSaveEstimate" type="primary" :loading="estimating" @click="runEstimate(false)">
             <el-icon><VideoPlay /></el-icon> 执行光伏测算
           </el-button>
-          <el-button plain :loading="estimating" @click="runEstimate(true)">
+          <el-button v-if="canSaveEstimate" plain :loading="estimating" @click="runEstimate(true)">
             <el-icon><Refresh /></el-icon> 跳过缓存重算
           </el-button>
           <el-button v-if="canSaveEstimate" type="primary" plain :loading="saving" @click="saveToProject(false)">
@@ -35,7 +35,7 @@
           >
             <el-icon><Connection /></el-icon> 同步至项目光储测算
           </el-button>
-          <el-button type="success" plain :disabled="!result" @click="handleExportCsv">
+          <el-button v-if="canExportEstimate" type="success" plain :disabled="!result" @click="handleExportCsv">
             <el-icon><Download /></el-icon> 导出 8760 小时 CSV
           </el-button>
         </div>
@@ -58,7 +58,7 @@
           <span v-if="rooftopSummary?.exists && rooftopSummary?.recommendedCapacityKw != null" class="linkage-chip">
             <strong>屋面光伏推荐：</strong>
             {{ Number(rooftopSummary.recommendedCapacityKw).toFixed(2) }} kWp
-            <el-button type="primary" link size="small" style="margin-left: 4px" @click="applyRooftopCapacity">
+            <el-button v-if="canSaveEstimate" type="primary" link size="small" style="margin-left: 4px" @click="applyRooftopCapacity">
               一键带入容量
             </el-button>
           </span>
@@ -78,13 +78,31 @@
           </span>
         </div>
         <div class="linkage-nav">
-          <el-button link type="primary" size="small" @click="router.push('/loadsim/rooftop-pv')">
+          <el-button
+            v-if="authStore.canNavigate('/loadsim/rooftop-pv', 'loadsim:rooftop:view')"
+            link
+            type="primary"
+            size="small"
+            @click="router.push('/loadsim/rooftop-pv')"
+          >
             屋面评估 →
           </el-button>
-          <el-button link type="warning" size="small" @click="router.push('/pv/baseline-data')">
+          <el-button
+            v-if="authStore.canNavigate('/pv/baseline-data', 'loadsim:pvdata:view')"
+            link
+            type="warning"
+            size="small"
+            @click="router.push('/pv/baseline-data')"
+          >
             光伏出力库 →
           </el-button>
-          <el-button link type="success" size="small" @click="router.push('/loadsim/pv-storage')">
+          <el-button
+            v-if="authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
+            link
+            type="success"
+            size="small"
+            @click="router.push('/loadsim/pv-storage')"
+          >
             光储荷测算 →
           </el-button>
         </div>
@@ -106,7 +124,7 @@
             </div>
           </template>
 
-          <el-form label-width="104px" size="small">
+          <el-form :disabled="!canSaveEstimate" label-width="104px" size="small">
             <div class="proj-loc-sync-strip">
               <div class="proj-loc-info">
                 <strong>项目位置联动：</strong>
@@ -120,11 +138,11 @@
                 <span v-else class="linkage-muted">当前项目暂未在【项目管理】设置位置坐标</span>
               </div>
               <div class="proj-loc-actions">
-                <el-button v-if="projectHasCoords" size="small" type="primary" link @click="applyProjectLocation">
+                <el-button v-if="canSaveEstimate && projectHasCoords" size="small" type="primary" link @click="applyProjectLocation">
                   载入项目位置
                 </el-button>
                 <el-button
-                  v-if="canEditProjectLocation"
+                  v-if="canSaveEstimate && canEditProjectLocation"
                   size="small"
                   type="success"
                   link
@@ -224,8 +242,8 @@
             :wgs-lon="convertedWgs.lon"
             :weather-grids="weatherGrids"
             :matched-grid="previewOrResultGrid"
-            @pick="handleMapPick"
-            @resolve-address="handleMapResolveAddress"
+            @pick="(p) => canSaveEstimate && handleMapPick(p)"
+            @resolve-address="(addr) => canSaveEstimate && handleMapResolveAddress(addr)"
           />
 
           <!-- 最近气象网格预览条 -->
@@ -262,7 +280,7 @@
             </div>
           </template>
 
-          <el-form :model="form" label-width="116px" size="default">
+          <el-form :model="form" :disabled="!canSaveEstimate" label-width="116px" size="default">
             <el-form-item label="装机容量 (kWp)">
               <el-input-number
                 v-model="form.capacityKw"
@@ -479,8 +497,8 @@
       <el-col :xs="24" :lg="14">
         <!-- 未测算引导空态 -->
         <el-card v-if="!result" class="box-card empty-result-card" shadow="never">
-          <el-empty description="请在左侧选点并配置电站参数后点击「执行光伏测算」">
-            <el-button type="primary" :loading="estimating" @click="runEstimate(false)">
+          <el-empty :description="canSaveEstimate ? '请在左侧选点并配置电站参数后点击「执行光伏测算」' : '当前项目尚未保存光伏发电量测算结果（当前账号为只读查看权限）'">
+            <el-button v-if="canSaveEstimate" type="primary" :loading="estimating" @click="runEstimate(false)">
               立即使用当前参数测算
             </el-button>
           </el-empty>
@@ -654,7 +672,12 @@
         <el-button type="primary" plain :loading="syncing" @click="submitSync(false)">
           保存并同步曲线
         </el-button>
-        <el-button type="warning" :loading="syncing" @click="submitSync(true)">
+        <el-button
+          v-if="authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
+          type="warning"
+          :loading="syncing"
+          @click="submitSync(true)"
+        >
           同步并前往光储测算
         </el-button>
       </template>
@@ -734,9 +757,8 @@ const router = useRouter()
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
 
-const canSaveEstimate = computed(() =>
-  authStore.hasPermi(['loadsim:pvstorage:exec', 'loadsim:pvdata:edit', 'loadsim:rooftop:edit'])
-)
+const canSaveEstimate = computed(() => authStore.hasPermi('loadsim:pvestimate:edit'))
+const canExportEstimate = computed(() => authStore.hasPermi('loadsim:pvestimate:export'))
 const canEditProjectLocation = computed(() => authStore.hasPermi('loadsim:project:edit'))
 const projectHasCoords = computed(() => hasValidProjectCoords(projectStore.currentProject))
 const projectLocationLabel = computed(() => formatProjectLocationSummary(projectStore.currentProject))
@@ -1856,7 +1878,7 @@ onBeforeUnmount(() => {
 }
 
 .kpi-purple {
-  border-top-color: #8b5cf6;
+  border-top-color: #0891b2;
 }
 
 .kpi-label {

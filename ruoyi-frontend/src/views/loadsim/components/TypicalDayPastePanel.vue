@@ -565,6 +565,16 @@ const confirmApply = (replaceAll) => {
 .paste-footer-right {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+@media (max-width: 640px) {
+  .paste-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .paste-footer-right {
+    justify-content: flex-end;
+  }
 }
 </style>

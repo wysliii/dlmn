@@ -20,7 +20,7 @@
           placeholder="选择组态图 / 模板"
           @change="handleTemplateChange"
         >
-          <el-option v-if="canScadaEdit" label="➕ 新增组态图..." :value="CREATE_NEW_OPTION_VALUE" />
+          <el-option v-if="canScadaEdit" label="+ 新增组态图..." :value="CREATE_NEW_OPTION_VALUE" />
           <el-option-group v-if="customDiagrams.length > 0" :label="`新增组态图 (${customDiagrams.length})`">
             <el-option
               v-for="diag in customDiagrams"
@@ -272,23 +272,23 @@
           <el-icon><FolderChecked /></el-icon> 保存
         </el-button>
 
-        <el-button size="small" type="success" @click="exportSvgFile">
+        <el-button v-if="canScadaExport" size="small" type="success" @click="exportSvgFile">
           <el-icon><Download /></el-icon> {{ is3DScene && canvasMode === 'canvas' ? '导出可旋转 3D SVG' : '导出 SVG' }}
         </el-button>
 
-        <el-dropdown trigger="click" @command="handleMoreExportCommand">
+        <el-dropdown v-if="hasMoreScadaActions" trigger="click" @command="handleMoreExportCommand">
           <el-button size="small">
             更多 <el-icon class="el-icon--right"><ArrowDown /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-if="canScadaEdit" command="importSvgSymbol">导入单个 .svg 图元</el-dropdown-item>
-              <el-dropdown-item command="viewSvgCode">查看/复制 SVG 源码</el-dropdown-item>
-              <el-dropdown-item v-if="is3DScene" command="export3DSvg">导出当前视角 3D SVG</el-dropdown-item>
-              <el-dropdown-item v-if="is3DScene" command="export3DHtml">导出可旋转 3D 网页 (.html)</el-dropdown-item>
-              <el-dropdown-item v-if="is3DScene" command="exportGlb">导出真 3D 模型 (.glb)</el-dropdown-item>
-              <el-dropdown-item command="exportPng">导出高清 PNG 图片</el-dropdown-item>
-              <el-dropdown-item divided command="exportJson">导出组态工程 (.json)</el-dropdown-item>
+              <el-dropdown-item v-if="canScadaExport" command="viewSvgCode">查看/复制 SVG 源码</el-dropdown-item>
+              <el-dropdown-item v-if="canScadaExport && is3DScene" command="export3DSvg">导出当前视角 3D SVG</el-dropdown-item>
+              <el-dropdown-item v-if="canScadaExport && is3DScene" command="export3DHtml">导出可旋转 3D 网页 (.html)</el-dropdown-item>
+              <el-dropdown-item v-if="canScadaExport && is3DScene" command="exportGlb">导出真 3D 模型 (.glb)</el-dropdown-item>
+              <el-dropdown-item v-if="canScadaExport" command="exportPng">导出高清 PNG 图片</el-dropdown-item>
+              <el-dropdown-item v-if="canScadaExport" divided command="exportJson">导出组态工程 (.json)</el-dropdown-item>
               <el-dropdown-item v-if="canScadaEdit" command="importJson">导入组态工程 (.json)</el-dropdown-item>
               <el-dropdown-item v-if="canScadaRemove" divided command="resetTemplate">
                 {{ activeCustomDiagram ? '清空当前新增组态图' : '恢复当前默认模板' }}
@@ -563,6 +563,7 @@
           :canvas-config="canvasConfig"
           :selected-id="selectedId"
           :selected-pack-key="activePackKey"
+          :can-export="canScadaExport"
           @select-node="handle3DSelectNode"
           @toggle-switch="handle3DToggleSwitch"
           @toggle-door="handleToggleDoor"
@@ -1150,7 +1151,7 @@
           </div>
 
           <div class="inspector-content">
-            <el-form label-width="82px" size="small" class="keep-horizontal-form">
+            <el-form :disabled="!canScadaEdit" label-width="82px" size="small" class="keep-horizontal-form">
               <div class="section-title">基础标识与外观</div>
               <el-form-item label="设备名称">
                 <el-input v-model="selectedNode.name" @change="recordHistory" />
@@ -1236,7 +1237,7 @@
                   <el-color-picker v-model="selectedNode.color" @change="recordHistory" />
                   <div class="quick-colors">
                     <span
-                      v-for="c in ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#eab308']"
+                      v-for="c in ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#1e3a8a', '#06b6d4', '#eab308']"
                       :key="c"
                       class="color-swatch"
                       :style="{ background: c }"
@@ -1815,7 +1816,7 @@
             </el-tag>
           </div>
           <div class="inspector-content">
-            <el-form label-width="82px" size="small" class="keep-horizontal-form">
+            <el-form :disabled="!canScadaEdit" label-width="82px" size="small" class="keep-horizontal-form">
               <el-form-item label="线路名称">
                 <el-input v-model="selectedEdge.label" placeholder="如：10kV进线 / 680V DC" @change="recordHistory" />
               </el-form-item>
@@ -1863,7 +1864,7 @@
                   <el-color-picker v-model="selectedEdge.color" @change="recordHistory" />
                   <div class="quick-colors">
                     <span
-                      v-for="c in ['#0284c7', '#16a34a', '#f59e0b', '#e11d48', '#7c3aed', '#64748b']"
+                      v-for="c in ['#0284c7', '#16a34a', '#f59e0b', '#e11d48', '#1e3a8a', '#64748b']"
                       :key="c"
                       class="color-swatch"
                       :style="{ background: c }"
@@ -1925,7 +1926,7 @@
             <el-tag size="small" type="info">{{ is3DScene ? '3D Twin' : 'SVG Canvas' }}</el-tag>
           </div>
           <div class="inspector-content">
-            <el-form label-width="82px" size="small" class="keep-horizontal-form">
+            <el-form :disabled="!canScadaEdit" label-width="82px" size="small" class="keep-horizontal-form">
               <div class="section-title">图纸基本信息</div>
               <el-form-item v-if="activeCustomDiagram" label="组态图名称">
                 <el-input
@@ -2453,6 +2454,7 @@
       v-model="alarmDrawerVisible"
       :alarms="activeAlarms"
       :unacked-count="unackedAlarmCount"
+      :can-edit="canScadaEdit"
       @locate-node="locateAlarmNode"
       @ack-alarm="acknowledgeAlarm"
       @ack-all="acknowledgeAllAlarms"
@@ -2560,7 +2562,7 @@
         </div>
       </div>
       <template #footer>
-        <el-button size="small" type="warning" plain @click="triggerTestAlarmOnNode(showcaseNode)">注入越限测试</el-button>
+        <el-button v-if="canScadaEdit" size="small" type="warning" plain @click="triggerTestAlarmOnNode(showcaseNode)">注入越限测试</el-button>
         <el-button size="small" type="primary" @click="showcaseControlVisible = false">关闭</el-button>
       </template>
     </el-dialog>
@@ -2594,7 +2596,7 @@
             <span>PACK 序号：</span>
             <el-input-number v-model="packSelector.packIdx" :min="1" :max="maxPacksForInspected" size="small" style="width: 96px" />
           </div>
-          <el-button size="small" :type="inspectedNodeObj.props?.status === 'ALARM' ? 'success' : 'danger'" plain @click="togglePackAlarmSim">
+          <el-button v-if="canScadaEdit" size="small" :type="inspectedNodeObj.props?.status === 'ALARM' ? 'success' : 'danger'" plain @click="togglePackAlarmSim">
             {{ inspectedNodeObj.props?.status === 'ALARM' ? '消除告警' : '模拟热越限' }}
           </el-button>
         </div>
@@ -2718,6 +2720,8 @@ const authStore = useAuthStore()
 const { isMobile, isPhone } = useViewport()
 const canScadaEdit = computed(() => authStore.hasPermi('loadsim:scada:edit'))
 const canScadaRemove = computed(() => authStore.hasPermi('loadsim:scada:remove'))
+const canScadaExport = computed(() => authStore.hasPermi('loadsim:scada:export'))
+const hasMoreScadaActions = computed(() => canScadaExport.value || canScadaEdit.value || canScadaRemove.value)
 
 const mobileStencilOpen = ref(false)
 const mobileInspectorOpen = ref(false)

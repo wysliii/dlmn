@@ -15,7 +15,8 @@ JAR_PATH="${BACKEND_DIR}/target/${APP_NAME}.jar"
 PID_FILE="/var/run/${APP_NAME}.pid"
 LOG_FILE="${PROJECT_ROOT}/deploy/backend.log"
 
-# 商业授权文件路径配置（默认只读证书 /etc/loadsim/license.lic，可写状态 /var/lib/loadsim/license.state）
+# 商业授权文件路径配置（默认证书 /etc/loadsim/license.lic，可写状态 /var/lib/loadsim/license.state）
+# 若需支持管理员在线热续期，应确保后端运行进程对 LOADSIM_LICENSE_PATH 及其所在目录拥有写权限（用于写入临时文件与备份并原子替换）
 export LOADSIM_LICENSE_PATH="${LOADSIM_LICENSE_PATH:-/etc/loadsim/license.lic}"
 export LOADSIM_LICENSE_STATE_PATH="${LOADSIM_LICENSE_STATE_PATH:-/var/lib/loadsim/license.state}"
 

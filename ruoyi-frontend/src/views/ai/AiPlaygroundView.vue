@@ -257,8 +257,9 @@ onMounted(async () => {
   margin: 0;
   padding: 12px;
   border-radius: 8px;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
   font-size: 12px;
   line-height: 1.5;
   overflow-x: auto;

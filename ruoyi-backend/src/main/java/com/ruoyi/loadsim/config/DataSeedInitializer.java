@@ -1148,6 +1148,8 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(10011L, "收资表编辑保存", 1001L, 1, "", "", "F", "loadsim:survey:edit", "#"));
             seeds.add(buildMenu(10012L, "收资表导入导出", 1001L, 2, "", "", "F", "loadsim:survey:export", "#"));
             seeds.add(buildMenu(10013L, "收资附件删除", 1001L, 3, "", "", "F", "loadsim:survey:remove", "#"));
+            seeds.add(buildMenu(10014L, "收资外链分享", 1001L, 4, "", "", "F", "loadsim:survey:share", "#"));
+            seeds.add(buildMenu(10015L, "收资AI智能抽取", 1001L, 5, "", "", "F", "loadsim:survey:ai", "#"));
             seeds.add(buildMenu(2005L, "工作日历与节假日", 1000L, 3, "/loadsim/calendar-config", "loadsim/CalendarConfigView", "C", "loadsim:calendar:list", "Calendar"));
             seeds.add(buildMenu(20051L, "修改工作日历", 2005L, 1, "", "", "F", "loadsim:calendar:edit", "#"));
 
@@ -1182,7 +1184,10 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(4000L, "光伏改造", 7000L, 2, "/pv-center", null, "M", "", "Sunny"));
             seeds.add(buildMenu(2008L, "屋面光伏排布评估", 4000L, 1, "/loadsim/rooftop-pv", "loadsim/RooftopPvEvaluationView", "C", "loadsim:rooftop:view", "Grid"));
             seeds.add(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
+            seeds.add(buildMenu(20082L, "屋面CAD图纸导出", 2008L, 2, "", "", "F", "loadsim:rooftop:export", "#"));
             seeds.add(buildMenu(4003L, "光伏发电量计算", 4000L, 2, "/pv/generation-estimate", "loadsim/PvGenerationEstimateView", "C", "loadsim:pvestimate:view", "Sunny"));
+            seeds.add(buildMenu(40031L, "光伏测算执行与保存", 4003L, 1, "", "", "F", "loadsim:pvestimate:edit", "#"));
+            seeds.add(buildMenu(40032L, "光伏8760结果导出", 4003L, 2, "", "", "F", "loadsim:pvestimate:export", "#"));
             seeds.add(buildMenu(4001L, "光伏出力数据管理", 4000L, 3, "/pv/baseline-data", "loadsim/PvBaselineDataManageView", "C", "loadsim:pvdata:view", "Upload"));
             seeds.add(buildMenu(40011L, "光伏数据导入与维护", 4001L, 1, "", "", "F", "loadsim:pvdata:edit", "#"));
             seeds.add(buildMenu(40012L, "光伏数据删除", 4001L, 2, "", "", "F", "loadsim:pvdata:remove", "#"));
@@ -1215,6 +1220,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(3000L, "组态画布中心", 0L, 5, "/scada-canvas", "loadsim/ScadaCanvasView", "C", "loadsim:scada:view", "Cpu"));
             seeds.add(buildMenu(3001L, "组态画布编辑", 3000L, 1, "", "", "F", "loadsim:scada:edit", "#"));
             seeds.add(buildMenu(3002L, "组态画布删除", 3000L, 2, "", "", "F", "loadsim:scada:remove", "#"));
+            seeds.add(buildMenu(3003L, "组态图纸与模型导出", 3000L, 3, "", "", "F", "loadsim:scada:export", "#"));
 
             // 一级菜单 6：运维管理
             seeds.add(buildMenu(6000L, "运维管理", 0L, 6, "/ops", null, "M", "", "Tools"));
@@ -1230,6 +1236,7 @@ public class DataSeedInitializer implements CommandLineRunner {
             seeds.add(buildMenu(1011L, "用户新增", 101L, 1, "", "", "F", "system:user:add", "#"));
             seeds.add(buildMenu(1012L, "用户修改", 101L, 2, "", "", "F", "system:user:edit", "#"));
             seeds.add(buildMenu(1013L, "用户删除", 101L, 3, "", "", "F", "system:user:remove", "#"));
+            seeds.add(buildMenu(1014L, "安全策略配置", 101L, 4, "", "", "F", "system:user:policy", "#"));
             seeds.add(buildMenu(102L, "角色管理", 100L, 2, "/system/role", "system/RoleManageView", "C", "system:role:list", "UserFilled"));
             seeds.add(buildMenu(1021L, "角色新增/修改", 102L, 1, "", "", "F", "system:role:edit", "#"));
             seeds.add(buildMenu(1022L, "角色删除", 102L, 2, "", "", "F", "system:role:remove", "#"));
@@ -1284,6 +1291,14 @@ public class DataSeedInitializer implements CommandLineRunner {
             }
             if (!menuExistsInDbIncludingDeleted(10013L)) {
                 menuMapper.insert(buildMenu(10013L, "收资附件删除", 1001L, 3, "", "", "F", "loadsim:survey:remove", "#"));
+            }
+            if (!menuExistsInDbIncludingDeleted(10014L)) {
+                menuMapper.insert(buildMenu(10014L, "收资外链分享", 1001L, 4, "", "", "F", "loadsim:survey:share", "#"));
+                grantMenuIfRoleHasAnyRequired(10014L, "loadsim:survey:share", Collections.singletonList(10011L));
+            }
+            if (!menuExistsInDbIncludingDeleted(10015L)) {
+                menuMapper.insert(buildMenu(10015L, "收资AI智能抽取", 1001L, 5, "", "", "F", "loadsim:survey:ai", "#"));
+                grantMenuIfRoleHasAnyRequired(10015L, "loadsim:survey:ai", Collections.singletonList(10011L));
             }
             if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(2005L, 1000L, 3, null);
@@ -1375,11 +1390,23 @@ public class DataSeedInitializer implements CommandLineRunner {
                 menuMapper.insert(buildMenu(20081L, "屋面评估保存", 2008L, 1, "", "", "F", "loadsim:rooftop:edit", "#"));
                 grantEditMenuToExistingNonViewerRoles(2008L, 20081L, "loadsim:rooftop:edit");
             }
+            if (!menuExistsInDbIncludingDeleted(20082L)) {
+                menuMapper.insert(buildMenu(20082L, "屋面CAD图纸导出", 2008L, 2, "", "", "F", "loadsim:rooftop:export", "#"));
+                grantMenuIfRoleHasAnyRequired(20082L, "loadsim:rooftop:export", Arrays.asList(2008L, 20072L));
+            }
             if (!menuExistsInDbIncludingDeleted(4003L)) {
                 menuMapper.insert(buildMenu(4003L, "光伏发电量计算", 4000L, 2, "/pv/generation-estimate", "loadsim/PvGenerationEstimateView", "C", "loadsim:pvestimate:view", "Sunny"));
                 grantMenuIfRoleHasAnyRequired(4003L, "loadsim:pvestimate:view", Arrays.asList(2007L, 4000L));
             } else if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(4003L, 4000L, 2, "光伏发电量计算");
+            }
+            if (!menuExistsInDbIncludingDeleted(40031L)) {
+                menuMapper.insert(buildMenu(40031L, "光伏测算执行与保存", 4003L, 1, "", "", "F", "loadsim:pvestimate:edit", "#"));
+                grantEditMenuToExistingNonViewerRoles(4003L, 40031L, "loadsim:pvestimate:edit");
+            }
+            if (!menuExistsInDbIncludingDeleted(40032L)) {
+                menuMapper.insert(buildMenu(40032L, "光伏8760结果导出", 4003L, 2, "", "", "F", "loadsim:pvestimate:export", "#"));
+                grantMenuIfRoleHasAnyRequired(40032L, "loadsim:pvestimate:export", Arrays.asList(4003L, 20072L));
             }
             if (!menuExistsInDbIncludingDeleted(4001L)) {
                 menuMapper.insert(buildMenu(4001L, "光伏出力数据管理", 4000L, 3, "/pv/baseline-data", "loadsim/PvBaselineDataManageView", "C", "loadsim:pvdata:view", "Upload"));
@@ -1498,6 +1525,10 @@ public class DataSeedInitializer implements CommandLineRunner {
             if (!menuExistsInDbIncludingDeleted(3002L)) {
                 menuMapper.insert(buildMenu(3002L, "组态画布删除", 3000L, 2, "", "", "F", "loadsim:scada:remove", "#"));
             }
+            if (!menuExistsInDbIncludingDeleted(3003L)) {
+                menuMapper.insert(buildMenu(3003L, "组态图纸与模型导出", 3000L, 3, "", "", "F", "loadsim:scada:export", "#"));
+                grantMenuIfRoleHasAnyRequired(3003L, "loadsim:scada:export", Collections.singletonList(3000L));
+            }
 
             // 6. 运维管理 & 7. 系统管理
             if (!menuExistsInDbIncludingDeleted(6000L)) {
@@ -1527,6 +1558,10 @@ public class DataSeedInitializer implements CommandLineRunner {
             }
             if (applyPlanARestructure) {
                 updateMenuParentAndOrderIfPresent(100L, 0L, 7, null);
+            }
+            if (!menuExistsInDbIncludingDeleted(1014L)) {
+                menuMapper.insert(buildMenu(1014L, "安全策略配置", 101L, 4, "", "", "F", "system:user:policy", "#"));
+                grantMenuIfRoleHasAnyRequired(1014L, "system:user:policy", Collections.singletonList(1012L));
             }
             if (!menuExistsInDbIncludingDeleted(1022L)) {
                 menuMapper.insert(buildMenu(1022L, "角色删除", 102L, 2, "", "", "F", "system:role:remove", "#"));
@@ -1573,14 +1608,14 @@ public class DataSeedInitializer implements CommandLineRunner {
             operatorRole.setRemark("拥有项目前期收资、电力负荷、热泵/光伏/水/照明改造及综合仿真全部业务权限（不含删除及系统管理）");
             menuService.saveRoleWithMenus(operatorRole, Arrays.asList(
                     900L,
-                    1000L, 2001L, 20011L, 20012L, 1001L, 10011L, 10012L, 2005L, 20051L,
+                    1000L, 2001L, 20011L, 20012L, 1001L, 10011L, 10012L, 10014L, 10015L, 2005L, 20051L,
                     2000L, 2002L, 20021L, 2003L, 20031L, 2006L, 20061L, 2004L, 20041L, 20042L,
                     7000L, 5000L, 5004L, 50041L, 50042L, 5003L, 50031L, 5001L, 50011L, 5002L, 50021L,
-                    4000L, 2008L, 20081L, 4003L, 4001L, 40011L,
+                    4000L, 2008L, 20081L, 20082L, 4003L, 40031L, 40032L, 4001L, 40011L,
                     7001L, 70011L, 7002L, 70021L, 7003L, 70031L,
                     7100L, 7101L, 71011L, 71014L, 71015L, 7102L,
                     8000L, 2007L, 20071L, 20072L, 2009L, 20091L,
-                    3000L, 3001L
+                    3000L, 3001L, 3003L
             ));
 
             SysRole viewerRole = new SysRole();
@@ -1594,11 +1629,11 @@ public class DataSeedInitializer implements CommandLineRunner {
                     1000L, 2001L, 1001L, 10012L, 2005L,
                     2000L, 2002L, 2003L, 2006L, 2004L, 20042L,
                     7000L, 5000L, 5004L, 50042L, 5003L, 5001L, 5002L,
-                    4000L, 2008L, 4003L, 4001L,
+                    4000L, 2008L, 20082L, 4003L, 40032L, 4001L,
                     7001L, 7002L, 7003L,
                     7100L, 7101L, 71014L, 7102L,
                     8000L, 2007L, 20072L, 2009L, 20091L,
-                    3000L
+                    3000L, 3003L
             ));
 
             SysRole auditorRole = new SysRole();

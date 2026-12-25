@@ -268,7 +268,7 @@
         stripe
         @selection-change="onSelectionChange"
       >
-        <el-table-column type="selection" width="42" />
+        <el-table-column v-if="canEdit" type="selection" width="42" />
         <el-table-column label="模型 ID / 展示名" min-width="210">
           <template #default="{ row }">
             <div class="model-id-cell">
@@ -346,7 +346,14 @@
               <el-button v-if="canEdit" size="small" link type="primary" @click="modelDrawerRef?.openEdit(row)">
                 编辑
               </el-button>
-              <el-button size="small" link @click="goPlayground(row.modelId)">调测</el-button>
+              <el-button
+                v-if="authStore.canNavigate('/ai/playground', 'ai:playground:use')"
+                size="small"
+                link
+                @click="goPlayground(row.modelId)"
+              >
+                调测
+              </el-button>
               <el-button v-if="canEdit" size="small" link type="danger" @click="handleDeleteModel(row)">删除</el-button>
             </div>
           </template>
@@ -804,5 +811,37 @@ onMounted(async () => {
   font-size: 11.5px;
   color: #475569;
   margin-top: 2px;
+}
+
+@media (max-width: 768px) {
+  .status-kpis {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpi-chip {
+    min-width: 0;
+  }
+  .card-actions {
+    width: 100%;
+  }
+  .card-actions > :deep(.el-input),
+  .card-actions > :deep(.el-select) {
+    flex: 1 1 140px;
+    width: auto !important;
+    min-width: 130px;
+  }
+  .inline-nums {
+    gap: 6px;
+  }
+  .inline-nums :deep(.el-checkbox__label) {
+    white-space: normal;
+    line-height: 1.45;
+  }
+  .hint {
+    margin-left: 0;
+    display: inline-block;
+  }
 }
 </style>

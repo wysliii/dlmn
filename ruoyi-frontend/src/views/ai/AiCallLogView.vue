@@ -149,9 +149,9 @@
 
     <!-- 日志详情抽屉 -->
     <el-drawer v-model="detailVisible" title="AI 调用日志详情" size="580px">
-      <el-descriptions v-if="activeLog" :column="2" size="small" border>
-        <el-descriptions-item label="Request ID" :span="2">{{ activeLog.requestId }}</el-descriptions-item>
-        <el-descriptions-item label="Trace ID" :span="2">{{ activeLog.traceId || '-' }}</el-descriptions-item>
+      <el-descriptions v-if="activeLog" :column="isPhone ? 1 : 2" size="small" border>
+        <el-descriptions-item label="Request ID" :span="isPhone ? 1 : 2">{{ activeLog.requestId }}</el-descriptions-item>
+        <el-descriptions-item label="Trace ID" :span="isPhone ? 1 : 2">{{ activeLog.traceId || '-' }}</el-descriptions-item>
         <el-descriptions-item label="场景">{{ activeLog.sceneCode }}</el-descriptions-item>
         <el-descriptions-item label="模型">{{ activeLog.modelId }}</el-descriptions-item>
         <el-descriptions-item label="状态">{{ activeLog.status }}</el-descriptions-item>
@@ -160,7 +160,7 @@
         <el-descriptions-item label="项目">{{ activeLog.projectName || activeLog.projectId || '-' }}</el-descriptions-item>
         <el-descriptions-item label="TTFT / 耗时">{{ formatMs(activeLog.ttftMs) }} / {{ formatMs(activeLog.latencyMs) }}</el-descriptions-item>
         <el-descriptions-item label="Tokens">入 {{ activeLog.promptTokens }} / 出 {{ activeLog.completionTokens }} / 思 {{ activeLog.reasoningTokens }}</el-descriptions-item>
-        <el-descriptions-item v-if="activeLog.errorMsg" label="错误信息" :span="2">
+        <el-descriptions-item v-if="activeLog.errorMsg" label="错误信息" :span="isPhone ? 1 : 2">
           <span style="color: #dc2626">[{{ activeLog.errorCode }}] {{ activeLog.errorMsg }}</span>
         </el-descriptions-item>
       </el-descriptions>
@@ -182,10 +182,12 @@ import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { aiApi } from '@/api/ai'
 import { useAuthStore } from '@/store/authStore'
+import { useViewport } from '@/composables/useViewport'
 import { formatMs, formatTokens } from '@/utils/aiConfigUtils'
 import echarts, { canInitChart, createChartResizeController, ENERGY_CHART_PALETTE } from '@/utils/echarts'
 
 const authStore = useAuthStore()
+const { isPhone } = useViewport()
 const canClean = computed(() => authStore.hasPermi('ai:log:clean'))
 
 const statDays = ref(7)
@@ -405,5 +407,23 @@ onBeforeUnmount(() => {
   word-break: break-word;
   max-height: 240px;
   overflow-y: auto;
+}
+
+@media (max-width: 768px) {
+  .top-left,
+  .top-right {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .filter-bar > :deep(.el-input),
+  .filter-bar > :deep(.el-select) {
+    flex: 1 1 140px;
+    width: auto !important;
+    min-width: 130px;
+  }
+  .pager-bar {
+    justify-content: center;
+    overflow-x: auto;
+  }
 }
 </style>

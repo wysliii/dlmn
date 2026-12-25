@@ -6,7 +6,9 @@ import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.loadsim.survey.dto.SurveyAiDtos.ApplyRequest;
 import com.ruoyi.loadsim.survey.dto.SurveyAiDtos.ValidateRequest;
 import com.ruoyi.loadsim.survey.service.SurveyAiExtractService;
+import com.ruoyi.security.PermissionService;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -29,13 +31,17 @@ import java.util.Map;
 public class ProjectSurveyAiController {
 
     private final SurveyAiExtractService surveyAiExtractService;
+    private final PermissionService permissionService;
 
-    public ProjectSurveyAiController(SurveyAiExtractService surveyAiExtractService) {
+    public ProjectSurveyAiController(
+            SurveyAiExtractService surveyAiExtractService,
+            PermissionService permissionService) {
         this.surveyAiExtractService = surveyAiExtractService;
+        this.permissionService = permissionService;
     }
 
     @PostMapping(value = "/extract", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:edit')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:ai')")
     @Log(title = "收资资料AI智能抽取", businessType = BusinessType.OTHER, isSaveRequestData = false, isSaveResponseData = false)
     public AjaxResult extract(
             @RequestParam("projectId") Long projectId,
@@ -50,7 +56,7 @@ public class ProjectSurveyAiController {
     }
 
     @PostMapping("/apply")
-    @PreAuthorize("@ss.hasPermi('loadsim:survey:edit')")
+    @PreAuthorize("@ss.hasPermi('loadsim:survey:edit') and @ss.hasPermi('loadsim:survey:ai')")
     @Log(title = "采纳AI收资预填结果", businessType = BusinessType.UPDATE, isSaveResponseData = false)
     public AjaxResult apply(@RequestBody ApplyRequest request) {
         Map<String, Object> result = surveyAiExtractService.apply(request, currentUser());
@@ -60,6 +66,9 @@ public class ProjectSurveyAiController {
     @PostMapping("/validate")
     @PreAuthorize("@ss.hasPermi('loadsim:survey:view') or @ss.hasPermi('loadsim:survey:edit')")
     public AjaxResult validate(@RequestBody ValidateRequest request) {
+        if (request != null && request.isIncludeAiReview() && !permissionService.hasPermi("loadsim:survey:ai")) {
+            throw new AccessDeniedException("缺少收资AI智能抽取权限 (loadsim:survey:ai)！");
+        }
         Map<String, Object> result = surveyAiExtractService.validate(request, currentUser());
         return AjaxResult.success(result);
     }

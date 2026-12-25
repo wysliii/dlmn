@@ -20,13 +20,29 @@
           </div>
         </div>
         <div class="es-banner-actions">
-          <el-button size="small" plain @click="$router.push('/pv/generation-estimate')">
+          <el-button
+            v-if="authStore.canNavigate('/pv/generation-estimate', 'loadsim:pvestimate:view')"
+            size="small"
+            plain
+            @click="$router.push('/pv/generation-estimate')"
+          >
             <el-icon><Sunny /></el-icon> 光伏发电量计算
           </el-button>
-          <el-button size="small" plain @click="$router.push('/loadsim/rooftop-pv')">
+          <el-button
+            v-if="authStore.canNavigate('/loadsim/rooftop-pv', 'loadsim:rooftop:view')"
+            size="small"
+            plain
+            @click="$router.push('/loadsim/rooftop-pv')"
+          >
             <el-icon><OfficeBuilding /></el-icon> 屋面光伏排布评估
           </el-button>
-          <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
+          <el-button
+            v-if="authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
+            size="small"
+            type="warning"
+            plain
+            @click="$router.push('/loadsim/pv-storage')"
+          >
             <el-icon><Odometer /></el-icon> 前往源网荷储联合测算
           </el-button>
           <el-button v-if="canEdit" size="small" type="primary" @click="openUploadDialog('FILE')">
@@ -246,7 +262,7 @@ const canEdit = computed(() =>
   authStore.hasPermi(['loadsim:pvdata:edit', 'loadsim:pvstorage:exec'])
 )
 const canRemove = computed(() =>
-  authStore.hasPermi(['loadsim:pvdata:remove', 'loadsim:raw:remove'])
+  authStore.hasPermi('loadsim:pvdata:remove')
 )
 
 const loading = ref(false)

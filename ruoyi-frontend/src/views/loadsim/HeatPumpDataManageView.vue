@@ -28,17 +28,29 @@
             <div class="card-header">
               <span><el-icon><Upload /></el-icon> 上传热泵运行负荷数据 (E列)</span>
               <div style="display: flex; gap: 8px">
-                <el-button type="primary" link size="small" @click="$router.push('/heatpump/strategy-calc')">
+                <el-button
+                  v-if="authStore.canNavigate('/heatpump/strategy-calc', 'loadsim:heatpump:view')"
+                  type="primary"
+                  link
+                  size="small"
+                  @click="$router.push('/heatpump/strategy-calc')"
+                >
                   12时段策略配置 →
                 </el-button>
-                <el-button type="warning" link size="small" @click="$router.push('/loadsim/pv-storage')">
+                <el-button
+                  v-if="authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
+                  type="warning"
+                  link
+                  size="small"
+                  @click="$router.push('/loadsim/pv-storage')"
+                >
                   前往光储测算 →
                 </el-button>
               </div>
             </div>
           </template>
 
-          <el-form :model="uploadForm" label-width="100px" size="default">
+          <el-form :model="uploadForm" :disabled="!canEdit" label-width="100px" size="default">
             <el-form-item label="当前项目">
               <el-tag type="success" effect="dark">
                 {{ projectStore.currentProject?.projectName || '默认项目' }}
@@ -105,6 +117,13 @@
                 <el-icon><MagicStick /></el-icon> 生成典型热泵日负荷示例
               </el-button>
             </el-form-item>
+            <el-alert
+              v-else
+              title="当前账号仅具备热泵负荷查看权限，无导入或修改权限"
+              type="info"
+              :closable="false"
+              show-icon
+            />
           </el-form>
         </el-card>
       </el-col>
@@ -161,7 +180,7 @@
             </el-table-column>
             <el-table-column label="折算年耗电(kWh)" width="135" align="right">
               <template #default="{ row }">
-                <b style="color: #722ed1">{{ fmtNum(row.totalEnergyKwh) }}</b>
+                <b style="color: #0891b2">{{ fmtNum(row.totalEnergyKwh) }}</b>
               </template>
             </el-table-column>
             <el-table-column label="峰值功率(kW)" width="110" align="right">
@@ -209,10 +228,10 @@ const projectStore = useProjectStore()
 const authStore = useAuthStore()
 
 const canEdit = computed(() =>
-  authStore.hasPermi(['loadsim:heatpump:edit', 'loadsim:pvstorage:exec', 'loadsim:raw:import'])
+  authStore.hasPermi(['loadsim:heatpump:edit', 'loadsim:pvstorage:exec'])
 )
 const canRemove = computed(() =>
-  authStore.hasPermi(['loadsim:heatpump:remove', 'loadsim:raw:remove'])
+  authStore.hasPermi('loadsim:heatpump:remove')
 )
 
 const loading = ref(false)
@@ -295,8 +314,8 @@ const renderChart = (preview24h) => {
           type: 'line',
           smooth: true,
           data: vals,
-          itemStyle: { color: '#722ed1' },
-          areaStyle: { color: 'rgba(114, 46, 209, 0.15)' }
+          itemStyle: { color: '#0891b2' },
+          areaStyle: { color: 'rgba(8, 145, 178, 0.15)' }
         }
       ]
     }, true)

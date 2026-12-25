@@ -74,7 +74,13 @@
             <el-button size="small" link type="primary" @click="editDrawerRef?.open(row)">
               {{ canEdit ? '配置与 Prompt' : '查看详情' }}
             </el-button>
-            <el-button size="small" link type="success" @click="goPlayground(row.sceneCode)">
+            <el-button
+              v-if="authStore.canNavigate('/ai/playground', 'ai:playground:use')"
+              size="small"
+              link
+              type="success"
+              @click="goPlayground(row.sceneCode)"
+            >
               调测台试跑
             </el-button>
           </template>

@@ -43,7 +43,7 @@
             </div>
           </template>
 
-          <el-form label-width="95px" size="default">
+          <el-form :disabled="!authStore.hasPermi('loadsim:raw:import')" label-width="95px" size="default">
             <el-form-item label="当前项目">
               <el-tag type="success" effect="dark">
                 {{ projectStore.currentProject?.projectName || '默认项目' }}
@@ -235,7 +235,13 @@
             <el-tag type="primary" size="small">共 {{ electricDatasets.length }} 条</el-tag>
           </span>
           <div>
-            <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
+            <el-button
+              v-if="authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
+              size="small"
+              type="warning"
+              plain
+              @click="$router.push('/loadsim/pv-storage')"
+            >
               前往源网荷储联合测算
             </el-button>
             <el-button size="small" @click="fetchElectricDatasets">刷新序列库</el-button>

@@ -151,7 +151,7 @@
         <el-form-item v-if="scene.hasLockedSchema" label="② 输出格式（系统锁定）">
           <div class="locked-schema-box">
             <div class="locked-badge">
-              <el-tag size="small" type="danger">代码解析器锁定 · 只读</el-tag>
+              <el-tag size="small" type="info" effect="plain">代码解析器锁定 · 只读</el-tag>
               <span>后端拼装系统提示词时强制附加在末尾，防止误改 JSON 字段名导致业务解析失败</span>
             </div>
             <pre class="locked-pre">{{ scene.outputSchemaPrompt }}</pre>
@@ -338,17 +338,18 @@ defineExpose({ open })
 }
 .locked-schema-box {
   width: 100%;
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  border-radius: 8px;
   padding: 8px 10px;
 }
 .locked-badge {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   font-size: 11.5px;
-  color: #991b1b;
+  color: #475569;
   margin-bottom: 6px;
 }
 .locked-pre {
@@ -357,7 +358,7 @@ defineExpose({ open })
   word-break: break-word;
   font-size: 12px;
   line-height: 1.5;
-  color: #450a0a;
+  color: #1e293b;
 }
 .history-list {
   width: 100%;
@@ -391,5 +392,13 @@ defineExpose({ open })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .effective-grid {
+    grid-template-columns: 1fr;
+  }
+  .history-row {
+    flex-wrap: wrap;
+  }
 }
 </style>

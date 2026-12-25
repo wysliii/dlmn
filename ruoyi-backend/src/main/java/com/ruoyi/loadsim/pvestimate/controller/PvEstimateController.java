@@ -59,9 +59,8 @@ public class PvEstimateController {
             projectAccessService.checkLeafProjectExecutable(request.getProjectId());
         }
         if (request != null && Boolean.TRUE.equals(request.getBypassCache())
-                && !permissionService.hasPermi("loadsim:pvstorage:exec")
-                && !permissionService.hasPermi("loadsim:rooftop:edit")) {
-            throw new AccessDeniedException("当前账号仅拥有只读权限，禁止使用 bypassCache 强制绕过缓存重算外部气象任务！");
+                && !permissionService.hasPermi("loadsim:pvestimate:edit")) {
+            throw new AccessDeniedException("当前账号缺少光伏测算执行与保存权限 (loadsim:pvestimate:edit)，禁止使用 bypassCache 强制绕过缓存重算外部气象任务！");
         }
         PvEstimateResponse response = pvEstimateService.estimate(request);
         return AjaxResult.success("光伏发电量测算完成", response);
@@ -82,7 +81,7 @@ public class PvEstimateController {
      * 保存指定项目的光伏发电量测算参数与结果（可选同步至光伏基准出力库与光储测算）
      */
     @PostMapping("/estimate/save")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec') or @ss.hasPermi('loadsim:pvdata:edit') or @ss.hasPermi('loadsim:rooftop:edit')")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvestimate:edit')")
     @Log(title = "光伏发电量测算方案保存", businessType = BusinessType.UPDATE)
     public AjaxResult save(@RequestBody Map<String, Object> body) {
         return handleSaveOrSync(body, false, "光伏发电量测算方案已保存");
@@ -92,7 +91,7 @@ public class PvEstimateController {
      * 保存测算方案并将 8760h 光伏出力曲线一键同步至当前项目光伏基准出力库（PV_BASELINE）及光储测算
      */
     @PostMapping("/estimate/sync-baseline")
-    @PreAuthorize("@ss.hasPermi('loadsim:pvstorage:exec') or @ss.hasPermi('loadsim:pvdata:edit') or @ss.hasPermi('loadsim:rooftop:edit')")
+    @PreAuthorize("@ss.hasPermi('loadsim:pvestimate:edit')")
     @Log(title = "光伏发电量测算同步至基准库", businessType = BusinessType.UPDATE)
     public AjaxResult syncBaseline(@RequestBody Map<String, Object> body) {
         return handleSaveOrSync(body, true, "已保存并同步 8760h 光伏出力曲线至当前项目光伏基准库");

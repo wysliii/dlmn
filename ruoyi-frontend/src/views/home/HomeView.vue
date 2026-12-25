@@ -112,7 +112,7 @@
           @click="handleExitProvince"
         >
           <span>全国 / {{ activeProvince }}</span>
-          <span class="crumb-close">×</span>
+          <el-icon class="crumb-close"><Close /></el-icon>
         </button>
       </div>
 
@@ -135,7 +135,9 @@
         >
           切换离线底图
         </button>
-        <button type="button" class="notice-close-btn" @click="bannerNotice = ''">×</button>
+        <button type="button" class="notice-close-btn" aria-label="关闭提示" @click="bannerNotice = ''">
+          <el-icon :size="14"><Close /></el-icon>
+        </button>
       </div>
     </div>
 
@@ -192,6 +194,7 @@
       :viewer-config="activeBuildingViewer.viewerConfig"
       :zone-statuses="activeBuildingViewerZoneStatuses"
       :zone-plans="activeBuildingViewerZonePlans"
+      :can-edit="authStore.hasPermi(['loadsim:project:edit', 'loadsim:retrofit:edit'])"
       @close="closeBuildingViewer"
       @update-zone-status="handleUpdateBuildingZoneStatus"
       @reset-zone-statuses="handleResetBuildingZoneStatuses"
@@ -267,6 +270,15 @@
           <path d="M3 3v5h5" />
         </svg>
       </button>
+      <AmapLocateButton
+        class="nav-tool-locate"
+        theme="dark"
+        size="md"
+        :loading="locatingUser"
+        :located="Boolean(userLocation)"
+        title="查看当前位置"
+        @click="handleLocateCurrentPosition"
+      />
       <button
         type="button"
         :class="['nav-tool-btn', { active: isBigScreen }]"
@@ -332,6 +344,8 @@ import {
   normalizeGisHomeConfig
 } from '@/utils/mapConfigUtils'
 import ProjectLocationPicker from '@/components/ProjectLocationPicker.vue'
+import AmapLocateButton from '@/components/map/AmapLocateButton.vue'
+import { AMAP_PIN_CURSOR_CSS, locateCurrentPosition } from '@/utils/mapGeolocation'
 import { Amap3DEngine } from '@/gis/amap/Amap3DEngine'
 import { GeoEngine } from '@/gis/core/GeoEngine'
 import { computeBoundsView } from '@/gis/core/coords'
@@ -391,6 +405,8 @@ const serverOverview = ref(null)
 const isBigScreen = ref(false)
 const liveClockText = ref('')
 const activeBuildingViewer = ref(null)
+const locatingUser = ref(false)
+const userLocation = ref(null)
 
 const locationDialogVisible = ref(false)
 const savingLocation = ref(false)
@@ -512,7 +528,7 @@ const quickLinks = computed(() => {
     ? gisConfig.value.enabledQuickLinks
     : []
   return GIS_QUICK_LINK_OPTIONS.filter(
-    (item) => enabled.includes(item.id) && authStore.hasPermi(item.perm)
+    (item) => enabled.includes(item.id) && authStore.canNavigate(item.path, item.perm)
   )
 })
 
@@ -1136,7 +1152,7 @@ function handleZoomToProject(project) {
 function handleEnterProject(project) {
   if (!project) return
   projectStore.setCurrentProjectId(project.projectId)
-  const target = authStore.hasPermi('loadsim:project:list')
+  const target = authStore.canNavigate('/loadsim/project-manage', 'loadsim:project:list')
     ? '/loadsim/project-manage'
     : resolveFirstWorkbenchPath(authStore)
   if (target) router.push(target)
@@ -1182,9 +1198,48 @@ function startMapPickMode() {
   if (!editingLocationProject.value) return
   pickModeProject.value = editingLocationProject.value
   locationDialogVisible.value = false
-  engine?.setCursorOverride('crosshair')
+  engine?.setCursorOverride(AMAP_PIN_CURSOR_CSS)
   amapEngine?.setPickGroundMode(true)
   ElMessage.info('请直接在 3D 地图上左键点击目标位置完成落点')
+}
+
+async function handleLocateCurrentPosition() {
+  if (locatingUser.value) return
+  locatingUser.value = true
+  try {
+    const res = await locateCurrentPosition({
+      allowAmapIpFallback: true,
+      amapKey: mapConfigStore.amapKey,
+      securityJsCode: mapConfigStore.amapSecurityCode
+    })
+    if (!res.ok) {
+      ElMessage.warning(res.message)
+      return
+    }
+    userLocation.value = {
+      lng: res.wgsLng,
+      lat: res.wgsLat,
+      accuracy: res.accuracy,
+      isApproximate: res.isApproximate,
+      city: res.city
+    }
+    ;(amapEngine || engine)?.setUserLocation(userLocation.value)
+    ;(amapEngine || engine)?.flyTo({
+      lng: res.wgsLng,
+      lat: res.wgsLat,
+      zoom: res.zoomHint,
+      distance: res.distanceKmHint,
+      pitchDeg: Math.min(pitchDeg.value, 45),
+      durationMs: 750
+    })
+    if (res.isApproximate) {
+      ElMessage.info(res.message)
+    } else {
+      ElMessage.success(res.message)
+    }
+  } finally {
+    locatingUser.value = false
+  }
 }
 
 function cancelMapPickMode(reopenDialog = true) {
@@ -1510,6 +1565,9 @@ function mountThreeEngine(targetBasemap, initialBounds, initialPitch) {
   engine.addLayer(markerLayer)
 
   activeEngineType.value = 'three'
+  if (userLocation.value) {
+    engine.setUserLocation(userLocation.value)
+  }
   if (activeProvince.value) {
     hasInitializedView = true
   } else {
@@ -1595,6 +1653,9 @@ async function mountActiveEngine({ preserveCamera = false } = {}) {
 
       if (pickModeProject.value) {
         inst.setPickGroundMode(true)
+      }
+      if (userLocation.value) {
+        inst.setUserLocation(userLocation.value)
       }
       syncSceneLayers()
       return
@@ -2018,8 +2079,9 @@ onBeforeUnmount(() => {
 }
 
 .crumb-close {
-  font-size: 14px;
-  line-height: 1;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
 }
 
 .gis-notice-banner,
@@ -2124,12 +2186,22 @@ onBeforeUnmount(() => {
 }
 
 .notice-close-btn {
-  border: none;
-  background: transparent;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(255, 255, 255, 0.08);
   color: #fde68a;
-  font-size: 15px;
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.notice-close-btn:hover {
+  background: rgba(239, 68, 68, 0.35);
+  color: #ffffff;
 }
 
 .map-nav-toolbar {
@@ -2165,6 +2237,11 @@ onBeforeUnmount(() => {
   background: rgba(37, 99, 235, 0.75);
   border-color: rgba(147, 197, 253, 0.75);
   color: #ffffff;
+}
+
+.nav-tool-locate {
+  width: 36px;
+  height: 36px;
 }
 
 .nav-tool-btn.active {

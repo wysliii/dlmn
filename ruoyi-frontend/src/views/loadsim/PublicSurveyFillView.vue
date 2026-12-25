@@ -39,7 +39,7 @@
               link
               type="danger"
               size="small"
-              style="margin-left: 4px; color: #fecaca; font-weight: 700"
+              style="margin-left: 4px; font-weight: 700"
               @click="flushAutoSave({ manual: true })"
             >
               立即重试
@@ -149,77 +149,65 @@
         </el-card>
 
         <!-- 6 张核心工程 KPI 卡片 -->
-        <el-row :gutter="12" style="margin-bottom: 14px">
-          <el-col :xs="12" :sm="8" :md="4">
-            <div class="kpi-card clickable" @click="missingDrawerVisible = true">
-              <div class="kpi-title">收资完备率 (点击查缺)</div>
-              <div class="kpi-num text-blue">{{ liveCompleteness.pct }}%</div>
-              <div class="kpi-foot">已填 {{ liveCompleteness.filled }} / {{ liveCompleteness.total }} 项 · 缺 {{ liveMissingCount }} 项</div>
+        <div class="survey-kpi-grid">
+          <div class="kpi-card clickable" @click="missingDrawerVisible = true">
+            <div class="kpi-title">收资完备率 (点击查缺)</div>
+            <div class="kpi-num text-blue">{{ liveCompleteness.pct }}%</div>
+            <div class="kpi-foot">已填 {{ liveCompleteness.filled }} / {{ liveCompleteness.total }} 项 · 缺 {{ liveMissingCount }} 项</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title">建筑 / 屋顶 / 供暖面积</div>
+            <div class="kpi-num">{{ fmtNum(survey.surveyData.general.buildingAreaM2) }} <small>㎡</small></div>
+            <div class="kpi-foot">
+              屋顶 {{ fmtNum(survey.surveyData.general.roofAreaM2) }} · 供暖 {{ fmtNum(survey.surveyData.heating.heatingAreaM2) }} ㎡
             </div>
-          </el-col>
-          <el-col :xs="12" :sm="8" :md="4">
-            <div class="kpi-card">
-              <div class="kpi-title">建筑 / 屋顶 / 供暖面积</div>
-              <div class="kpi-num">{{ fmtNum(survey.surveyData.general.buildingAreaM2) }} <small>㎡</small></div>
-              <div class="kpi-foot">
-                屋顶 {{ fmtNum(survey.surveyData.general.roofAreaM2) }} · 供暖 {{ fmtNum(survey.surveyData.heating.heatingAreaM2) }} ㎡
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title">变压器总容量 / 电压</div>
+            <div class="kpi-num text-indigo">{{ fmtNum(liveTransformerKva) }} <small>kVA</small></div>
+            <div class="kpi-foot">{{ liveTransformerCount }} 台 · 电压 {{ survey.surveyData.electricity.voltageLevel || '-' }}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title">年度水电气暖总费用</div>
+            <el-tooltip
+              v-if="livePastThreeYearFees.length === 1"
+              placement="top"
+              :content="formatYearFeeBreakdown(livePastThreeYearFees[0]) || `${livePastThreeYearFees[0].year}年合计 ${fmtNum(livePastThreeYearFees[0].totalWan)} 万元`"
+            >
+              <div class="kpi-num text-amber">
+                {{ fmtNum(livePastThreeYearFees[0].totalWan) }} <small>万元 ({{ livePastThreeYearFees[0].year }})</small>
               </div>
-            </div>
-          </el-col>
-          <el-col :xs="12" :sm="8" :md="4">
-            <div class="kpi-card">
-              <div class="kpi-title">变压器总容量 / 电压</div>
-              <div class="kpi-num text-indigo">{{ fmtNum(liveTransformerKva) }} <small>kVA</small></div>
-              <div class="kpi-foot">{{ liveTransformerCount }} 台 · 电压 {{ survey.surveyData.electricity.voltageLevel || '-' }}</div>
-            </div>
-          </el-col>
-          <el-col :xs="12" :sm="8" :md="4">
-            <div class="kpi-card">
-              <div class="kpi-title">年度水电气暖总费用</div>
+            </el-tooltip>
+            <div v-else-if="livePastThreeYearFees.length > 1" class="kpi-year-list">
               <el-tooltip
-                v-if="livePastThreeYearFees.length === 1"
+                v-for="yf in livePastThreeYearFees"
+                :key="yf.year"
                 placement="top"
-                :content="formatYearFeeBreakdown(livePastThreeYearFees[0]) || `${livePastThreeYearFees[0].year}年合计 ${fmtNum(livePastThreeYearFees[0].totalWan)} 万元`"
+                :content="formatYearFeeBreakdown(yf) || `${yf.year}年合计 ${fmtNum(yf.totalWan)} 万元`"
               >
-                <div class="kpi-num text-amber">
-                  {{ fmtNum(livePastThreeYearFees[0].totalWan) }} <small>万元 ({{ livePastThreeYearFees[0].year }})</small>
+                <div class="kpi-year-row">
+                  <span class="ky-yr">{{ yf.year }}年</span>
+                  <span class="ky-val text-amber">{{ fmtNum(yf.totalWan) }} <small>万</small></span>
                 </div>
               </el-tooltip>
-              <div v-else-if="livePastThreeYearFees.length > 1" class="kpi-year-list">
-                <el-tooltip
-                  v-for="yf in livePastThreeYearFees"
-                  :key="yf.year"
-                  placement="top"
-                  :content="formatYearFeeBreakdown(yf) || `${yf.year}年合计 ${fmtNum(yf.totalWan)} 万元`"
-                >
-                  <div class="kpi-year-row">
-                    <span class="ky-yr">{{ yf.year }}年</span>
-                    <span class="ky-val text-amber">{{ fmtNum(yf.totalWan) }} <small>万</small></span>
-                  </div>
-                </el-tooltip>
-              </div>
-              <div v-else-if="liveCurrentYearTotalFee" class="kpi-num text-amber">
-                {{ fmtNum(liveCurrentYearTotalFee) }} <small>万元 ({{ currentYearLabel }})</small>
-              </div>
-              <div v-else class="kpi-num text-amber">- <small>万元</small></div>
-              <div class="kpi-foot">{{ liveEnergyFootText }}</div>
             </div>
-          </el-col>
-          <el-col :xs="12" :sm="8" :md="4">
-            <div class="kpi-card">
-              <div class="kpi-title">热泵匹数初判建议</div>
-              <div class="kpi-num text-emerald">{{ liveHpAdvice || '待判定' }}</div>
-              <div class="kpi-foot">&lt;6000㎡ 建议30匹，≥6000㎡ 建议60匹</div>
+            <div v-else-if="liveCurrentYearTotalFee" class="kpi-num text-amber">
+              {{ fmtNum(liveCurrentYearTotalFee) }} <small>万元 ({{ currentYearLabel }})</small>
             </div>
-          </el-col>
-          <el-col :xs="12" :sm="8" :md="4">
-            <div class="kpi-card clickable" @click="jumpToSection('attachments')">
-              <div class="kpi-title">现场照片与附件资料</div>
-              <div class="kpi-num">{{ survey.attachments?.length || 0 }} <small>份</small></div>
-              <div class="kpi-foot">{{ shareMeta.allowUpload ? '点击直达照片铭牌上传区' : '点击查看已归档资料' }}</div>
-            </div>
-          </el-col>
-        </el-row>
+            <div v-else class="kpi-num text-amber">- <small>万元</small></div>
+            <div class="kpi-foot">{{ liveEnergyFootText }}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title">热泵匹数初判建议</div>
+            <div class="kpi-num text-emerald">{{ liveHpAdvice || '待判定' }}</div>
+            <div class="kpi-foot">&lt;6000㎡ 建议30匹，≥6000㎡ 建议60匹</div>
+          </div>
+          <div class="kpi-card clickable" @click="jumpToSection('attachments')">
+            <div class="kpi-title">现场照片与附件资料</div>
+            <div class="kpi-num">{{ survey.attachments?.length || 0 }} <small>份</small></div>
+            <div class="kpi-foot">{{ shareMeta.allowUpload ? '点击直达照片铭牌上传区' : '点击查看已归档资料' }}</div>
+          </div>
+        </div>
 
         <!-- 主体表单 / 标准4列对照 -->
         <SurveyFormWorkspace
@@ -728,7 +716,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .public-survey-shell {
   min-height: 100vh;
-  background: var(--es-canvas, #e6edf7);
+  background:
+    radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.16) 0%, rgba(56, 189, 248, 0) 42%),
+    radial-gradient(circle at 86% 12%, rgba(37, 99, 235, 0.14) 0%, rgba(37, 99, 235, 0) 44%),
+    linear-gradient(145deg, #edf4fc 0%, #e8f1fb 52%, #eef7f5 100%);
   display: flex;
   flex-direction: column;
 }
@@ -736,9 +727,12 @@ onBeforeUnmount(() => {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: linear-gradient(90deg, #06142e 0%, #0a1f47 60%, #103066 100%);
-  color: #ffffff;
-  box-shadow: 0 2px 12px rgba(6, 20, 46, 0.25);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(20px) saturate(175%);
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
+  color: #0b1730;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 6px 20px -10px rgba(15, 23, 42, 0.1);
 }
 .topbar-inner {
   max-width: 1440px;
@@ -760,7 +754,8 @@ onBeforeUnmount(() => {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #2563eb, #3b82f6);
+  background: linear-gradient(135deg, #1e3a8a, #2563eb);
+  box-shadow: 0 4px 10px rgba(29, 78, 216, 0.24);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -772,7 +767,7 @@ onBeforeUnmount(() => {
 .brand-main {
   font-size: 15.5px;
   font-weight: 700;
-  color: #ffffff;
+  color: #0b1730;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -780,7 +775,7 @@ onBeforeUnmount(() => {
 }
 .brand-sub {
   font-size: 12px;
-  color: #cbd5e1;
+  color: #64748b;
   margin-top: 2px;
 }
 .topbar-actions {
@@ -796,29 +791,30 @@ onBeforeUnmount(() => {
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 12px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: #e2e8f0;
+  font-weight: 500;
+  background: rgba(241, 245, 249, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #475569;
 }
 .autosave-pill.is-saved {
-  background: rgba(16, 185, 129, 0.18);
-  border-color: rgba(52, 211, 153, 0.45);
-  color: #d1fae5;
+  background: rgba(236, 253, 245, 0.9);
+  border-color: rgba(110, 231, 183, 0.72);
+  color: #047857;
 }
 .autosave-pill.is-dirty {
-  background: rgba(245, 158, 11, 0.2);
-  border-color: rgba(251, 191, 36, 0.5);
-  color: #fef3c7;
+  background: rgba(255, 251, 235, 0.92);
+  border-color: rgba(252, 211, 77, 0.78);
+  color: #b45309;
 }
 .autosave-pill.is-saving {
-  background: rgba(59, 130, 246, 0.25);
-  border-color: rgba(96, 165, 250, 0.55);
-  color: #dbeafe;
+  background: rgba(239, 246, 255, 0.92);
+  border-color: rgba(147, 197, 253, 0.78);
+  color: #1d4ed8;
 }
 .autosave-pill.is-error {
-  background: rgba(239, 68, 68, 0.25);
-  border-color: rgba(248, 113, 113, 0.55);
-  color: #fee2e2;
+  background: rgba(254, 242, 242, 0.94);
+  border-color: rgba(252, 165, 165, 0.8);
+  color: #b91c1c;
 }
 .pill-dot {
   width: 7px;
@@ -826,9 +822,9 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   display: inline-block;
 }
-.dot-green { background: #34d399; }
-.dot-amber { background: #fbbf24; }
-.dot-red { background: #f87171; }
+.dot-green { background: #10b981; }
+.dot-amber { background: #f59e0b; }
+.dot-red { background: #ef4444; }
 .public-main {
   max-width: 1440px;
   width: 100%;
@@ -861,23 +857,32 @@ onBeforeUnmount(() => {
   color: #475569;
   white-space: nowrap;
 }
+.survey-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
 .kpi-card {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: #ffffff;
-  border: 1px solid #dbe4f0;
-  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 8px 22px -10px rgba(15, 23, 42, 0.08);
   padding: 12px 14px;
+  min-width: 0;
   height: 100%;
   box-sizing: border-box;
 }
 .kpi-card.clickable {
   cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 .kpi-card.clickable:hover {
-  border-color: #3b82f6;
+  border-color: rgba(59, 130, 246, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 14px 28px -10px rgba(29, 78, 216, 0.14);
   transform: translateY(-1px);
 }
 .kpi-title {
@@ -932,10 +937,20 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.text-blue { color: #2563eb; }
-.text-indigo { color: #4f46e5; }
+.text-blue { color: #1d4ed8; }
+.text-indigo { color: #1e3a8a; }
 .text-amber { color: #d97706; }
 .text-emerald { color: #059669; }
+@media (max-width: 1439px) {
+  .survey-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 991px) {
+  .survey-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 768px) {
   .topbar-inner {
     padding: 8px 10px;

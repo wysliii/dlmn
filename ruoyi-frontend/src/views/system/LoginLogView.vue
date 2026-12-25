@@ -22,7 +22,7 @@
             当前策略：{{ stats.securityPolicy.policySummary }}
           </el-tag>
           <el-button
-            v-if="authStore.hasPermi('system:user:list')"
+            v-if="authStore.canNavigate('/system/user', 'system:user:list') && authStore.hasPermi('system:user:policy')"
             size="small"
             type="primary"
             plain
@@ -474,9 +474,9 @@ onMounted(() => {
   word-break: break-all;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 12px;
-  color: #cbd5e1;
-  background: #0f172a;
-  border: 1px solid #1e293b;
+  color: #1e293b;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
   padding: 10px 12px;
   border-radius: 8px;
 }

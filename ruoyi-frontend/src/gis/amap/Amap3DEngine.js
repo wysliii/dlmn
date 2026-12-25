@@ -1,6 +1,8 @@
 import Supercluster from 'supercluster'
 import { DEFAULT_AMAP_PLUGINS, loadAmapLocaSdk, loadAmapSdk } from '@/utils/amapLoader'
 import { gcj02ToWgs84Exact, wgs84ToGcj02 } from '@/utils/coordTransform'
+import { AMAP_PIN_CURSOR_CSS } from '@/utils/mapGeolocation'
+import { createAmapUserLocationOverlay } from '@/utils/amapLocationOverlay'
 import { amapZoomToDistanceKm, distanceKmToAmapZoom } from '@/gis/core/coords'
 import { getAmapBasemapMeta } from '@/gis/sources/tileSources'
 import { normalizeProvinceShortName } from '@/views/home/homeDataUtils'
@@ -217,6 +219,7 @@ export class Amap3DEngine {
     this._statOverlayEntries = []
     this._flyOverlays = []
     this._buildingLayer = null
+    this._userLocationOverlay = null
     this._pendingBuildingSpecs = []
     this._pendingBuildingZoneStatuses = null
 
@@ -701,8 +704,26 @@ export class Amap3DEngine {
   setPickGroundMode(active) {
     this._pickGroundMode = Boolean(active)
     if (this.map?.setDefaultCursor) {
-      this.map.setDefaultCursor(this._pickGroundMode ? 'crosshair' : 'grab')
+      this.map.setDefaultCursor(this._pickGroundMode ? AMAP_PIN_CURSOR_CSS : 'grab')
     }
+  }
+
+  setUserLocation(loc) {
+    if (!this.map || !this.AMap) return
+    if (!loc || !Number.isFinite(Number(loc.lng)) || !Number.isFinite(Number(loc.lat))) {
+      this._userLocationOverlay?.clear?.()
+      return
+    }
+    const [gcjLng, gcjLat] = wgs84ToGcj02(Number(loc.lng), Number(loc.lat))
+    if (!this._userLocationOverlay) {
+      this._userLocationOverlay = createAmapUserLocationOverlay(this.AMap, this.map)
+    }
+    this._userLocationOverlay.update({
+      gcjLng,
+      gcjLat,
+      accuracy: loc.accuracy,
+      isApproximate: Boolean(loc.isApproximate)
+    })
   }
 
   jumpTo({ lng = 105.0, lat = 36.2, distance = 4500, pitchDeg = 48, azimuthRad = 0 } = {}) {
@@ -1606,6 +1627,11 @@ export class Amap3DEngine {
     if (this._buildingLayer) {
       this._buildingLayer.dispose()
       this._buildingLayer = null
+    }
+
+    if (this._userLocationOverlay) {
+      this._userLocationOverlay.destroy()
+      this._userLocationOverlay = null
     }
 
     if (this._loca) {

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.enums.OperatorType;
 import com.ruoyi.common.utils.ClientInfoUtils;
+import com.ruoyi.license.ExcelWatermarkHelper;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.mapper.LoadProjectMapper;
 import com.ruoyi.security.AuditRequestCachingFilter;
@@ -389,6 +390,7 @@ public class SysAuditLogService {
                 row.createCell(11).setCellValue(item.getLoginTime() != null ? sdf.format(item.getLoginTime()) : "");
             }
 
+            ExcelWatermarkHelper.apply(wb, null);
             wb.write(out);
             return out.toByteArray();
         }
@@ -612,6 +614,7 @@ public class SysAuditLogService {
                 row.createCell(16).setCellValue(sanitizeExcelCell(ClientInfoUtils.truncate(resultOrErr, 1000)));
             }
 
+            ExcelWatermarkHelper.apply(wb, null);
             wb.write(out);
             return out.toByteArray();
         }

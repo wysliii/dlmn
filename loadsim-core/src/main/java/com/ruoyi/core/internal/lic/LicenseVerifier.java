@@ -22,9 +22,44 @@ import java.util.*;
  */
 public final class LicenseVerifier {
 
+    static final int MAX_LICENSE_BYTES = 64 * 1024;
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private LicenseVerifier() {
+    }
+
+    /**
+     * 验签通过后的不可变授权快照（供 CoreRuntimeImpl 初始化或热切换使用）。
+     */
+    static final class VerifiedLicense {
+        final LicenseStatus baseStatus;
+        final LicenseClock clock;
+        final LicenseStateStore stateStore;
+        final ZoneId zone;
+        final long notBeforeStartMillis;
+        final LocalDate expireDate;
+        final long expireEndMillis;
+        final long graceEndMillis;
+
+        VerifiedLicense(
+                LicenseStatus baseStatus,
+                LicenseClock clock,
+                LicenseStateStore stateStore,
+                ZoneId zone,
+                long notBeforeStartMillis,
+                LocalDate expireDate,
+                long expireEndMillis,
+                long graceEndMillis) {
+            this.baseStatus = baseStatus;
+            this.clock = clock;
+            this.stateStore = stateStore;
+            this.zone = zone;
+            this.notBeforeStartMillis = notBeforeStartMillis;
+            this.expireDate = expireDate;
+            this.expireEndMillis = expireEndMillis;
+            this.graceEndMillis = graceEndMillis;
+        }
     }
 
     public static CoreRuntime verifyAndBuildRuntime(Path licensePath, Path statePath, int expectedCoreMajor) {
@@ -35,14 +70,46 @@ public final class LicenseVerifier {
                     localFps);
         }
 
+        long fileSize;
+        try {
+            fileSize = Files.size(licensePath);
+        } catch (Exception ex) {
+            throw new LicenseException("L001", "读取授权文件大小失败: " + ex.getMessage(), localFps, ex);
+        }
+        if (fileSize > MAX_LICENSE_BYTES) {
+            throw new LicenseException("L002", "授权文件大小超过上限（最大 64KB）", localFps);
+        }
+
         String raw;
         try {
-            raw = new String(Files.readAllBytes(licensePath), StandardCharsets.UTF_8).trim();
+            raw = new String(Files.readAllBytes(licensePath), StandardCharsets.UTF_8);
         } catch (Exception ex) {
             throw new LicenseException("L001", "读取授权文件失败: " + ex.getMessage(), localFps, ex);
         }
 
-        String[] parts = raw.split("\\.");
+        LicenseStateStore stateStore = new LicenseStateStore(statePath);
+        VerifiedLicense verified = verifyRawContent(raw, stateStore, expectedCoreMajor, true);
+        return new CoreRuntimeImpl(verified, licensePath, expectedCoreMajor);
+    }
+
+    static VerifiedLicense verifyRawContent(
+            String raw,
+            LicenseStateStore stateStore,
+            int expectedCoreMajor,
+            boolean persistState) {
+        Map<String, String> localFps = HardwareFingerprintCollector.collect();
+        if (raw == null) {
+            throw new LicenseException("L002", "授权文件内容为空", localFps);
+        }
+        if (raw.getBytes(StandardCharsets.UTF_8).length > MAX_LICENSE_BYTES) {
+            throw new LicenseException("L002", "授权文件大小超过上限（最大 64KB）", localFps);
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            throw new LicenseException("L002", "授权文件内容为空", localFps);
+        }
+
+        String[] parts = trimmed.split("\\.", -1);
         String expectedPrefix = ObfStr.prefix();
         if (parts.length != 4 || !expectedPrefix.equals(parts[0])) {
             throw new LicenseException("L002", "授权文件格式非法，必须为 4 段式签发格式", localFps);
@@ -129,15 +196,20 @@ public final class LicenseVerifier {
         }
 
         ZoneId zone = ZoneId.of(ObfStr.zoneId());
-        LocalDate notBeforeDate = LocalDate.parse(notBeforeStr);
-        LocalDate expireDate = LocalDate.parse(expireAtStr);
+        LocalDate notBeforeDate;
+        LocalDate expireDate;
+        try {
+            notBeforeDate = LocalDate.parse(notBeforeStr);
+            expireDate = LocalDate.parse(expireAtStr);
+        } catch (Exception ex) {
+            throw new LicenseException("L002", "授权日期格式非法", localFps, ex);
+        }
 
         long notBeforeStartMillis = notBeforeDate.atStartOfDay(zone).toInstant().toEpochMilli();
         long expireEndMillis = expireDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L;
         long graceEndMillis = expireDate.plusDays(1L + graceDays).atStartOfDay(zone).toInstant().toEpochMilli() - 1L;
 
-        LicenseStateStore stateStore = new LicenseStateStore(statePath);
-        long stateMaxMillis = stateStore.loadMaxEpochMillis();
+        long stateMaxMillis = stateStore != null ? stateStore.loadMaxEpochMillis() : -1L;
         LicenseClock clock = new LicenseClock(System.currentTimeMillis(), stateMaxMillis);
         long effectiveNowMillis = clock.effectiveNowMillis();
 
@@ -148,7 +220,9 @@ public final class LicenseVerifier {
             throw new LicenseException("L003", "软件授权已过期（到期日 " + expireAtStr + "，宽限 " + graceDays + " 天），请联系厂商续期", localFps);
         }
 
-        stateStore.recordIfDue(licenseId, effectiveNowMillis, true);
+        if (persistState && stateStore != null) {
+            stateStore.recordIfDue(licenseId, effectiveNowMillis, true);
+        }
 
         LocalDate today = java.time.Instant.ofEpochMilli(effectiveNowMillis).atZone(zone).toLocalDate();
         long remainingDays = ChronoUnit.DAYS.between(today, expireDate);
@@ -175,6 +249,15 @@ public final class LicenseVerifier {
                 coreMajor
         );
 
-        return new CoreRuntimeImpl(initialStatus, clock, stateStore, zone, notBeforeStartMillis, expireDate, expireEndMillis, graceEndMillis);
+        return new VerifiedLicense(
+                initialStatus,
+                clock,
+                stateStore,
+                zone,
+                notBeforeStartMillis,
+                expireDate,
+                expireEndMillis,
+                graceEndMillis
+        );
     }
 }

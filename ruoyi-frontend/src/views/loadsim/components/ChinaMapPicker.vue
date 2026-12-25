@@ -41,6 +41,15 @@
         :class="['map-canvas-wrap', 'is-builtin', { 'is-expanded-canvas': isExpanded }]"
       >
         <div ref="echartsMapRef" class="map-canvas"></div>
+        <AmapLocateButton
+          class="builtin-locate-btn"
+          theme="light"
+          size="md"
+          :loading="locatingUser"
+          :located="Boolean(userLocation)"
+          title="查看当前位置"
+          @click="handleLocateCurrentPosition"
+        />
       </div>
 
       <!-- 模式 2：高德在线地图选点（仅在运维管理 -> 地图管理中配置并启用后显示） -->
@@ -146,6 +155,17 @@
           </button>
         </div>
 
+        <AmapLocateButton
+          v-if="amapReady"
+          class="amap-locate-btn"
+          theme="light"
+          size="md"
+          :loading="locatingUser"
+          :located="Boolean(userLocation)"
+          title="查看当前位置"
+          @click="handleLocateCurrentPosition"
+        />
+
         <div v-if="!amapReady" class="amap-placeholder">
           <p style="margin: 0 0 8px 0; font-weight: 600; color: #303133">
             {{ amapLoading ? '正在加载高德在线地图...' : '高德地图交互选点模式' }}
@@ -179,11 +199,15 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import echarts from '@/utils/echarts'
+import AmapLocateButton from '@/components/map/AmapLocateButton.vue'
 import { gcj02ToWgs84Exact, parseCoordPairText, wgs84ToGcj02 } from '@/utils/coordTransform'
 import { useMapConfigStore } from '@/store/mapConfigStore'
 import { DEFAULT_AMAP_PLUGINS, ensureAmapPlugins, loadAmapSdk } from '@/utils/amapLoader'
 import { resolveEffectiveMapMode } from '@/utils/mapConfigUtils'
+import { locateCurrentPosition } from '@/utils/mapGeolocation'
+import { createAmapTeardropMarkerContent, createAmapUserLocationOverlay } from '@/utils/amapLocationOverlay'
 import {
   formatAmapSearchError,
   normalizeAmapCityList,
@@ -214,6 +238,8 @@ const amapContainerRef = ref(null)
 const amapLoading = ref(false)
 const amapReady = ref(false)
 const amapError = ref('')
+const locatingUser = ref(false)
+const userLocation = ref(null)
 
 const searchKeyword = ref('')
 const searching = ref(false)
@@ -227,6 +253,7 @@ let resizeObserver = null
 let amapResizeObserver = null
 let amapMap = null
 let amapMarker = null
+let amapUserLocOverlay = null
 let defaultLayer = null
 let satelliteLayer = null
 let roadNetLayer = null
@@ -306,6 +333,10 @@ function destroyAmapInstance() {
   if (amapResizeObserver) {
     amapResizeObserver.disconnect()
     amapResizeObserver = null
+  }
+  if (amapUserLocOverlay) {
+    amapUserLocOverlay.destroy()
+    amapUserLocOverlay = null
   }
   if (amapMap) {
     amapMap.destroy()
@@ -804,6 +835,15 @@ function renderBuiltinMap() {
         if (params.seriesName === '已选电站 (WGS-84)') {
           return `<strong>已选测算点 (WGS-84)</strong><br/>经度: ${Number(params.value[0]).toFixed(6)}°E<br/>纬度: ${Number(params.value[1]).toFixed(6)}°N`
         }
+        if (params.seriesName === '当前位置') {
+          const loc = userLocation.value
+          const accText = loc?.isApproximate
+            ? `城市级 IP 近似定位${loc.city ? `（${loc.city}）` : ''}`
+            : loc?.accuracy
+              ? `精度 ±${Math.round(loc.accuracy)}m`
+              : '浏览器 GPS 定位'
+          return `<strong>当前位置</strong><br/>WGS-84: ${Number(params.value[0]).toFixed(6)}°E, ${Number(params.value[1]).toFixed(6)}°N<br/>${accText}<br/><span style="color:#1677ff">点击可选中当前位置</span>`
+        }
         const meta = params.data?.meta
         if (meta) {
           return `<strong>${meta.province || ''} ${meta.city || params.name}</strong><br/>WGS-84: ${Number(meta.lon).toFixed(4)}°E, ${Number(meta.lat).toFixed(4)}°N<br/>数据源: ${meta.dataSource || '-'}<br/><span style="color:#409EFF">点击直接选中该城市坐标</span>`
@@ -817,7 +857,9 @@ function renderBuiltinMap() {
       itemWidth: 12,
       itemHeight: 10,
       textStyle: { fontSize: 11, color: '#606266' },
-      data: ['中东部网格(>=80°E)', '西部网格(<80°E)', '已选电站 (WGS-84)']
+      data: userLocation.value
+        ? ['中东部网格(>=80°E)', '西部网格(<80°E)', '已选电站 (WGS-84)', '当前位置']
+        : ['中东部网格(>=80°E)', '西部网格(<80°E)', '已选电站 (WGS-84)']
     },
     xAxis: {
       type: 'value',
@@ -884,13 +926,31 @@ function renderBuiltinMap() {
       },
       {
         name: '已选电站 (WGS-84)',
-        type: 'effectScatter',
+        type: 'scatter',
+        symbol: 'pin',
+        symbolSize: 30,
         data: [{ name: '当前电站', value: [props.wgsLon, props.wgsLat] }],
-        symbolSize: 13,
-        rippleEffect: { scale: 2.6, brushType: 'stroke' },
-        itemStyle: { color: '#F56C6C' },
+        itemStyle: { color: '#ef4444' },
         zlevel: 2
-      }
+      },
+      ...(userLocation.value
+        ? [
+            {
+              name: '当前位置',
+              type: 'effectScatter',
+              data: [
+                {
+                  name: '当前位置',
+                  value: [userLocation.value.wgsLng, userLocation.value.wgsLat]
+                }
+              ],
+              symbolSize: 12,
+              rippleEffect: { scale: 3, brushType: 'stroke' },
+              itemStyle: { color: '#1677ff' },
+              zlevel: 3
+            }
+          ]
+        : [])
     ]
   }
 
@@ -919,6 +979,13 @@ function setupBuiltinChart() {
           province: prov,
           city,
           fullAddress: fullAddr
+        })
+      } else if (params.seriesName === '当前位置' && userLocation.value) {
+        emit('pick', {
+          lon: Number(userLocation.value.wgsLng.toFixed(6)),
+          lat: Number(userLocation.value.wgsLat.toFixed(6)),
+          sourceCrs: 'WGS-84',
+          cityLabel: userLocation.value.city || '当前位置'
         })
       }
     })
@@ -1017,10 +1084,22 @@ async function initAmapInstance() {
         amapGeocoder = new AMap.Geocoder({ city: '全国' })
       }
 
+      amapUserLocOverlay = createAmapUserLocationOverlay(AMap, amapMap)
+      if (userLocation.value) {
+        amapUserLocOverlay.update({
+          gcjLng: userLocation.value.gcjLng,
+          gcjLat: userLocation.value.gcjLat,
+          accuracy: userLocation.value.accuracy,
+          isApproximate: userLocation.value.isApproximate
+        })
+      }
+
       amapMarker = new AMap.Marker({
         position: [gcjLon, gcjLat],
+        content: createAmapTeardropMarkerContent({ variant: 'red' }),
+        anchor: 'bottom-center',
         draggable: true,
-        cursor: 'move'
+        cursor: 'grab'
       })
       amapMap.add(amapMarker)
 
@@ -1066,6 +1145,52 @@ async function initAmapInstance() {
   }
 }
 
+async function handleLocateCurrentPosition() {
+  if (locatingUser.value) return
+  locatingUser.value = true
+  try {
+    const res = await locateCurrentPosition({
+      allowAmapIpFallback: amapConfigured.value,
+      amapKey: mapConfigStore.amapKey,
+      securityJsCode: mapConfigStore.amapSecurityCode
+    })
+    if (!res.ok) {
+      ElMessage.warning(res.message)
+      return
+    }
+    userLocation.value = {
+      wgsLng: res.wgsLng,
+      wgsLat: res.wgsLat,
+      gcjLng: res.gcjLng,
+      gcjLat: res.gcjLat,
+      accuracy: res.accuracy,
+      city: res.city,
+      isApproximate: res.isApproximate
+    }
+    if (mapMode.value === 'amap' && amapMap) {
+      if (!amapUserLocOverlay && window.AMap) {
+        amapUserLocOverlay = createAmapUserLocationOverlay(window.AMap, amapMap)
+      }
+      amapUserLocOverlay?.update({
+        gcjLng: res.gcjLng,
+        gcjLat: res.gcjLat,
+        accuracy: res.accuracy,
+        isApproximate: res.isApproximate
+      })
+      amapMap.setZoomAndCenter(res.zoomHint, [res.gcjLng, res.gcjLat])
+    } else {
+      renderBuiltinMap()
+    }
+    if (res.isApproximate) {
+      ElMessage.info(`${res.message}，点击地图任意处可选点`)
+    } else {
+      ElMessage.success(`${res.message}，点击地图任意处可选点`)
+    }
+  } finally {
+    locatingUser.value = false
+  }
+}
+
 function handleModeChange(val) {
   const effective = resolveEffectiveMapMode(val, amapConfigured.value)
   mapMode.value = effective
@@ -1073,6 +1198,7 @@ function handleModeChange(val) {
     searchDropdownVisible.value = false
     nextTick(() => {
       setupBuiltinChart()
+      renderBuiltinMap()
       echartsInstance?.resize()
     })
   } else if (effective === 'amap') {
@@ -1081,6 +1207,14 @@ function handleModeChange(val) {
     } else {
       nextTick(() => {
         amapMap?.resize()
+        if (userLocation.value && amapUserLocOverlay) {
+          amapUserLocOverlay.update({
+            gcjLng: userLocation.value.gcjLng,
+            gcjLat: userLocation.value.gcjLat,
+            accuracy: userLocation.value.accuracy,
+            isApproximate: userLocation.value.isApproximate
+          })
+        }
       })
     }
   }
@@ -1414,6 +1548,20 @@ onBeforeUnmount(() => {
   color: #ffffff;
 }
 
+.builtin-locate-btn {
+  position: absolute;
+  right: 14px;
+  bottom: 42px;
+  z-index: 20;
+}
+
+.amap-locate-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 116px;
+  z-index: 500;
+}
+
 .expanded-footer {
   display: flex;
   flex-wrap: wrap;
@@ -1436,6 +1584,12 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 768px) {
+  .china-map-picker.is-expanded {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+  }
   .map-canvas-wrap.is-amap {
     height: 320px;
   }
@@ -1448,6 +1602,15 @@ onBeforeUnmount(() => {
   .amap-layer-switch {
     top: 58px;
     right: 10px;
+  }
+  .expanded-footer {
+    padding: 8px 10px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .expanded-coords {
+    gap: 6px 12px;
+    font-size: 11.5px;
   }
 }
 </style>

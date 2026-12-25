@@ -421,10 +421,11 @@ function syncPersonsFromZones() {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   font-size: 12px;
   font-weight: 600;
   color: var(--es-text-secondary, #475569);
-  white-space: nowrap;
+  line-height: 1.35;
   gap: 4px;
 }
 .city-opt-row {
@@ -463,13 +464,13 @@ function syncPersonsFromZones() {
   justify-content: space-between;
   gap: 8px;
 }
-.is-pending-manual :deep(.el-input__wrapper) {
-  box-shadow: 0 0 0 1px #d97706 inset !important;
-  background: rgba(254, 243, 199, 0.45) !important;
+.is-pending-manual :deep(.el-input__wrapper:not(.is-focus)) {
+  box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.52) inset;
+  background: rgba(255, 251, 235, 0.65);
 }
-.is-unaligned :deep(.el-input__wrapper) {
-  box-shadow: 0 0 0 1px #dc2626 inset !important;
-  background: rgba(254, 226, 226, 0.35) !important;
+.is-unaligned :deep(.el-input__wrapper:not(.is-focus)) {
+  box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.5) inset;
+  background: rgba(254, 242, 242, 0.58);
 }
 .meteo-strip {
   margin-top: 12px;
@@ -495,5 +496,19 @@ function syncPersonsFromZones() {
 }
 .meteo-item b {
   color: #0b1730;
+}
+@media (max-width: 768px) {
+  .global-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .g-item-wide {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 480px) {
+  .global-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

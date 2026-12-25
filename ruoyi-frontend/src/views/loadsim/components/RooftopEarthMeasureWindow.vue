@@ -16,10 +16,10 @@
       <span class="dock-dot"></span>
       <span class="dock-title">谷歌地球测量</span>
       <span v-if="measuredSummaryBadge" class="dock-badge">{{ measuredSummaryBadge }}</span>
-      <el-button link size="small" type="primary" @click.stop="isMinimized = false">展开</el-button>
-      <el-button link size="small" @click.stop="closeWindow">
-        <el-icon><Close /></el-icon>
-      </el-button>
+      <button type="button" class="dock-expand-btn" @click.stop="isMinimized = false">展开</button>
+      <button type="button" class="dock-close-btn" title="关闭测量窗口" aria-label="关闭测量窗口" @click.stop="closeWindow">
+        <el-icon :size="14"><Close /></el-icon>
+      </button>
     </div>
 
     <!-- 内部可拖拽、可缩放、可最大化悬浮窗口 -->
@@ -57,41 +57,43 @@
         </div>
 
         <div class="win-header-actions" @pointerdown.stop>
-          <el-button
-            size="small"
-            type="primary"
-            plain
+          <button
+            type="button"
+            class="win-ext-btn"
             @click="openExternalGoogleEarth"
           >
-            <el-icon><TopRight /></el-icon>
+            <el-icon :size="13"><TopRight /></el-icon>
             <span class="btn-label">外部打开谷歌地球</span>
-          </el-button>
-          <el-button
+          </button>
+          <button
             v-if="!isMobileViewport"
-            size="small"
-            text
+            type="button"
+            class="win-ctrl-btn"
             title="最小化（保留当前位置与测量）"
+            aria-label="最小化测量窗口"
             @click="isMinimized = true"
           >
-            <el-icon><Minus /></el-icon>
-          </el-button>
-          <el-button
+            <el-icon :size="15"><Minus /></el-icon>
+          </button>
+          <button
             v-if="!isMobileViewport"
-            size="small"
-            text
+            type="button"
+            class="win-ctrl-btn"
             :title="isMaximized ? '还原窗口大小' : '放大全屏测量'"
+            aria-label="放大或还原测量窗口"
             @click="toggleMaximize"
           >
-            <el-icon><FullScreen /></el-icon>
-          </el-button>
-          <el-button
-            size="small"
-            text
+            <el-icon :size="15"><FullScreen /></el-icon>
+          </button>
+          <button
+            type="button"
+            class="win-ctrl-btn is-close"
             title="关闭测量窗口"
+            aria-label="关闭测量窗口"
             @click="closeWindow"
           >
-            <el-icon><Close /></el-icon>
-          </el-button>
+            <el-icon :size="16"><Close /></el-icon>
+          </button>
         </div>
       </div>
 
@@ -167,7 +169,7 @@
             title="回到当前项目绑定坐标"
             @click="flyToInitialProjectCoord"
           >
-            <el-icon><Aim /></el-icon> 项目位置
+            <el-icon><LocationFilled /></el-icon> 项目位置
           </el-button>
 
           <!-- 底图切换 -->
@@ -270,15 +272,32 @@
           :height="viewportH"
           :viewBox="`0 0 ${viewportW} ${viewportH}`"
         >
-          <!-- 搜索定位/项目定位图钉 -->
+          <!-- 当前位置高德蓝点（呼吸波纹） -->
+          <g
+            v-if="userLocationScreenPoint"
+            :transform="`translate(${userLocationScreenPoint.x}, ${userLocationScreenPoint.y})`"
+            pointer-events="none"
+          >
+            <circle class="earth-user-loc-pulse" cx="0" cy="0" r="14" fill="rgba(22, 119, 255, 0.28)" />
+            <circle cx="0" cy="0" r="7" fill="#1677ff" stroke="#ffffff" stroke-width="2.5" />
+          </g>
+
+          <!-- 搜索定位/项目定位高德水滴图钉 -->
           <g
             v-if="pinnedScreenPoint"
             :transform="`translate(${pinnedScreenPoint.x}, ${pinnedScreenPoint.y})`"
             pointer-events="none"
           >
-            <circle cx="0" cy="0" r="11" fill="rgba(239, 68, 68, 0.2)" />
-            <circle cx="0" cy="0" r="5" fill="#ef4444" stroke="#ffffff" stroke-width="2" />
-            <g v-if="pinnedLocation.label" transform="translate(0, -16)">
+            <ellipse cx="0" cy="0" rx="5.5" ry="2.2" fill="rgba(15, 23, 42, 0.34)" />
+            <path
+              d="M0 -1.5C-4.8 -7.8 -11 -14.8 -11 -21.5C-11 -27.58 -6.08 -32.5 0 -32.5C6.08 -32.5 11 -27.58 11 -21.5C11 -14.8 4.8 -7.8 0 -1.5Z"
+              fill="#ef4444"
+              stroke="#ffffff"
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+            <circle cx="0" cy="-21.8" r="4.2" fill="#ffffff" />
+            <g v-if="pinnedLocation.label" transform="translate(0, -37)">
               <rect
                 :x="-Math.min(130, pinnedLocation.label.length * 6.5 + 12) / 2"
                 y="-14"
@@ -541,6 +560,14 @@
           >
             屋顶 Z20
           </button>
+          <AmapLocateButton
+            theme="dark"
+            size="sm"
+            :loading="locatingUser"
+            :located="Boolean(userLocation)"
+            title="查看当前位置"
+            @click="handleLocateCurrentPosition"
+          />
         </div>
 
         <!-- 左下角谷歌地球风格比例尺、经纬度与分辨率 HUD -->
@@ -709,13 +736,14 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import {
-  Aim,
   Check,
   Close,
   Delete,
   FullScreen,
   Location,
+  LocationFilled,
   Minus,
   Plus,
   RefreshLeft,
@@ -726,10 +754,12 @@ import {
   ZoomIn,
   ZoomOut
 } from '@element-plus/icons-vue'
+import AmapLocateButton from '@/components/map/AmapLocateButton.vue'
 import { useMapConfigStore } from '@/store/mapConfigStore'
 import { DEFAULT_AMAP_PLUGINS, ensureAmapPlugins, loadAmapSdk } from '@/utils/amapLoader'
 import { gcj02ToWgs84Exact } from '@/utils/coordTransform'
 import { normalizeAmapPoiList } from '@/utils/amapSearchUtils'
+import { locateCurrentPosition } from '@/utils/mapGeolocation'
 import {
   EARTH_CITY_PRESETS,
   EARTH_TILE_SOURCES,
@@ -1061,6 +1091,49 @@ function flyToInitialProjectCoord() {
     Math.max(zoom.value, 18.5),
     props.projectName || '项目位置'
   )
+}
+
+const locatingUser = ref(false)
+const userLocation = ref(null)
+
+const userLocationScreenPoint = computed(() => {
+  if (!userLocation.value) return null
+  return wgs84ToScreenPx(userLocation.value.lng, userLocation.value.lat, viewportState.value)
+})
+
+async function handleLocateCurrentPosition() {
+  if (locatingUser.value) return
+  locatingUser.value = true
+  try {
+    const res = await locateCurrentPosition({
+      allowAmapIpFallback: Boolean(mapConfigStore.configured && mapConfigStore.amapKey),
+      amapKey: mapConfigStore.amapKey,
+      securityJsCode: mapConfigStore.amapSecurityCode
+    })
+    if (!res.ok) {
+      ElMessage.warning(res.message)
+      return
+    }
+    userLocation.value = {
+      lng: res.wgsLng,
+      lat: res.wgsLat,
+      accuracy: res.accuracy,
+      isApproximate: res.isApproximate
+    }
+    const src = currentSource.value
+    centerLng.value = normalizeLng(res.wgsLng)
+    centerLat.value = clampLat(res.wgsLat)
+    const nextZ = res.isApproximate ? 13 : Math.max(zoom.value, 17)
+    zoom.value = Math.max(src.minZoom, Math.min(src.maxZoom, nextZ))
+    emitViewChange()
+    if (res.isApproximate) {
+      ElMessage.info(res.message)
+    } else {
+      ElMessage.success(res.message)
+    }
+  } finally {
+    locatingUser.value = false
+  }
 }
 
 // ==================== 搜索定位（坐标 / 链接 / 高德 / Nominatim 兜底） ====================
@@ -2083,6 +2156,44 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
+.dock-expand-btn {
+  border: 1px solid rgba(147, 197, 253, 0.45);
+  background: rgba(59, 130, 246, 0.28);
+  color: #e0f2fe;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.dock-expand-btn:hover {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.dock-close-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.dock-close-btn:hover {
+  background: rgba(239, 68, 68, 0.82);
+  border-color: rgba(254, 202, 202, 0.75);
+  color: #ffffff;
+}
+
 .earth-window {
   position: fixed;
   z-index: 1850;
@@ -2150,18 +2261,57 @@ onBeforeUnmount(() => {
 .win-header-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
-.win-header-actions :deep(.el-button.is-text) {
-  color: #cbd5e1;
-  padding: 4px 6px;
+.win-ext-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(125, 211, 252, 0.48);
+  background: rgba(14, 165, 233, 0.22);
+  color: #e0f2fe;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.win-header-actions :deep(.el-button.is-text:hover) {
+.win-ext-btn:hover {
+  background: rgba(14, 165, 233, 0.42);
+  border-color: rgba(186, 230, 253, 0.8);
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.12);
+}
+
+.win-ctrl-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.09);
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.win-ctrl-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(191, 219, 254, 0.55);
+}
+
+.win-ctrl-btn.is-close:hover {
+  color: #ffffff;
+  background: rgba(239, 68, 68, 0.82);
+  border-color: rgba(254, 202, 202, 0.75);
 }
 
 .earth-toolbar {
@@ -2322,6 +2472,27 @@ onBeforeUnmount(() => {
 
 .svg-vertex-handle {
   cursor: move;
+}
+
+.earth-user-loc-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: earthUserLocPulse 2.1s ease-out infinite;
+}
+
+@keyframes earthUserLocPulse {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  75% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
 }
 
 .tile-warning-banner {

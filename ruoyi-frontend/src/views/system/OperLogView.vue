@@ -543,9 +543,9 @@ onMounted(() => {
   margin: 0;
   max-height: 240px;
   overflow: auto;
-  background: #0f172a;
-  color: #e2e8f0;
-  border: 1px solid #1e293b;
+  background: #f1f5f9;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
   padding: 12px 14px;
   border-radius: 8px;
   font-family: ui-monospace, SFMono-Regular, Consolas, Monaco, monospace;

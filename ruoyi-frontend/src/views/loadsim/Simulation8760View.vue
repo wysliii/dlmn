@@ -85,11 +85,17 @@
         </template>
       </div>
       <div class="sim-linkage-nav">
-        <el-button link type="info" size="small" @click="$router.push('/loadsim/calendar-config')">
+        <el-button
+          v-if="authStore.canNavigate('/loadsim/calendar-config', 'loadsim:calendar:list')"
+          link
+          type="info"
+          size="small"
+          @click="$router.push('/loadsim/calendar-config')"
+        >
           工作日历 →
         </el-button>
         <el-button
-          v-if="authStore.hasPermi(['loadsim:rooftop:view', 'loadsim:pvstorage:view'])"
+          v-if="authStore.canNavigate('/loadsim/rooftop-pv', 'loadsim:rooftop:view')"
           link
           type="primary"
           size="small"
@@ -98,7 +104,7 @@
           屋面光伏评估 →
         </el-button>
         <el-button
-          v-if="authStore.hasPermi(['loadsim:pvestimate:view', 'loadsim:pvstorage:view'])"
+          v-if="authStore.canNavigate('/pv/generation-estimate', 'loadsim:pvestimate:view')"
           link
           type="warning"
           size="small"
@@ -107,7 +113,7 @@
           光伏 8760 测算 →
         </el-button>
         <el-button
-          v-if="authStore.hasPermi('loadsim:pvstorage:view')"
+          v-if="authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
           link
           type="success"
           size="small"
@@ -337,7 +343,10 @@
         <el-button v-if="authStore.hasPermi('loadsim:sim:exec')" type="primary" @click="openCalibrationDialog">
           填报分月 + 典型日电量直接生成
         </el-button>
-        <el-button @click="$router.push('/loadsim/raw-import')">
+        <el-button
+          v-if="authStore.canNavigate('/loadsim/raw-import', 'loadsim:raw:list')"
+          @click="$router.push('/loadsim/raw-import')"
+        >
           前往导入 24 小时负荷表
         </el-button>
       </div>

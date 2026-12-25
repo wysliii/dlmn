@@ -39,12 +39,14 @@
         <div class="sub-header">
           <span class="es-sec-title"><el-icon><Picture /></el-icon>现场踏勘照片、设备铭牌、账单与产权资料附件库 ({{ attachments.length }} 份)</span>
           <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
-            <el-select v-model="uploadForm.sectionCode" size="small" style="width: 155px">
-              <el-option v-for="c in sectionOptions" :key="c.value" :label="c.label" :value="c.value" />
-            </el-select>
-            <el-input v-model="uploadForm.itemLabel" size="small" placeholder="对应条目(如屋顶防水/铭牌)" style="width: 185px" />
+            <template v-if="canEdit">
+              <el-select v-model="uploadForm.sectionCode" size="small" style="width: 155px">
+                <el-option v-for="c in sectionOptions" :key="c.value" :label="c.label" :value="c.value" />
+              </el-select>
+              <el-input v-model="uploadForm.itemLabel" size="small" placeholder="对应条目(如屋顶防水/铭牌)" style="width: 185px" />
+            </template>
             <AiAssistButton
-              v-if="canEdit && !shareToken && attachments.length > 0"
+              v-if="canAi && !shareToken && attachments.length > 0"
               scene-code="SURVEY_EXTRACT"
               label="AI 抽取已有附件"
               @click="$emit('ai-extract-attachments')"
@@ -119,6 +121,7 @@ const props = defineProps({
   metrics: { type: Object, default: () => ({}) },
   sections: { type: Array, default: () => [] },
   canEdit: { type: Boolean, default: true },
+  canAi: { type: Boolean, default: false },
   canRemove: { type: Boolean, default: false }
 })
 

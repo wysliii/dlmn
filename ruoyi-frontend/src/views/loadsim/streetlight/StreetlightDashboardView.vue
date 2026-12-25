@@ -31,7 +31,13 @@
             style="width: 240px"
             @change="handleNodeSelectChange"
           />
-          <el-button size="small" type="primary" plain @click="$router.push('/streetlight/survey-manage')">
+          <el-button
+            v-if="authStore.canNavigate('/streetlight/survey-manage', 'loadsim:streetlight:view')"
+            size="small"
+            type="primary"
+            plain
+            @click="$router.push('/streetlight/survey-manage')"
+          >
             <el-icon><MapLocation /></el-icon> 返回地图纠偏台账
           </el-button>
           <el-button

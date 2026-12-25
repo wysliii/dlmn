@@ -11,7 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 商业模块路由授权拦截器（按精确前缀映射落实整体拦截，显式放行 /api/license/** 与 /api/auth/**）。
+ * 商业模块路由授权拦截器（按精确前缀映射落实整体拦截，显式放行 /api/license/**、/api/auth/** 与 /api/public/survey-share/**）。
  */
 @Component
 public class LicenseInterceptor implements HandlerInterceptor {
@@ -27,6 +27,11 @@ public class LicenseInterceptor implements HandlerInterceptor {
         ROUTE_FEATURE_RULES.put("/api/pv/rooftop-capacity/**", "rooftop");
         ROUTE_FEATURE_RULES.put("/api/pv/estimate/**", "pvestimate");
         ROUTE_FEATURE_RULES.put("/api/pv/weather-grids/**", "pvestimate");
+        ROUTE_FEATURE_RULES.put("/api/loadsim/heat-load/**", "retrofit");
+        ROUTE_FEATURE_RULES.put("/api/loadsim/streetlight/**", "retrofit");
+        ROUTE_FEATURE_RULES.put("/api/public/streetlight-share/**", "retrofit");
+        ROUTE_FEATURE_RULES.put("/api/ai/**", "ai");
+        ROUTE_FEATURE_RULES.put("/api/loadsim/survey/ai/**", "ai");
     }
 
     private final CoreRuntime coreRuntime;
@@ -43,8 +48,7 @@ public class LicenseInterceptor implements HandlerInterceptor {
         }
         if (MATCHER.match("/api/license/**", uri)
                 || MATCHER.match("/api/auth/**", uri)
-                || MATCHER.match("/api/public/survey-share/**", uri)
-                || MATCHER.match("/api/public/streetlight-share/**", uri)) {
+                || MATCHER.match("/api/public/survey-share/**", uri)) {
             return true;
         }
         for (Map.Entry<String, String> entry : ROUTE_FEATURE_RULES.entrySet()) {

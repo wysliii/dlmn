@@ -111,6 +111,7 @@
           </div>
           <div class="drawer-user-actions">
             <button type="button" class="drawer-user-btn" @click="handleDrawerUserCommand('profile')">资料</button>
+            <button type="button" class="drawer-user-btn" @click="handleDrawerUserCommand('license')">授权</button>
             <button type="button" class="drawer-user-btn" @click="handleDrawerUserCommand('pwd')">改密</button>
             <button type="button" class="drawer-user-btn is-danger" @click="handleDrawerUserCommand('logout')">退出</button>
           </div>
@@ -238,6 +239,7 @@
                   {{ authStore.user?.nickName || authStore.user?.username || '用户' }} · {{ authStore.user?.roleName || authStore.roleKey }}
                 </el-dropdown-item>
                 <el-dropdown-item :divided="isMobile" command="profile">个人资料</el-dropdown-item>
+                <el-dropdown-item command="license">系统授权信息</el-dropdown-item>
                 <el-dropdown-item command="pwd">修改登录密码</el-dropdown-item>
                 <el-dropdown-item divided command="logout">安全退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -308,12 +310,27 @@
 
       <el-alert
         v-if="licenseBanner"
-        :title="licenseBanner.title"
         :type="licenseBanner.type"
         show-icon
         :closable="false"
+        class="license-top-banner"
         style="border-radius: 0; flex-shrink: 0"
-      />
+      >
+        <template #title>
+          <div class="license-banner-content">
+            <span class="license-banner-text">{{ licenseBanner.title }}</span>
+            <el-button
+              size="small"
+              :type="licenseBanner.type === 'error' ? 'danger' : 'warning'"
+              plain
+              class="license-banner-btn"
+              @click="openLicenseDialog"
+            >
+              {{ authStore.hasRole('admin') ? '查看 / 续期' : '查看授权' }}
+            </el-button>
+          </div>
+        </template>
+      </el-alert>
 
       <el-main :class="['ruoyi-main', { 'is-full-bleed': Boolean(route.meta?.fullBleed) }]">
         <router-view v-if="projectStore.initialized" v-slot="{ Component }">
@@ -462,6 +479,9 @@
         <el-button type="primary" :loading="savingPwd" @click="submitUpdatePwd">确认修改</el-button>
       </template>
     </el-dialog>
+
+    <!-- 系统授权信息查看与在线续期弹窗 -->
+    <LicenseInfoDialog v-model="licenseDialogVisible" @renewed="handleLicenseRenewed" />
   </el-container>
 </template>
 
@@ -472,10 +492,12 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
+import { useAiStore } from '@/store/aiStore'
 import { projectApi, authApi, licenseApi } from '@/api/loadsim'
 import { resolveFirstPermittedPath, resolveFirstWorkbenchPath } from '@/router'
 import { SHOW_ENTERPRISE_BRAND } from '@/config/brand'
 import SidebarMenuItem from '@/components/SidebarMenuItem.vue'
+import LicenseInfoDialog from '@/components/LicenseInfoDialog.vue'
 import { useViewport } from '@/composables/useViewport'
 
 const EnergyLogo = defineAsyncComponent(() => import('@/components/EnergyLogo.vue'))
@@ -485,6 +507,7 @@ const router = useRouter()
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
 const mapConfigStore = useMapConfigStore()
+const aiStore = useAiStore()
 const { isMobile, isPhone } = useViewport()
 
 const isStandalonePage = computed(
@@ -519,6 +542,15 @@ const hasWorkbenchRoute = computed(() => Boolean(resolveWorkbenchTarget()))
 const hasLastWorkbench = computed(() => Boolean(lastWorkbenchPath.value))
 
 const licenseStatus = ref(null)
+const licenseDialogVisible = ref(false)
+const openLicenseDialog = () => {
+  licenseDialogVisible.value = true
+}
+const handleLicenseRenewed = (nextStatus) => {
+  licenseStatus.value = nextStatus || null
+  aiStore.reset()
+  aiStore.ensureLoaded(true)
+}
 const licenseBanner = computed(() => {
   const st = licenseStatus.value
   if (!st || isStandalonePage.value || !authStore.isLoggedIn) return null
@@ -725,6 +757,8 @@ const handleUserCommand = (cmd) => {
       email: u.email || ''
     }
     profileDialogVisible.value = true
+  } else if (cmd === 'license') {
+    licenseDialogVisible.value = true
   } else if (cmd === 'pwd') {
     forcePwdMode.value = Boolean(authStore.mustChangePwd || authStore.user?.mustChangePwd === 1)
     pwdForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
@@ -1158,16 +1192,17 @@ html, body, #app {
 .collapse-btn {
   width: 32px;
   height: 32px;
-  padding: 0;
-  border-radius: 7px;
-  color: #475569;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  color: #475569 !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  border: 1px solid #dbe4f0 !important;
 }
-.collapse-btn:hover {
-  color: #0f172a;
-  background: #f1f5f9;
-  border-color: #cbd5e1;
+.collapse-btn:hover,
+.collapse-btn:focus-visible {
+  color: #1d4ed8 !important;
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
 }
 .breadcrumb-current .el-breadcrumb__inner {
   font-weight: 600;
@@ -1330,10 +1365,35 @@ body.gis-big-screen-mode .ruoyi-main.is-full-bleed {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 10px 12px;
   border-top: 1px solid rgba(148, 163, 184, 0.18);
   background: rgba(6, 15, 34, 0.56);
+  flex-shrink: 0;
+}
+.license-top-banner .el-alert__content {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
+.license-top-banner .el-alert__title {
+  display: block;
+  width: 100%;
+}
+.license-banner-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+.license-banner-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+}
+.license-banner-btn {
   flex-shrink: 0;
 }
 .drawer-user-meta {
@@ -1416,8 +1476,20 @@ body.gis-big-screen-mode .ruoyi-main.is-full-bleed {
 }
 .mobile-drawer-close {
   margin-left: auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px !important;
   color: #cbd5e1 !important;
-  padding: 4px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  padding: 0 !important;
+}
+.mobile-drawer-close:hover,
+.mobile-drawer-close:focus-visible,
+.mobile-drawer-close:active {
+  color: #ffffff !important;
+  background: rgba(239, 68, 68, 0.28) !important;
+  border-color: rgba(248, 113, 113, 0.55) !important;
 }
 .mobile-header-title {
   color: #0f172a;
@@ -1498,6 +1570,11 @@ body.gis-big-screen-mode .ruoyi-main.is-full-bleed {
 }
 
 @media (max-width: 640px) {
+  .license-banner-content {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
   .header-left {
     flex: 1;
     min-width: 0;

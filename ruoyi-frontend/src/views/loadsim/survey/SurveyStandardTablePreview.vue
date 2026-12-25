@@ -38,9 +38,11 @@
           <div class="multiline-cell guide-cell">{{ row.guideText }}</div>
         </template>
       </el-table-column>
-      <el-table-column v-if="canEdit" label="跳转" width="76" align="center">
+      <el-table-column label="跳转" width="76" align="center">
         <template #default="{ row }">
-          <el-button link type="primary" size="small" @click="$emit('edit-section', row.sectionKey)">编辑</el-button>
+          <el-button link type="primary" size="small" @click="$emit('edit-section', row.sectionKey)">
+            {{ canEdit ? '编辑' : '查看' }}
+          </el-button>
         </template>
       </el-table-column>
     </el-table>

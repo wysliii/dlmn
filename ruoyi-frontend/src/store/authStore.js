@@ -97,6 +97,31 @@ export const useAuthStore = defineStore('auth', () => {
     return current === role
   }
 
+  const collectMenuPaths = (tree, out = new Set()) => {
+    if (!Array.isArray(tree)) return out
+    for (const item of tree) {
+      if (item?.path) out.add(item.path)
+      if (Array.isArray(item?.children) && item.children.length > 0) {
+        collectMenuPaths(item.children, out)
+      }
+    }
+    return out
+  }
+
+  const hasMenuPath = (targetPath) => {
+    if (!targetPath) return true
+    if (permissions.value.includes('*:*:*') || hasRole('admin')) return true
+    if (!Array.isArray(menus.value) || menus.value.length === 0) return true
+    const allowedPaths = collectMenuPaths(menus.value)
+    return allowedPaths.size === 0 || allowedPaths.has(targetPath)
+  }
+
+  const canNavigate = (targetPath, perm) => {
+    if (perm && !hasPermi(perm)) return false
+    if (targetPath && !hasMenuPath(targetPath)) return false
+    return true
+  }
+
   return {
     token,
     user,
@@ -111,6 +136,8 @@ export const useAuthStore = defineStore('auth', () => {
     updateUserProfileLocal,
     clearAuth,
     hasPermi,
-    hasRole
+    hasRole,
+    hasMenuPath,
+    canNavigate
   }
 })

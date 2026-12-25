@@ -45,7 +45,7 @@
         <el-button size="small" plain :disabled="ackedCount === 0" @click="$emit('clear-acked')">
           清除已恢复/已确认
         </el-button>
-        <el-button size="small" type="warning" plain @click="$emit('trigger-test-alarm')">
+        <el-button v-if="canEdit" size="small" type="warning" plain @click="$emit('trigger-test-alarm')">
           模拟越限测试
         </el-button>
       </div>
@@ -115,7 +115,8 @@ const { isPhone } = useViewport()
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   alarms: { type: Array, default: () => [] },
-  unackedCount: { type: Number, default: 0 }
+  unackedCount: { type: Number, default: 0 },
+  canEdit: { type: Boolean, default: false }
 })
 
 defineEmits(['update:modelValue', 'locate-node', 'ack-alarm', 'ack-all', 'clear-acked', 'trigger-test-alarm'])

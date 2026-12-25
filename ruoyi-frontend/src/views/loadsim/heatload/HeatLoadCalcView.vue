@@ -696,4 +696,22 @@ onActivated(async () => {
   color: #64748b;
   font-variant-numeric: tabular-nums;
 }
+@media (max-width: 768px) {
+  .scenario-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 12px;
+  }
+  .scenario-left {
+    width: 100%;
+  }
+  .alert-flex {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .alert-btns {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
 </style>

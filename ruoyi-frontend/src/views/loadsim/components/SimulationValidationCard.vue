@@ -1,5 +1,9 @@
 <template>
-  <el-card class="box-card validation-card" shadow="never" style="margin-top: 16px; margin-bottom: 16px">
+  <el-card
+    :class="['box-card', 'validation-card', { 'is-card-collapsed': !expanded }]"
+    shadow="never"
+    style="margin-top: 16px; margin-bottom: 16px"
+  >
     <template #header>
       <div class="card-header">
         <div class="validation-title-wrap">
@@ -50,8 +54,9 @@
           <el-button type="primary" size="small" plain :loading="loading" @click="runValidation">
             <el-icon><Refresh /></el-icon> 重新验证
           </el-button>
-          <el-button size="small" text @click="expanded = !expanded">
-            {{ expanded ? '收起' : '展开' }}
+          <el-button size="small" @click="expanded = !expanded">
+            <span>{{ expanded ? '收起' : '展开' }}</span>
+            <el-icon style="margin-left: 4px"><ArrowUp v-if="expanded" /><ArrowDown v-else /></el-icon>
           </el-button>
         </div>
       </div>
@@ -633,6 +638,9 @@ defineExpose({ runValidation })
   font-size: 12px;
   color: #606266;
   margin-bottom: 8px;
+}
+.is-card-collapsed :deep(.el-card__header) {
+  border-bottom: none !important;
 }
 
 @media (max-width: 768px) {

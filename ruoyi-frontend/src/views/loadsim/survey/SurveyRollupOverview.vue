@@ -18,7 +18,7 @@
           />
           <el-button size="small" @click="fetchOverview">刷新总览</el-button>
         </div>
-        <el-button type="success" size="small" :loading="exporting" @click="handleExportRollup">
+        <el-button v-if="canExport" type="success" size="small" :loading="exporting" @click="handleExportRollup">
           <el-icon><Download /></el-icon> 导出区域收资进度汇总总表 (.xlsx)
         </el-button>
       </div>
@@ -113,9 +113,11 @@
         <el-table-column prop="attachmentCount" label="附件" width="65" align="center" />
         <el-table-column label="操作" width="135" align="center" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="$emit('select-project', row.projectId)">填报</el-button>
+            <el-button link type="primary" size="small" @click="$emit('select-project', row.projectId)">
+              {{ canEdit ? '填报' : '查看' }}
+            </el-button>
             <el-button
-              v-if="canEdit"
+              v-if="canShare"
               link
               type="success"
               size="small"
@@ -137,7 +139,9 @@ import { useProjectStore } from '@/store/projectStore'
 import { formatYearFeeBreakdown } from './surveyFieldOptions'
 
 defineProps({
-  canEdit: { type: Boolean, default: false }
+  canEdit: { type: Boolean, default: false },
+  canExport: { type: Boolean, default: false },
+  canShare: { type: Boolean, default: false }
 })
 
 defineEmits(['select-project', 'share-project'])

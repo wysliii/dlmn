@@ -204,7 +204,7 @@
           <template #default="{ row }">
             <div class="row-action-strip">
               <el-button
-                v-if="row.nodeType !== 'GROUP' && authStore.hasPermi(['loadsim:survey:view', 'loadsim:project:list'])"
+                v-if="row.nodeType !== 'GROUP' && authStore.canNavigate('/project/survey', 'loadsim:survey:view')"
                 type="primary"
                 link
                 size="small"
@@ -213,7 +213,7 @@
                 收资表
               </el-button>
               <el-button
-                v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:pvstorage:view')"
+                v-if="row.nodeType !== 'GROUP' && authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
                 type="primary"
                 link
                 size="small"
@@ -222,7 +222,7 @@
                 源网荷储
               </el-button>
               <el-button
-                v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:sim:list')"
+                v-if="row.nodeType !== 'GROUP' && authStore.canNavigate('/loadsim/simulation-8760', 'loadsim:sim:list')"
                 type="primary"
                 link
                 size="small"
@@ -231,7 +231,7 @@
                 8760
               </el-button>
               <el-button
-                v-if="row.nodeType === 'GROUP' && authStore.hasPermi('loadsim:project:summary')"
+                v-if="row.nodeType === 'GROUP' && authStore.canNavigate('/loadsim/tree-summary', 'loadsim:project:summary')"
                 type="primary"
                 link
                 size="small"
@@ -268,13 +268,13 @@
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item
-                      v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:raw:list')"
+                      v-if="row.nodeType !== 'GROUP' && authStore.canNavigate('/loadsim/raw-import', 'loadsim:raw:list')"
                       command="import"
                     >
                       负荷数据导入
                     </el-dropdown-item>
                     <el-dropdown-item
-                      v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:project:summary')"
+                      v-if="row.nodeType !== 'GROUP' && authStore.canNavigate('/loadsim/tree-summary', 'loadsim:project:summary')"
                       command="summary"
                     >
                       节点综合汇总
@@ -771,7 +771,11 @@ const goToSummary = (projectId) => {
 
 const hasRowMoreActions = (row) => {
   if (!row) return false
-  if (row.nodeType !== 'GROUP' && (authStore.hasPermi('loadsim:raw:list') || authStore.hasPermi('loadsim:project:summary'))) {
+  if (
+    row.nodeType !== 'GROUP' &&
+    (authStore.canNavigate('/loadsim/raw-import', 'loadsim:raw:list') ||
+      authStore.canNavigate('/loadsim/tree-summary', 'loadsim:project:summary'))
+  ) {
     return true
   }
   if (!row.readOnlyNavGroup && (authStore.hasPermi('loadsim:project:edit') || authStore.hasPermi('loadsim:project:remove'))) {

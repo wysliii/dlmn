@@ -368,7 +368,7 @@
             <el-table-column label="操作" width="110" align="center" fixed="right">
               <template #default="{ row }">
                 <el-button
-                  v-if="row.nodeType !== 'GROUP' && authStore.hasPermi('loadsim:pvstorage:view')"
+                  v-if="row.nodeType !== 'GROUP' && authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
                   type="primary"
                   link
                   size="small"

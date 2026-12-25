@@ -1,5 +1,6 @@
 package com.ruoyi.loadsim.heatload.service;
 
+import com.ruoyi.license.ExcelWatermarkHelper;
 import com.ruoyi.loadsim.heatload.dto.HeatLoadDtos.*;
 import com.ruoyi.loadsim.heatload.engine.HeatLoadEnums;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -280,6 +281,7 @@ public class HeatLoadPdfService {
 
             cur.closeStream();
             addFooters(doc, fontRegular, result.getParamVersion(), result.getCalcTime());
+            ExcelWatermarkHelper.applyPdf(doc, null);
 
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             doc.save(bos);

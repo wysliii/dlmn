@@ -23,13 +23,24 @@
           </div>
         </div>
         <div class="es-banner-actions">
-          <el-button size="small" plain @click="$router.push('/heatpump/data-manage')">
+          <el-button
+            v-if="authStore.canNavigate('/heatpump/data-manage', 'loadsim:heatpump:view')"
+            size="small"
+            plain
+            @click="$router.push('/heatpump/data-manage')"
+          >
             <el-icon><FolderOpened /></el-icon> 热泵负荷数据管理
           </el-button>
-          <el-button size="small" type="warning" plain @click="$router.push('/loadsim/pv-storage')">
+          <el-button
+            v-if="authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
+            size="small"
+            type="warning"
+            plain
+            @click="$router.push('/loadsim/pv-storage')"
+          >
             <el-icon><Odometer /></el-icon> 前往源网荷储联合测算
           </el-button>
-          <el-button size="small" type="primary" :loading="calculating" @click="runCalculate">
+          <el-button v-if="canEdit" size="small" type="primary" :loading="calculating" @click="runCalculate">
             <el-icon><Cpu /></el-icon> 立即测算 365 天能耗与电费
           </el-button>
           <el-button
@@ -93,8 +104,14 @@
           <el-form label-width="155px" size="small">
             <el-form-item label="测算年份 (绑定日历)">
               <div class="hp-inline-pair">
-                <el-input-number v-model="simYear" :min="2020" :max="2035" style="width: 140px" @change="runCalculate" />
-                <el-button size="small" link type="primary" @click="$router.push('/loadsim/calendar-config')">
+                <el-input-number v-model="simYear" :disabled="!canEdit" :min="2020" :max="2035" style="width: 140px" @change="runCalculate" />
+                <el-button
+                  v-if="authStore.canNavigate('/loadsim/calendar-config', 'loadsim:calendar:list')"
+                  size="small"
+                  link
+                  type="primary"
+                  @click="$router.push('/loadsim/calendar-config')"
+                >
                   查看项目日历
                 </el-button>
               </div>

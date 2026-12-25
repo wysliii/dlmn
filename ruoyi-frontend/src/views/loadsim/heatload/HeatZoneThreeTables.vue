@@ -572,17 +572,23 @@ function fmtAuto(val, digits = 1) {
 }
 .ov-badge {
   position: absolute;
-  top: -5px;
-  right: -4px;
+  top: -4px;
+  right: -3px;
   z-index: 2;
-  border: none;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  background: #fffbeb;
+  color: #b45309;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  padding: 0 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.ov-badge:hover {
   background: #d97706;
   color: #ffffff;
-  font-size: 10px;
-  line-height: 14px;
-  padding: 0 3px;
-  border-radius: 3px;
-  cursor: pointer;
 }
 .src-dot {
   flex-shrink: 0;
@@ -595,18 +601,18 @@ function fmtAuto(val, digits = 1) {
   background: rgba(8, 145, 178, 0.14);
   color: #0891b2;
 }
-.is-pending-manual :deep(.el-input__wrapper) {
-  box-shadow: 0 0 0 1px #d97706 inset !important;
-  background: rgba(254, 243, 199, 0.48) !important;
+.is-pending-manual :deep(.el-input__wrapper:not(.is-focus)) {
+  box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.48) inset;
+  background: rgba(255, 251, 235, 0.62);
 }
-.is-prefilled :deep(.el-input__wrapper) {
-  background: rgba(219, 234, 254, 0.25) !important;
+.is-prefilled :deep(.el-input__wrapper:not(.is-focus)) {
+  background: rgba(239, 246, 255, 0.65);
 }
-.is-auto-u :deep(.el-input__wrapper) {
-  background: rgba(241, 245, 249, 0.85) !important;
+.is-auto-u :deep(.el-input__wrapper:not(.is-focus)) {
+  background: rgba(248, 250, 252, 0.88);
 }
 .hl-table :deep(.auto-col) {
-  background: rgba(241, 245, 249, 0.65);
+  background: rgba(241, 245, 249, 0.58);
   color: #334155;
   font-variant-numeric: tabular-nums;
 }
@@ -615,6 +621,17 @@ function fmtAuto(val, digits = 1) {
   color: #0b1730;
 }
 .hl-table :deep(.hl-sync-hover-row td) {
-  background-color: rgba(29, 78, 216, 0.06) !important;
+  background-color: rgba(29, 78, 216, 0.055) !important;
+}
+@media (max-width: 768px) {
+  .tables-head,
+  .sub-table-title {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .tables-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
 }
 </style>

@@ -1,5 +1,6 @@
 package com.ruoyi.loadsim.heatload.service;
 
+import com.ruoyi.license.ExcelWatermarkHelper;
 import com.ruoyi.loadsim.heatload.dto.HeatLoadDtos.*;
 import com.ruoyi.loadsim.heatload.engine.HeatLoadEnums;
 import com.ruoyi.loadsim.heatload.engine.HeatLoadParamRegistry;
@@ -276,6 +277,7 @@ public class HeatLoadExcelService {
             wb.getCreationHelper().createFormulaEvaluator().evaluateAll();
 
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            ExcelWatermarkHelper.apply(wb, null);
             wb.write(bos);
             return bos.toByteArray();
         }

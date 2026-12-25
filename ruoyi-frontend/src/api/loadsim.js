@@ -480,7 +480,13 @@ export const mapConfigApi = {
 }
 
 export const licenseApi = {
-  getStatus: () => http.get('/license/status', { silentError: true })
+  getStatus: () => http.get('/license/status', { silentError: true }),
+  getDetail: () => http.get('/license/status'),
+  uploadLicense: (formData) =>
+    http.post('/license/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }),
+  renewByText: (content) => http.post('/license/renew-text', { content })
 }
 
 export const surveyApi = {

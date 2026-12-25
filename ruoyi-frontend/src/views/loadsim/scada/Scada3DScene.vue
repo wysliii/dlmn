@@ -69,7 +69,7 @@
               {{ autoRotate ? '停止巡航' : '自动巡航' }}
             </el-button>
           </div>
-          <div class="hud-btns" style="margin-top: 6px">
+          <div v-if="canExport" class="hud-btns" style="margin-top: 6px">
             <el-button size="small" type="success" @click="download3DSvg">导出可旋转 3D SVG (.svg)</el-button>
             <el-button size="small" type="primary" plain @click="exportInteractive3DHtml">导出 WebGL 3D 网页 (.html)</el-button>
             <el-button size="small" type="warning" plain @click="export3DGlb">导出 3D 模型 (.glb)</el-button>
@@ -161,7 +161,8 @@ const props = defineProps({
   canvasConfig: { type: Object, required: true },
   selectedId: { type: String, default: null },
   selectedPackKey: { type: String, default: null },
-  active: { type: Boolean, default: true }
+  active: { type: Boolean, default: true },
+  canExport: { type: Boolean, default: true }
 })
 
 const emit = defineEmits(['select-node', 'toggle-switch', 'toggle-door', 'toggle-all-doors', 'inspect-pack'])

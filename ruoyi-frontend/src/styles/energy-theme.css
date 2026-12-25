@@ -79,9 +79,40 @@
   --el-color-primary-light-9: rgba(29, 78, 216, 0.09);
   --el-color-primary-dark-2: #1e40af;
   --el-color-success: #059669;
+  --el-color-success-light-3: #34d399;
+  --el-color-success-light-5: #6ee7b7;
+  --el-color-success-light-7: #a7f3d0;
+  --el-color-success-light-8: #d1fae5;
+  --el-color-success-light-9: #ecfdf5;
+  --el-color-success-dark-2: #047857;
   --el-color-warning: #d97706;
+  --el-color-warning-light-3: #f59e0b;
+  --el-color-warning-light-5: #fbbf24;
+  --el-color-warning-light-7: #fde68a;
+  --el-color-warning-light-8: #fef3c7;
+  --el-color-warning-light-9: #fffbeb;
+  --el-color-warning-dark-2: #b45309;
   --el-color-danger: #dc2626;
-  --el-color-info: #0891b2;
+  --el-color-danger-light-3: #ef4444;
+  --el-color-danger-light-5: #f87171;
+  --el-color-danger-light-7: #fca5a5;
+  --el-color-danger-light-8: #fecaca;
+  --el-color-danger-light-9: #fef2f2;
+  --el-color-danger-dark-2: #b91c1c;
+  --el-color-error: #dc2626;
+  --el-color-error-light-3: #ef4444;
+  --el-color-error-light-5: #f87171;
+  --el-color-error-light-7: #fca5a5;
+  --el-color-error-light-8: #fecaca;
+  --el-color-error-light-9: #fef2f2;
+  --el-color-error-dark-2: #b91c1c;
+  --el-color-info: #64748b;
+  --el-color-info-light-3: #94a3b8;
+  --el-color-info-light-5: #cbd5e1;
+  --el-color-info-light-7: #e2e8f0;
+  --el-color-info-light-8: #f1f5f9;
+  --el-color-info-light-9: #f8fafc;
+  --el-color-info-dark-2: #475569;
   --el-bg-color: #ffffff;
   --el-bg-color-page: transparent;
   --el-bg-color-overlay: rgba(255, 255, 255, 0.92);
@@ -604,15 +635,127 @@
 
 .el-alert {
   border-radius: 12px !important;
-  background-color: rgba(255, 255, 255, 0.72) !important;
-  border: 1px solid rgba(255, 255, 255, 0.85) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(15, 23, 42, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
-/* ---------- 悬浮玻璃弹窗 / 抽屉 / 下拉浮层 ---------- */
+.el-alert--info.is-light {
+  background-color: rgba(241, 246, 253, 0.86) !important;
+  border: 1px solid rgba(147, 197, 253, 0.48) !important;
+  color: #1e3a8a !important;
+}
+
+.el-alert--info.is-light .el-alert__description {
+  color: #334155 !important;
+}
+
+.el-alert--success.is-light {
+  background-color: rgba(236, 253, 245, 0.86) !important;
+  border: 1px solid rgba(110, 231, 183, 0.56) !important;
+  color: #065f46 !important;
+}
+
+.el-alert--warning.is-light {
+  background-color: rgba(255, 251, 235, 0.88) !important;
+  border: 1px solid rgba(252, 211, 77, 0.62) !important;
+  color: #92400e !important;
+}
+
+.el-alert--error.is-light {
+  background-color: rgba(254, 242, 242, 0.88) !important;
+  border: 1px solid rgba(252, 165, 165, 0.62) !important;
+  color: #991b1b !important;
+}
+
+.el-alert .el-alert__close-btn {
+  color: #64748b !important;
+  font-size: 14px !important;
+  padding: 2px;
+  border-radius: 6px;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+
+.el-alert .el-alert__close-btn:hover {
+  color: #dc2626 !important;
+  background-color: rgba(220, 38, 38, 0.1);
+}
+
+/* ---------- 折叠面板与表格展开区（柔和毛玻璃过渡，消除点出/收起颜色割裂） ---------- */
+.el-collapse {
+  --el-collapse-border-color: rgba(148, 163, 184, 0.22);
+  --el-collapse-header-bg-color: rgba(241, 246, 253, 0.72);
+  --el-collapse-content-bg-color: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.66);
+}
+
+.el-collapse-item__header {
+  min-height: 42px !important;
+  height: auto !important;
+  line-height: 1.45 !important;
+  padding: 10px 14px !important;
+  gap: 8px;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--es-text-primary) !important;
+  background: linear-gradient(180deg, rgba(244, 248, 254, 0.88) 0%, rgba(237, 244, 252, 0.68) 100%) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18) !important;
+  transition: background-color 0.18s ease, color 0.18s ease !important;
+}
+
+.el-collapse-item:last-child > .el-collapse-item__header:not(.is-active) {
+  border-bottom-color: transparent !important;
+}
+
+.el-collapse-item__header:hover {
+  background: linear-gradient(180deg, rgba(234, 243, 255, 0.94) 0%, rgba(226, 238, 253, 0.8) 100%) !important;
+  color: var(--es-primary) !important;
+}
+
+.el-collapse-item__header.is-active {
+  background: linear-gradient(90deg, rgba(219, 234, 254, 0.72) 0%, rgba(239, 246, 255, 0.82) 100%) !important;
+  color: var(--es-primary) !important;
+  border-bottom: 1px solid rgba(147, 197, 253, 0.36) !important;
+}
+
+.el-collapse-item__arrow {
+  color: #64748b;
+  font-size: 14px;
+  flex-shrink: 0;
+  margin-left: auto;
+  transition: transform 0.2s ease, color 0.18s ease !important;
+}
+
+.el-collapse-item__header:hover .el-collapse-item__arrow,
+.el-collapse-item__header.is-active .el-collapse-item__arrow {
+  color: var(--es-primary);
+}
+
+.el-collapse-item__wrap {
+  background: rgba(255, 255, 255, 0.84) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18) !important;
+}
+
+.el-collapse-item:last-child .el-collapse-item__wrap {
+  border-bottom: none !important;
+}
+
+.el-collapse-item__content {
+  padding: 14px !important;
+  color: var(--es-text-regular);
+  line-height: 1.6;
+}
+
+.el-table td.el-table__expanded-cell {
+  background: rgba(244, 248, 254, 0.88) !important;
+  padding: 10px 14px !important;
+}
+
+/* ---------- 悬浮玻璃弹窗 / 抽屉 / 统一关闭按钮 / 下拉浮层 ---------- */
 .el-dialog,
 .el-drawer {
-  background: rgba(255, 255, 255, 0.9) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
   border: 1px solid rgba(255, 255, 255, 0.88) !important;
   box-shadow: var(--es-glass-highlight), 0 24px 56px -12px rgba(15, 23, 42, 0.22) !important;
 }
@@ -623,16 +766,19 @@
 }
 
 .el-dialog__header {
-  padding: 15px 20px;
+  position: relative;
+  padding: 15px 52px 15px 20px;
   margin-right: 0;
   border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-  background: linear-gradient(180deg, rgba(241, 246, 253, 0.9) 0%, rgba(255, 255, 255, 0.65) 100%);
+  background: linear-gradient(180deg, rgba(241, 246, 253, 0.92) 0%, rgba(255, 255, 255, 0.72) 100%);
 }
 
-.el-dialog__title {
+.el-dialog__title,
+.el-drawer__title {
   font-weight: 700;
   font-size: 15px;
   color: var(--es-text-primary);
+  line-height: 1.35;
 }
 
 .el-dialog__body {
@@ -642,13 +788,126 @@
 .el-dialog__footer {
   border-top: 1px solid rgba(148, 163, 184, 0.18);
   padding: 12px 20px;
-  background: rgba(248, 250, 252, 0.78);
+  background: rgba(248, 250, 252, 0.82);
+}
+
+.el-drawer__header {
+  margin-bottom: 0 !important;
+  padding: 14px 18px !important;
+  gap: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  background: linear-gradient(180deg, rgba(241, 246, 253, 0.92) 0%, rgba(255, 255, 255, 0.72) 100%);
+  color: var(--es-text-primary);
+}
+
+.el-drawer__body {
+  padding: 16px 18px;
+}
+
+.el-drawer__footer {
+  padding: 12px 18px !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(248, 250, 252, 0.84);
+}
+
+/* 弹窗、抽屉、确认框与通知的统一高对比度关闭按钮 */
+.el-dialog__headerbtn,
+.el-message-box__headerbtn {
+  top: 11px !important;
+  right: 12px !important;
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 9px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: rgba(148, 163, 184, 0.12) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease !important;
+}
+
+.el-drawer__close-btn {
+  width: 32px !important;
+  height: 32px !important;
+  padding: 0 !important;
+  flex-shrink: 0;
+  border-radius: 9px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-size: 16px !important;
+  color: #475569 !important;
+  background: rgba(148, 163, 184, 0.12) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease !important;
+}
+
+.el-dialog__headerbtn .el-dialog__close,
+.el-message-box__headerbtn .el-message-box__close,
+.el-drawer__close-btn .el-icon,
+.el-drawer__close-btn i {
+  color: #475569 !important;
+  font-size: 16px !important;
+  transition: color 0.16s ease !important;
+}
+
+.el-dialog__headerbtn:hover,
+.el-dialog__headerbtn:focus-visible,
+.el-message-box__headerbtn:hover,
+.el-message-box__headerbtn:focus-visible,
+.el-drawer__close-btn:hover,
+.el-drawer__close-btn:focus-visible {
+  background: rgba(239, 68, 68, 0.12) !important;
+  border-color: rgba(239, 68, 68, 0.32) !important;
+  color: #dc2626 !important;
+}
+
+.el-dialog__headerbtn:hover .el-dialog__close,
+.el-dialog__headerbtn:focus-visible .el-dialog__close,
+.el-message-box__headerbtn:hover .el-message-box__close,
+.el-message-box__headerbtn:focus-visible .el-message-box__close,
+.el-drawer__close-btn:hover .el-icon,
+.el-drawer__close-btn:hover i,
+.el-drawer__close-btn:focus-visible .el-icon {
+  color: #dc2626 !important;
+}
+
+.el-notification .el-notification__closeBtn,
+.el-message .el-message__closeBtn {
+  color: #64748b !important;
+  border-radius: 6px;
+  padding: 2px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.el-notification .el-notification__closeBtn:hover,
+.el-message .el-message__closeBtn:hover {
+  color: #dc2626 !important;
+  background-color: rgba(239, 68, 68, 0.1);
+}
+
+.el-image-viewer__close {
+  top: 24px !important;
+  right: 24px !important;
+  width: 40px !important;
+  height: 40px !important;
+  font-size: 20px !important;
+  color: #f8fafc !important;
+  background: rgba(15, 23, 42, 0.76) !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  backdrop-filter: blur(10px);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.el-image-viewer__close:hover {
+  background: rgba(220, 38, 38, 0.88) !important;
+  border-color: rgba(254, 202, 202, 0.75) !important;
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .el-dialog,
   .el-drawer {
-    background: rgba(255, 255, 255, 0.82) !important;
+    background: rgba(255, 255, 255, 0.86) !important;
     backdrop-filter: var(--es-glass-blur-popup);
     -webkit-backdrop-filter: var(--es-glass-blur-popup);
   }
@@ -661,10 +920,26 @@
 
 .el-dropdown-menu,
 .el-popper.is-light {
-  background: rgba(255, 255, 255, 0.92) !important;
-  border: 1px solid rgba(255, 255, 255, 0.88) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid rgba(226, 232, 240, 0.92) !important;
   border-radius: 12px !important;
   box-shadow: var(--es-glass-highlight), 0 14px 36px -8px rgba(15, 23, 42, 0.16) !important;
+}
+
+/* 柔和深蓝磨砂 Tooltip（消除默认纯黑 Tooltip 在浅色报表上的突兀感） */
+.el-popper.is-dark {
+  background: rgba(19, 36, 68, 0.93) !important;
+  border: 1px solid rgba(148, 163, 184, 0.28) !important;
+  border-radius: 10px !important;
+  color: #f1f5f9 !important;
+  box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.28) !important;
+  backdrop-filter: blur(12px);
+  line-height: 1.5;
+}
+
+.el-popper.is-dark > .el-popper__arrow::before {
+  background: rgba(19, 36, 68, 0.93) !important;
+  border-color: rgba(148, 163, 184, 0.28) !important;
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {

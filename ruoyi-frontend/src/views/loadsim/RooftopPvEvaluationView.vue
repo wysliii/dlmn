@@ -14,7 +14,7 @@
             <el-tag size="small" type="info" effect="plain">CAD 1:1 工程排布图</el-tag>
           </div>
           <div class="header-actions">
-            <el-button type="primary" size="small" :loading="evaluating" @click="handleEvaluateClick">
+            <el-button v-if="canEditRooftop" type="primary" size="small" :loading="evaluating" @click="handleEvaluateClick">
               <el-icon><Cpu /></el-icon> 立即评估计算
             </el-button>
             <el-button v-if="canEditRooftop" type="primary" size="small" plain :loading="saving" @click="handleSaveClick">
@@ -23,16 +23,27 @@
             <el-button v-if="canEditRooftop" size="small" plain :disabled="form.disabledSlots.length === 0" @click="clearObstacles">
               <el-icon><Delete /></el-icon> 清空避障 ({{ form.disabledSlots.length }})
             </el-button>
-            <el-button type="success" size="small" plain @click="exportCadSvg">
+            <el-button v-if="canExportRooftop" type="success" size="small" plain @click="exportCadSvg">
               <el-icon><Download /></el-icon> 导出 CAD 图纸 (.svg)
             </el-button>
-            <el-button type="primary" size="small" plain @click="openEarthMeasureWindow">
+            <el-button v-if="canEditRooftop" type="primary" size="small" plain @click="openEarthMeasureWindow">
               <el-icon><Location /></el-icon> 谷歌地球测量
             </el-button>
-            <el-button size="small" plain @click="$router.push('/pv/generation-estimate')">
+            <el-button
+              v-if="authStore.canNavigate('/pv/generation-estimate', 'loadsim:pvestimate:view')"
+              size="small"
+              plain
+              @click="$router.push('/pv/generation-estimate')"
+            >
               <el-icon><Sunny /></el-icon> 光伏发电量计算
             </el-button>
-            <el-button type="warning" size="small" plain @click="goToPvStorage">
+            <el-button
+              v-if="authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
+              type="warning"
+              size="small"
+              plain
+              @click="goToPvStorage"
+            >
               带入源网荷储 ({{ fmtKw(evalResult?.recommendedCapacityKw) }} kW) <el-icon><ArrowRight /></el-icon>
             </el-button>
           </div>
@@ -47,10 +58,10 @@
             已关联 8760 任务 #{{ latestProjectSimTask.taskId }} ({{ latestProjectSimTask.simYear }}年 · {{ latestProjectSimTask.algorithmCode }})
           </template>
           <template v-else>
-            当前项目暂无 8760 负荷任务（开启 8760 模式时将使用内置典型负荷兜底，
+            当前项目暂无 8760 负荷任务（开启 8760 模式时将使用内置典型负荷兜底<template v-if="authStore.canNavigate('/loadsim/simulation-8760', 'loadsim:sim:list')">，
             <el-button link type="primary" size="small" style="padding: 0; height: auto" @click="$router.push('/loadsim/simulation-8760')">
               前往 8760 负荷模拟 →
-            </el-button>）
+            </el-button></template>）
           </template>
           <span style="margin: 0 8px; color: #cbd5e1">|</span>
           <template v-if="projectPvStorageSummary?.exists">
@@ -71,7 +82,7 @@
             </el-tag>
           </template>
           <template v-else>
-            项目位置：<el-button link type="primary" size="small" @click="$router.push('/loadsim/project-manage')">未设置坐标，前往项目管理补充 →</el-button>
+            项目位置：<el-button v-if="authStore.canNavigate('/loadsim/project-manage', 'loadsim:project:list')" link type="primary" size="small" @click="$router.push('/loadsim/project-manage')">未设置坐标，前往项目管理补充 →</el-button><span v-else style="color: #94a3b8">未设置坐标</span>
           </template>
         </span>
       </div>
@@ -186,6 +197,7 @@
             <el-radio-group
               v-if="form.buildings.length > 1"
               v-model="form.multiMergeMode"
+              :disabled="!canEditRooftop"
               size="small"
               style="margin-left: 8px"
               @change="handleMergeModeChange"
@@ -280,6 +292,7 @@
               <div style="display: flex; align-items: center; gap: 4px" @click.stop>
                 <el-select
                   v-model="row.configRef.buildingConsumptionType"
+                  :disabled="!canEditRooftop"
                   size="small"
                   style="width: 112px"
                   @change="onBuildingConsumptionChange(row.configRef)"
@@ -291,6 +304,7 @@
                 <el-input-number
                   v-if="row.configRef.buildingConsumptionType && row.configRef.buildingConsumptionType !== 'NONE'"
                   v-model="row.configRef.manualAvgLoadKw"
+                  :disabled="!canEditRooftop"
                   :min="0"
                   :max="100000"
                   :step="1"
@@ -333,7 +347,7 @@
                 type="primary"
                 @click.stop="switchActiveBuilding(row.buildingId)"
               >
-                编辑排布图
+                {{ canEditRooftop ? '编辑排布图' : '查看排布图' }}
               </el-button>
               <el-button
                 v-if="canEditRooftop && form.buildings.length > 1"
@@ -372,14 +386,14 @@
               <span>
                 工程参数配置 — <b style="color: var(--es-primary)">{{ currentActiveBuildingName }}</b>
               </span>
-              <el-button link type="primary" size="small" @click="resetBuildingDefaults">恢复默认值</el-button>
+              <el-button v-if="canEditRooftop" link type="primary" size="small" @click="resetBuildingDefaults">恢复默认值</el-button>
             </div>
           </template>
 
-          <el-form :model="form" label-width="142px" size="small" class="eval-form">
+          <el-form :model="form" :disabled="!canEditRooftop" label-width="142px" size="small" class="eval-form">
             <el-divider content-position="left">1. 屋面尺寸与女儿墙边距</el-divider>
 
-            <div class="earth-quick-strip">
+            <div v-if="canEditRooftop" class="earth-quick-strip">
               <span class="earth-quick-tip">支持在谷歌地球卫星图中框选多边形面积直接精准排布，或测出长宽一键回填</span>
               <el-button type="primary" size="small" plain @click="openEarthMeasureWindow('area')">
                 <el-icon><Location /></el-icon> 谷歌地球放大测量
@@ -392,7 +406,7 @@
                 <b>{{ fmtM(evalResult?.roofAreaM2 ?? form.roofPolygonAreaM2) }} m²</b> ·
                 {{ form.roofPolygon?.length || 0 }} 个顶点）
               </div>
-              <div class="poly-banner-actions">
+              <div v-if="canEditRooftop" class="poly-banner-actions">
                 <el-button size="small" type="primary" plain @click="openEarthMeasureWindow('area')">
                   修改轮廓
                 </el-button>
@@ -647,7 +661,7 @@
                 <el-tag v-if="form.buildings.length > 1" size="small" type="primary" effect="light">
                   {{ evalResult?.activeBuildingName || currentActiveBuildingName }}
                 </el-tag>
-                <el-tag size="small" type="success" effect="plain">点击蓝色组件可切换「{{ activeObstacleBrush }}」避障占用</el-tag>
+                <el-tag v-if="canEditRooftop" size="small" type="success" effect="plain">点击蓝色组件可切换「{{ activeObstacleBrush }}」避障占用</el-tag>
               </div>
               <div style="display: flex; align-items: center; gap: 8px">
                 <el-checkbox v-model="showDetailCallouts" size="small">显示组件尺寸标注</el-checkbox>
@@ -1284,6 +1298,7 @@ import RooftopEarthMeasureWindow from './components/RooftopEarthMeasureWindow.vu
 
 const authStore = useAuthStore()
 const canEditRooftop = computed(() => authStore.hasPermi(['loadsim:rooftop:edit', 'loadsim:pvstorage:exec']))
+const canExportRooftop = computed(() => authStore.hasPermi('loadsim:rooftop:export'))
 
 type BuildingConsumptionType = 'NONE' | 'GOV_HOSPITAL' | 'SCHOOL_WITH_VACATION'
 type LoadDataMode = 'MANUAL' | 'SERIES_8760'
@@ -2119,6 +2134,7 @@ const resetBuildingDefaults = () => {
 }
 
 const toggleModuleObstacle = (mod: CadModulePlacement) => {
+  if (!canEditRooftop.value) return
   const idx = form.disabledSlots.findIndex(
     (s) => s.rowIndex === mod.rowIndex && s.colIndex === mod.colIndex
   )

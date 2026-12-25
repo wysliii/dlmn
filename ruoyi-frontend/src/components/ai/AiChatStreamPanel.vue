@@ -138,7 +138,9 @@
       <div v-if="pendingImages.length > 0" class="pending-images">
         <div v-for="(img, idx) in pendingImages" :key="img.id" class="pending-img-item">
           <img :src="img.dataUrl" :alt="img.name" />
-          <span class="img-remove" title="移除图片" @click="removePendingImage(idx)">×</span>
+          <span class="img-remove" role="button" tabindex="0" title="移除图片" @click="removePendingImage(idx)">
+            <el-icon :size="11"><Close /></el-icon>
+          </span>
         </div>
       </div>
       <div class="composer-input-row">
@@ -739,15 +741,22 @@ defineExpose({
   position: absolute;
   top: -6px;
   right: -6px;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: #ef4444;
-  color: #fff;
-  font-size: 12px;
-  line-height: 18px;
-  text-align: center;
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
   cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.img-remove:hover {
+  background: #dc2626;
+  transform: scale(1.06);
 }
 .composer-toolbar {
   display: flex;
@@ -770,5 +779,23 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 8px;
+}
+@media (max-width: 640px) {
+  .ai-chat-panel {
+    min-height: 440px;
+  }
+  .ai-chat-messages {
+    padding: 10px;
+  }
+  .chat-bubble {
+    max-width: 90%;
+    padding: 9px 11px;
+  }
+  .composer-tip {
+    display: none;
+  }
+  .composer-toolbar {
+    gap: 6px;
+  }
 }
 </style>

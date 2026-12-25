@@ -9,7 +9,7 @@
     <div class="survey-ai-drawer">
       <el-tabs v-model="activeTab" class="ai-tabs">
         <!-- Tab 1: 导入资料抽取 -->
-        <el-tab-pane name="extract">
+        <el-tab-pane v-if="canAi" name="extract">
           <template #label>
             <span class="tab-lbl">1. 导入资料抽取</span>
           </template>
@@ -137,7 +137,7 @@
         </el-tab-pane>
 
         <!-- Tab 2: 预填核对 Diff -->
-        <el-tab-pane name="diff">
+        <el-tab-pane v-if="canAi" name="diff">
           <template #label>
             <span class="tab-lbl">
               2. 预填核对 Diff
@@ -167,8 +167,9 @@
                   忽略未映射键 {{ extractMeta.ignoredFields.length }} 项
                 </el-tag>
               </div>
-              <el-button size="small" link type="info" @click="showSourceDetails = !showSourceDetails">
-                {{ showSourceDetails ? '收起解析详情' : `查看解析详情 (${extractMeta.sourceSummaries?.length || 0})` }}
+              <el-button size="small" link type="primary" @click="showSourceDetails = !showSourceDetails">
+                <span>{{ showSourceDetails ? '收起解析详情' : `查看解析详情 (${extractMeta.sourceSummaries?.length || 0})` }}</span>
+                <el-icon style="margin-left: 3px"><ArrowUp v-if="showSourceDetails" /><ArrowDown v-else /></el-icon>
               </el-button>
             </div>
 
@@ -244,7 +245,7 @@
                 <el-icon><Refresh /></el-icon> 重新运行规则体检（0 Token）
               </el-button>
               <el-button
-                v-if="aiReady && canEdit"
+                v-if="aiReady && canAi"
                 size="small"
                 type="success"
                 plain
@@ -292,7 +293,7 @@
                     size="small"
                     @click="emitJump(c.sectionKey)"
                   >
-                    定位去改 →
+                    {{ canEdit ? '定位去改 →' : '定位查看 →' }}
                   </el-button>
                 </div>
                 <div class="conflict-msg">{{ c.message }}</div>
@@ -325,7 +326,7 @@
                     type="primary"
                     size="small"
                     @click="emitJump(row.sectionKey)"
-                  >去填</el-button>
+                  >{{ canEdit ? '去填' : '查看' }}</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -356,6 +357,7 @@ const props = defineProps({
   projectName: { type: String, default: '' },
   survey: { type: Object, required: true },
   canEdit: { type: Boolean, default: false },
+  canAi: { type: Boolean, default: false },
   initialTab: { type: String, default: 'extract' },
   preselectAttachments: { type: Boolean, default: false }
 })
@@ -447,7 +449,7 @@ const resetDrawerState = () => {
   missingItems.value = []
   showSourceDetails.value = false
   feedbackSent.value = false
-  activeTab.value = 'extract'
+  activeTab.value = props.canAi ? 'extract' : 'validate'
 }
 
 watch(
@@ -464,8 +466,8 @@ watch(
   async (open) => {
     if (!open) return
     await aiStore.ensureLoaded()
-    activeTab.value = props.initialTab || 'extract'
-    if (props.preselectAttachments) {
+    activeTab.value = props.canAi ? (props.initialTab || 'extract') : 'validate'
+    if (props.canAi && props.preselectAttachments) {
       selectAllSupportedAttachments()
     }
     if (activeTab.value === 'validate') {
@@ -745,12 +747,17 @@ const formatSize = (sz) => {
 }
 .source-detail-box {
   margin-bottom: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(241, 246, 253, 0.72);
+  border: 1px solid rgba(191, 219, 254, 0.68);
 }
 .apply-footer-bar {
   margin-top: 12px;
   padding: 10px 14px;
-  background: #f1f5f9;
-  border-radius: 8px;
+  background: rgba(241, 246, 253, 0.82);
+  border: 1px solid rgba(191, 219, 254, 0.65);
+  border-radius: 10px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -839,5 +846,24 @@ const formatSize = (sz) => {
   margin-top: 4px;
   font-size: 12px;
   color: #475569;
+}
+@media (max-width: 768px) {
+  .att-check-grid {
+    grid-template-columns: 1fr;
+  }
+  .extract-action-bar,
+  .apply-footer-bar,
+  .val-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .apply-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .conflict-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 </style>

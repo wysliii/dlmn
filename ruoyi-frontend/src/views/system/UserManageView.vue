@@ -26,7 +26,7 @@
         </div>
         <div class="es-banner-actions">
           <el-button
-            v-if="authStore.hasPermi('system:user:edit')"
+            v-if="authStore.hasPermi('system:user:policy')"
             type="warning"
             plain
             @click="openPolicyDialog"

@@ -378,4 +378,14 @@ const handleDelete = async (row) => {
   color: #64748b;
   line-height: 1.5;
 }
+@media (max-width: 640px) {
+  .qr-preview-panel {
+    flex-direction: column;
+    align-items: center;
+    padding: 12px;
+  }
+  .qr-right {
+    width: 100%;
+  }
+}
 </style>

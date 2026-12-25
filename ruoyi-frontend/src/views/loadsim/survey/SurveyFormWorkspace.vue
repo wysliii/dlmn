@@ -268,7 +268,15 @@
               <el-tag size="small" type="info">
                 项目 8760 模拟任务：{{ survey.projectLinkage?.simTaskCount || 0 }} 个 · 表计批次：{{ survey.projectLinkage?.batchCount || 0 }} 批
               </el-tag>
-              <el-button link type="primary" size="small" @click="$router.push('/loadsim/raw-import')">去导入负荷曲线 →</el-button>
+              <el-button
+                v-if="authStore.canNavigate('/loadsim/raw-import', 'loadsim:raw:list')"
+                link
+                type="primary"
+                size="small"
+                @click="$router.push('/loadsim/raw-import')"
+              >
+                去导入负荷曲线 →
+              </el-button>
             </div>
           </div>
         </template>
@@ -491,10 +499,16 @@
               <el-tag v-if="calcAvgPrice(survey.surveyData.electricity.annualFees[String(yr)], survey.surveyData.electricity.annualKwhs[String(yr)])" size="small" type="info" effect="plain">
                 均价 {{ calcAvgPrice(survey.surveyData.electricity.annualFees[String(yr)], survey.surveyData.electricity.annualKwhs[String(yr)]) }} 元/kWh
               </el-tag>
-              <div style="margin-left: auto; display: flex; gap: 8px; align-items: center">
+              <div class="bill-year-actions">
                 <el-button v-if="canEdit" link type="primary" size="small" @click="sumElecMonthsToYear(yr, true)">按逐月重新汇总</el-button>
-                <el-button link type="primary" size="small" @click="toggleMonthExpand('electricity', yr)">
-                  {{ isMonthExpanded('electricity', yr) ? '收起逐月' : '展开逐月明细' }}
+                <el-button
+                  size="small"
+                  class="month-toggle-btn"
+                  :class="{ 'is-open': isMonthExpanded('electricity', yr) }"
+                  @click="toggleMonthExpand('electricity', yr)"
+                >
+                  <span>{{ isMonthExpanded('electricity', yr) ? '收起逐月' : '展开逐月明细' }}</span>
+                  <el-icon class="toggle-chevron"><ArrowUp v-if="isMonthExpanded('electricity', yr)" /><ArrowDown v-else /></el-icon>
                 </el-button>
               </div>
             </div>
@@ -720,10 +734,16 @@
               <el-tag v-if="calcAvgPrice(survey.surveyData.water.annualFees[String(yr)], ensureAnnualTonsMap()[String(yr)])" size="small" type="info" effect="plain">
                 均价 {{ calcAvgPrice(survey.surveyData.water.annualFees[String(yr)], ensureAnnualTonsMap()[String(yr)]) }} 元/t
               </el-tag>
-              <div style="margin-left: auto; display: flex; gap: 8px; align-items: center">
+              <div class="bill-year-actions">
                 <el-button v-if="canEdit" link type="primary" size="small" @click="sumWaterMonthsToYear(yr, true)">按逐月重新汇总</el-button>
-                <el-button link type="primary" size="small" @click="toggleMonthExpand('water', yr)">
-                  {{ isMonthExpanded('water', yr) ? '收起逐月' : '展开逐月明细' }}
+                <el-button
+                  size="small"
+                  class="month-toggle-btn"
+                  :class="{ 'is-open': isMonthExpanded('water', yr) }"
+                  @click="toggleMonthExpand('water', yr)"
+                >
+                  <span>{{ isMonthExpanded('water', yr) ? '收起逐月' : '展开逐月明细' }}</span>
+                  <el-icon class="toggle-chevron"><ArrowUp v-if="isMonthExpanded('water', yr)" /><ArrowDown v-else /></el-icon>
                 </el-button>
               </div>
             </div>
@@ -886,6 +906,7 @@
         :metrics="survey.metrics || {}"
         :sections="survey.sections || []"
         :can-edit="canEdit && canUpload"
+        :can-ai="canAi"
         :can-remove="canRemove"
         @jump-section="selectSection"
         @attachments-changed="$emit('attachments-changed')"
@@ -900,6 +921,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/store/authStore'
 import SurveySectionHeating from './SurveySectionHeating.vue'
 import SurveySectionHvacLighting from './SurveySectionHvacLighting.vue'
 import SurveyAttachmentsAndStats from './SurveyAttachmentsAndStats.vue'
@@ -922,6 +944,7 @@ const props = defineProps({
   projectId: { type: Number, default: 0 },
   canEdit: { type: Boolean, default: true },
   canUpload: { type: Boolean, default: true },
+  canAi: { type: Boolean, default: false },
   canRemove: { type: Boolean, default: false },
   isPublic: { type: Boolean, default: false },
   shareToken: { type: String, default: '' },
@@ -931,6 +954,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:activeSection', 'attachments-changed', 'attachment-uploaded', 'attachment-deleted', 'ai-extract-attachments'])
 
+const authStore = useAuthStore()
 const currentYear = getCurrentYear()
 const addYearDraft = ref({ electricity: null, gas: null, water: null })
 const expandedMonths = ref({})
@@ -1424,16 +1448,17 @@ const summerVacationDays = computed(() => calcSurveyVacDays(summerVacationRange.
   color: #1e293b;
 }
 .bill-year-row {
-  background: rgba(255, 255, 255, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.84);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(203, 213, 225, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
   border-radius: 12px;
   padding: 12px 14px;
   margin-bottom: 10px;
 }
 .bill-year-row.is-current-year {
-  background: rgba(255, 251, 235, 0.78);
-  border-color: rgba(252, 211, 77, 0.8);
+  background: linear-gradient(90deg, rgba(255, 251, 235, 0.55) 0%, rgba(255, 255, 255, 0.78) 38%);
+  border-color: rgba(245, 158, 11, 0.42);
+  border-left: 3px solid #f59e0b;
 }
 .bill-year-head {
   display: flex;
@@ -1446,6 +1471,30 @@ const summerVacationDays = computed(() => calcSurveyVacDays(summerVacationRange.
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.bill-year-actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.month-toggle-btn {
+  height: 26px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  color: #1d4ed8 !important;
+  background: rgba(239, 246, 255, 0.85) !important;
+  border: 1px solid rgba(147, 197, 253, 0.65) !important;
+}
+.month-toggle-btn.is-open {
+  background: rgba(219, 234, 254, 0.92) !important;
+  border-color: rgba(96, 165, 250, 0.85) !important;
+}
+.toggle-chevron {
+  margin-left: 3px;
+  font-size: 12px;
 }
 .bill-year-inputs {
   display: flex;
@@ -1475,8 +1524,10 @@ const summerVacationDays = computed(() => calcSurveyVacDays(summerVacationRange.
   grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
   gap: 8px;
   margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed rgba(148, 163, 184, 0.38);
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(241, 246, 253, 0.66);
+  border: 1px solid rgba(203, 213, 225, 0.56);
 }
 .m-cell {
   display: flex;
@@ -1486,9 +1537,9 @@ const summerVacationDays = computed(() => calcSurveyVacDays(summerVacationRange.
   color: #64748b;
 }
 .m-cell.dual {
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(226, 232, 240, 0.92);
+  border-radius: 9px;
   padding: 7px;
 }
 .m-title {
@@ -1507,7 +1558,7 @@ const summerVacationDays = computed(() => calcSurveyVacDays(summerVacationRange.
   .left-nav-col {
     width: 100%;
     position: sticky;
-    top: -10px;
+    top: 0;
     z-index: 15;
   }
   .left-nav-col.is-public-nav {
@@ -1548,9 +1599,23 @@ const summerVacationDays = computed(() => calcSurveyVacDays(summerVacationRange.
   .months-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
+    padding: 8px;
   }
   .bill-year-row {
-    padding: 8px 10px;
+    padding: 10px;
+  }
+  .bill-year-actions {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .bill-field-pair {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .bill-field-pair :deep(.el-input-number) {
+    flex: 1;
+    max-width: 160px;
   }
 }
 </style>

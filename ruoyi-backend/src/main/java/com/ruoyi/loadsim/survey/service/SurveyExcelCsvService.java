@@ -1,5 +1,6 @@
 package com.ruoyi.loadsim.survey.service;
 
+import com.ruoyi.license.ExcelWatermarkHelper;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.service.LoadProjectService;
 import com.ruoyi.loadsim.survey.domain.LoadProjectSurveyFile;
@@ -179,6 +180,7 @@ public class SurveyExcelCsvService {
             List<Map<String, Object>> missing = SurveyTemplateRegistry.asListOfMap(completeness.get("missingItems"));
             writeAttachmentsAndMissingSheet(wb, st, files, missing);
 
+            ExcelWatermarkHelper.apply(wb, null);
             wb.write(bos);
             return bos.toByteArray();
         }
@@ -440,6 +442,7 @@ public class SurveyExcelCsvService {
                 rowVals.add(str(it.get("attachmentCount")));
                 writeRow(s, rIdx++, rowVals.toArray(new String[0]), st.bodyLeft);
             }
+            ExcelWatermarkHelper.apply(wb, null);
             wb.write(bos);
             return bos.toByteArray();
         }

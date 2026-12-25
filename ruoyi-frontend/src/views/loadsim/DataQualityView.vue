@@ -90,7 +90,7 @@
             @selection-change="onSelectionChange"
             @row-click="onSelectIssue"
           >
-            <el-table-column type="selection" width="42" align="center" />
+            <el-table-column v-if="authStore.hasPermi('loadsim:quality:handle')" type="selection" width="42" align="center" />
             <el-table-column prop="dataDate" label="日期" width="102" align="center">
               <template #default="{ row }">{{ row.dataDate || '项目汇总' }}</template>
             </el-table-column>

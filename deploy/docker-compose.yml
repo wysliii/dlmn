@@ -63,7 +63,7 @@ services:
       LOADSIM_LICENSE_STATE_PATH: /app/license-state/license.state
       JAVA_OPTS: "-Xms512m -Xmx1024m -Dfile.encoding=UTF-8"
     volumes:
-      - ./license:/app/license:ro
+      - ./license:/app/license
       - ./license-state:/app/license-state
       - /etc/machine-id:/etc/machine-id:ro
     ports:

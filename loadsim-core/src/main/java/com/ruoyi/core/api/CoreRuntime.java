@@ -20,4 +20,14 @@ public interface CoreRuntime {
     PvEssKernel pvEssKernel();
 
     RooftopKernel rooftopKernel();
+
+    /**
+     * 使用新授权字节流完成全量预检、原子落盘与运行态零重启热切换。
+     */
+    LicenseStatus reloadFromBytes(byte[] rawLicenseBytes);
+
+    /**
+     * 检测当前授权文件及其所在目录是否具备在线写回权限（如 Docker :ro 只读挂载将返回 false）。
+     */
+    boolean isLicenseFileWritable();
 }

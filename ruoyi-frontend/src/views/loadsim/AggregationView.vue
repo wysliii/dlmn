@@ -20,7 +20,11 @@
           <el-button v-if="authStore.hasPermi('loadsim:agg:exec')" type="primary" :loading="loading" @click="handleExecuteAgg">
             <el-icon><Refresh /></el-icon> 重新计算当前项目同一时刻累加
           </el-button>
-          <el-button v-if="authStore.hasPermi('loadsim:sim:list')" type="success" @click="$router.push('/loadsim/simulation-8760')">
+          <el-button
+            v-if="authStore.canNavigate('/loadsim/simulation-8760', 'loadsim:sim:list')"
+            type="success"
+            @click="$router.push('/loadsim/simulation-8760')"
+          >
             下一步：生成该项目 8760 小时模拟数据 <el-icon><ArrowRight /></el-icon>
           </el-button>
         </div>

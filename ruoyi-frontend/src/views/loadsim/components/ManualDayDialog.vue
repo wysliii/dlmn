@@ -23,7 +23,7 @@
       </template>
     </el-alert>
 
-    <el-form label-width="95px" size="default">
+    <el-form :disabled="!canEditManual" label-width="95px" size="default">
       <el-row :gutter="16">
         <el-col :xs="24" :sm="10">
           <el-form-item label="数据日期" required>
@@ -66,7 +66,7 @@
               {{ parsedTip }}
             </el-tag>
           </div>
-          <div style="display: flex; gap: 6px; flex-wrap: wrap">
+          <div v-if="canEditManual" style="display: flex; gap: 6px; flex-wrap: wrap">
             <el-button size="small" type="primary" plain @click="applyPreset('INDUSTRY')">典型两峰一谷工业</el-button>
             <el-button size="small" type="success" plain @click="applyPreset('COMMERCIAL')">典型商业日间高峰</el-button>
             <el-button size="small" type="warning" plain @click="applyPreset('RESIDENTIAL')">典型居民晚高峰</el-button>
@@ -75,6 +75,7 @@
         </div>
         <el-input
           v-model="pasteText"
+          :disabled="!canEditManual"
           type="textarea"
           :rows="6"
           placeholder="例如：&#10;0.21, 0.19, 0.18, 0.17, 0.19, 0.22, 0.28, 0.39, 0.48, 0.54, 0.56, 0.51, 0.43, 0.41, 0.46, 0.59, 0.62, 0.57, 0.45, 0.38, 0.34, 0.31, 0.26, 0.22"
@@ -92,6 +93,7 @@
             <span class="hour-label">{{ String(h - 1).padStart(2, '0') }}:00</span>
             <el-input-number
               v-model="hourlyList[h - 1]"
+              :disabled="!canEditManual"
               :precision="4"
               :step="0.05"
               :controls="false"
@@ -115,7 +117,7 @@
           <span>最高峰值：<strong style="color: #F56C6C">{{ calcStats.peak.toFixed(4) }} kW</strong></span>
           <span>最低谷值：<strong style="color: #67C23A">{{ calcStats.valley.toFixed(4) }} kW</strong></span>
           <span>峰谷差：<strong>{{ calcStats.diff.toFixed(4) }} kW</strong></span>
-          <span style="display: inline-flex; align-items: center; gap: 6px">
+          <span v-if="canEditManual" style="display: inline-flex; align-items: center; gap: 6px">
             <el-input-number
               v-model="targetDailyEnergyInput"
               :min="0"
@@ -185,7 +187,7 @@
     <template #footer>
       <el-button @click="visible = false">取消</el-button>
       <el-button
-        v-if="authStore.hasPermi(['loadsim:raw:import', 'loadsim:sim:exec'])"
+        v-if="canEditManual"
         type="primary"
         :loading="saving"
         @click="submitSaveManualDay"
@@ -207,6 +209,7 @@ import { useAuthStore } from '@/store/authStore'
 const emit = defineEmits(['saved'])
 const projectStore = useProjectStore()
 const authStore = useAuthStore()
+const canEditManual = computed(() => authStore.hasPermi(['loadsim:raw:import', 'loadsim:sim:exec']))
 
 const visible = ref(false)
 const saving = ref(false)

@@ -9,7 +9,9 @@
         <div class="popup-title">{{ project.projectName }}</div>
         <div class="popup-sub">{{ locationLine }}</div>
       </div>
-      <button type="button" class="popup-close" aria-label="关闭弹窗" @click="$emit('close')">×</button>
+      <button type="button" class="popup-close" aria-label="关闭弹窗" @click="$emit('close')">
+        <el-icon :size="15"><Close /></el-icon>
+      </button>
     </div>
 
     <div class="popup-tags">
@@ -228,16 +230,24 @@ const locationLine = computed(() => {
 }
 
 .popup-close {
-  border: none;
-  background: transparent;
-  color: #94a3b8;
-  font-size: 18px;
-  line-height: 1;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   cursor: pointer;
-  padding: 0 4px;
+  padding: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .popup-close:hover {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: rgba(248, 113, 113, 0.55);
   color: #ffffff;
 }
 

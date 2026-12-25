@@ -43,7 +43,7 @@
             <el-icon><Share /></el-icon> 微信扫码发码(二维码)
           </el-button>
           <el-button
-            v-if="!overview.isGroupNode"
+            v-if="!overview.isGroupNode && authStore.hasPermi('loadsim:streetlight:edit')"
             type="success"
             plain
             size="small"
@@ -66,7 +66,12 @@
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <el-button size="small" plain @click="$router.push('/streetlight/dashboard')">
+          <el-button
+            v-if="authStore.canNavigate('/streetlight/dashboard', 'loadsim:streetlight:view')"
+            size="small"
+            plain
+            @click="$router.push('/streetlight/dashboard')"
+          >
             <el-icon><DataBoard /></el-icon> 功率与故障看板
           </el-button>
         </div>
@@ -90,8 +95,9 @@
               inactive-text="查看"
               @change="() => renderPcMapMarkers(false)"
             />
-            <el-button size="small" text @click="toggleMapExpanded">
-              {{ mapExpanded ? '收起地图' : '展开地图' }}
+            <el-button size="small" class="map-collapse-btn" @click="toggleMapExpanded">
+              <span>{{ mapExpanded ? '收起地图' : '展开地图' }}</span>
+              <el-icon style="margin-left: 4px"><ArrowUp v-if="mapExpanded" /><ArrowDown v-else /></el-icon>
             </el-button>
           </div>
         </div>
@@ -99,6 +105,16 @@
 
       <div v-show="mapExpanded" class="pc-map-wrap">
         <div ref="pcMapRef" class="pc-map-canvas" v-show="pcMapReady"></div>
+        <AmapLocateButton
+          v-if="pcMapReady"
+          class="pc-map-locate-btn"
+          theme="light"
+          size="md"
+          :loading="pcLocating"
+          :located="pcLocated"
+          title="查看当前位置"
+          @click="handleLocatePcMap"
+        />
         <div v-if="!pcMapReady" class="pc-map-empty">
           <el-empty :description="pcMapMessage || '请先在「运维管理 - 地图管理」中配置高德地图 Key，即可启用大屏交互纠偏（不影响下方表格与导出）'" />
         </div>
@@ -172,7 +188,11 @@
             max-height="460"
             @selection-change="(rows) => (selectedPoleIds = rows.map((r) => r.poleId))"
           >
-            <el-table-column v-if="!overview.isGroupNode" type="selection" width="42" />
+            <el-table-column
+              v-if="!overview.isGroupNode && authStore.hasPermi(['loadsim:streetlight:edit', 'loadsim:streetlight:audit'])"
+              type="selection"
+              width="42"
+            />
             <el-table-column prop="district" label="片区" width="95" />
             <el-table-column prop="roadName" label="道路名称" min-width="140" />
             <el-table-column prop="poleNo" label="杆号" width="95" />
@@ -275,7 +295,11 @@
             max-height="460"
             @selection-change="(rows) => (selectedCabinetIds = rows.map((r) => r.cabinetId))"
           >
-            <el-table-column v-if="!overview.isGroupNode" type="selection" width="42" />
+            <el-table-column
+              v-if="!overview.isGroupNode && authStore.hasPermi(['loadsim:streetlight:edit', 'loadsim:streetlight:audit'])"
+              type="selection"
+              width="42"
+            />
             <el-table-column prop="tempCode" label="箱号" width="100" />
             <el-table-column prop="district" label="片区" width="95" />
             <el-table-column prop="roadName" label="所在道路/路口" min-width="150" />
@@ -393,52 +417,52 @@
     <el-dialog v-model="poleEditVisible" :title="poleEditForm.poleId ? '编辑灯杆点位' : '新增灯杆点位'" width="680px" append-to-body>
       <el-form label-width="105px" size="small">
         <el-row :gutter="10">
-          <el-col :span="12"><el-form-item label="片区"><el-input v-model="poleEditForm.district" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="道路名称" required><el-input v-model="poleEditForm.roadName" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="杆号"><el-input v-model="poleEditForm.poleNo" /></el-form-item></el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12"><el-form-item label="片区"><el-input v-model="poleEditForm.district" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="道路名称" required><el-input v-model="poleEditForm.roadName" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="杆号"><el-input v-model="poleEditForm.poleNo" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12">
             <el-form-item label="所属配电箱">
               <el-select v-model="poleEditForm.cabinetUuid" clearable filterable style="width: 100%">
                 <el-option v-for="c in overview.cabinets" :key="c.clientUuid" :label="`${c.tempCode} (${c.roadName})`" :value="c.clientUuid" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="光源类型">
               <el-select v-model="poleEditForm.lampType" style="width: 100%">
                 <el-option v-for="o in LAMP_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="杆高分段">
               <el-select v-model="poleEditForm.poleHeightBand" style="width: 100%">
                 <el-option v-for="o in HEIGHT_BAND_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="12"><el-form-item label="主灯头数"><el-input-number v-model="poleEditForm.mainHeadCount" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="主灯功率(W)"><el-input-number v-model="poleEditForm.mainPowerW" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="副灯头数"><el-input-number v-model="poleEditForm.subHeadCount" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="副灯功率(W)"><el-input-number v-model="poleEditForm.subPowerW" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12"><el-form-item label="主灯头数"><el-input-number v-model="poleEditForm.mainHeadCount" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="主灯功率(W)"><el-input-number v-model="poleEditForm.mainPowerW" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="副灯头数"><el-input-number v-model="poleEditForm.subHeadCount" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="副灯功率(W)"><el-input-number v-model="poleEditForm.subPowerW" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12">
             <el-form-item label="亮灯状态">
               <el-select v-model="poleEditForm.lampStatus" style="width: 100%">
                 <el-option v-for="o in LAMP_STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="供电模式">
               <el-select v-model="poleEditForm.powerMode" style="width: 100%">
                 <el-option v-for="o in POWER_MODE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="12"><el-form-item label="WGS-84 经度"><el-input-number v-model="poleEditForm.longitude" :precision="6" :step="0.0001" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="WGS-84 纬度"><el-input-number v-model="poleEditForm.latitude" :precision="6" :step="0.0001" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="二期单灯UID"><el-input v-model="poleEditForm.iotDeviceUid" placeholder="预留二期绑定单灯控制器IMEI" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="备注"><el-input v-model="poleEditForm.remark" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="WGS-84 经度"><el-input-number v-model="poleEditForm.longitude" :precision="6" :step="0.0001" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="WGS-84 纬度"><el-input-number v-model="poleEditForm.latitude" :precision="6" :step="0.0001" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="二期单灯UID"><el-input v-model="poleEditForm.iotDeviceUid" placeholder="预留二期绑定单灯控制器IMEI" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="备注"><el-input v-model="poleEditForm.remark" /></el-form-item></el-col>
         </el-row>
       </el-form>
       <template #footer>
@@ -451,16 +475,16 @@
     <el-dialog v-model="cabEditVisible" :title="cabEditForm.cabinetId ? '编辑配电控制柜' : '新增配电控制柜'" width="680px" append-to-body>
       <el-form label-width="105px" size="small">
         <el-row :gutter="10">
-          <el-col :span="12"><el-form-item label="箱号"><el-input v-model="cabEditForm.tempCode" placeholder="留空自动 CAB-001" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="片区"><el-input v-model="cabEditForm.district" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="道路/路口" required><el-input v-model="cabEditForm.roadName" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="电表户号"><el-input v-model="cabEditForm.meterAccountNo" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="总空开(A)"><el-input-number v-model="cabEditForm.mainBreakerAmp" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="回路数"><el-input-number v-model="cabEditForm.loopCount" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="预估灯头"><el-input-number v-model="cabEditForm.estLampCount" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="WGS-84 经度"><el-input-number v-model="cabEditForm.longitude" :precision="6" :step="0.0001" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="WGS-84 纬度"><el-input-number v-model="cabEditForm.latitude" :precision="6" :step="0.0001" controls-position="right" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="二期集中器UID"><el-input v-model="cabEditForm.iotDeviceUid" placeholder="预留二期绑定网关ID" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="箱号"><el-input v-model="cabEditForm.tempCode" placeholder="留空自动 CAB-001" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="片区"><el-input v-model="cabEditForm.district" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="道路/路口" required><el-input v-model="cabEditForm.roadName" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="电表户号"><el-input v-model="cabEditForm.meterAccountNo" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="总空开(A)"><el-input-number v-model="cabEditForm.mainBreakerAmp" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="回路数"><el-input-number v-model="cabEditForm.loopCount" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="预估灯头"><el-input-number v-model="cabEditForm.estLampCount" :min="0" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="WGS-84 经度"><el-input-number v-model="cabEditForm.longitude" :precision="6" :step="0.0001" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="WGS-84 纬度"><el-input-number v-model="cabEditForm.latitude" :precision="6" :step="0.0001" controls-position="right" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12"><el-form-item label="二期集中器UID"><el-input v-model="cabEditForm.iotDeviceUid" placeholder="预留二期绑定网关ID" /></el-form-item></el-col>
           <el-col :span="24"><el-form-item label="备注"><el-input v-model="cabEditForm.remark" /></el-form-item></el-col>
         </el-row>
       </el-form>
@@ -530,8 +554,11 @@ import { useProjectStore } from '@/store/projectStore'
 import { useAuthStore } from '@/store/authStore'
 import { mapConfigApi } from '@/api/loadsim'
 import { streetlightApi } from '@/api/streetlight'
-import { loadAmapSdk } from '@/utils/amapLoader'
+import AmapLocateButton from '@/components/map/AmapLocateButton.vue'
+import { DEFAULT_AMAP_PLUGINS, ensureAmapPlugins, loadAmapSdk } from '@/utils/amapLoader'
 import { gcj02ToWgs84Exact, wgs84ToGcj02 } from '@/utils/coordTransform'
+import { locateCurrentPosition } from '@/utils/mapGeolocation'
+import { createAmapUserLocationOverlay } from '@/utils/amapLocationOverlay'
 import StreetlightShareDialog from './StreetlightShareDialog.vue'
 import {
   LAMP_TYPE_OPTIONS,
@@ -610,8 +637,13 @@ const exportTasks = ref([])
 const pcMapRef = ref(null)
 const pcMapReady = ref(false)
 const pcMapMessage = ref('')
+const pcLocating = ref(false)
+const pcLocated = ref(false)
 let pcMap = null
 let pcMarkers = []
+let pcUserLocOverlay = null
+let pcAmapKey = ''
+let pcAmapSecurityCode = ''
 
 const statusTagType = (opts, val) => opts.find((o) => o.value === val)?.type || 'info'
 
@@ -706,7 +738,10 @@ const initPcMap = async () => {
       pcMapMessage.value = '尚未配置高德地图 Key，请前往「运维管理 - 地图管理」开启后即可在地图大屏复核与拖点纠偏。'
       return
     }
-    const AMap = await loadAmapSdk(cfg.amapKey, cfg.amapSecurityCode || '')
+    pcAmapKey = cfg.amapKey
+    pcAmapSecurityCode = cfg.amapSecurityCode || ''
+    const AMap = await loadAmapSdk(pcAmapKey, pcAmapSecurityCode)
+    await ensureAmapPlugins(AMap, DEFAULT_AMAP_PLUGINS)
     pcMapReady.value = true
     await nextTick()
     if (!pcMapRef.value) {
@@ -715,6 +750,17 @@ const initPcMap = async () => {
     }
     const [gLng, gLat] = wgs84ToGcj02(overview.longitude || 116.397128, overview.latitude || 39.916527)
     pcMap = new AMap.Map(pcMapRef.value, { zoom: 14, center: [gLng, gLat], viewMode: '2D', resizeEnable: true })
+    try {
+      if (AMap.ToolBar) {
+        pcMap.addControl(new AMap.ToolBar({ position: { right: '12px', bottom: '36px' } }))
+      }
+      if (AMap.Scale) {
+        pcMap.addControl(new AMap.Scale({ position: { left: '12px', bottom: '12px' } }))
+      }
+    } catch {
+      // 忽略控件加载异常
+    }
+    pcUserLocOverlay = createAmapUserLocationOverlay(AMap, pcMap)
     pcMap.on('moveend', () => renderPcMapMarkers(false))
     pcMap.on('zoomend', () => renderPcMapMarkers(false))
     renderPcMapMarkers(true)
@@ -819,6 +865,40 @@ const renderPcMapMarkers = (fitCenter = false) => {
     }
   }
   if (pcMarkers.length > 0) pcMap.add(pcMarkers)
+}
+
+const handleLocatePcMap = async () => {
+  if (!pcMap || pcLocating.value) return
+  pcLocating.value = true
+  try {
+    const res = await locateCurrentPosition({
+      allowAmapIpFallback: true,
+      amapKey: pcAmapKey,
+      securityJsCode: pcAmapSecurityCode
+    })
+    if (!res.ok) {
+      ElMessage.warning(res.message)
+      return
+    }
+    if (!pcUserLocOverlay && window.AMap) {
+      pcUserLocOverlay = createAmapUserLocationOverlay(window.AMap, pcMap)
+    }
+    pcUserLocOverlay?.update({
+      gcjLng: res.gcjLng,
+      gcjLat: res.gcjLat,
+      accuracy: res.accuracy,
+      isApproximate: res.isApproximate
+    })
+    pcMap.setZoomAndCenter(res.zoomHint, [res.gcjLng, res.gcjLat])
+    pcLocated.value = true
+    if (res.isApproximate) {
+      ElMessage.info(res.message)
+    } else {
+      ElMessage.success(res.message)
+    }
+  } finally {
+    pcLocating.value = false
+  }
 }
 
 const locateOnMap = (lng, lat) => {
@@ -1076,6 +1156,10 @@ onMounted(async () => {
 
 onUnmounted(() => {
   photoList.value.forEach((p) => p.blobUrl && URL.revokeObjectURL(p.blobUrl))
+  if (pcUserLocOverlay) {
+    pcUserLocOverlay.destroy()
+    pcUserLocOverlay = null
+  }
   if (pcMap) {
     pcMap.destroy()
     pcMap = null
@@ -1102,6 +1186,9 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 8px;
 }
+.is-map-collapsed :deep(.el-card__header) {
+  border-bottom: none !important;
+}
 .is-map-collapsed :deep(.el-card__body) {
   display: none;
 }
@@ -1116,6 +1203,12 @@ onUnmounted(() => {
 .pc-map-canvas {
   width: 100%;
   height: 100%;
+}
+.pc-map-locate-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 116px;
+  z-index: 15;
 }
 .pc-map-empty {
   height: 100%;
@@ -1173,7 +1266,7 @@ onUnmounted(() => {
   width: 100%;
   max-height: 280px;
   object-fit: contain;
-  background: #0f172a;
+  background: #f1f5f9;
   display: block;
 }
 .photo-meta-row {
@@ -1181,5 +1274,25 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+@media (max-width: 768px) {
+  .toolbar-wrap {
+    width: 100%;
+  }
+  .toolbar-wrap > .el-tree-select {
+    width: 100% !important;
+  }
+  .pc-map-wrap {
+    height: 250px;
+  }
+  .pc-map-legend {
+    right: 10px;
+    border-radius: 10px;
+    padding: 6px 10px;
+    gap: 6px 10px;
+    font-size: 11px;
+  }
 }
 </style>

@@ -27,7 +27,10 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -313,5 +316,147 @@ public class RbacPermissionIntegrationTest {
 
         userService.deleteUser(noDeleteUser.getUserId());
         menuService.deleteRole(noDeleteRole.getRoleId());
+    }
+
+    @Test
+    public void testGranularButtonPermissionsEnforcedAcrossExportShareAiPvAndPolicy() throws Exception {
+        String suffix = String.valueOf(System.nanoTime());
+
+        // 1. 校验新增细粒度按钮菜单种子已完整落库
+        Map<Long, String> allMenuPerms = new HashMap<>();
+        for (SysMenu m : menuService.listAllMenus()) {
+            allMenuPerms.put(m.getMenuId(), m.getPerms());
+        }
+        Assertions.assertEquals("system:user:policy", allMenuPerms.get(1014L));
+        Assertions.assertEquals("loadsim:survey:share", allMenuPerms.get(10014L));
+        Assertions.assertEquals("loadsim:survey:ai", allMenuPerms.get(10015L));
+        Assertions.assertEquals("loadsim:rooftop:export", allMenuPerms.get(20082L));
+        Assertions.assertEquals("loadsim:pvestimate:edit", allMenuPerms.get(40031L));
+        Assertions.assertEquals("loadsim:pvestimate:export", allMenuPerms.get(40032L));
+        Assertions.assertEquals("loadsim:scada:export", allMenuPerms.get(3003L));
+
+        LoadProject proj = new LoadProject();
+        proj.setProjectCode("PROJ-BTN-" + suffix);
+        proj.setProjectName("按钮级细粒度权限校验项目");
+        proj.setDefaultYear(2026);
+        Long pid = projectService.createProject(proj).getProjectId();
+
+        // 2. 构建仅勾选“收资查看+编辑”、“光伏查看+光储执行(未勾光伏保存)”、“用户查看+修改(未勾安全策略)”的受限角色
+        SysRole restrictedRole = new SysRole();
+        restrictedRole.setRoleKey("btn_guard_" + suffix);
+        restrictedRole.setRoleName("细粒度按钮受限角色");
+        restrictedRole.setStatus("0");
+        restrictedRole.setDataScope("1");
+        menuService.saveRoleWithMenus(restrictedRole, Arrays.asList(
+                1000L, 1001L, 10011L,
+                4000L, 4003L,
+                8000L, 2007L, 20071L,
+                100L, 101L, 1012L
+        ));
+
+        SysUser restrictedUser = userService.createUser(
+                "btn_u_" + suffix, "按钮权限测试员", "Pass@1234", restrictedRole.getRoleKey(), "按钮隔离校验");
+        String token = jwtTokenService.createToken(userService.loadLoginUserByUsername(restrictedUser.getUsername()));
+
+        try {
+            // (a) 允许正常查看收资详情与 0-Token 规则体检，但严禁导出 Excel/CSV/Rollup、严禁导入、严禁外链分享、严禁 AI 抽取/深度复核
+            mockMvc.perform(get("/api/loadsim/survey/detail")
+                            .param("projectId", String.valueOf(pid))
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            mockMvc.perform(post("/api/loadsim/survey/ai/validate")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"projectId\":" + pid + ",\"includeAiReview\":false}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+
+            mockMvc.perform(get("/api/loadsim/survey/export/excel")
+                            .param("projectId", String.valueOf(pid))
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(get("/api/loadsim/survey/export/csv")
+                            .param("projectId", String.valueOf(pid))
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(get("/api/loadsim/survey/export/rollup")
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(multipart("/api/loadsim/survey/import")
+                            .file("file", "a,b\n1,2\n".getBytes())
+                            .param("projectId", String.valueOf(pid))
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(get("/api/loadsim/survey/share")
+                            .param("projectId", String.valueOf(pid))
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(post("/api/loadsim/survey/share/save")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"projectId\":" + pid + ",\"enabled\":1}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(multipart("/api/loadsim/survey/ai/extract")
+                            .param("projectId", String.valueOf(pid))
+                            .param("rawText", "测试文本")
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(post("/api/loadsim/survey/ai/validate")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"projectId\":" + pid + ",\"includeAiReview\":true}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            // (b) 未勾选 40031 (loadsim:pvestimate:edit) 时，即使有光储执行权限也不得保存光伏测算或强制 bypassCache
+            mockMvc.perform(post("/api/pv/estimate/save")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"projectId\":" + pid + ",\"config\":{}}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(post("/api/pv/estimate/sync-baseline")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"projectId\":" + pid + ",\"config\":{}}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(post("/api/pv/estimate")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"projectId\":" + pid + ",\"lat\":40.84,\"lon\":111.75,\"capacityKw\":100.0,\"tilt\":30.0,\"bypassCache\":true}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            // (c) 未勾选 1014 (system:user:policy) 时，即使有用户修改权限也不得篡改全局安全策略
+            mockMvc.perform(put("/api/system/security-policy")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"loginLockEnabled\":false}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+        } finally {
+            userService.deleteUser(restrictedUser.getUserId());
+            menuService.deleteRole(restrictedRole.getRoleId());
+            projectService.deleteProject(pid);
+        }
     }
 }

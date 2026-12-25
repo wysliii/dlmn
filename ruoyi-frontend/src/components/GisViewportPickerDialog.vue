@@ -53,11 +53,16 @@
 
     <div class="picker-stage">
       <div ref="stageRef" class="picker-canvas"></div>
-      <div class="center-crosshair" aria-hidden="true">
-        <span class="ch-h"></span>
-        <span class="ch-v"></span>
-        <span class="ch-dot"></span>
-      </div>
+      <AmapCenterPin variant="blue" :lifting="isViewportMoving" />
+      <AmapLocateButton
+        theme="dark"
+        size="md"
+        class="stage-locate-btn"
+        :loading="locatingUser"
+        :located="Boolean(userLocation)"
+        title="定位当前位置"
+        @click="handleLocateCurrentPosition"
+      />
       <div class="stage-hud tabular-nums">
         <span>中心经度：{{ liveLng.toFixed(4) }}°E</span>
         <span>中心纬度：{{ liveLat.toFixed(4) }}°N</span>
@@ -86,6 +91,9 @@ import { useProjectStore } from '@/store/projectStore'
 import { useMapConfigStore } from '@/store/mapConfigStore'
 import { useAuthStore } from '@/store/authStore'
 import { hasValidProjectCoords } from '@/utils/projectLocationUtils'
+import { locateCurrentPosition } from '@/utils/mapGeolocation'
+import AmapCenterPin from '@/components/map/AmapCenterPin.vue'
+import AmapLocateButton from '@/components/map/AmapLocateButton.vue'
 import { Amap3DEngine } from '@/gis/amap/Amap3DEngine'
 import { GeoEngine } from '@/gis/core/GeoEngine'
 import { computeBoundsView } from '@/gis/core/coords'
@@ -125,6 +133,9 @@ const liveLng = ref(105.0)
 const liveLat = ref(36.2)
 const liveDistanceKm = ref(4500)
 const livePitch = ref(34)
+const isViewportMoving = ref(false)
+const locatingUser = ref(false)
+const userLocation = ref(null)
 
 let engine = null
 let amapEngine = null
@@ -132,6 +143,7 @@ let mountToken = 0
 let baseMapLayer = null
 let provinceLayer = null
 let markerLayer = null
+let viewportMoveTimer = null
 
 const provinceOptions = computed(() =>
   (chinaProvincesGeo.features || [])
@@ -154,6 +166,15 @@ function getActiveProvinceBounds(shortName) {
   if (!shortName) return null
   if (amapEngine) return amapEngine.getProvinceBounds(shortName)
   return provinceLayer?.getProvinceBounds(shortName) || null
+}
+
+function markViewportMoving() {
+  isViewportMoving.value = true
+  if (viewportMoveTimer) clearTimeout(viewportMoveTimer)
+  viewportMoveTimer = setTimeout(() => {
+    isViewportMoving.value = false
+    viewportMoveTimer = null
+  }, 180)
 }
 
 function syncReadoutFromEngine() {
@@ -224,7 +245,10 @@ async function initPreviewEngine() {
         labelsVisible: false,
         flylinesVisible: false,
         initialCenter: { lng: initLng, lat: initLat, distance: initDist, pitchDeg: initPitch },
-        onCameraMove: () => syncReadoutFromEngine()
+        onCameraMove: () => {
+          markViewportMoving()
+          syncReadoutFromEngine()
+        }
       })
       await inst.init()
       if (token !== mountToken) {
@@ -241,6 +265,9 @@ async function initPreviewEngine() {
             amapEngine.jumpTo({ lng: pb.lng, lat: pb.lat, distance: pb.distance, pitchDeg: initPitch })
           }
         }
+      }
+      if (userLocation.value) {
+        amapEngine.setUserLocation(userLocation.value)
       }
       syncReadoutFromEngine()
       return
@@ -267,6 +294,7 @@ async function initPreviewEngine() {
       ? { lng: provBounds.lng, lat: provBounds.lat, distance: provBounds.distance, pitchDeg: initPitch }
       : { lng: initLng, lat: initLat, distance: initDist, pitchDeg: initPitch },
     onCameraMove: () => {
+      markViewportMoving()
       syncReadoutFromEngine()
     }
   })
@@ -296,6 +324,9 @@ async function initPreviewEngine() {
   markerLayer.setData(locatedLeaves.value)
   if (selectedProv.value) {
     provinceLayer.setActiveProvince(selectedProv.value)
+  }
+  if (userLocation.value) {
+    engine.setUserLocation(userLocation.value)
   }
   syncReadoutFromEngine()
 }
@@ -350,6 +381,47 @@ function handleSelectProvince(shortName) {
   }
 }
 
+async function handleLocateCurrentPosition() {
+  if (locatingUser.value) return
+  locatingUser.value = true
+  try {
+    const res = await locateCurrentPosition({
+      allowAmapIpFallback: true,
+      amapKey: mapConfigStore.amapKey,
+      securityJsCode: mapConfigStore.amapSecurityCode
+    })
+    if (!res.ok) {
+      ElMessage.warning(res.message)
+      return
+    }
+    selectedProv.value = ''
+    amapEngine?.setActiveProvince('')
+    provinceLayer?.setActiveProvince('')
+    userLocation.value = {
+      lng: res.wgsLng,
+      lat: res.wgsLat,
+      accuracy: res.accuracy,
+      isApproximate: res.isApproximate,
+      city: res.city
+    }
+    ;(amapEngine || engine)?.setUserLocation(userLocation.value)
+    ;(amapEngine || engine)?.flyTo({
+      lng: res.wgsLng,
+      lat: res.wgsLat,
+      distance: res.isApproximate ? 28 : 4,
+      pitchDeg: livePitch.value,
+      durationMs: 650
+    })
+    if (res.isApproximate) {
+      ElMessage.info(res.message)
+    } else {
+      ElMessage.success(res.message)
+    }
+  } finally {
+    locatingUser.value = false
+  }
+}
+
 function zoomBy(factor) {
   ;(amapEngine || engine)?.zoomBy(factor, 220)
 }
@@ -376,6 +448,11 @@ function confirmView() {
 
 function disposePreviewEngine() {
   mountToken += 1
+  if (viewportMoveTimer) {
+    clearTimeout(viewportMoveTimer)
+    viewportMoveTimer = null
+  }
+  isViewportMoving.value = false
   amapEngine?.dispose()
   amapEngine = null
   engine?.dispose()
@@ -439,47 +516,11 @@ onBeforeUnmount(() => {
   height: 100%;
 }
 
-.center-crosshair {
+.stage-locate-btn {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 32px;
-  height: 32px;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  z-index: 6;
-}
-
-.ch-h,
-.ch-v {
-  position: absolute;
-  background: rgba(56, 189, 248, 0.72);
-}
-
-.ch-h {
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1px;
-}
-
-.ch-v {
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-}
-
-.ch-dot {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #38bdf8;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
+  right: 12px;
+  bottom: 52px;
+  z-index: 8;
 }
 
 .stage-hud {
@@ -518,5 +559,26 @@ onBeforeUnmount(() => {
 .footer-note {
   font-size: 12px;
   color: var(--es-text-secondary, #64748b);
+}
+
+@media (max-width: 768px) {
+  .picker-stage {
+    height: 310px;
+  }
+  .hud-tip {
+    display: none;
+  }
+  .stage-hud {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+  .dialog-footer > div {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 </style>

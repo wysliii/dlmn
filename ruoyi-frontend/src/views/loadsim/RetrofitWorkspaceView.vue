@@ -19,13 +19,27 @@
           </div>
         </div>
         <div class="toolbar-actions" style="display: flex; gap: 8px; flex-wrap: wrap">
-          <el-button type="primary" plain @click="$router.push('/project/survey')">
+          <el-button
+            v-if="authStore.canNavigate('/project/survey', 'loadsim:survey:view')"
+            type="primary"
+            plain
+            @click="$router.push('/project/survey')"
+          >
             <el-icon><DocumentChecked /></el-icon> 补录/查看调研收资表
           </el-button>
-          <el-button v-if="retrofitType === 'HEATPUMP'" type="warning" @click="$router.push('/heatpump/strategy-calc')">
+          <el-button
+            v-if="retrofitType === 'HEATPUMP' && authStore.canNavigate('/heatpump/strategy-calc', 'loadsim:heatpump:view')"
+            type="warning"
+            @click="$router.push('/heatpump/strategy-calc')"
+          >
             <el-icon><SetUp /></el-icon> 进入热泵12时段策略与电费测算
           </el-button>
-          <el-button type="success" plain @click="$router.push('/loadsim/pv-storage')">
+          <el-button
+            v-if="authStore.canNavigate('/loadsim/pv-storage', 'loadsim:pvstorage:view')"
+            type="success"
+            plain
+            @click="$router.push('/loadsim/pv-storage')"
+          >
             <el-icon><Odometer /></el-icon> 前往源网荷储联合测算
           </el-button>
         </div>
@@ -157,11 +171,13 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useProjectStore } from '@/store/projectStore'
+import { useAuthStore } from '@/store/authStore'
 import { surveyApi } from '@/api/loadsim'
 import { formatProjectLocationSummary, hasValidProjectCoords } from '@/utils/projectLocationUtils'
 
 const route = useRoute()
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
 
 const projectLocationBadge = computed(() => {
   const cur = projectStore.currentProject

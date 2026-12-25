@@ -215,7 +215,7 @@ public class SysUserController {
     }
 
     @PutMapping("/security-policy")
-    @PreAuthorize("@ss.hasPermi('system:user:edit')")
+    @PreAuthorize("@ss.hasPermi('system:user:policy')")
     @Log(title = "安全策略", businessType = BusinessType.UPDATE)
     public AjaxResult saveSecurityPolicy(@RequestBody Map<String, Object> body) {
         Map<String, Object> saved = securityPolicyService.savePolicy(body, currentUsername());

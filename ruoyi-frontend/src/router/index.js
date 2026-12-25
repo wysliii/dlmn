@@ -33,7 +33,7 @@ const routes = [
     meta: {
       title: '全域地图首页',
       icon: 'Compass',
-      perm: ['loadsim:home:view', 'loadsim:project:list'],
+      perm: 'loadsim:home:view',
       fullBleed: true
     }
   },
@@ -47,7 +47,7 @@ const routes = [
     path: '/project/survey',
     name: 'ProjectSurvey',
     component: () => import('@/views/loadsim/ProjectSurveyView.vue'),
-    meta: { title: '项目收资情况表', icon: 'DocumentChecked', perm: ['loadsim:survey:view', 'loadsim:project:list'] }
+    meta: { title: '项目收资情况表', icon: 'DocumentChecked', perm: 'loadsim:survey:view' }
   },
   {
     path: '/loadsim/tree-summary',
@@ -89,25 +89,25 @@ const routes = [
     path: '/heatpump/heat-load',
     name: 'HeatLoadCalc',
     component: () => import('@/views/loadsim/heatload/HeatLoadCalcView.vue'),
-    meta: { title: '供暖设计热负荷计算', icon: 'HotWater', perm: ['loadsim:heatload:view', 'loadsim:heatpump:view'] }
+    meta: { title: '供暖设计热负荷计算', icon: 'HotWater', perm: 'loadsim:heatload:view' }
   },
   {
     path: '/heatpump/data-manage',
     name: 'HeatPumpDataManage',
     component: () => import('@/views/loadsim/HeatPumpDataManageView.vue'),
-    meta: { title: '热泵负荷数据管理', icon: 'Upload', perm: ['loadsim:heatpump:view', 'loadsim:pvstorage:view'] }
+    meta: { title: '热泵负荷数据管理', icon: 'Upload', perm: 'loadsim:heatpump:view' }
   },
   {
     path: '/heatpump/strategy-calc',
     name: 'HeatPumpStrategy',
     component: () => import('@/views/loadsim/HeatPumpStrategyView.vue'),
-    meta: { title: '热泵策略与电费测算', icon: 'SetUp', perm: ['loadsim:heatpump:view', 'loadsim:pvstorage:view'] }
+    meta: { title: '热泵策略与电费测算', icon: 'SetUp', perm: 'loadsim:heatpump:view' }
   },
   {
     path: '/pv/baseline-data',
     name: 'PvBaselineDataManage',
     component: () => import('@/views/loadsim/PvBaselineDataManageView.vue'),
-    meta: { title: '光伏出力数据管理', icon: 'Upload', perm: ['loadsim:pvdata:view', 'loadsim:pvstorage:view'] }
+    meta: { title: '光伏出力数据管理', icon: 'Upload', perm: 'loadsim:pvdata:view' }
   },
   {
     path: '/pv/generation-estimate',
@@ -116,14 +116,14 @@ const routes = [
     meta: {
       title: '光伏发电量计算',
       icon: 'Sunny',
-      perm: ['loadsim:pvestimate:view', 'loadsim:pvstorage:view', 'loadsim:rooftop:view']
+      perm: 'loadsim:pvestimate:view'
     }
   },
   {
     path: '/loadsim/rooftop-pv',
     name: 'RooftopPvEvaluation',
     component: () => import('@/views/loadsim/RooftopPvEvaluationView.vue'),
-    meta: { title: '屋面光伏排布评估', icon: 'Grid', perm: ['loadsim:rooftop:view', 'loadsim:pvstorage:view'] }
+    meta: { title: '屋面光伏排布评估', icon: 'Grid', perm: 'loadsim:rooftop:view' }
   },
   {
     path: '/loadsim/pv-storage',
@@ -139,7 +139,7 @@ const routes = [
       title: '热泵选型与改造计算',
       icon: 'Cpu',
       retrofitType: 'HEATPUMP',
-      perm: ['loadsim:retrofit:view', 'loadsim:heatpump:view', 'loadsim:pvstorage:view']
+      perm: 'loadsim:retrofit:view'
     }
   },
   {
@@ -150,7 +150,7 @@ const routes = [
       title: '节水改造计算',
       icon: 'Pouring',
       retrofitType: 'WATER',
-      perm: ['loadsim:retrofit:view', 'loadsim:survey:view']
+      perm: 'loadsim:retrofit:view'
     }
   },
   {
@@ -161,7 +161,7 @@ const routes = [
       title: '照明改造计算',
       icon: 'Opportunity',
       retrofitType: 'LIGHTING',
-      perm: ['loadsim:retrofit:view', 'loadsim:survey:view']
+      perm: 'loadsim:retrofit:view'
     }
   },
   {
@@ -172,7 +172,7 @@ const routes = [
       title: '其他改造计算',
       icon: 'MagicStick',
       retrofitType: 'OTHER',
-      perm: ['loadsim:retrofit:view', 'loadsim:survey:view']
+      perm: 'loadsim:retrofit:view'
     }
   },
   {
@@ -203,7 +203,7 @@ const routes = [
       title: '路灯现场普查（手机端）',
       standalone: true,
       fullBleed: true,
-      perm: ['loadsim:streetlight:view', 'loadsim:streetlight:edit']
+      perm: 'loadsim:streetlight:edit'
     }
   },
   {
@@ -262,13 +262,22 @@ const router = createRouter({
   routes
 })
 
+export function canAccessRoute(authStore, r) {
+  if (!r) return false
+  if (r.meta?.perm && !authStore.hasPermi(r.meta.perm)) return false
+  if (!r.meta?.public && !r.meta?.standalone && typeof authStore.hasMenuPath === 'function') {
+    if (!authStore.hasMenuPath(r.path)) return false
+  }
+  return true
+}
+
 export function resolveFirstPermittedPath(authStore) {
   for (const r of routes) {
     if (
       !r.meta?.public &&
       !r.meta?.standalone &&
       r.path !== '/' &&
-      (!r.meta?.perm || authStore.hasPermi(r.meta.perm))
+      canAccessRoute(authStore, r)
     ) {
       return r.path
     }
@@ -283,7 +292,7 @@ export function resolveFirstWorkbenchPath(authStore) {
       !r.meta?.standalone &&
       !r.meta?.fullBleed &&
       r.path !== '/' &&
-      (!r.meta?.perm || authStore.hasPermi(r.meta.perm))
+      canAccessRoute(authStore, r)
     ) {
       return r.path
     }
@@ -314,7 +323,7 @@ router.beforeEach((to, from, next) => {
     return
   }
   const authStore = useAuthStore()
-  if (to.meta?.perm && !authStore.hasPermi(to.meta.perm)) {
+  if (!canAccessRoute(authStore, to)) {
     const fallback = resolveFirstPermittedPath(authStore)
     if (fallback && fallback !== to.path) {
       if (from.path && from.path !== '/login' && from.path !== '/') {

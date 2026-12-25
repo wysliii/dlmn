@@ -9,6 +9,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -83,9 +85,11 @@ public class CorsAndExceptionConfig {
     }
 
     @ExceptionHandler(LicenseException.class)
-    public AjaxResult handleLicenseException(LicenseException e) {
+    public ResponseEntity<AjaxResult> handleLicenseException(LicenseException e) {
         String code = e.getCode() != null ? e.getCode() : "L000";
-        return AjaxResult.error(403, "[授权受限 " + code + "] " + e.getMessage());
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(AjaxResult.error(403, "[授权受限 " + code + "] " + e.getMessage()));
     }
 
     @ExceptionHandler(PvEstimateException.class)

@@ -18,8 +18,8 @@
         <el-input v-model="form.displayName" placeholder="留空则与模型 ID 一致" />
       </el-form-item>
       <el-form-item label="厂商标识 / 主类型">
-        <div style="display: flex; gap: 8px; width: 100%">
-          <el-select v-model="form.providerHint" style="width: 45%">
+        <div class="pair-row">
+          <el-select v-model="form.providerHint" class="pair-col-sm">
             <el-option label="OpenAI" value="openai" />
             <el-option label="Anthropic" value="anthropic" />
             <el-option label="Google Gemini" value="google" />
@@ -30,7 +30,7 @@
             <el-option label="本地模型 (vLLM/Ollama)" value="local" />
             <el-option label="自定义 / 路由组" value="custom" />
           </el-select>
-          <el-select v-model="form.modelType" style="width: 55%">
+          <el-select v-model="form.modelType" class="pair-col-lg">
             <el-option
               v-for="opt in AI_MODEL_TYPE_OPTIONS"
               :key="opt.value"
@@ -56,7 +56,7 @@
         <span class="field-hint">开启后，专项能力探针实测结果不会自动覆盖你手工勾选的标签</span>
       </el-form-item>
       <el-form-item label="启用状态 / 排序">
-        <div style="display: flex; align-items: center; gap: 16px">
+        <div class="switch-order-row">
           <el-switch v-model="form.enabled" active-text="启用" inactive-text="停用" />
           <el-input-number v-model="form.sortOrder" :min="0" :max="9999" :step="10" />
         </div>
@@ -93,22 +93,22 @@
           :max="128000"
           :step="512"
           placeholder="留空按模型默认"
-          style="width: 220px"
+          style="width: 220px; max-width: 100%"
         />
         <span class="field-hint">仅在 DEEPSEEK_QWEN 等支持预算字段的适配器下发送（0 或留空忽略）</span>
       </el-form-item>
 
       <el-divider content-position="left">上下文与采样参数</el-divider>
       <el-form-item label="上下文 / 最大输出">
-        <div style="display: flex; gap: 10px; width: 100%">
-          <el-input-number v-model="form.contextWindow" :min="1024" :max="4000000" :step="4096" style="width: 50%" />
-          <el-input-number v-model="form.maxOutputTokens" :min="64" :max="256000" :step="512" style="width: 50%" />
+        <div class="pair-row">
+          <el-input-number v-model="form.contextWindow" :min="1024" :max="4000000" :step="4096" class="pair-col-half" />
+          <el-input-number v-model="form.maxOutputTokens" :min="64" :max="256000" :step="512" class="pair-col-half" />
         </div>
       </el-form-item>
       <el-form-item label="Temperature / Top-P">
-        <div style="display: flex; gap: 10px; width: 100%">
-          <el-input-number v-model="form.temperature" :min="0" :max="2" :step="0.1" :precision="2" style="width: 50%" />
-          <el-input-number v-model="form.topP" :min="0" :max="1" :step="0.05" :precision="2" placeholder="可选" style="width: 50%" />
+        <div class="pair-row">
+          <el-input-number v-model="form.temperature" :min="0" :max="2" :step="0.1" :precision="2" class="pair-col-half" />
+          <el-input-number v-model="form.topP" :min="0" :max="1" :step="0.05" :precision="2" placeholder="可选" class="pair-col-half" />
         </div>
       </el-form-item>
       <el-form-item label="支持流式输出">
@@ -134,8 +134,8 @@
           </div>
           <template v-if="modifyHeaders || existingHeaderCount === 0">
             <div v-for="(h, idx) in customHeadersList" :key="idx" class="header-row">
-              <el-input v-model="h.key" placeholder="Header Key" style="width: 44%" />
-              <el-input v-model="h.value" type="password" show-password placeholder="Header Value" style="width: 46%" />
+              <el-input v-model="h.key" placeholder="Header Key" class="hdr-key-input" />
+              <el-input v-model="h.value" type="password" show-password placeholder="Header Value" class="hdr-val-input" />
               <el-button size="small" link type="danger" @click="customHeadersList.splice(idx, 1)">删</el-button>
             </div>
             <el-button size="small" plain @click="customHeadersList.push({ key: '', value: '' })">+ 添加请求头</el-button>
@@ -284,7 +284,7 @@ defineExpose({ openCreate, openEdit })
 <style scoped>
 .field-hint {
   font-size: 12px;
-  color: #94a3b8;
+  color: #64748b;
   margin-left: 8px;
 }
 .json-err {
@@ -292,10 +292,60 @@ defineExpose({ openCreate, openEdit })
   font-size: 12px;
   margin-top: 4px;
 }
+.pair-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.pair-col-sm {
+  width: 45%;
+}
+.pair-col-lg {
+  width: 55%;
+}
+.pair-col-half {
+  width: 50%;
+}
+.switch-order-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
 .header-row {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
+}
+.hdr-key-input {
+  width: 44%;
+}
+.hdr-val-input {
+  width: 46%;
+}
+
+@media (max-width: 640px) {
+  .field-hint {
+    display: block;
+    margin-left: 0;
+    margin-top: 4px;
+    line-height: 1.45;
+  }
+  .pair-row,
+  .header-row {
+    flex-wrap: wrap;
+  }
+  .pair-col-sm,
+  .pair-col-lg,
+  .pair-col-half {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+  .hdr-key-input,
+  .hdr-val-input {
+    width: auto;
+    flex: 1 1 130px;
+  }
 }
 </style>

@@ -23,24 +23,24 @@
         <el-input v-model="form.reportMeta.calcStage" placeholder="方案设计" />
       </el-form-item>
       <el-row :gutter="10">
-        <el-col :span="12">
+        <el-col :xs="24" :sm="12">
           <el-form-item label="计算人" label-width="115px">
             <el-input v-model="form.reportMeta.calculatorName" placeholder="选填" />
           </el-form-item>
         </el-col>
-        <el-col :span="12">
+        <el-col :xs="24" :sm="12">
           <el-form-item label="校核人" label-width="72px">
             <el-input v-model="form.reportMeta.checkerName" placeholder="选填" />
           </el-form-item>
         </el-col>
       </el-row>
       <el-row :gutter="10">
-        <el-col :span="12">
+        <el-col :xs="24" :sm="12">
           <el-form-item label="审核人" label-width="115px">
             <el-input v-model="form.reportMeta.reviewerName" placeholder="选填" />
           </el-form-item>
         </el-col>
-        <el-col :span="12">
+        <el-col :xs="24" :sm="12">
           <el-form-item label="设计单位" label-width="72px">
             <el-input v-model="form.reportMeta.designOrgName" placeholder="选填" />
           </el-form-item>

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
+import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
+import { createAmapUserLocationDotHtml, ensureAmapLocationOverlayStyles } from '@/utils/amapLocationOverlay'
 import { DEFAULT_ORIGIN, lngLatToWorld, worldToLngLat } from './coords'
 
 /**
@@ -30,6 +31,7 @@ export class GeoEngine {
     this._controlsChanging = false
     this._cursorOverride = null
     this._lastCameraSig = ''
+    this._userLocationObj = null
 
     this.onCameraMove = typeof options.onCameraMove === 'function' ? options.onCameraMove : null
     this.onHover = typeof options.onHover === 'function' ? options.onHover : null
@@ -191,6 +193,30 @@ export class GeoEngine {
     if (this.renderer?.domElement) {
       this.renderer.domElement.style.cursor = this._cursorOverride || 'grab'
     }
+  }
+
+  setUserLocation(loc) {
+    if (this._userLocationObj) {
+      this.scene.remove(this._userLocationObj)
+      this._userLocationObj.element?.remove?.()
+      this._userLocationObj = null
+    }
+    if (!loc || !Number.isFinite(Number(loc.lng)) || !Number.isFinite(Number(loc.lat))) {
+      this.requestRender(2)
+      return
+    }
+    ensureAmapLocationOverlayStyles()
+    const el = document.createElement('div')
+    el.style.pointerEvents = 'none'
+    el.innerHTML = createAmapUserLocationDotHtml(
+      loc.isApproximate ? '当前城市（IP 近似位置）' : '当前位置'
+    )
+    const obj = new CSS2DObject(el)
+    const world = lngLatToWorld(Number(loc.lng), Number(loc.lat), 0, this.origin)
+    obj.position.set(world.x, 1.5, world.z)
+    this._userLocationObj = obj
+    this.scene.add(obj)
+    this.requestRender(4)
   }
 
   addLayer(layer) {
@@ -506,6 +532,12 @@ export class GeoEngine {
     this.renderer.domElement.removeEventListener('pointercancel', this._onPointerCancel)
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this._onVisibilityChange)
+    }
+
+    if (this._userLocationObj) {
+      this.scene.remove(this._userLocationObj)
+      this._userLocationObj.element?.remove?.()
+      this._userLocationObj = null
     }
 
     for (const layer of [...this.layers]) {

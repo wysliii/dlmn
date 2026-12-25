@@ -183,12 +183,12 @@
       <el-form ref="formRef" :model="form" :rules="rules" label-width="138px" size="small" :disabled="!canEdit">
         <div class="sec-heading">一、城市与气象台站基本信息</div>
         <el-row :gutter="14">
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="展示城市名" prop="cityName">
               <el-input v-model="form.cityName" placeholder="如：巴彦淖尔(临河) 或 阿拉善左旗" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="唯一编码 (Key)" prop="cityKey">
               <el-input
                 v-model="form.cityKey"
@@ -197,27 +197,27 @@
               />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="所属省份">
               <el-input v-model="form.provinceName" placeholder="内蒙古自治区" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="所属盟市">
               <el-input v-model="form.leagueCity" placeholder="如：巴彦淖尔市 / 兴安盟" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="台站名称">
               <el-input v-model="form.stationName" placeholder="如：临河" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="国家台站编号">
               <el-input v-model="form.stationId" placeholder="如：53513" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="数据性质">
               <el-radio-group v-model="form.isEstimated">
                 <el-radio :label="0">规范台站</el-radio>
@@ -225,32 +225,32 @@
               </el-radio-group>
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="规范出处说明">
               <el-input v-model="form.sourceDesc" placeholder="留空自动生成 GB50736附录A·台站号" />
             </el-form-item>
           </el-col>
-          <el-col :span="6">
+          <el-col :xs="12" :sm="6">
             <el-form-item label="统计年份" label-width="84px">
               <el-input v-model="form.statisticsYears" placeholder="1971-2000" />
             </el-form-item>
           </el-col>
-          <el-col :span="6">
+          <el-col :xs="12" :sm="6">
             <el-form-item label="排序号" label-width="72px">
               <el-input-number v-model="form.sortOrder" :min="0" :max="9999" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="纬度 (°N)">
               <el-input-number v-model="form.latitude" :precision="4" :step="0.01" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="经度 (°E)">
               <el-input-number v-model="form.longitude" :precision="4" :step="0.01" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="海拔高度 (m)">
               <el-input-number v-model="form.elevationM" :precision="1" :step="10" controls-position="right" style="width: 100%" />
             </el-form-item>
@@ -267,7 +267,7 @@
 
         <div class="sec-heading">二、冬季供暖与采暖期参数（GB 50736-2012 附录 A）</div>
         <el-row :gutter="14">
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="供暖室外温度 (℃)" prop="heatingOutdoorTempC">
               <el-input-number
                 v-model="form.heatingOutdoorTempC"
@@ -280,72 +280,72 @@
               />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="冬季通风温度 (℃)">
               <el-input-number v-model="form.winterVentilationTempC" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="冬季空调温度 (℃)">
               <el-input-number v-model="form.winterAcTempC" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="冬空相对湿度 (%)">
               <el-input-number v-model="form.winterAcRhPct" :min="0" :max="100" :precision="0" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="冬季平均风速(m/s)">
               <el-input-number v-model="form.winterAvgWindSpeed" :min="0" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="冬季最多风向">
               <el-input v-model="form.winterPrevailingDir" placeholder="如：WNW / C/N" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="冬季大气压 (hPa)">
               <el-input-number v-model="form.winterPressureHpa" :precision="1" :step="1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="冬季日照率 (%)">
               <el-input-number v-model="form.winterSunshinePct" :min="0" :max="100" :precision="0" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="最大冻土深度(cm)">
               <el-input-number v-model="form.maxFrostDepthCm" :min="0" :precision="0" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="≤5℃ 天数 (天)">
               <el-input-number v-model="form.daysLe5c" :min="0" :max="366" :precision="0" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="≤5℃ 起止日期">
               <el-input v-model="form.periodLe5c" placeholder="如：10.24-03.29" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="≤5℃ 均温 (℃)">
               <el-input-number v-model="form.avgTempLe5c" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="≤8℃ 天数 (天)">
               <el-input-number v-model="form.daysLe8c" :min="0" :max="366" :precision="0" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="≤8℃ 起止日期">
               <el-input v-model="form.periodLe8c" placeholder="如：10.16-04.08" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="≤8℃ 均温 (℃)">
               <el-input-number v-model="form.avgTempLe8c" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
@@ -354,47 +354,47 @@
 
         <div class="sec-heading">三、夏季空调与年极值参数（预留冷负荷/热泵复用）</div>
         <el-row :gutter="14">
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="夏空干球温度 (℃)">
               <el-input-number v-model="form.summerAcDryBulbC" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="夏空湿球温度 (℃)">
               <el-input-number v-model="form.summerAcWetBulbC" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="夏空日均温度 (℃)">
               <el-input-number v-model="form.summerAcDailyMeanC" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="年平均温度 (℃)">
               <el-input-number v-model="form.annualMeanTempC" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="极端最低温 (℃)">
               <el-input-number v-model="form.extremeMinTempC" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="极端最高温 (℃)">
               <el-input-number v-model="form.extremeMaxTempC" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="夏季大气压 (hPa)">
               <el-input-number v-model="form.summerPressureHpa" :precision="1" :step="1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="夏季平均风速(m/s)">
               <el-input-number v-model="form.summerAvgWindSpeed" :min="0" :precision="1" :step="0.1" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :xs="24" :sm="8">
             <el-form-item label="启用状态">
               <el-switch v-model="formEnabled" active-text="启用" inactive-text="停用" />
             </el-form-item>
@@ -687,5 +687,22 @@ onMounted(() => {
   padding: 6px 10px;
   border-radius: 4px;
   margin: 4px 0 12px;
+}
+
+@media (max-width: 768px) {
+  .wp-actions,
+  .filter-right {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .filter-left {
+    width: 100%;
+  }
+  .filter-left :deep(.el-input),
+  .filter-left :deep(.el-select) {
+    width: 100% !important;
+  }
 }
 </style>

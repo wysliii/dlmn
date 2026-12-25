@@ -3,7 +3,8 @@ export const DEFAULT_AMAP_PLUGINS = [
   'AMap.AutoComplete',
   'AMap.Geocoder',
   'AMap.ToolBar',
-  'AMap.Scale'
+  'AMap.Scale',
+  'AMap.CitySearch'
 ]
 
 let loadedSignature = ''

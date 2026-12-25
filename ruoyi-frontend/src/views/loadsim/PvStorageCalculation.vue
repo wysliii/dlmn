@@ -13,7 +13,9 @@
       </template>
       <template #actions>
         <el-button @click="configCollapsed = !configCollapsed">
-          <el-icon><Setting /></el-icon> {{ configCollapsed ? '展开参数配置' : '收起参数配置' }}
+          <el-icon><Setting /></el-icon>
+          <span>{{ configCollapsed ? '展开参数配置' : '收起参数配置' }}</span>
+          <el-icon style="margin-left: 4px"><ArrowDown v-if="configCollapsed" /><ArrowUp v-else /></el-icon>
         </el-button>
         <el-button
           v-if="canEditPvStorage"
@@ -23,7 +25,7 @@
           <el-icon><FolderChecked /></el-icon> 保存方案
         </el-button>
         <el-dropdown
-          v-if="authStore.hasPermi('loadsim:pvstorage:export') || authStore.hasPermi('loadsim:project:summary')"
+          v-if="hasMoreToolbarActions"
           trigger="click"
           @command="handleMoreToolbarAction"
         >
@@ -40,18 +42,22 @@
                 导出 25 列 8760 &amp; 365 天报表 (.xlsx)
               </el-dropdown-item>
               <el-dropdown-item
-                v-if="authStore.hasPermi('loadsim:project:summary')"
+                v-if="authStore.canNavigate('/loadsim/tree-summary', 'loadsim:project:summary')"
                 command="summary"
               >
                 前往多项目合并统计总表
               </el-dropdown-item>
-              <el-dropdown-item divided command="rooftop">
+              <el-dropdown-item
+                v-if="authStore.canNavigate('/loadsim/rooftop-pv', 'loadsim:rooftop:view')"
+                divided
+                command="rooftop"
+              >
                 前往屋面光伏排布评估
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-button type="primary" :loading="simulating" @click="runSimulation(true)">
+        <el-button v-if="canEditPvStorage" type="primary" :loading="simulating" @click="runSimulation(true)">
           <el-icon><Cpu /></el-icon> 执行 8760 仿真
         </el-button>
       </template>
@@ -67,7 +73,7 @@
       style="margin-bottom: 12px"
     >
       <template #default>
-        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px">
+        <div v-if="canEditPvStorage" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px">
           <span style="font-size: 12px">点击右侧按钮即可立即采用最新上游 8760 数据重新仿真并保存。</span>
           <el-button type="warning" size="small" :loading="simulating" @click="runSimulation(true)">
             立即重算刷新
@@ -104,7 +110,7 @@
           </div>
           <div class="pipe-foot">
             <el-button
-              v-if="latestProjectSimTask"
+              v-if="canEditPvStorage && latestProjectSimTask"
               type="primary"
               link
               size="small"
@@ -112,7 +118,13 @@
             >
               采用最新并重算
             </el-button>
-            <el-button link type="info" size="small" @click="$router.push('/loadsim/simulation-8760')">
+            <el-button
+              v-if="authStore.canNavigate('/loadsim/simulation-8760', 'loadsim:sim:list')"
+              link
+              type="info"
+              size="small"
+              @click="$router.push('/loadsim/simulation-8760')"
+            >
               前往 8760 模拟 →
             </el-button>
           </div>
@@ -140,7 +152,7 @@
           </div>
           <div class="pipe-foot">
             <el-button
-              v-if="rooftopSummary?.exists && rooftopSummary?.recommendedCapacityKw != null"
+              v-if="canEditPvStorage && rooftopSummary?.exists && rooftopSummary?.recommendedCapacityKw != null"
               type="primary"
               link
               size="small"
@@ -148,7 +160,13 @@
             >
               带入并重算
             </el-button>
-            <el-button link type="info" size="small" @click="$router.push('/loadsim/rooftop-pv')">
+            <el-button
+              v-if="authStore.canNavigate('/loadsim/rooftop-pv', 'loadsim:rooftop:view')"
+              link
+              type="info"
+              size="small"
+              @click="$router.push('/loadsim/rooftop-pv')"
+            >
               前往评估 →
             </el-button>
           </div>
@@ -181,7 +199,7 @@
           </div>
           <div class="pipe-foot">
             <el-button
-              v-if="pvEstimateSummary?.exists && pvEstimateSummary?.syncedDatasetId"
+              v-if="canEditPvStorage && pvEstimateSummary?.exists && pvEstimateSummary?.syncedDatasetId"
               type="primary"
               link
               size="small"
@@ -190,7 +208,7 @@
               采用该曲线并重算
             </el-button>
             <el-button
-              v-else-if="activePvBaselineDataset"
+              v-else-if="canEditPvStorage && activePvBaselineDataset"
               type="primary"
               link
               size="small"
@@ -199,6 +217,7 @@
               采用出力库并重算
             </el-button>
             <el-button
+              v-if="authStore.canNavigate('/pv/generation-estimate', 'loadsim:pvestimate:view')"
               link
               type="info"
               size="small"
@@ -236,7 +255,7 @@
           </div>
           <div class="pipe-foot">
             <el-button
-              v-if="activeHeatPumpDataset || heatPumpSummary?.strategyExists"
+              v-if="canEditPvStorage && (activeHeatPumpDataset || heatPumpSummary?.strategyExists)"
               type="primary"
               link
               size="small"
@@ -244,10 +263,22 @@
             >
               采用并重算
             </el-button>
-            <el-button link type="info" size="small" @click="$router.push('/heatpump/strategy-calc')">
+            <el-button
+              v-if="authStore.canNavigate('/heatpump/strategy-calc', 'loadsim:heatpump:view')"
+              link
+              type="info"
+              size="small"
+              @click="$router.push('/heatpump/strategy-calc')"
+            >
               热泵策略 →
             </el-button>
-            <el-button link type="info" size="small" @click="$router.push('/heatpump/data-manage')">
+            <el-button
+              v-if="authStore.canNavigate('/heatpump/data-manage', 'loadsim:heatpump:view')"
+              link
+              type="info"
+              size="small"
+              @click="$router.push('/heatpump/data-manage')"
+            >
               热泵库 →
             </el-button>
           </div>
@@ -256,14 +287,14 @@
 
       <!-- 硬件与容量参数区 -->
       <div class="section-subhead">硬件与容量参数配置</div>
-      <el-form :model="form" label-position="top" size="default" class="es-form-grid param-form">
+      <el-form :model="form" :disabled="!canEditPvStorage" label-position="top" size="default" class="es-form-grid param-form">
         <el-form-item label="测算年份">
           <el-input-number v-model="form.simYear" :min="2020" :max="2035" controls-position="right" style="width: 100%" />
         </el-form-item>
         <el-form-item label="光伏装机容量(kWp)">
           <div class="input-with-action">
             <el-input-number v-model="form.pvInstalledCap" :min="0" :precision="2" controls-position="right" style="flex: 1; min-width: 0" />
-            <el-popover placement="bottom" :width="isPhone ? '92vw' : 450" trigger="click">
+            <el-popover v-if="canEditPvStorage" placement="bottom" :width="isPhone ? '92vw' : 450" trigger="click">
               <template #reference>
                 <el-button link type="primary" style="flex-shrink: 0">组件联动</el-button>
               </template>
@@ -380,15 +411,15 @@
                 <div class="source-title">
                   <span>D列 · 日常基础负荷</span>
                   <div style="display: flex; gap: 6px">
-                    <el-button link type="primary" size="small" @click="$router.push('/loadsim/simulation-8760')">
+                    <el-button v-if="authStore.canNavigate('/loadsim/simulation-8760', 'loadsim:sim:list')" link type="primary" size="small" @click="$router.push('/loadsim/simulation-8760')">
                       8760模拟 →
                     </el-button>
-                    <el-button link type="info" size="small" @click="$router.push('/loadsim/raw-import')">
+                    <el-button v-if="authStore.canNavigate('/loadsim/raw-import', 'loadsim:raw:list')" link type="info" size="small" @click="$router.push('/loadsim/raw-import')">
                       负荷库 →
                     </el-button>
                   </div>
                 </div>
-                <el-select v-model="form.baseLoadSource.sourceMode" style="width: 100%; margin-bottom: 8px">
+                <el-select v-model="form.baseLoadSource.sourceMode" :disabled="!canEditPvStorage" style="width: 100%; margin-bottom: 8px">
                   <el-option label="系统 8760 模拟 / 电力负荷库 (EXISTING_SERVICE)" value="EXISTING_SERVICE" />
                   <el-option label="手动上传并归档至电力库 (FILE_UPLOAD)" value="FILE_UPLOAD" />
                   <el-option label="内置典型办公负荷兜底 (BUILTIN_STRATEGY)" value="BUILTIN_STRATEGY" />
@@ -398,6 +429,7 @@
                   <el-select
                     v-if="projectSimTasks.length > 0"
                     v-model="form.baseLoadSource.simTaskId"
+                    :disabled="!canEditPvStorage"
                     clearable
                     size="small"
                     placeholder="自动匹配最新 8760 任务"
@@ -418,6 +450,7 @@
                   <span>缩放系数：</span>
                   <el-input-number
                     v-model="form.baseLoadSource.scaleFactor"
+                    :disabled="!canEditPvStorage"
                     :min="0"
                     :step="0.1"
                     :precision="4"
@@ -443,16 +476,17 @@
                 <div class="source-title">
                   <span>E列 · 热泵运行负荷</span>
                   <div style="display: flex; gap: 6px">
-                    <el-button link type="danger" size="small" @click="$router.push('/heatpump/data-manage')">
+                    <el-button v-if="authStore.canNavigate('/heatpump/data-manage', 'loadsim:heatpump:view')" link type="danger" size="small" @click="$router.push('/heatpump/data-manage')">
                       热泵库 →
                     </el-button>
-                    <el-button link type="warning" size="small" @click="$router.push('/heatpump/strategy-calc')">
+                    <el-button v-if="authStore.canNavigate('/heatpump/strategy-calc', 'loadsim:heatpump:view')" link type="warning" size="small" @click="$router.push('/heatpump/strategy-calc')">
                       热泵策略 →
                     </el-button>
                   </div>
                 </div>
                 <el-select
                   v-model="form.heatPumpSource.sourceMode"
+                  :disabled="!canEditPvStorage"
                   style="width: 100%; margin-bottom: 8px"
                   @change="onHeatPumpModeChange"
                 >
@@ -465,6 +499,7 @@
                   <el-select
                     v-if="heatPumpDatasets.length > 0"
                     v-model="form.heatPumpSource.datasetId"
+                    :disabled="!canEditPvStorage"
                     size="small"
                     placeholder="自动使用项目默认热泵曲线"
                     clearable
@@ -485,6 +520,7 @@
                   <span>缩放系数：</span>
                   <el-input-number
                     v-model="form.heatPumpSource.scaleFactor"
+                    :disabled="!canEditPvStorage"
                     :min="0"
                     :step="0.1"
                     :precision="4"
@@ -510,16 +546,17 @@
                 <div class="source-title">
                   <span>AE列 · 光伏基准出力 ({{ form.pvBaseCapRef }}kWp)</span>
                   <div style="display: flex; gap: 6px">
-                    <el-button link type="primary" size="small" @click="$router.push('/pv/generation-estimate')">
+                    <el-button v-if="authStore.canNavigate('/pv/generation-estimate', 'loadsim:pvestimate:view')" link type="primary" size="small" @click="$router.push('/pv/generation-estimate')">
                       发电测算 →
                     </el-button>
-                    <el-button link type="warning" size="small" @click="$router.push('/pv/baseline-data')">
+                    <el-button v-if="authStore.canNavigate('/pv/baseline-data', 'loadsim:pvdata:view')" link type="warning" size="small" @click="$router.push('/pv/baseline-data')">
                       出力库 →
                     </el-button>
                   </div>
                 </div>
                 <el-select
                   v-model="form.pvBaselineSource.sourceMode"
+                  :disabled="!canEditPvStorage"
                   style="width: 100%; margin-bottom: 8px"
                   @change="onPvBaselineModeChange"
                 >
@@ -532,6 +569,7 @@
                   <el-select
                     v-if="pvBaselineDatasets.length > 0"
                     v-model="form.pvBaselineSource.datasetId"
+                    :disabled="!canEditPvStorage"
                     size="small"
                     placeholder="自动使用项目默认光伏基准曲线"
                     clearable
@@ -553,6 +591,7 @@
                   <span>缩放系数：</span>
                   <el-input-number
                     v-model="form.pvBaselineSource.scaleFactor"
+                    :disabled="!canEditPvStorage"
                     :min="0"
                     :step="0.1"
                     :precision="4"
@@ -601,10 +640,11 @@
                 </div>
                 <div v-else class="ext-list">
                   <div v-for="(ext, idx) in form.otherLoadSources" :key="idx" class="ext-item">
-                    <el-switch v-model="ext.enabled" size="small" />
-                    <el-input v-model="ext.name" size="small" style="width: 90px" placeholder="负荷名称" />
+                    <el-switch v-model="ext.enabled" :disabled="!canEditPvStorage" size="small" />
+                    <el-input v-model="ext.name" :disabled="!canEditPvStorage" size="small" style="width: 90px" placeholder="负荷名称" />
                     <el-input-number
                       v-model="ext.scaleFactor"
+                      :disabled="!canEditPvStorage"
                       :min="0"
                       :step="0.1"
                       :precision="4"
@@ -829,9 +869,9 @@
             :title="`提示：当前 E列热泵数据源为【${form.heatPumpSource.sourceMode}】，下表仅预览内置 12 时段策略能耗，主仿真按所选数据源计算。`"
           />
           <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 12px; flex-wrap: wrap">
-            <span>水泵基础功率 (kW)：<el-input-number v-model="hpConfig.pumpBasePower" :min="0" :precision="1" size="small" /></span>
-            <span>单台热泵功率 (kW)：<el-input-number v-model="hpConfig.unitPower" :min="0" :precision="1" size="small" /></span>
-            <el-button type="primary" size="small" @click="runSimulation(true)">应用热泵参数并重算</el-button>
+            <span>水泵基础功率 (kW)：<el-input-number v-model="hpConfig.pumpBasePower" :disabled="!canEditPvStorage" :min="0" :precision="1" size="small" /></span>
+            <span>单台热泵功率 (kW)：<el-input-number v-model="hpConfig.unitPower" :disabled="!canEditPvStorage" :min="0" :precision="1" size="small" /></span>
+            <el-button v-if="canEditPvStorage" type="primary" size="small" @click="runSimulation(true)">应用热泵参数并重算</el-button>
             <el-tag type="success">
               365天总耗电：{{ fmtNum(simResult?.heatPump365?.annualTotalKwh || 0) }} kWh ｜
               总电费：¥{{ fmtNum(simResult?.heatPump365?.annualTotalCostYuan || 0) }} ｜
@@ -854,19 +894,19 @@
         <el-tab-pane label="电价与节假日配置 (可配置)" name="tariff" lazy>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 10px">
             <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
-              <el-radio-group v-model="tariffConfig.pricingMode" size="small">
+              <el-radio-group v-model="tariffConfig.pricingMode" :disabled="!canEditPvStorage" size="small">
                 <el-radio-button label="TOU">分时电价 (10kV)</el-radio-button>
                 <el-radio-button label="FIXED">固定电价 (学校等适用)</el-radio-button>
               </el-radio-group>
               <span v-if="tariffConfig.pricingMode === 'FIXED'" style="font-size: 13px; color: var(--es-primary)">
                 固定电价 (元/kWh)：
-                <el-input-number v-model="tariffConfig.fixedPrice" :min="0" :step="0.01" :precision="4" size="small" style="width: 130px" />
+                <el-input-number v-model="tariffConfig.fixedPrice" :disabled="!canEditPvStorage" :min="0" :step="0.01" :precision="4" size="small" style="width: 130px" />
               </span>
               <span v-else style="font-size: 13px; color: #606266">
                 直接修改下表电价后点击「应用电价重算」，节假日日历复用系统【工作日历与节假日】模块（国办发明电〔2025〕7号）。
               </span>
             </div>
-            <div>
+            <div v-if="canEditPvStorage">
               <el-button size="small" @click="resetDefaultConfigs">恢复默认电价</el-button>
               <el-button type="primary" size="small" @click="runSimulation(true)">应用电价重算</el-button>
             </div>
@@ -916,28 +956,28 @@
               <el-table-column prop="seasonName" label="所属风季" width="95" />
               <el-table-column label="尖峰 (2)">
                 <template #default="{ row }">
-                  <el-input-number v-if="row.sharpPrice !== null" v-model="row.sharpPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                  <el-input-number v-if="row.sharpPrice !== null" v-model="row.sharpPrice" :disabled="!canEditPvStorage" :step="0.01" :precision="6" size="small" style="width: 130px" />
                   <span v-else style="color: #909399">-</span>
                 </template>
               </el-table-column>
               <el-table-column label="峰 (1)">
                 <template #default="{ row }">
-                  <el-input-number v-model="row.peakPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                  <el-input-number v-model="row.peakPrice" :disabled="!canEditPvStorage" :step="0.01" :precision="6" size="small" style="width: 130px" />
                 </template>
               </el-table-column>
               <el-table-column label="平 (0)">
                 <template #default="{ row }">
-                  <el-input-number v-model="row.flatPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                  <el-input-number v-model="row.flatPrice" :disabled="!canEditPvStorage" :step="0.01" :precision="6" size="small" style="width: 130px" />
                 </template>
               </el-table-column>
               <el-table-column label="谷 (-1)">
                 <template #default="{ row }">
-                  <el-input-number v-model="row.valleyPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                  <el-input-number v-model="row.valleyPrice" :disabled="!canEditPvStorage" :step="0.01" :precision="6" size="small" style="width: 130px" />
                 </template>
               </el-table-column>
               <el-table-column label="深谷 (-2)">
                 <template #default="{ row }">
-                  <el-input-number v-if="row.deepValleyPrice !== null" v-model="row.deepValleyPrice" :step="0.01" :precision="6" size="small" style="width: 130px" />
+                  <el-input-number v-if="row.deepValleyPrice !== null" v-model="row.deepValleyPrice" :disabled="!canEditPvStorage" :step="0.01" :precision="6" size="small" style="width: 130px" />
                   <span v-else style="color: #909399">-</span>
                 </template>
               </el-table-column>
@@ -1222,6 +1262,12 @@ const projectStore = useProjectStore()
 const authStore = useAuthStore()
 const { isPhone } = useViewport()
 const canEditPvStorage = computed(() => authStore.hasPermi('loadsim:pvstorage:exec'))
+const hasMoreToolbarActions = computed(
+  () =>
+    authStore.hasPermi('loadsim:pvstorage:export') ||
+    authStore.canNavigate('/loadsim/tree-summary', 'loadsim:project:summary') ||
+    authStore.canNavigate('/loadsim/rooftop-pv', 'loadsim:rooftop:view')
+)
 
 const configCollapsed = ref(false)
 const simulating = ref(false)

@@ -410,8 +410,10 @@ defineExpose({ getEditedSelections })
   line-height: 1.4;
 }
 .diff-expand-box {
-  padding: 10px 16px;
-  background: #f8fafc;
+  padding: 10px 14px;
+  background: rgba(241, 246, 253, 0.72);
+  border-radius: 8px;
+  border: 1px solid rgba(191, 219, 254, 0.65);
   font-size: 12px;
   color: #334155;
   display: flex;
@@ -428,16 +430,17 @@ defineExpose({ getEditedSelections })
 }
 .expand-evidence {
   line-height: 1.5;
-  background: #fff;
+  background: rgba(255, 255, 255, 0.92);
   padding: 6px 10px;
   border-radius: 6px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #dbe4f0;
 }
 .json-pre {
   margin: 4px 0 0;
   padding: 8px 10px;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #f1f5f9;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
   border-radius: 6px;
   font-size: 11.5px;
   max-height: 240px;
@@ -468,5 +471,14 @@ defineExpose({ getEditedSelections })
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+@media (max-width: 768px) {
+  .diff-quick-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .expand-months {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 </style>

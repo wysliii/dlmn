@@ -34,7 +34,7 @@
             <el-icon><FolderChecked /></el-icon> 保存收资表
           </el-button>
           <AiAssistButton
-            v-if="canEdit"
+            v-if="canAi"
             scene-code="SURVEY_EXTRACT"
             label="AI 资料抽取预填"
             :plain="false"
@@ -45,7 +45,7 @@
             <el-icon><CircleCheck /></el-icon> 逻辑体检
           </el-button>
           <el-button
-            v-if="canEdit"
+            v-if="canShare"
             type="primary"
             plain
             @click="openShareDialog(effectiveProjectId, projectStore.currentProject?.projectName)"
@@ -53,7 +53,7 @@
             <el-icon><Share /></el-icon> 分享给业主填报
           </el-button>
           <el-upload
-            v-if="canEdit"
+            v-if="canEdit && canExport"
             :show-file-list="false"
             :http-request="handleImportFile"
             accept=".xlsx,.xls,.csv"
@@ -190,6 +190,7 @@
       :project-id="effectiveProjectId"
       :can-edit="canEdit"
       :can-upload="canEdit"
+      :can-ai="canAi"
       :can-remove="canRemove"
       :loading="loading"
       @attachment-uploaded="handleAttachmentUploaded"
@@ -202,6 +203,8 @@
       v-else-if="viewMode === 'PREVIEW'"
       :template-title="survey.templateTitle"
       :rows="survey.standardRows || []"
+      :show-export="canExport"
+      :can-edit="canEdit"
       @export-excel="handleExportCommand('excel')"
       @export-csv="handleExportCommand('csv')"
       @edit-section="jumpToSection"
@@ -211,6 +214,8 @@
     <SurveyRollupOverview
       v-else
       :can-edit="canEdit"
+      :can-export="canExport"
+      :can-share="canShare"
       @select-project="handleSelectProjectFromOverview"
       @share-project="openShareDialog($event.projectId, $event.projectName)"
     />
@@ -228,7 +233,7 @@
           <el-icon><CopyDocument /></el-icon> 一键复制发给业主
         </el-button>
         <AiAssistButton
-          v-if="canEdit"
+          v-if="canAi"
           scene-code="SURVEY_EXTRACT"
           label="用 AI 从资料补齐"
           @click="openAiDrawerFromMissing"
@@ -239,7 +244,9 @@
         <el-table-column prop="itemLabel" label="缺失条目" min-width="150" />
         <el-table-column label="定位" width="70" align="center">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="jumpFromDrawer(row.sectionKey)">去填</el-button>
+            <el-button link type="primary" size="small" @click="jumpFromDrawer(row.sectionKey)">
+              {{ canEdit ? '去填' : '查看' }}
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -252,6 +259,7 @@
       :project-name="projectStore.currentProject?.projectName || ''"
       :survey="survey"
       :can-edit="canEdit"
+      :can-ai="canAi"
       :initial-tab="aiDrawerInitialTab"
       :preselect-attachments="aiDrawerPreselectAttachments"
       @applied="handleAiApplied"
@@ -327,7 +335,9 @@ const projectLocationBadge = computed(() => {
   }
   return label
 })
-const canExport = computed(() => authStore.hasPermi(['loadsim:survey:export', 'loadsim:survey:view']))
+const canExport = computed(() => authStore.hasPermi('loadsim:survey:export'))
+const canShare = computed(() => authStore.hasPermi('loadsim:survey:share'))
+const canAi = computed(() => authStore.hasPermi('loadsim:survey:ai'))
 const canRemove = computed(() => authStore.hasPermi('loadsim:survey:remove'))
 
 const effectiveProjectId = computed(() => projectStore.currentProjectId || projectStore.leafProjects?.[0]?.projectId || 1)

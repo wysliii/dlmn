@@ -21,6 +21,7 @@
 | [docs/LICENSE_DEPLOYMENT_AND_USAGE.md](docs/LICENSE_DEPLOYMENT_AND_USAGE.md) | 商业软件授权（License）硬件指纹采集、安装挂载、现场续期与错误码排查 | 现场实施、商业交付运维 |
 | [docs/HEAT_LOAD_CALC_REQUIREMENTS.md](docs/HEAT_LOAD_CALC_REQUIREMENTS.md) | **【规划设计】供暖设计热负荷计算器需求规格说明书（PRD）**：GB 50736 方案阶段峰值热负荷/热指标口径、双工况与三表联动需求、上游只读带入及三件套导出规范 | 产品/业务核对、测算工程师、前后端开发 |
 | [docs/HEAT_LOAD_CALC_DESIGN.md](docs/HEAT_LOAD_CALC_DESIGN.md) | **【规划设计】供暖设计热负荷计算器概要与详细设计说明书**：菜单挂载（`5004`）、`HEAT_LOAD_CALC` 独立闭环存储、收资只读预填、Excel/PDF 导入导出与 REST API 架构 | 架构师、前后端开发、测试人员 |
+| [docs/MOBILE_ARCHITECTURE_AND_DESIGN.md](docs/MOBILE_ARCHITECTURE_AND_DESIGN.md) | **【规划设计】移动端（H5 / 微信小程序 / App）总体架构与详细设计说明书**：`uni-app` Vue 3 三端选型、38 路由裁剪矩阵、5 大平台抽象层、报告聚合与 Token 续期 API、Nginx `/m/` 与老外链兼容方案 | 产品/项目经理、前后端与移动端开发、运维人员 |
 
 ---
 
@@ -86,7 +87,8 @@ d:\zdmk\dlmn\
 │   ├── PV_GENERATION_ESTIMATION.md            # 纯光伏物理发电量仿真微服务专项说明
 │   ├── LICENSE_DEPLOYMENT_AND_USAGE.md        # 商业授权部署、指纹采集与续期指南
 │   ├── HEAT_LOAD_CALC_REQUIREMENTS.md         # 【规划设计】供暖设计热负荷计算器需求规格说明书（PRD）
-│   └── HEAT_LOAD_CALC_DESIGN.md               # 【规划设计】供暖设计热负荷计算器概要与详细设计说明书
+│   ├── HEAT_LOAD_CALC_DESIGN.md               # 【规划设计】供暖设计热负荷计算器概要与详细设计说明书
+│   └── MOBILE_ARCHITECTURE_AND_DESIGN.md      # 【规划设计】移动端（H5 / 微信小程序 / App）总体架构与详细设计说明书
 ├── deploy/                                    # Docker Compose、Dockerfile（形态 A/B）、Nginx 与 Linux 原生脚本
 ├── sample_data/                               # 预置表计负荷样本与 187kWp 光伏 8760 基准出力曲线
 └── tools/                                     # 厂商授权签发工具与发布打包脚本

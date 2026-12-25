@@ -2,6 +2,7 @@ package com.ruoyi.loadsim.streetlight.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruoyi.license.ExcelWatermarkHelper;
 import com.ruoyi.loadsim.domain.LoadProject;
 import com.ruoyi.loadsim.streetlight.domain.SlCabinet;
 import com.ruoyi.loadsim.streetlight.domain.SlExportTask;
@@ -416,6 +417,7 @@ public class StreetlightFileAndExportService {
                         isTrue(p.getNeedMapFix()) ? "是" : "否", p.getAuditStatus(), p.getSurveyorName(), p.getRemark());
             }
 
+            ExcelWatermarkHelper.apply(wb, null);
             wb.write(out);
             wb.dispose();
             return out.toByteArray();

@@ -127,7 +127,7 @@ public class LicenseToolCli {
         String customerCode = opts.getOrDefault("customer-code", "CUST-001");
         String deliveryId = opts.getOrDefault("delivery-id", "DLV-" + LocalDate.now(ZONE_SH).format(DateTimeFormatter.BASIC_ISO_DATE) + "-01");
         String licenseId = opts.getOrDefault("license-id", "LIC-" + LocalDate.now(ZONE_SH).format(DateTimeFormatter.BASIC_ISO_DATE) + "-" + String.format("%04d", new SecureRandom().nextInt(10000)));
-        String featuresCsv = opts.getOrDefault("features", "loadsim,pvstorage,rooftop,pvestimate");
+        String featuresCsv = opts.getOrDefault("features", "loadsim,pvstorage,rooftop,pvestimate,retrofit,ai");
         String issuedAt = opts.getOrDefault("issued-at", LocalDate.now(ZONE_SH).toString());
         String notBefore = opts.getOrDefault("not-before", issuedAt);
         String expireAt = requireOpt(opts, "expire");
@@ -384,5 +384,7 @@ public class LicenseToolCli {
 
     private static void printUsage() {
         System.out.println("用法: java -jar license-tool.jar <keygen|gen-pub-holder|issue|verify|inspect> [参数]");
+        System.out.println("issue 默认 --features: loadsim,pvstorage,rooftop,pvestimate,retrofit,ai");
+        System.out.println("示例: issue --kid K2026A --customer \"客户名称\" --customer-code \"CUST-001\" --features \"loadsim,pvstorage,rooftop,pvestimate,retrofit,ai\" --expire \"2027-12-31\" --bind HOST --fp1 <fp1> --fp2 <fp2> --key keys/K2026A_private.pem --out license.lic");
     }
 }

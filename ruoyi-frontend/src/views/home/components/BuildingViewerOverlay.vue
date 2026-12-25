@@ -52,8 +52,8 @@
           <span class="status-pill" :style="getStatusPillStyle(currentActiveZoneStatus)">
             {{ currentActiveZoneStatusCfg?.cn || '无需改造' }}
           </span>
-          <button type="button" class="icon-btn" title="关闭方案面板" @click="closePlanDrawer">
-            ×
+          <button type="button" class="drawer-close-btn" title="关闭方案面板" aria-label="关闭方案面板" @click="closePlanDrawer">
+            <el-icon :size="15"><Close /></el-icon>
           </button>
         </div>
       </div>
@@ -66,9 +66,10 @@
               v-for="[statusKey, stCfg] in statusEntries"
               :key="statusKey"
               type="button"
+              :disabled="!canEdit"
               :class="['status-btn', { active: currentActiveZoneStatus === statusKey }]"
               :style="{ '--status-color': stCfg.colorHex }"
-              @click="$emit('update-zone-status', activeZoneId, statusKey)"
+              @click="canEdit && $emit('update-zone-status', activeZoneId, statusKey)"
             >
               {{ stCfg.cn }}
             </button>
@@ -82,6 +83,7 @@
             <span class="field-label">方案标题</span>
             <input
               v-model="draftPlan.title"
+              :readonly="!canEdit"
               type="text"
               class="field-input"
               placeholder="例如：空调末端与照明节能改造"
@@ -92,11 +94,12 @@
             <span class="field-label">改造类别</span>
             <input
               v-model="draftPlan.category"
+              :readonly="!canEdit"
               type="text"
               class="field-input"
               placeholder="输入或点击下方快捷分类"
             />
-            <div class="quick-cat-row">
+            <div v-if="canEdit" class="quick-cat-row">
               <button
                 v-for="cat in QUICK_PLAN_CATEGORIES"
                 :key="cat"
@@ -113,13 +116,14 @@
             <span class="field-label">改造方案详情</span>
             <textarea
               v-model="draftPlan.content"
+              :readonly="!canEdit"
               rows="5"
               class="field-textarea"
               placeholder="填写具体改造内容、设备更换清单、施工措施及预期效果..."
             ></textarea>
           </label>
 
-          <label v-if="!currentActiveZoneStatusCfg?.active && hasDraftPlanContent" class="check-item">
+          <label v-if="canEdit && !currentActiveZoneStatusCfg?.active && hasDraftPlanContent" class="check-item">
             <input v-model="autoMarkHighlightOnSave" type="checkbox" />
             保存时同步标色提醒改造（设为待改造）
           </label>
@@ -129,7 +133,7 @@
           </div>
         </div>
 
-        <div class="drawer-footer">
+        <div v-if="canEdit" class="drawer-footer">
           <button type="button" class="primary-save-btn" @click="handleSavePlan">
             {{ saveFeedback || '保存改造方案' }}
           </button>
@@ -196,9 +200,10 @@
               v-for="[statusKey, stCfg] in statusEntries"
               :key="statusKey"
               type="button"
+              :disabled="!canEdit"
               :class="['status-btn', { active: currentActiveZoneStatus === statusKey }]"
               :style="{ '--status-color': stCfg.colorHex }"
-              @click="$emit('update-zone-status', activeZoneId, statusKey)"
+              @click="canEdit && $emit('update-zone-status', activeZoneId, statusKey)"
             >
               {{ stCfg.cn }}
             </button>
@@ -212,7 +217,7 @@
               {{ currentSavedPlan.category }}
             </div>
             <button type="button" class="secondary-btn open-plan-btn" @click="openPlanDrawer">
-              编辑 / 查看改造方案
+              {{ canEdit ? '编辑 / 查看改造方案' : '查看改造方案' }}
             </button>
           </div>
 
@@ -226,7 +231,7 @@
             {{ ui.resetCameraLabel }}
           </button>
           <button
-            v-if="ui.showResetStatusButton !== false"
+            v-if="canEdit && ui.showResetStatusButton !== false"
             type="button"
             class="secondary-btn ghost-reset-btn"
             @click="handleResetAllStatuses"
@@ -307,6 +312,10 @@ const props = defineProps({
   zonePlans: {
     type: Object,
     default: () => ({})
+  },
+  canEdit: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -390,9 +399,9 @@ const retrofitZoneCount = computed(() => {
 const showcaseBtnLabel = computed(() => {
   if (showcaseEmptyTip.value) return showcaseEmptyTip.value
   if (viewerState.value.retrofitShowcase) {
-    return `✦ 退出改造区展示 (${retrofitZoneCount.value})`
+    return `退出改造区展示 (${retrofitZoneCount.value})`
   }
-  return `✦ 一键展示改造区 (${retrofitZoneCount.value})`
+  return `一键展示改造区 (${retrofitZoneCount.value})`
 })
 
 function getStatusConfig(statusKey) {
@@ -956,6 +965,69 @@ onBeforeUnmount(() => {
   }
 }
 
+@media (max-width: 768px) {
+  .hud-header {
+    top: 10px;
+    left: 10px;
+    right: 92px;
+    max-width: none;
+    padding: 9px 12px;
+    gap: 6px;
+  }
+  .hud-header h1 {
+    font-size: 13.5px;
+  }
+  .subtitle {
+    display: none;
+  }
+  .side-panel-edge-btn {
+    top: 12px;
+    padding: 7px 10px;
+  }
+  .side-panel {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 76px;
+    width: auto;
+    max-height: 54dvh;
+    z-index: 26;
+  }
+  .panel-body {
+    max-height: calc(54dvh - 46px);
+  }
+  .retrofit-plan-drawer,
+  .retrofit-plan-drawer.is-panel-collapsed {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 76px;
+    width: auto;
+    max-height: 62dvh;
+    z-index: 32;
+  }
+  .bottom-dock {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    left: 10px;
+    right: 10px;
+    transform: none;
+    max-width: none;
+    padding: 8px 10px;
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .divider-v {
+    display: none;
+  }
+  .slider-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .slider-group input[type='range'] {
+    flex: 1;
+  }
+}
+
 .panel-header {
   display: flex;
   align-items: center;
@@ -969,15 +1041,40 @@ onBeforeUnmount(() => {
 .icon-btn {
   background: rgba(148, 163, 184, 0.16);
   color: #e2e8f0;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font-size: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .icon-btn:hover {
-  background: rgba(148, 163, 184, 0.28);
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #ffffff;
+}
+
+.drawer-close-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.drawer-close-btn:hover {
+  background: rgba(239, 68, 68, 0.3);
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #ffffff;
 }
 
 .panel-body {

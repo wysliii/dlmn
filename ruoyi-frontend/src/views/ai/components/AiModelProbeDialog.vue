@@ -197,4 +197,11 @@ defineExpose({ open })
   color: #64748b;
   margin-top: 2px;
 }
+@media (max-width: 640px) {
+  .probe-option-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+}
 </style>
